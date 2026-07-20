@@ -58,3 +58,55 @@ func (f *fakeS3ListObjectsV2) ListObjectsV2(
 	}
 	return &s3.ListObjectsV2Output{}, nil
 }
+
+// fakeS3ListBuckets implements awsclient.S3ListBucketsAPI.
+//
+// Configure at most one response mode:
+//   - Err: always return this error
+//   - Output: always return this single output (no pagination)
+//   - Pages: sequential paged outputs, one per call, in order (empty output
+//     once exhausted)
+//   - PageFunc: full control, receives the 1-based call number, takes
+//     precedence over Pages/Output/Err when set
+//
+// Calls, Inputs and LastInput are always recorded so tests can assert on
+// call count and forwarded pagination tokens regardless of response mode.
+type fakeS3ListBuckets struct {
+	Err      error
+	Output   *s3.ListBucketsOutput
+	Pages    []*s3.ListBucketsOutput
+	PageFunc func(call int) (*s3.ListBucketsOutput, error)
+
+	Calls     int
+	Inputs    []*s3.ListBucketsInput
+	LastInput *s3.ListBucketsInput
+}
+
+func (f *fakeS3ListBuckets) ListBuckets(
+	_ context.Context,
+	params *s3.ListBucketsInput,
+	_ ...func(*s3.Options),
+) (*s3.ListBucketsOutput, error) {
+	f.Inputs = append(f.Inputs, params)
+	f.LastInput = params
+
+	if f.PageFunc != nil {
+		f.Calls++
+		return f.PageFunc(f.Calls)
+	}
+	if f.Err != nil {
+		return nil, f.Err
+	}
+	if len(f.Pages) > 0 {
+		idx := f.Calls
+		if idx >= len(f.Pages) {
+			return &s3.ListBucketsOutput{}, nil
+		}
+		f.Calls++
+		return f.Pages[idx], nil
+	}
+	if f.Output != nil {
+		return f.Output, nil
+	}
+	return &s3.ListBucketsOutput{}, nil
+}
