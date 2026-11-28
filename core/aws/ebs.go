@@ -281,20 +281,6 @@ func ebsSnapStructuralFindings(snap ec2types.Snapshot) []domain.Finding {
 	if ebsSnapUnencrypted(snap) {
 		return []domain.Finding{wave1Finding(CodeEBSSnapUnencrypted)}
 	}
-	if snap.StartTime != nil {
-		if age := time.Since(*snap.StartTime); age > days(ebsSnapAgedAfterDays) {
-			desc := ""
-			if snap.Description != nil {
-				desc = *snap.Description
-			}
-			isAutomated := strings.HasPrefix(desc, "Created by CreateImage") ||
-				strings.Contains(strings.ToLower(desc), "automated")
-			if isAutomated {
-				days := int(age.Hours() / 24)
-				return []domain.Finding{wave1Finding(CodeEBSSnapAgedAutomated, strconv.Itoa(days))}
-			}
-		}
-	}
 	return nil
 }
 

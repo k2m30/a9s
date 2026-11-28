@@ -103,9 +103,6 @@ func FetchLambdaFunctionsPage(ctx context.Context, api LambdaListFunctionsAPI, c
 		if isDeprecatedLambdaRuntime(runtime, time.Now()) {
 			r = withWave1(r, wave1Finding(CodeLambdaDeprecatedRuntime))
 		}
-		if dlqTargetARN == "" {
-			r = withWave1(r, wave1Finding(CodeLambdaNoDLQ))
-		}
 
 		// ListFunctions already carries the environment, so a pasted
 		// credential is readable in Wave 1 and colours the row on its own.

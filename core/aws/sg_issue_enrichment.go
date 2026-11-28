@@ -4,62 +4,135 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"strings"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
 // sgCodeUnused is the canonical FindingCode for a security group no network
-// interface references.
+// interface, launch template or other group's rule names.
 const sgCodeUnused domain.FindingCode = "sg.unused"
 
 // sgUnusedPhrase is the status phrase for sgCodeUnused.
 const sgUnusedPhrase = "not attached to anything"
 
 // EnrichSGUsage cross-references each security group against the already
-// loaded "eni" cache: a group no network interface references is dead
-// configuration. Zero AWS API calls — the ENI list is the only place that
-// records group membership, and it is already fetched for its own type.
+// loaded lists of the three places a group can be named: a network interface
+// it is attached to, a launch template that launches with it
+// (ltSecurityGroupIDs), and another group's rule (sgRuleGroupIDs). A group
+// none of them names is dead configuration; DeleteSecurityGroup refuses a
+// group an interface or another group's rule names, and deletes one a launch
+// template names, so the next launch from that template fails.
 //
-// Absence is only provable from a complete list: when the "eni" list has not
-// been loaded this session, or was truncated at the first page, a group none of
-// the read interfaces references is marked not inspected rather than reported
-// unused. Default groups are exempt — AWS creates one per VPC and it cannot be
-// deleted, so "unattached" is its normal state, not a finding
-// (sgCodeDefaultWithRules is the signal that applies to those).
-func EnrichSGUsage(_ context.Context, _ *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+// A launch can use any version of a template: an Auto Scaling group names
+// "The version number, $Latest, or $Default" (LaunchTemplateSpecification),
+// and the lt list holds the default version only. So for a group no list row
+// names, every version of each template that has more than one is read
+// (sgLaunchTemplateVersionGroups), one DescribeLaunchTemplateVersions walk
+// per template; otherwise zero AWS API calls.
+//
+// Absence is only provable from complete lists: a group none of the read rows
+// names is marked not inspected, under the list or the version read that is
+// not complete, rather than reported unused. Default groups are exempt — AWS
+// creates one per VPC and it cannot be deleted, so "unattached" is its normal
+// state, not a finding (sgCodeDefaultWithRules is the signal that applies to
+// those).
+func EnrichSGUsage(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
 	result := IssueEnricherResult{
 		Findings:         make(map[string][]domain.Finding),
 		AttentionDetails: make(map[string]map[domain.FindingCode]domain.AttentionDetail),
 		TruncatedIDs:     make(map[string]string),
 	}
 
-	eniEntry, eniLoaded := cache["eni"]
-	complete := eniLoaded && !eniEntry.IsTruncated
-
 	referenced := make(map[string]bool)
-	for _, eni := range eniEntry.Resources {
+	enis, eniCheck := completeList(cache, "eni")
+	for _, eni := range enis {
 		for groupID := range strings.SplitSeq(eni.Fields["security_groups"], ",") {
-			groupID = strings.TrimSpace(groupID)
-			if groupID != "" {
-				referenced[groupID] = true
+			referenced[strings.TrimSpace(groupID)] = true
+		}
+	}
+	templates, ltCheck := completeList(cache, "lt")
+	for _, lt := range templates {
+		if raw, ok := assertStruct[LTRaw](lt.RawStruct); ok {
+			for _, id := range ltSecurityGroupIDs(raw.DefaultVersion.LaunchTemplateData) {
+				referenced[id] = true
 			}
 		}
 	}
+	groups, sgCheck := completeList(cache, "sg")
+	for _, g := range groups {
+		if sg, ok := assertStruct[ec2types.SecurityGroup](g.RawStruct); ok {
+			refs, _ := sgRuleGroupIDs(sg)
+			for _, id := range refs {
+				referenced[id] = true
+			}
+		}
+	}
+	check := cmp.Or(eniCheck, ltCheck, sgCheck)
 
+	var candidates []string
 	for _, r := range resources {
 		if r.ID == "" || referenced[r.ID] || r.Fields["group_name"] == "default" {
 			continue
 		}
-		if !complete {
-			markUninspected(&result, r.ID, checkListIncomplete("eni"))
+		if check != "" {
+			markUninspected(&result, r.ID, check)
 			continue
 		}
-		setWave2Finding(&result, r.ID, sgCodeUnused, []domain.DetailRow{{Label: "Network interfaces referencing", Value: "0", Tier: tierOf(sgCodeUnused)}})
-
+		candidates = append(candidates, r.ID)
+	}
+	if len(candidates) == 0 {
+		return result, nil
 	}
 
-	return result, nil
+	versionGroups, versionCheck, err := sgLaunchTemplateVersionGroups(ctx, clients, templates)
+	for _, id := range versionGroups {
+		referenced[id] = true
+	}
+	for _, id := range candidates {
+		switch {
+		case referenced[id]:
+		case versionCheck != "":
+			markUninspected(&result, id, versionCheck)
+		default:
+			setWave2Finding(&result, id, sgCodeUnused, []domain.DetailRow{{Label: "Network interfaces referencing", Value: "0", Tier: tierOf(sgCodeUnused)}})
+		}
+	}
+	return result, err
+}
+
+// sgLaunchTemplateVersionGroups is the security groups every version of each
+// template with more than one version launches with: DescribeLaunchTemplateVersions
+// with a template ID and no version list "describe[s] all versions".
+func sgLaunchTemplateVersionGroups(ctx context.Context, clients *ServiceClients, templates []resource.Resource) (groups []string, check string, err error) {
+	var multi []string
+	for _, lt := range templates {
+		if raw, ok := assertStruct[LTRaw](lt.RawStruct); ok && aws.ToInt64(raw.Template.LatestVersionNumber) > 1 {
+			multi = append(multi, lt.ID)
+		}
+	}
+	return fanOutRefs(ctx, multi, "DescribeLaunchTemplateVersions", clients != nil && clients.EC2 != nil, func(id string) string { return id }, func(ctx context.Context, id string) ([]string, error) {
+		versions, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.LaunchTemplateVersion, *string, error) {
+			out, err := clients.EC2.DescribeLaunchTemplateVersions(ctx, &ec2.DescribeLaunchTemplateVersionsInput{LaunchTemplateId: aws.String(id), NextToken: token})
+			if err != nil {
+				return nil, nil, err
+			}
+			return out.LaunchTemplateVersions, out.NextToken, nil
+		})
+		if err == nil && !complete {
+			err = errPageCap
+		}
+		var ids []string
+		for _, v := range versions {
+			ids = append(ids, ltSecurityGroupIDs(v.LaunchTemplateData)...)
+		}
+		return ids, err
+	})
 }

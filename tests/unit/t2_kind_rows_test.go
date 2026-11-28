@@ -525,7 +525,11 @@ func t2LogRows(t *testing.T) (*t2LogsFake, []resource.Resource) {
 // neither read nor marked uninspected.
 func TestT2Logs_MetricFilterCheckAppliesToStandardOrUnclassedGroupsOnly(t *testing.T) {
 	fake, rows := t2LogRows(t)
-	res := unit.Wave2Result(t, "logs", &awsclient.ServiceClients{CloudWatchLogs: fake}, rows)
+	var names []string
+	for _, c := range t2LogClasses {
+		names = append(names, t2LogGroupName(c.class))
+	}
+	res := unit.Wave2Result(t, "logs", &awsclient.ServiceClients{CloudWatchLogs: fake}, rows, unit.LogsTrailCache(names...))
 	for _, c := range t2LogClasses {
 		name := t2LogGroupName(c.class)
 		if got := t1aHas(res.Findings[name], t2LogsNoMetricFilters); got != c.standard {

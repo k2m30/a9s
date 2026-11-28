@@ -541,6 +541,9 @@ var nonPaginatedAPIs = []string{
 	"DescribeTargetHealth",
 	// GetTopicAttributes — single SNS topic attributes.
 	"GetTopicAttributes",
+	// GetSubscriptionAttributes — single SNS subscription attributes; the API
+	// has no NextToken.
+	"GetSubscriptionAttributes",
 	// GetFunction — single Lambda function config.
 	"GetFunction",
 	// ListExecutions — called with MaxResults=1 to fetch the single most-recent

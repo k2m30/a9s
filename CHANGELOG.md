@@ -224,6 +224,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   inspected: no policy document returned". These services answer a missing
   policy with an error, or always have one, so an empty answer is not a
   verdict.
+- A finding that joins two resources reads the relation the related panel
+  shows, and a list it scans that is cut short or not loaded leaves the row
+  not inspected instead of clean or flagged:
+  - An EBS snapshot a registered AMI is created from is no longer reported
+    "orphan: source volume deleted" or "automated, <N>d old"; the AMI row of
+    its related panel already shows why AWS refuses to delete it.
+  - "automated, <N>d old" is raised on a snapshot a Data Lifecycle Manager
+    policy took (its `aws:dlm:lifecycle-policy-id` tag), not on a description
+    that mentions "automated", and an unencrypted aged snapshot shows both
+    findings. The finding moves to Wave 2, after the AMI list is read, and
+    like every Wave 2 warning no longer adds to the menu issue count.
+  - An SQS queue that another queue's redrive policy, a Lambda function's
+    dead-letter setting, an SNS subscription's redrive policy or an
+    EventBridge target's dead-letter queue names, or whose redrive-allow
+    policy names its source queues, no longer reports "no dead-letter queue
+    configured".
+  - "audit log group missing metric filters" is raised on the log groups a
+    CloudTrail trail delivers to (`CloudWatchLogsLogGroupArn`), whatever they
+    are called, not on groups named `/aws/cloudtrail/...`.
+  - An EBS volume attached to an instance a backup plan selects, by ARN or by
+    tags, is covered and no longer reports "not covered by a backup plan".
+  - A security group a launch template version or another group's rule
+    names is no longer reported "not attached to anything"; every version of
+    a template with more than one is read, since a launch can use any of
+    them.
+  - A list that holds a row whose details could not be read (a queue whose
+    attributes, or a template whose versions, were refused) decides none of
+    these findings: the rows it would decide are not inspected.
+- A Lambda function with an on-failure destination on the function itself
+  and no dead-letter queue no longer reports "no dead-letter queue
+  configured"; a destination set on an alias or a version covers only that
+  qualifier. The finding is now a
+  Wave 2 finding, read with `ListFunctionEventInvokeConfigs`, and like every
+  Wave 2 warning no longer adds to the menu issue count.
+- "broker software outdated" on an MSK cluster reads the version status
+  `ListKafkaVersions` reports instead of a fixed 2.8 cutoff. An RDS instance
+  on an engine version AWS does not list, and an MSK cluster whose version
+  AWS does not list or whose `ListKafkaVersions` read is refused, is not
+  inspected instead of being reported deprecated or current. An EKS cluster
+  on a version `DescribeClusterVersions` does not list, or whose read is
+  refused, is marked not inspected too.
+- Valkey replication groups are listed in ElastiCache (Redis) with the same
+  encryption, authentication and backup findings as Redis OSS groups, and
+  the detail view shows the engine.
+- `make check-deps` compares the Lambda runtime deprecation dates a9s keeps
+  with the AWS runtimes pages, and exits 2 when a page, or a date on it,
+  cannot be read.
 
 ### Fixed
 

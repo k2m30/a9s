@@ -88,6 +88,7 @@ var notCaptured = map[string]string{
 	"lambda Lambda.GetPolicy":                                      noChecklistFact,
 	"lambda Lambda.ListFunctionUrlConfigs":                         noChecklistFact,
 	"msk Kafka.DescribeClusterV2":                                  noChecklistFact,
+	"msk Kafka.ListKafkaVersions":                                  noChecklistFact,
 	"policy IAM.GetPolicy":                                         noChecklistFact,
 	"r53 Route 53.ListQueryLoggingConfigs":                         noChecklistFact,
 	"redshift Redshift.DescribeClusterParameters":                  noChecklistFact,

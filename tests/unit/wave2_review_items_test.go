@@ -158,8 +158,12 @@ func (rvThrottledEC2) DescribeVolumeStatus(context.Context, *ec2sdk.DescribeVolu
 }
 
 // The lists the ec2 and ebs enrichers read beside their own walk — snapshots,
-// security groups, route tables — answer empty: the call under test is the
-// throttled status walk, not these lists.
+// security groups, route tables, instances — answer empty: the call under
+// test is the throttled status walk, not these lists.
+func (rvThrottledEC2) DescribeInstances(context.Context, *ec2sdk.DescribeInstancesInput, ...func(*ec2sdk.Options)) (*ec2sdk.DescribeInstancesOutput, error) {
+	return &ec2sdk.DescribeInstancesOutput{}, nil
+}
+
 func (rvThrottledEC2) DescribeSnapshots(context.Context, *ec2sdk.DescribeSnapshotsInput, ...func(*ec2sdk.Options)) (*ec2sdk.DescribeSnapshotsOutput, error) {
 	return &ec2sdk.DescribeSnapshotsOutput{}, nil
 }

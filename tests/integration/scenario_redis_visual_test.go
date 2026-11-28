@@ -18,7 +18,7 @@ func TestScenario_RedisVisual(t *testing.T) {
 	runDemoStartup(t, scenario)
 
 	// Menu badge — rows whose Wave-1-only colour IsIssue (redis has no
-	// Wave-2 enricher). Over the 16 redis fixtures:
+	// Wave-2 enricher). Over the 18 redis fixtures:
 	//   Broken (2):   bad-config-redis (create-failed) and
 	//                 broken-redis-no-auth (redis.no-auth)
 	//   Warning (11): dev-feature-redis, prod-redis-cache, prod-redis-analytics,
@@ -27,16 +27,13 @@ func TestScenario_RedisVisual(t *testing.T) {
 	//                 multi-shard-2-transitioning, warn-redis-{at-rest-off,
 	//                 transit-off,no-backup}. A Wave-1 `~` colours the row
 	//                 Warning, which IsIssue.
-	// 2 + 11 = 13. The Healthy fixtures and the Valkey fixture
-	// (engine-filtered, absent from the redis list) do not bump.
+	// 2 + 11 = 13. The Healthy fixtures, the Valkey group among them, do
+	// not bump.
 	scenario.ExpectMenuIssueCount("redis", 13)
 
 	scenario.OpenList("redis")
 
-	// DescribeReplicationGroups returns the Valkey fixture too; the engine
-	// filter keeps it out of the redis list.
-	scenario.ExpectViewNotContains(demofixtures.ValkeyEngineID)
-	scenario.ExpectViewNotContains("prod-valkey")
+	scenario.ExpectViewContains(demofixtures.ValkeyEngineID)
 
 	for _, jargon := range []string{"Failover", "CIS", "NOBKP", "UNENC", "NOPROT", "Flags", "Policy"} {
 		scenario.ExpectViewNotContains(jargon)

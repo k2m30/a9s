@@ -447,11 +447,11 @@ func buildRedisReplicationGroups() []elasticachetypes.ReplicationGroup {
 			SnapshotRetentionLimit: aws.Int32(1),
 		},
 
-		// Valkey fixture — Engine="valkey"; the engine filter
-		// excludes non-Redis engines, so it must NOT appear in the redis resource list.
+		// Valkey fixture — Engine="valkey", listed beside the Redis OSS groups
+		// and judged by the same posture checks.
 		{
 			ReplicationGroupId: aws.String(ValkeyEngineID),
-			Description:        aws.String("Prod Valkey (should be filtered out by redis fetcher)"),
+			Description:        aws.String("Prod Valkey"),
 			ARN:                aws.String("arn:aws:elasticache:us-east-1:123456789012:replicationgroup:prod-valkey"),
 			Status:             aws.String("available"),
 			Engine:             aws.String("valkey"),
@@ -463,7 +463,11 @@ func buildRedisReplicationGroups() []elasticachetypes.ReplicationGroup {
 				Address: aws.String("prod-valkey.cfg.use1.cache.amazonaws.com"),
 				Port:    aws.Int32(6379),
 			},
-			SnapshotRetentionLimit: aws.Int32(1),
+			AtRestEncryptionEnabled:  aws.Bool(true),
+			TransitEncryptionEnabled: aws.Bool(true),
+			AuthTokenEnabled:         aws.Bool(true),
+			SnapshotRetentionLimit:   aws.Int32(1),
+			SnapshotWindow:           aws.String("05:00-06:00"),
 		},
 
 		// Multi-shard healthy — ClusterEnabled=true, 3 NodeGroups all available.
@@ -902,5 +906,5 @@ func init() {
 	// dim: colorRedis (core/aws/catalog_databases.go) has no Dim branch, and a
 	// torn-down replication group stops appearing in DescribeReplicationGroups
 	// rather than reporting a deleted status (docs/resources/redis.md).
-	Register(Pin{ShortName: "redis", Rows: 17, Issues: 13, CoverageGaps: []string{"dim"}})
+	Register(Pin{ShortName: "redis", Rows: 18, Issues: 13, CoverageGaps: []string{"dim"}})
 }

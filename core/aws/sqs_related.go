@@ -146,31 +146,12 @@ func checkSQSSQS(ctx context.Context, clients any, res resource.Resource, cache 
 		forwardDLQARN = sqsRedriveTarget(raw.Attributes["RedrivePolicy"])
 	}
 
-	idSet := make(map[string]struct{})
+	ids := sqsDeadLetterSources(sqsList, thisARN, thisName)
 	for _, sqsRes := range sqsList {
-		if sqsRes.ID == thisName {
-			continue
-		}
 		raw, ok := assertStruct[SQSQueueAttributesRow](sqsRes.RawStruct)
-		if !ok {
-			continue
+		if ok && sqsRes.ID != thisName && forwardDLQARN != "" && raw.Attributes["QueueArn"] == forwardDLQARN {
+			ids = append(ids, sqsRes.ID)
 		}
-		candidateARN := raw.Attributes["QueueArn"]
-
-		// Forward: this queue's RedrivePolicy points to candidateARN.
-		if forwardDLQARN != "" && candidateARN != "" && forwardDLQARN == candidateARN {
-			idSet[sqsRes.ID] = struct{}{}
-		}
-
-		// Reverse: candidate queue's RedrivePolicy points to this queue.
-		if refNamesResource(sqsRedriveTarget(raw.Attributes["RedrivePolicy"]), thisARN, thisName) {
-			idSet[sqsRes.ID] = struct{}{}
-		}
-	}
-
-	var ids []string
-	for id := range idSet {
-		ids = append(ids, id)
 	}
 	return unreadZeroScanned(res, len(sqsList), relatedResultTrunc("sqs", ids, truncated))
 }

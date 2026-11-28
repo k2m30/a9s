@@ -42,20 +42,6 @@ var t567StateConstructors = map[string]bool{
 	"ProvenZero": true, "KnownRelated": true, "HeuristicRelated": true, "UnknownRelated": true, "ErrorRelated": true,
 }
 
-// t567CacheReaders are the files outside the rule that read the session's
-// cache directly, and why: each is an issue enricher, whose contract is to
-// judge the rows the session has loaded and nothing more.
-var t567CacheReaders = map[string]string{
-	"backup_coverage.go":      "enricher: backup coverage of the loaded rows",
-	"cf_issue_enrichment.go":  "enricher: origins among the loaded buckets",
-	"ebs_issue_enrichment.go": "enricher: snapshots among the loaded ones",
-	"ec2_issue_enrichment.go": "enricher: loaded security groups and route tables",
-	"lt_issue_enrichment.go":  "enricher: images among the loaded ones",
-	"r53_issue_enrichment.go": "enricher: alias targets among the loaded rows",
-	"sg_issue_enrichment.go":  "enricher: network interfaces among the loaded ones",
-	"snapshot_cross_ref.go":   "enricher: a snapshot's parent among the loaded rows",
-}
-
 // t567StateBuilders returns every place in the Go source src that names a
 // state constructor of core/domain or core/resource, or marks a result a
 // partial scan or attaches a failure to it.
@@ -156,9 +142,9 @@ func g(err error) res.RelatedCheckResult { return domain.ErrorRelated("sg", err)
 }
 
 // TestRelatedStateGuard_NoCheckerReadsTheCacheItself fails on an index or a
-// range over the session's ResourceCache in core/aws outside the rule file
-// and the enrichers listed above: a checker reads a target list through
-// related_fetch.go, which treats a disk-restored entry as a miss.
+// range over the session's ResourceCache in core/aws outside the rule file:
+// a checker or an enricher reads a target list through related_fetch.go,
+// which treats a disk-restored or partial entry as a miss.
 func TestRelatedStateGuard_NoCheckerReadsTheCacheItself(t *testing.T) {
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
@@ -181,11 +167,9 @@ func TestRelatedStateGuard_NoCheckerReadsTheCacheItself(t *testing.T) {
 	}
 
 	var hits []string
-	seen := map[string]bool{}
 	reads := 0
 	for _, file := range pkg.Syntax {
 		path := pkg.Fset.Position(file.Pos()).Filename
-		base := filepath.Base(path)
 		if strings.HasSuffix(path, "_test.go") {
 			continue
 		}
@@ -204,8 +188,7 @@ func TestRelatedStateGuard_NoCheckerReadsTheCacheItself(t *testing.T) {
 				return true
 			}
 			reads++
-			seen[base] = true
-			if _, allowed := t567CacheReaders[base]; !allowed && !strings.HasSuffix(filepath.ToSlash(path), t567RuleFile) {
+			if !strings.HasSuffix(filepath.ToSlash(path), t567RuleFile) {
 				hits = append(hits, pkg.Fset.Position(n.Pos()).String())
 			}
 			return true
@@ -218,16 +201,6 @@ func TestRelatedStateGuard_NoCheckerReadsTheCacheItself(t *testing.T) {
 		sort.Strings(hits)
 		t.Errorf("%d direct cache read(s) outside %s — read the list through FetchRelatedTarget, relatedRowsByID or cachedRelatedList:\n  %s",
 			len(hits), t567RuleFile, strings.Join(hits, "\n  "))
-	}
-	var stale []string
-	for f := range t567CacheReaders {
-		if !seen[f] {
-			stale = append(stale, f)
-		}
-	}
-	if len(stale) > 0 {
-		sort.Strings(stale)
-		t.Errorf("allowlisted files that no longer read the cache — delete them from t567CacheReaders: %v", stale)
 	}
 }
 

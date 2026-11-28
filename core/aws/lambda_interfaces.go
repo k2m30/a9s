@@ -45,6 +45,14 @@ type LambdaListFunctionUrlConfigsAPI interface {
 	ListFunctionUrlConfigs(ctx context.Context, params *lambda.ListFunctionUrlConfigsInput, optFns ...func(*lambda.Options)) (*lambda.ListFunctionUrlConfigsOutput, error)
 }
 
+// LambdaListFunctionEventInvokeConfigsAPI defines the interface for the
+// Lambda ListFunctionEventInvokeConfigs operation, the asynchronous
+// invocation configuration of a function and each of its versions and
+// aliases. Same aggregate-exclusion rationale as LambdaGetPolicyAPI.
+type LambdaListFunctionEventInvokeConfigsAPI interface {
+	ListFunctionEventInvokeConfigs(ctx context.Context, params *lambda.ListFunctionEventInvokeConfigsInput, optFns ...func(*lambda.Options)) (*lambda.ListFunctionEventInvokeConfigsOutput, error)
+}
+
 // LambdaPostureAPI is the set of read-only calls EnrichLambdaPosture makes.
 // GetFunction is in it for one reason: Lambda answers
 // ResourceNotFoundException from the other two both for "this function has no

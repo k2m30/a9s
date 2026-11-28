@@ -40,6 +40,7 @@ import (
 	"github.com/k2m30/a9s/v3/core/runtime"
 	"github.com/k2m30/a9s/v3/core/runtime/messages"
 	"github.com/k2m30/a9s/v3/core/session"
+	"github.com/k2m30/a9s/v3/tests/unit"
 )
 
 const (
@@ -696,7 +697,7 @@ func TestLogsMetricFilterCap_NonAuditGroupsAreNeitherCheckedNorMarked(t *testing
 	}
 	fake := &bkLogsFake{asked: map[string]bool{}}
 
-	res, err := awsclient.EnrichLogsMetricFilters(context.Background(), &awsclient.ServiceClients{CloudWatchLogs: fake}, rows, nil)
+	res, err := awsclient.EnrichLogsMetricFilters(context.Background(), &awsclient.ServiceClients{CloudWatchLogs: fake}, rows, unit.LogsTrailCache(audit...))
 	if err != nil {
 		t.Fatalf("EnrichLogsMetricFilters: %v", err)
 	}

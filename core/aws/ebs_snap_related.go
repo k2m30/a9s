@@ -32,15 +32,8 @@ func checkEBSSnapAMI(ctx context.Context, clients any, res resource.Resource, ca
 
 	var ids []string
 	for _, r := range amiList {
-		img, ok := assertStruct[ec2types.Image](r.RawStruct)
-		if !ok {
-			continue
-		}
-		for _, bdm := range img.BlockDeviceMappings {
-			if bdm.Ebs != nil && bdm.Ebs.SnapshotId != nil && *bdm.Ebs.SnapshotId == snapID {
-				ids = append(ids, r.ID)
-				break
-			}
+		if img, ok := assertStruct[ec2types.Image](r.RawStruct); ok && slices.Contains(amiSnapshotIDs(img), snapID) {
+			ids = append(ids, r.ID)
 		}
 	}
 	return relatedResultTrunc("ami", ids, truncated)

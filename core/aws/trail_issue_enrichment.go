@@ -74,11 +74,11 @@ func enrichTrailStatus(ctx context.Context, clients *ServiceClients, resources [
 // known is false when the list is not loaded in full. The account-level
 // public access block applies only to the account's own buckets.
 func trailBucketOwned(cache resource.ResourceCache, bucket string) (owned, known bool) {
-	rows, truncated, loaded := cachedRelatedList(cache, "s3")
+	rows, check := completeIDList(cache, "s3")
 	if slices.ContainsFunc(rows, func(r resource.Resource) bool { return r.ID == bucket }) {
 		return true, true
 	}
-	return false, loaded && !truncated
+	return false, check == ""
 }
 
 // trailLogBucketAPI is the read-only S3 calls the log-bucket rows need: the

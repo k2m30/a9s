@@ -23,6 +23,13 @@ type MSKListScramSecretsAPI interface {
 	ListScramSecrets(ctx context.Context, params *kafka.ListScramSecretsInput, optFns ...func(*kafka.Options)) (*kafka.ListScramSecretsOutput, error)
 }
 
+// KafkaListKafkaVersionsAPI defines the interface for the Kafka
+// ListKafkaVersions operation: every Apache Kafka version MSK supports, with
+// its status.
+type KafkaListKafkaVersionsAPI interface {
+	ListKafkaVersions(ctx context.Context, params *kafka.ListKafkaVersionsInput, optFns ...func(*kafka.Options)) (*kafka.ListKafkaVersionsOutput, error)
+}
+
 // MSKAPI is the aggregate interface covering all MSK operations used by a9s fetchers.
 // *kafka.Client structurally satisfies this interface.
 type MSKAPI interface {

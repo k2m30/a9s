@@ -510,6 +510,17 @@ func (c *coalescingLambda) GetFunction(ctx context.Context, params *lambda.GetFu
 	)
 }
 
+// ListFunctionEventInvokeConfigs passes through to the wrapped client, which
+// *lambda.Client serves; a wrapped client that cannot answers errClientMissing,
+// a read never made.
+func (c *coalescingLambda) ListFunctionEventInvokeConfigs(ctx context.Context, params *lambda.ListFunctionEventInvokeConfigsInput, optFns ...func(*lambda.Options)) (*lambda.ListFunctionEventInvokeConfigsOutput, error) {
+	api, ok := c.LambdaFullAPI.(LambdaListFunctionEventInvokeConfigsAPI)
+	if !ok {
+		return nil, errClientMissing
+	}
+	return api.ListFunctionEventInvokeConfigs(ctx, params, optFns...)
+}
+
 // alwaysMemoizeSuccess is the shouldMemoize predicate of the decorators
 // that keep no error: memoize exactly when the call succeeded.
 func alwaysMemoizeSuccess[T any](_ T, err error) bool {

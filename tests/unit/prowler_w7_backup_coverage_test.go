@@ -712,11 +712,13 @@ func TestW7Tags_ClientWithoutTheTagCallJudgesOnARNsAlone(t *testing.T) {
 // reach, and the demo then shows a signal nobody can attribute.
 func TestW7Bench_EachCodeFiresOnItsWitnessAndNoOtherRow(t *testing.T) {
 	clients := demo.NewServiceClients()
-	// Only the two lists the joins read; a whole-registry cache would drag in
-	// every other type's fetch for nothing.
+	// Only the lists the joins read: a volume is selected by its own tags or
+	// by the tags of the instance it is attached to. A whole-registry cache
+	// would drag in every other type's fetch for nothing.
 	cache := resource.ResourceCache{
 		"backup":   resource.ResourceCacheEntry{Resources: d4Rows(t, "backup")},
 		"ebs-snap": resource.ResourceCacheEntry{Resources: d4Rows(t, "ebs-snap")},
+		"ec2":      resource.ResourceCacheEntry{Resources: d4Rows(t, "ec2")},
 	}
 
 	tests := []struct {

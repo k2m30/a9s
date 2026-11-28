@@ -137,6 +137,21 @@ func declaresWave2Signal(td catalog.ResourceTypeDef) bool {
 	return false
 }
 
+// markOnlyWave2 lists the types whose Wave 2 pass raises no finding and only
+// marks rows not inspected: the finding itself is Wave 1, and the pass reads
+// what the fetcher could not decide. Each entry is the input on which the
+// registered pass must set a mark, so a registration listed here that marks
+// nothing, or that emits a finding the docs do not show as Wave 2, fails.
+var markOnlyWave2 = map[string][]resource.Resource{
+	// The fetcher writes version_support "unknown" when DescribeClusterVersions
+	// does not list the version or gave no answer.
+	"eks": {{
+		ID:     "acme-legacy-eks",
+		Name:   "acme-legacy-eks",
+		Fields: map[string]string{"version": "1.19", "version_support": "unknown"},
+	}},
+}
+
 func TestTheWave2RegistrationMatchesTheDocsWave2Column(t *testing.T) {
 	sentinel := reflect.ValueOf(awsclient.InFetcherWave2Sentinel).Pointer()
 
@@ -144,11 +159,32 @@ func TestTheWave2RegistrationMatchesTheDocsWave2Column(t *testing.T) {
 	for _, td := range append(catalog.All(), catalog.AllChildren()...) {
 		declared := declaresWave2Signal(td)
 		e, registered := awsclient.Wave2EnricherFor(td.ShortName)
+		witness, markOnly := markOnlyWave2[td.ShortName]
+		if markOnly && (declared || !registered) {
+			t.Errorf("%s is listed as a mark-only Wave 2 pass but declares a wave2 finding "+
+				"(%v) or registers no Wave 2 enricher (registered=%v)", td.ShortName, declared, registered)
+		}
 		switch {
 		case declared && !registered:
 			missingRegistration = append(missingRegistration, fmt.Sprintf(
 				"%s declares wave2-sourced findings and registers no Wave2 enricher, "+
 					"so nothing ever emits them", td.ShortName))
+		case !declared && registered && markOnly:
+			res, err := e.Fn(context.Background(), nil, witness, nil)
+			if err != nil {
+				t.Errorf("%s mark-only Wave 2 pass: %v", td.ShortName, err)
+				continue
+			}
+			for _, r := range witness {
+				if res.TruncatedIDs[r.ID] == "" {
+					t.Errorf("%s is a mark-only Wave 2 pass, yet it leaves %s unmarked on an input it exists to mark", td.ShortName, r.ID)
+				}
+			}
+			for id, fs := range res.Findings {
+				if len(fs) > 0 {
+					t.Errorf("%s is a mark-only Wave 2 pass, yet it emits %v on %s, which the docs do not show as Wave 2", td.ShortName, fs, id)
+				}
+			}
 		case !declared && registered:
 			kind := "a real enricher"
 			if e.Fn != nil && reflect.ValueOf(e.Fn).Pointer() == sentinel {

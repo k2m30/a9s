@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
-	"time"
 
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
@@ -42,75 +41,6 @@ var ecsTaskFindingDefs = []catalog.FindingDef{ //nolint:gochecknoglobals // stat
 	unrecognisedStateDef(CodeECSTaskStateUnrecognised, "<status>", "wave1", "Amazon ECS reports a task status a9s does not recognise, so a9s cannot tell whether the task is running its containers. Check the task in the ECS console before relying on it."),
 	ecsTaskStopCodeFailedDef,
 	{Code: CodeECSTaskHealthUnhealthy, Phrase: "unhealthy", Severity: domain.SevBroken, Source: "wave1", Detail: "The container health check inside this task is failing. A task run by a service is replaced by the scheduler under its deployment settings, and a load balancer stops routing to it only if its target group also marks it unhealthy; a task started on its own is neither replaced nor drained. Read the container logs from when the check started failing, and confirm the check command and its grace period suit the application's startup."},
-}
-
-// lambdaRuntimeDeprecation maps a Lambda runtime identifier to its AWS
-// deprecation date: the "Deprecated runtimes" table and the dates the
-// "Supported runtimes" table announces, from
-// https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html as
-// fetched on 2026-09-23. Runtimes AWS lists as "Not scheduled" are absent.
-var lambdaRuntimeDeprecation = map[string]time.Time{ //nolint:gochecknoglobals // static catalog: intentional package-level var
-	"provided.al2":   lambdaRuntimeDate(2026, 7, 31),
-	"nodejs20.x":     lambdaRuntimeDate(2026, 4, 30),
-	"ruby3.2":        lambdaRuntimeDate(2026, 3, 31),
-	"python3.9":      lambdaRuntimeDate(2025, 12, 15),
-	"nodejs18.x":     lambdaRuntimeDate(2025, 9, 1),
-	"dotnet6":        lambdaRuntimeDate(2024, 12, 20),
-	"python3.8":      lambdaRuntimeDate(2024, 10, 14),
-	"nodejs16.x":     lambdaRuntimeDate(2024, 6, 12),
-	"dotnet7":        lambdaRuntimeDate(2024, 5, 14),
-	"java8":          lambdaRuntimeDate(2024, 1, 8),
-	"go1.x":          lambdaRuntimeDate(2024, 1, 8),
-	"provided":       lambdaRuntimeDate(2024, 1, 8),
-	"ruby2.7":        lambdaRuntimeDate(2023, 12, 7),
-	"nodejs14.x":     lambdaRuntimeDate(2023, 12, 4),
-	"python3.7":      lambdaRuntimeDate(2023, 12, 4),
-	"dotnetcore3.1":  lambdaRuntimeDate(2023, 4, 3),
-	"nodejs12.x":     lambdaRuntimeDate(2023, 3, 31),
-	"python3.6":      lambdaRuntimeDate(2022, 7, 18),
-	"dotnet5.0":      lambdaRuntimeDate(2022, 5, 10),
-	"dotnetcore2.1":  lambdaRuntimeDate(2022, 1, 5),
-	"nodejs10.x":     lambdaRuntimeDate(2021, 7, 30),
-	"ruby2.5":        lambdaRuntimeDate(2021, 7, 30),
-	"python2.7":      lambdaRuntimeDate(2021, 7, 15),
-	"nodejs8.10":     lambdaRuntimeDate(2020, 3, 6),
-	"nodejs4.3":      lambdaRuntimeDate(2020, 3, 5),
-	"nodejs4.3-edge": lambdaRuntimeDate(2020, 3, 5),
-	"nodejs6.10":     lambdaRuntimeDate(2019, 8, 12),
-	"dotnetcore1.0":  lambdaRuntimeDate(2019, 6, 27),
-	"dotnetcore2.0":  lambdaRuntimeDate(2019, 5, 30),
-	"nodejs":         lambdaRuntimeDate(2016, 8, 30),
-	// Supported runtimes, deprecation scheduled.
-	"nodejs24.x":      lambdaRuntimeDate(2028, 4, 30),
-	"nodejs22.x":      lambdaRuntimeDate(2027, 4, 30),
-	"python3.14":      lambdaRuntimeDate(2029, 6, 30),
-	"python3.13":      lambdaRuntimeDate(2029, 6, 30),
-	"python3.12":      lambdaRuntimeDate(2028, 10, 31),
-	"python3.11":      lambdaRuntimeDate(2027, 6, 30),
-	"python3.10":      lambdaRuntimeDate(2026, 10, 31),
-	"java25":          lambdaRuntimeDate(2029, 6, 30),
-	"java21":          lambdaRuntimeDate(2029, 6, 30),
-	"java17":          lambdaRuntimeDate(2027, 6, 30),
-	"java11":          lambdaRuntimeDate(2027, 6, 30),
-	"java8.al2":       lambdaRuntimeDate(2027, 6, 30),
-	"dotnet10":        lambdaRuntimeDate(2028, 11, 14),
-	"dotnet9":         lambdaRuntimeDate(2026, 11, 10),
-	"dotnet8":         lambdaRuntimeDate(2026, 11, 10),
-	"ruby4.0":         lambdaRuntimeDate(2029, 3, 31),
-	"ruby3.4":         lambdaRuntimeDate(2028, 3, 31),
-	"ruby3.3":         lambdaRuntimeDate(2027, 3, 31),
-	"provided.al2023": lambdaRuntimeDate(2029, 6, 30),
-}
-
-func lambdaRuntimeDate(year, month, day int) time.Time {
-	return time.Date(year, time.Month(month), day, 0, 0, 0, 0, time.UTC)
-}
-
-// isDeprecatedLambdaRuntime reports whether AWS's deprecation date for
-// runtime is on or before now.
-func isDeprecatedLambdaRuntime(runtime string, now time.Time) bool {
-	date, ok := lambdaRuntimeDeprecation[runtime]
-	return ok && !now.Before(date)
 }
 
 func colorEC2(r domain.Resource) domain.Color {
@@ -664,7 +594,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Code: CodeLambdaActiveNonInvocable, Phrase: "active but not invocable", Severity: domain.SevBroken, Source: "wave2", Detail: "The function exists and is configured, but Lambda reports it cannot be invoked, so every event sent to it fails. Read its state reason for the cause, fix what it names, and update the function.", States: []string{"ActiveNonInvocable"}, Class: catalog.LifecycleFailedLive},
 			{Code: CodeLambdaDeleting, Phrase: "deleting", Severity: domain.SevWarn, Source: "wave2", Detail: "The function is being deleted, so its event sources and callers start failing once it is gone. If this was not intended, redeploy it from its source before anything depends on the gap.", States: []string{"Deleting"}, Class: catalog.LifecycleTearingDown},
 			unrecognisedStateDef(CodeLambdaUnrecognisedState, "<state>", "wave2", "Lambda reports a function state a9s does not recognise, so a9s cannot tell whether the function can be invoked. Check the function in the AWS console before relying on it."),
-			{Code: CodeLambdaNoDLQ, Phrase: "no dead-letter queue configured", Severity: domain.SevWarn, Source: "wave1", Detail: "Asynchronous invocations that exhaust their retries are dropped silently, so a bad deployment or a downstream outage loses events with no record of what was lost. Set a dead-letter queue or an on-failure destination so failed events can be inspected and replayed."},
+			{Code: CodeLambdaNoDLQ, Phrase: "no dead-letter queue configured", Severity: domain.SevWarn, Source: "wave2", Detail: "Neither a dead-letter queue nor an on-failure destination is set, so asynchronous invocations that exhaust their retries are dropped silently and a bad deployment or a downstream outage loses events with no record of what was lost. Set a dead-letter queue or an on-failure destination so failed events can be inspected and replayed."},
 			{Code: CodeLambdaEnvSecret, Phrase: "credential in environment variables", Severity: domain.SevBroken, Source: "wave1", Detail: "A credential is stored as a plaintext environment variable on this function, readable by anyone who can call lambda:GetFunctionConfiguration. Move the value to Secrets Manager or Systems Manager Parameter Store, read it at cold start, and rotate the exposed one."},
 			{Code: lambdaCodeFunctionURLPublic, Phrase: "function endpoint open without authentication", Severity: domain.SevBroken, Source: "wave2", Detail: "The function has a web endpoint that requires no authentication, so anyone on the internet who learns the address can invoke it without credentials. Set the endpoint to require signed requests, or put an authorizing layer in front of it."},
 		},
@@ -775,7 +705,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchEBSVolumesPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichEBSVolumeStatus, Priority: 10, Reads: []string{"backup", "ebs-snap"}},
+		Wave2:     IssueEnricher{Fn: EnrichEBSVolumeStatus, Priority: 10, Reads: []string{"backup", "ebs-snap", "ec2"}},
 		FieldKeys: []string{"volume_id", "name", "state", "size", "type", "iops", "encrypted", "attached_to", "az", "created"},
 		Related: []domain.RelatedDef{
 			{TargetType: "ec2", DisplayName: "EC2 Instances", Checker: checkEBSEC2, NeedsTargetCache: false, Mirror: true},
@@ -832,7 +762,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchEBSSnapshotsPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: enrichEBSSnapCrossRef, Priority: 100, Reads: []string{"ebs"}},
+		Wave2:     IssueEnricher{Fn: enrichEBSSnapCrossRef, Priority: 100, Reads: []string{"ebs", "ami"}},
 		FieldKeys: []string{"snapshot_id", "name", "state", "volume_id", "size", "encrypted", "description", "started", "progress"},
 		FetchByIDs: fetchByIDsWithClients(func(ctx context.Context, c *ServiceClients, ids []string) ([]resource.Resource, error) {
 			return FetchEBSSnapshotsByIDs(ctx, c.EC2, ids)
@@ -855,8 +785,8 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			unrecognisedStateDef(CodeEBSSnapStateUnrecognised, "<state>", "wave1", "EC2 reports a snapshot state a9s does not recognise, so a9s cannot tell whether a volume can be restored from it. Check the snapshot in the AWS console before relying on it."),
 			{Code: CodeEBSSnapStateRecycleBin, Phrase: "in recycle bin", Severity: domain.SevWarn, Source: "wave1", Detail: "This snapshot was deleted and is being held in the Recycle Bin, so nothing can be restored from it until it is recovered, and a retention rule will remove it for good when the period ends. Recover it from the Recycle Bin if the recovery point is still wanted.", States: []string{string(ec2types.SnapshotStateRecoverable), string(ec2types.SnapshotStateRecovering)}, Class: catalog.LifecyclePendingDeletion},
 			{Code: CodeEBSSnapUnencrypted, Phrase: "unencrypted", Severity: domain.SevWarn, Source: "wave1", Detail: "The snapshot's contents are stored unencrypted, and any volume restored from it starts unencrypted too. Copy it with a KMS key, restore from the copy, then delete this one."},
-			{Code: CodeEBSSnapAgedAutomated, Phrase: "automated, <N>d old", Severity: domain.SevWarn, Source: "wave1", Detail: "This automated snapshot is old and no retention policy prunes it, so it is billed indefinitely; the age is in the status. Add a lifecycle policy, or delete it."},
-			{Code: CodeEBSSnapOrphan, Phrase: "orphan: source volume deleted", Severity: domain.SevWarn, Source: "wave2", Detail: "The volume this snapshot came from no longer exists, so nothing is refreshing it and it will never get any newer. Keep it deliberately as an archive with an owner, or delete it — either way its stored data is billed every month."},
+			{Code: CodeEBSSnapAgedAutomated, Phrase: "automated, <N>d old", Severity: domain.SevWarn, Source: "wave2", Detail: "A Data Lifecycle Manager policy took this snapshot more than a year ago and it is still kept, so its data is billed every month; the age is in the status. Shorten that policy's retention, or delete the snapshot if no restore needs it."},
+			{Code: CodeEBSSnapOrphan, Phrase: "orphan: source volume deleted", Severity: domain.SevWarn, Source: "wave2", Detail: "The volume this snapshot came from no longer exists and no registered AMI is created from it, so nothing is refreshing it and it will never get any newer. Keep it deliberately as an archive with an owner, or delete it — either way its stored data is billed every month."},
 			{Code: ebsSnapCodePublic, Phrase: "shared with all AWS accounts", Severity: domain.SevBroken, Source: "wave2", Detail: "This snapshot is shared with every AWS account, so anyone can restore a volume from it and read whatever the source disk held. Stop sharing the snapshot with the `all` group."},
 		},
 	},

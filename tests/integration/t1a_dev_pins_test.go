@@ -16,6 +16,8 @@ import (
 // The state-table witnesses added to the demo move the Wave-1 pins of their
 // types. Once the Wave-2 sweep has answered, the menu shows the settled count
 // for each of those types, and every witness row names its state in the list.
+// The count is the rows Wave 1 colours as an issue plus the rows carrying a
+// Wave 2 "!" finding; a Wave 2 "~" finding alone leaves a row out of it.
 func TestT1aDev_StateWitnessesAfterTheSweep(t *testing.T) {
 	t.Setenv("A9S_CONFIG_FOLDER", t.TempDir())
 	clients := demo.NewServiceClients()
@@ -44,7 +46,7 @@ func TestT1aDev_StateWitnessesAfterTheSweep(t *testing.T) {
 		"ebs":        {11, 7},
 		"eb":         {12, 5},
 		"kms":        {25, 11},
-		"lambda":     {44, 18},
+		"lambda":     {44, 11},
 		"redshift":   {36, 30},
 		"vpc":        {9, 2},
 		"opensearch": {15, 12},

@@ -55,6 +55,7 @@ var containersTypes = []catalog.ResourceTypeDef{
 			"arn", "health_issues_count", "health_issues", "subnet_ids",
 			"control_plane_logging", "degraded_finding", "name", "public_endpoint", "secrets_encryption", "version_support",
 		},
+		Wave2: IssueEnricher{Fn: EnrichEKSVersionSupport, Priority: 100},
 		Related: []domain.RelatedDef{
 			{TargetType: "ng", DisplayName: "Node Groups", Checker: checkEKSNodeGroups, NeedsTargetCache: true, Truncated: true, Mirror: true},
 			{TargetType: "alarm", DisplayName: "CloudWatch Alarms", Checker: checkEKSAlarms, NeedsTargetCache: true, Truncated: true},

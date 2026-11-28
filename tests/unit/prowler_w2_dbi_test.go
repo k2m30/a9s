@@ -339,15 +339,20 @@ func TestW2DBIEngineDeprecated(t *testing.T) {
 	w2AssertFindingDef(t, "dbi", w2DBICodeEngineDeprecated, "engine version deprecated", domain.SevBroken, "wave2")
 }
 
-// AWS stops publishing a version once it is fully retired, so an empty result
-// is the strongest deprecation signal there is — not an absence of data.
-func TestW2DBIEngineUnpublishedCountsAsDeprecated(t *testing.T) {
+// DescribeDBEngineVersions with IncludeAll returns deprecated versions with
+// their status, so an empty answer is not a status: the version's support is
+// unknown and the instance is not inspected for it.
+func TestW2DBIEngineUnpublishedIsNotInspected(t *testing.T) {
 	gone := w2DBIInstance("acme-ancient-db")
 	gone.Engine = aws.String("mysql")
 	gone.EngineVersion = aws.String("5.6.51")
 
-	res := w2DBIEnrich(t, &w2RDSEngineVersionsFake{status: map[string]string{}}, gone)
-	w2AssertFinding(t, res.Findings["acme-ancient-db"], w2DBICodeEngineDeprecated, "engine version deprecated", domain.SevBroken, "wave2")
+	res, _ := w2Enricher(t, "dbi")(context.Background(), &awsclient.ServiceClients{RDS: &w2RDSEngineVersionsFake{status: map[string]string{}}}, //nolint:errcheck // an unanswered version is an input; the row state is asserted
+		codex2DBIRows(t, gone), resource.ResourceCache{"backup": {Resources: []resource.Resource{}}})
+	w2AssertNoCode(t, res.Findings["acme-ancient-db"], w2DBICodeEngineDeprecated)
+	if _, marked := res.TruncatedIDs["acme-ancient-db"]; !marked {
+		t.Errorf("acme-ancient-db: AWS did not list mysql 5.6.51, yet the row is not marked not inspected (TruncatedIDs %v)", res.TruncatedIDs)
+	}
 }
 
 // Ten instances on one engine version must cost one call, not ten — the

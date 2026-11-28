@@ -9,6 +9,7 @@ detail_hashes:
   ReplicationGroupId: 079c6026e586b971
   ARN: 55343400ae662083
   Description: 170fb1f14fe6d129
+  Engine: 83731104bb17fbf1
   Status: 37925f95190b7a7e
   CacheNodeType: a45082ac228a8c06
   MemberClusters: 33931a9086e1ebc1
@@ -44,6 +45,7 @@ detail:
   - ReplicationGroupId
   - ARN
   - Description
+  - Engine
   - Status
   - CacheNodeType
   - MemberClusters

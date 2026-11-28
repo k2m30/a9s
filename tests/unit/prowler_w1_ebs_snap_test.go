@@ -76,7 +76,8 @@ func pw1Snapshot(id, volumeID string) ec2types.Snapshot {
 }
 
 // pw1EBSCache builds a cache["ebs"] entry naming the parent volumes, so the
-// orphan rule stays silent and the public rule is observed on its own.
+// orphan rule stays silent and the public rule is observed on its own, and a
+// complete AMI list holding no image, so no snapshot here backs one.
 func pw1EBSCache(volumeIDs ...string) resource.ResourceCache {
 	rs := make([]resource.Resource, 0, len(volumeIDs))
 	for _, id := range volumeIDs {
@@ -85,7 +86,10 @@ func pw1EBSCache(volumeIDs ...string) resource.ResourceCache {
 			RawStruct: ec2types.Volume{VolumeId: aws.String(id), State: ec2types.VolumeStateInUse},
 		})
 	}
-	return resource.ResourceCache{"ebs": resource.ResourceCacheEntry{Resources: rs}}
+	return resource.ResourceCache{
+		"ebs": resource.ResourceCacheEntry{Resources: rs},
+		"ami": resource.ResourceCacheEntry{Resources: []resource.Resource{}},
+	}
 }
 
 func pw1EBSSnapEnricher(t *testing.T) awsclient.IssueEnricherFunc {

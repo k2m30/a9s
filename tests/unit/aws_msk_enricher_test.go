@@ -74,13 +74,14 @@ const (
 )
 
 // TestEnrichMSKCluster_ModernTLSProducesNoFindings verifies that when both clusters
-// use KafkaVersion >= 3.0 and EncryptionInTransit=TLS, no findings are produced.
+// run a version AWS lists as active and EncryptionInTransit=TLS, no findings are produced.
 func TestEnrichMSKCluster_ModernTLSProducesNoFindings(t *testing.T) {
 	fake := &fakeMSKDescribeClusterV2{
 		Results: map[string]*kafkatypes.Cluster{
 			mskARN1: provisionedCluster(mskARN1, "3.5.1", kafkatypes.ClientBrokerTls),
 			mskARN2: provisionedCluster(mskARN2, "3.5.1", kafkatypes.ClientBrokerTls),
 		},
+		Versions: map[string]kafkatypes.KafkaVersionStatus{"3.5.1": kafkatypes.KafkaVersionStatusActive},
 	}
 	clients := &awsclient.ServiceClients{MSK: fake}
 	resources := mskClusterResources(mskARN1, mskARN2)
@@ -98,13 +99,18 @@ func TestEnrichMSKCluster_ModernTLSProducesNoFindings(t *testing.T) {
 }
 
 // TestEnrichMSKCluster_OutdatedVersionProducesFindingSevTilde verifies that when
-// cluster-1 uses KafkaVersion=2.6.0 (below 3.0), a finding with severity "~" is
-// produced for cluster-1, and cluster-2 (modern version) produces no finding.
+// cluster-1 runs a version ListKafkaVersions reports as DEPRECATED, a finding
+// with severity "~" is produced for cluster-1, and cluster-2 (an ACTIVE
+// version) produces no finding.
 func TestEnrichMSKCluster_OutdatedVersionProducesFindingSevTilde(t *testing.T) {
 	fake := &fakeMSKDescribeClusterV2{
 		Results: map[string]*kafkatypes.Cluster{
 			mskARN1: provisionedCluster(mskARN1, "2.6.0", kafkatypes.ClientBrokerTls),
 			mskARN2: provisionedCluster(mskARN2, "3.5.1", kafkatypes.ClientBrokerTls),
+		},
+		Versions: map[string]kafkatypes.KafkaVersionStatus{
+			"2.6.0": kafkatypes.KafkaVersionStatusDeprecated,
+			"3.5.1": kafkatypes.KafkaVersionStatusActive,
 		},
 	}
 	clients := &awsclient.ServiceClients{MSK: fake}
@@ -199,7 +205,7 @@ func TestEnrichMSKCluster_NilClientReturnsEmptyFindingsNoError(t *testing.T) {
 }
 
 // TestEnrichMSKCluster_OutdatedVersionAndPlaintextEncryption_ProducesBothFindings:
-// when cluster-1 is BOTH broker-outdated (KafkaVersion 2.6.0) AND not using
+// when cluster-1 is BOTH broker-outdated (KafkaVersion 2.6.0, DEPRECATED) AND not using
 // TLS (ClientBroker=PLAINTEXT), both findings are produced. The broker check
 // runs first and its setWave2Finding call populates result.Findings[r.ID];
 // setWave2Finding appends, so the encryption check's independently-evaluated
@@ -211,6 +217,7 @@ func TestEnrichMSKCluster_OutdatedVersionAndPlaintextEncryption_ProducesBothFind
 		Results: map[string]*kafkatypes.Cluster{
 			mskARN1: provisionedCluster(mskARN1, "2.6.0", kafkatypes.ClientBrokerPlaintext),
 		},
+		Versions: map[string]kafkatypes.KafkaVersionStatus{"2.6.0": kafkatypes.KafkaVersionStatusDeprecated},
 	}
 	clients := &awsclient.ServiceClients{MSK: fake}
 	resources := mskClusterResources(mskARN1)

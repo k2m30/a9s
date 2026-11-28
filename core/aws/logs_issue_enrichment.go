@@ -7,11 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	cloudtrailtypes "github.com/aws/aws-sdk-go-v2/service/cloudtrail/types"
 	cwlogssvc "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	cwlogstypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 
@@ -29,9 +29,9 @@ const (
 // It also writes last_event_at for up to EnrichmentCap log groups via DescribeLogStreams.
 //
 // Findings:
-//   - CloudTrail log group (prefix "/aws/cloudtrail/") with no metric filters → "~"
-//     finding "audit log group missing metric filters"
-func EnrichLogsMetricFilters(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
+//   - a log group a trail delivers to (trailLogGroups) with no metric filters
+//     → "~" finding "audit log group missing metric filters"
+func EnrichLogsMetricFilters(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
 	result := IssueEnricherResult{
 		Findings:     make(map[string][]domain.Finding),
 		TruncatedIDs: make(map[string]string),
@@ -102,8 +102,14 @@ func EnrichLogsMetricFilters(ctx context.Context, clients *ServiceClients, resou
 		})
 	}
 
+	delivered, trailCheck := trailLogGroups(clients, cache)
+	for _, r := range resources {
+		if !delivered[r.ID] && trailCheck != "" && rowAppliesAny("logs", r, logsCodeMissingMetricFilters) {
+			markUninspected(&result, r.ID, trailCheck)
+		}
+	}
 	audit := capAtEnrichmentCap(&result, resources, func(r resource.Resource) bool {
-		return strings.HasPrefix(logGroupNameOf(r), "/aws/cloudtrail/") && rowAppliesAny("logs", r, logsCodeMissingMetricFilters)
+		return delivered[r.ID] && rowAppliesAny("logs", r, logsCodeMissingMetricFilters)
 	}, resourceIDsOf)
 	loopErr := ForEachRow(ctx, &result, resourceIDs(audit), EnrichmentParallelism, func(i int) {
 		r := audit[i]
@@ -141,6 +147,23 @@ func EnrichLogsMetricFilters(ctx context.Context, clients *ServiceClients, resou
 	})
 
 	return result, errors.Join(streamsErr, AggregateFailures("DescribeLogStreams", streamFailures, len(groups)), loopErr, AggregateFailures("DescribeMetricFilters", failures, len(audit)))
+}
+
+// trailLogGroups is the log groups a trail of the complete trail list delivers
+// its events to (trailLogGroup), and the list's check when it is not complete:
+// a group no read trail names may receive from a trail nobody read.
+func trailLogGroups(clients *ServiceClients, cache resource.ResourceCache) (map[string]bool, string) {
+	trails, check := completeList(cache, "trail")
+	rc := refContext(clients, cache, "logs")
+	delivered := make(map[string]bool)
+	for _, r := range trails {
+		if trail, ok := assertStruct[cloudtrailtypes.Trail](r.RawStruct); ok {
+			if name, ok := trailLogGroup(trail, rc); ok {
+				delivered[name] = true
+			}
+		}
+	}
+	return delivered, check
 }
 
 // logGroupNameOf is the name the CloudWatch Logs calls take for a row.

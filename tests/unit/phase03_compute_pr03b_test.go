@@ -89,32 +89,18 @@ func TestPR03b_LambdaFetcher_ActiveEmitsNoFinding(t *testing.T) {
 	}
 }
 
-// TestPR03b_LambdaFetcher_NoDLQEmitsWarnFinding asserts that an Active,
-// non-deprecated-runtime lambda function with no DeadLetterConfig falls
-// through to the no-DLQ structural check and emits exactly one SevWarn
-// Finding with CodeLambdaNoDLQ.
+// A function with neither a dead-letter queue nor an on-failure destination
+// drops asynchronous events that exhaust their retries: one SevWarn Wave 2
+// finding. Lambda accepts an on-failure destination "in addition to or
+// instead of a dead-letter queue", so a function that has one is healthy.
 func TestPR03b_LambdaFetcher_NoDLQEmitsWarnFinding(t *testing.T) {
-	mock := &pr03bLambdaMock{
-		fns: []lambdatypes.FunctionConfiguration{
-			{
-				FunctionName: aws.String("no-dlq-handler"),
-				Runtime:      lambdatypes.RuntimeNodejs24x,
-				State:        lambdatypes.StateActive,
-			},
-		},
-	}
-
-	result, err := awsclient.FetchLambdaFunctionsPage(context.Background(), mock, "")
-	if err != nil {
-		t.Fatalf("FetchLambdaFunctionsPage: unexpected error: %v", err)
-	}
-	if len(result.Resources) != 1 {
-		t.Fatalf("expected 1 resource, got %d", len(result.Resources))
-	}
-	r := result.Resources[0]
-
+	r := pr03bLambdaRow(t, lambdatypes.FunctionConfiguration{
+		FunctionName: aws.String("no-dlq-handler"),
+		Runtime:      lambdatypes.RuntimeNodejs24x,
+		State:        lambdatypes.StateActive,
+	})
 	if len(r.Findings) != 1 {
-		t.Fatalf("Findings: got %d, want 1 (CodeLambdaNoDLQ)", len(r.Findings))
+		t.Fatalf("Findings: got %+v, want one CodeLambdaNoDLQ", r.Findings)
 	}
 	f := r.Findings[0]
 	if f.Code != awsclient.CodeLambdaNoDLQ {
@@ -122,6 +108,37 @@ func TestPR03b_LambdaFetcher_NoDLQEmitsWarnFinding(t *testing.T) {
 	}
 	if f.Severity != domain.SevWarn {
 		t.Errorf("Findings[0].Severity: got %v, want %v (SevWarn)", f.Severity, domain.SevWarn)
+	}
+	if !strings.HasPrefix(f.Source, "wave2") {
+		t.Errorf("Findings[0].Source: got %q, want a wave2 source", f.Source)
+	}
+
+	fn := lambdatypes.FunctionConfiguration{
+		FunctionName: aws.String("on-failure-handler"),
+		Runtime:      lambdatypes.RuntimeNodejs24x,
+		State:        lambdatypes.StateActive,
+	}
+	onFailureOn := func(qualifiedARN string) lambdatypes.FunctionEventInvokeConfig {
+		return lambdatypes.FunctionEventInvokeConfig{
+			FunctionArn: aws.String(qualifiedARN),
+			DestinationConfig: &lambdatypes.DestinationConfig{
+				OnFailure: &lambdatypes.OnFailure{Destination: aws.String("arn:aws:sqs:us-east-1:123456789012:on-failure-handler-failed")},
+			},
+		}
+	}
+	const fnARN = "arn:aws:lambda:us-east-1:123456789012:function:on-failure-handler"
+
+	for _, arn := range []string{fnARN, fnARN + ":$LATEST"} {
+		if got := pr03bLambdaRow(t, fn, onFailureOn(arn)); len(got.Findings) != 0 {
+			t.Errorf("on-failure destination on %s, no DeadLetterConfig: Findings = %+v, want none", arn, got.Findings)
+		}
+	}
+
+	// The listed row is the unpublished version; a destination configured on
+	// an alias covers invocations through that alias only.
+	alias := pr03bLambdaRow(t, fn, onFailureOn(fnARN+":live"))
+	if len(alias.Findings) != 1 || alias.Findings[0].Code != awsclient.CodeLambdaNoDLQ {
+		t.Errorf("on-failure destination on alias live only: Findings = %+v, want one %s", alias.Findings, awsclient.CodeLambdaNoDLQ)
 	}
 }
 
@@ -159,10 +176,16 @@ func TestPR03b_LambdaFetcher_FailedEmitsBrokenFinding(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // pr03bLambdaMock answers as Lambda does: ListFunctions without State or
-// LastUpdateStatus, GetFunction with them, no resource policy, no URL.
+// LastUpdateStatus, GetFunction with them, no resource policy, no URL, and
+// the asynchronous invocation configs it holds.
 type pr03bLambdaMock struct {
 	awsclient.LambdaAPI
-	fns []lambdatypes.FunctionConfiguration
+	fns           []lambdatypes.FunctionConfiguration
+	invokeConfigs []lambdatypes.FunctionEventInvokeConfig
+}
+
+func (m *pr03bLambdaMock) ListFunctionEventInvokeConfigs(_ context.Context, _ *lambdasvc.ListFunctionEventInvokeConfigsInput, _ ...func(*lambdasvc.Options)) (*lambdasvc.ListFunctionEventInvokeConfigsOutput, error) {
+	return &lambdasvc.ListFunctionEventInvokeConfigsOutput{FunctionEventInvokeConfigs: m.invokeConfigs}, nil
 }
 
 func (m *pr03bLambdaMock) ListFunctions(
@@ -197,9 +220,9 @@ func (m *pr03bLambdaMock) ListFunctionUrlConfigs(_ context.Context, _ *lambdasvc
 
 // pr03bLambdaRow fetches fn through the list call and folds the type's wave-2
 // pass onto the row, the way the app does.
-func pr03bLambdaRow(t *testing.T, fn lambdatypes.FunctionConfiguration) resource.Resource {
+func pr03bLambdaRow(t *testing.T, fn lambdatypes.FunctionConfiguration, invokeConfigs ...lambdatypes.FunctionEventInvokeConfig) resource.Resource {
 	t.Helper()
-	mock := &pr03bLambdaMock{fns: []lambdatypes.FunctionConfiguration{fn}}
+	mock := &pr03bLambdaMock{fns: []lambdatypes.FunctionConfiguration{fn}, invokeConfigs: invokeConfigs}
 	result, err := awsclient.FetchLambdaFunctionsPage(context.Background(), mock, "")
 	if err != nil {
 		t.Fatalf("FetchLambdaFunctionsPage: unexpected error: %v", err)

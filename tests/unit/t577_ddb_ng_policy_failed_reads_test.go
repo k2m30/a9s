@@ -138,14 +138,9 @@ func (f *t577EKSFake) ListNodegroups(ctx context.Context, in *eks.ListNodegroups
 	if err != nil {
 		return out, err
 	}
-	deniedLT := fixtures.NewLTFixtures().DeniedIDs
 	cp := *out
 	cp.Nodegroups = slices.DeleteFunc(slices.Clone(out.Nodegroups), func(n string) bool {
-		if strings.HasPrefix(n, "warn-ng-details-") {
-			return true
-		}
-		d, err := f.EKSAPI.DescribeNodegroup(ctx, &eks.DescribeNodegroupInput{ClusterName: in.ClusterName, NodegroupName: aws.String(n)})
-		return err == nil && d.Nodegroup != nil && d.Nodegroup.LaunchTemplate != nil && slices.Contains(deniedLT, aws.ToString(d.Nodegroup.LaunchTemplate.Id))
+		return strings.HasPrefix(n, "warn-ng-details-")
 	})
 	return &cp, nil
 }

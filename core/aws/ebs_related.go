@@ -38,10 +38,8 @@ func checkEBSSnap(ctx context.Context, clients any, res resource.Resource, cache
 	}
 
 	var ids []string
-	for _, r := range snapList {
-		if r.Fields["volume_id"] == volID && ebsSnapParentIsLocal(r.RawStruct) {
-			ids = append(ids, r.ID)
-		}
+	for _, r := range snapshotsOfVolume(snapList, volID) {
+		ids = append(ids, r.ID)
 	}
 	return relatedResultTrunc("ebs-snap", ids, truncated)
 }
@@ -116,8 +114,6 @@ func checkEBSBackup(ctx context.Context, clients any, res resource.Resource, cac
 	if volID == "" {
 		return unreadZero(res, foundNone("backup", "volID"))
 	}
-	tags, tagsKnown := ebsVolumeTags(res)
-
 	backupList, truncated, err := relatedResourcesFor(ctx, clients, cache, "backup")
 	if err != nil {
 		return ReadFailed("backup", err)
@@ -126,33 +122,44 @@ func checkEBSBackup(ctx context.Context, clients any, res resource.Resource, cac
 		return NotRead("backup")
 	}
 
-	target := backupTarget{arn: sessionEC2ARN(ctx, clients, "volume", volID), tags: tags}
-	if !tagsKnown {
-		target.unread = "DescribeVolumes"
+	var instances []resource.Resource
+	if vol, _ := assertStruct[ec2types.Volume](res.RawStruct); len(vol.Attachments) > 0 {
+		instances, _, _ = FetchRelatedTarget(ctx, clients, cache, "ec2")
 	}
-	reads := []relatedRead{readOf(backupPivot(backupList, truncated, target))}
-	for _, inst := range ebsAttachedInstanceTargets(ctx, clients, cache, res) {
-		reads = append(reads, readOf(backupPivot(backupList, truncated, inst)))
+	arnOf := func(kind, id string) string { return sessionEC2ARN(ctx, clients, kind, id) }
+	var reads []relatedRead
+	for _, t := range ebsBackupTargets(arnOf, instances, res) {
+		reads = append(reads, readOf(backupPivot(backupList, truncated, t)))
 	}
 	return unreadZeroScanned(res, len(backupList), relatedAnswer("backup", joinReads(reads...)))
 }
 
-// ebsAttachedInstanceTargets is each instance the volume is attached to, as a
-// backup selection is evaluated against it: its ARN and the tags the ec2 list
-// holds for it.
-func ebsAttachedInstanceTargets(ctx context.Context, clients any, cache resource.ResourceCache, res resource.Resource) []backupTarget {
-	vol, _ := assertStruct[ec2types.Volume](res.RawStruct)
-	if len(vol.Attachments) == 0 {
-		return nil
+// ebsBackupTargets is what a backup selection is evaluated against for a
+// volume, for the backup pivot and the coverage finding alike: the volume, by
+// its ARN and its own tags, and each instance it is attached to, by the
+// instance's ARN and the tags instances holds for it. arnOf builds an EC2 ARN
+// in the session's account and Region, "" when either is unknown.
+func ebsBackupTargets(arnOf func(kind, id string) string, instances []resource.Resource, res resource.Resource) []backupTarget {
+	volumeID := res.Fields["volume_id"]
+	if volumeID == "" {
+		volumeID = res.ID
 	}
-	instances, _, _ := FetchRelatedTarget(ctx, clients, cache, "ec2")
-	var targets []backupTarget
+	tags, tagsKnown := ebsVolumeTags(res)
+	self := backupTarget{arn: arnOf("volume", volumeID), tags: tags}
+	switch {
+	case self.arn == "":
+		self.unread = CheckOwnAccountUnknown
+	case !tagsKnown:
+		self.unread = "DescribeVolumes"
+	}
+	targets := []backupTarget{self}
+	vol, _ := assertStruct[ec2types.Volume](res.RawStruct)
 	for _, a := range vol.Attachments {
 		id := aws.ToString(a.InstanceId)
 		if id == "" {
 			continue
 		}
-		t := backupTarget{arn: sessionEC2ARN(ctx, clients, "instance", id), unread: "DescribeInstances"}
+		t := backupTarget{arn: arnOf("instance", id), unread: "DescribeInstances"}
 		if i := slices.IndexFunc(instances, func(r resource.Resource) bool { return r.ID == id }); i >= 0 {
 			if inst, ok := assertStruct[ec2types.Instance](instances[i].RawStruct); ok {
 				tags := make(map[string]string, len(inst.Tags))

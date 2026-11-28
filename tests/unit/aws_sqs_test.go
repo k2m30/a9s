@@ -6,8 +6,10 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	smithy "github.com/aws/smithy-go"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -134,6 +136,76 @@ func TestFetchSQSQueues_EmptyResponse(t *testing.T) {
 	}
 	if len(resources) != 0 {
 		t.Errorf("expected 0 resources, got %d", len(resources))
+	}
+}
+
+const (
+	sqsDegradedHealthyURL     = "https://sqs.us-east-1.amazonaws.com/123456789012/acme-orders"
+	sqsDegradedDeniedURL      = "https://sqs.us-east-1.amazonaws.com/123456789012/acme-billing-events"
+	sqsDegradedUnavailableURL = "https://sqs.us-east-1.amazonaws.com/123456789012/acme-audit-trail"
+)
+
+func SQSDegradedPage(t *testing.T) []resource.Resource {
+	t.Helper()
+	listMock := &fakeSQSListQueues{Output: &sqs.ListQueuesOutput{
+		QueueUrls: []string{sqsDegradedHealthyURL, sqsDegradedDeniedURL, sqsDegradedUnavailableURL},
+	}}
+	attrMock := &fakeSQSGetQueueAttributes{Func: func(_ int, url string) (*sqs.GetQueueAttributesOutput, error) {
+		switch url {
+		case sqsDegradedDeniedURL:
+			return nil, &smithy.GenericAPIError{Code: "AccessDenied", Message: "User: arn:aws:sts::123456789012:assumed-role/example-readonly/session is not authorized to perform: sqs:getqueueattributes on resource: arn:aws:sqs:us-east-1:123456789012:acme-billing-events"}
+		case sqsDegradedUnavailableURL:
+			return nil, &smithy.GenericAPIError{Code: "InternalError", Message: "We encountered an internal error. Please try again.", Fault: smithy.FaultServer}
+		}
+		return &sqs.GetQueueAttributesOutput{Attributes: map[string]string{
+			"QueueArn":                              "arn:aws:sqs:us-east-1:123456789012:acme-orders",
+			"ApproximateNumberOfMessages":           "7",
+			"ApproximateNumberOfMessagesNotVisible": "0",
+			"DelaySeconds":                          "0",
+			"SqsManagedSseEnabled":                  "true",
+		}}, nil
+	}}
+	res, err := BindPage("sqs")(awsclient.FetchSQSQueuesPage(context.Background(), listMock, attrMock, ""))
+	if err == nil {
+		t.Fatal("FetchSQSQueuesPage returned no error with two GetQueueAttributes calls failing")
+	}
+	return res.Resources
+}
+
+// A queue whose attributes cannot be read stays listed under its name, with
+// the finding that says why its settings are unjudged: "details denied" for a
+// refusal, "details unavailable" for any other failure.
+func TestFetchSQSQueues_UnreadAttributesKeepANameOnlyRow(t *testing.T) {
+	rows := SQSDegradedPage(t)
+	want := map[string]domain.FindingCode{
+		"acme-orders":         "",
+		"acme-billing-events": awsclient.DetailsDeniedCode("sqs"),
+		"acme-audit-trail":    awsclient.DetailsUnavailableCode("sqs"),
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("got %d rows, want %d: every listed queue stays listed", len(rows), len(want))
+	}
+	for _, r := range rows {
+		code, ok := want[r.ID]
+		if !ok {
+			t.Errorf("unexpected row %q", r.ID)
+			continue
+		}
+		if code == "" {
+			if len(r.Findings) != 0 || r.Fields[awsclient.DegradedFindingField] != "" {
+				t.Errorf("%s: read queue carries %+v / degraded_finding %q, want neither", r.ID, r.Findings, r.Fields[awsclient.DegradedFindingField])
+			}
+			continue
+		}
+		if len(r.Findings) != 1 || r.Findings[0].Code != code {
+			t.Errorf("%s: findings %+v, want exactly %s", r.ID, r.Findings, code)
+		}
+		if r.Fields[awsclient.DegradedFindingField] != string(code) {
+			t.Errorf("%s: degraded_finding = %q, want %q", r.ID, r.Fields[awsclient.DegradedFindingField], code)
+		}
+		if r.Fields["name"] != r.ID || r.Fields["queue_name"] != r.ID {
+			t.Errorf("%s: name %q, queue_name %q, want the queue name from its URL", r.ID, r.Fields["name"], r.Fields["queue_name"])
+		}
 	}
 }
 

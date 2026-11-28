@@ -24,10 +24,6 @@ type LTFixtures struct {
 	// every Wave 2 signal (docs/resources/lt.md). $Default (not
 	// $Latest) is what asg/ng/ec2 actually resolve at launch.
 	DefaultVersions map[string]ec2types.LaunchTemplateVersion
-	// DeniedIDs lists LaunchTemplateIds whose DescribeLaunchTemplateVersions
-	// call the fake denies with AccessDeniedException. The row is kept with
-	// its list fields (rich degradation) — see WarnLTDeniedID.
-	DeniedIDs []string
 }
 
 // Exported stable IDs — sibling fixture files (asg.go, ec2.go, eks.go) and the
@@ -56,12 +52,8 @@ const (
 	// WarnLTUnencryptedID sets one BlockDeviceMappings[].Ebs.Encrypted=false explicitly.
 	WarnLTUnencryptedID = "lt-0warnunencrypt1a"
 	// WarnLTMultiID stacks IMDSv1 + unencrypted on one template.
-	WarnLTMultiID = "lt-0warnmulti111111a"
-	// WarnLTDeniedID is listed but its DescribeLaunchTemplateVersions call is denied.
+	WarnLTMultiID  = "lt-0warnmulti111111a"
 	WarnLTDeniedID = "lt-0warndenied11111a"
-	// WarnLTUnavailableID is listed but DescribeLaunchTemplateVersions returns
-	// no $Default version for it (absent from DefaultVersions, not denied).
-	WarnLTUnavailableID = "lt-0warnunavail1111a"
 	// WarnLTDeprecatedAMIID references the existing deprecated ami fixture
 	// (ec2.go's ami-0deprecated0ubuntu1, DeprecationTime in the past).
 	WarnLTDeprecatedAMIID = "lt-0warndeprecated1a"
@@ -94,7 +86,6 @@ var sharedLTFixtures = shared(func() *LTFixtures {
 	return &LTFixtures{
 		LaunchTemplates: buildLaunchTemplates(),
 		DefaultVersions: buildLTDefaultVersions(),
-		DeniedIDs:       []string{WarnLTDeniedID},
 	}
 })
 
@@ -167,16 +158,11 @@ func buildLaunchTemplates() []ec2types.LaunchTemplate {
 		entry(WarnLTIMDSv1DefaultID, "warn-lt-imdsv1-def", 1, 1, "2025-05-02T08:00:00Z", "staging"),
 		entry(WarnLTUnencryptedID, "warn-lt-unencrypted", 1, 1, "2025-05-03T08:00:00Z", "staging"),
 		entry(WarnLTMultiID, "warn-lt-multi", 1, 1, "2025-05-04T08:00:00Z", "staging"),
-		entry(WarnLTDeniedID, "warn-lt-denied", 2, 2, "2025-05-05T08:00:00Z", "staging"),
-		entry(WarnLTUnavailableID, "warn-lt-unavailable", 1, 1, "2025-05-05T09:00:00Z", "staging"),
 		entry(WarnLTDeprecatedAMIID, "warn-lt-deprecated-ami", 1, 1, "2025-05-06T08:00:00Z", "staging"),
 		entry(LTUserDataSecret, "warn-lt-user-data-secret", 1, 1, "2025-05-07T08:00:00Z", "staging"),
 	}
 }
 
-// buildLTDefaultVersions returns the "$Default" DescribeLaunchTemplateVersions
-// response for every launch template except WarnLTDeniedID, whose call the
-// fake denies (see LTFixtures.DeniedIDs / EC2Fake.DescribeLaunchTemplateVersions).
 func buildLTDefaultVersions() map[string]ec2types.LaunchTemplateVersion {
 	version := func(id string, verNum int64, data *ec2types.ResponseLaunchTemplateData, created string) ec2types.LaunchTemplateVersion {
 		return ec2types.LaunchTemplateVersion{
@@ -277,6 +263,7 @@ func buildLTDefaultVersions() map[string]ec2types.LaunchTemplateVersion {
 		WarnLTDeprecatedAMIID: version(WarnLTDeprecatedAMIID, 1, &ec2types.ResponseLaunchTemplateData{
 			ImageId:             aws.String("ami-0deprecated0ubuntu1"),
 			InstanceType:        ec2types.InstanceTypeT3Medium,
+			SecurityGroupIds:    []string{SGLaunchTemplateOnly},
 			BlockDeviceMappings: ltEncryptedRootVolume(ltPrimaryKMSKeyID),
 			MetadataOptions:     ltHealthyMetadataOptions(),
 		}, "2025-05-06T08:00:00Z"),
@@ -297,5 +284,5 @@ func init() {
 	// dim: colorLT (core/aws/catalog_compute.go) is colorFromAnyFinding-only
 	// and no registered lt.* FindingDef is SevDim; docs/resources/lt.md
 	// documents no Dim-producing signal.
-	Register(Pin{ShortName: "lt", Rows: 11, Issues: 2, CoverageGaps: []string{"dim"}})
+	Register(Pin{ShortName: "lt", Rows: 9, Issues: 0, CoverageGaps: []string{"dim", "lt.warn.details_denied", "lt.warn.details_unavailable"}})
 }

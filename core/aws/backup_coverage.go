@@ -5,6 +5,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -23,20 +24,22 @@ import (
 // account with no plans covers nothing, and that is knowledge rather than a
 // gap.
 //
-// targetOf gives what a selection is evaluated against for each row. A row
-// no plan covers and some plan might is marked not inspected, naming the check
-// that could still decide it.
+// targetsOf gives what a selection is evaluated against for each row: the
+// resource itself and each parent a plan backs it up through, the same
+// targets the type's backup pivot evaluates. A plan covering any of them
+// covers the row. A row no plan covers and some plan might is marked not
+// inspected, naming the check that could still decide it.
 func addBackupCoverage(
 	cache resource.ResourceCache,
 	code domain.FindingCode,
 	resources []resource.Resource,
-	targetOf func(resource.Resource) backupTarget,
+	targetsOf func(resource.Resource) []backupTarget,
 	result *IssueEnricherResult,
 ) {
-	entry, ok := cache["backup"]
-	if !ok || entry.IsTruncated {
+	plans, check := completeList(cache, "backup")
+	if check != "" {
 		for _, r := range resources {
-			markUninspected(result, r.ID, checkListIncomplete("backup"))
+			markUninspected(result, r.ID, check)
 		}
 		return
 	}
@@ -44,22 +47,34 @@ func addBackupCoverage(
 		if r.ID == "" {
 			continue
 		}
-		t := targetOf(r)
-		// An empty ARN decides nothing unless there is no plan to decide
-		// against, the same rule backupPivot applies.
-		if t.arn == "" && len(entry.Resources) > 0 {
-			markUninspected(result, r.ID, t.unread)
-			continue
+		covered, open, undecided := false, false, ""
+		for _, t := range targetsOf(r) {
+			// An empty ARN decides nothing unless there is no plan to decide
+			// against, the same rule backupPivot applies.
+			if t.arn == "" && len(plans) > 0 {
+				open, undecided = true, cmp.Or(undecided, t.unread)
+				continue
+			}
+			ids, check := backupPlansCovering(plans, t)
+			covered = covered || len(ids) > 0
+			if check != "" {
+				open, undecided = true, cmp.Or(undecided, check)
+			}
 		}
-		ids, undecided := backupPlansCovering(entry.Resources, t)
 		switch {
-		case len(ids) > 0:
-		case undecided == "":
+		case covered:
+		case !open:
 			setWave2Finding(result, r.ID, code, []domain.DetailRow{{Label: "Backup plans", Value: "0"}})
 		default:
 			markUninspected(result, r.ID, undecided)
 		}
 	}
+}
+
+// oneBackupTarget is targetsOf for a type a plan backs up through the
+// resource alone.
+func oneBackupTarget(targetOf func(resource.Resource) backupTarget) func(resource.Resource) []backupTarget {
+	return func(r resource.Resource) []backupTarget { return []backupTarget{targetOf(r)} }
 }
 
 // backupTagReader answers one resource's tags from its own service, for the
@@ -91,8 +106,8 @@ func backupTagsAccessor(
 		}
 		return t
 	}
-	entry, ok := cache["backup"]
-	if !ok || entry.IsTruncated || read == nil || backupPlansIncomplete(entry.Resources) {
+	plans, check := completeList(cache, "backup")
+	if check != "" || read == nil || backupPlansIncomplete(plans) {
 		return untagged, nil
 	}
 
@@ -103,7 +118,7 @@ func backupTagsAccessor(
 		if r.ID == "" || t.arn == "" {
 			continue
 		}
-		if ids, undecided := backupPlansCovering(entry.Resources, t); len(ids) > 0 || undecided == "" {
+		if ids, undecided := backupPlansCovering(plans, t); len(ids) > 0 || undecided == "" {
 			continue
 		}
 		pending = append(pending, r)

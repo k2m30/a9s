@@ -330,12 +330,14 @@ func TestW5_SQSOneCodePerCondition(t *testing.T) {
 				attrs[k] = v
 			}
 			f.attrs[w5QueueURL(tc.queue)] = attrs
+			row := w5QueueRes(tc.queue)
+			row.RawStruct = awsclient.SQSQueueAttributesRow{QueueURL: w5QueueURL(tc.queue), QueueName: tc.queue, Attributes: attrs}
 
 			res, err := awsclient.EnrichSQSAttributes(
 				context.Background(),
 				&awsclient.ServiceClients{SQS: f},
-				[]resource.Resource{w5QueueRes(tc.queue)},
-				nil,
+				[]resource.Resource{row},
+				t8SQSJudged([]resource.Resource{row}),
 			)
 			w2AssertEnricherInvariants(t, res, err)
 

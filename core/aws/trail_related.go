@@ -59,7 +59,7 @@ func checkTrailLogs(ctx context.Context, clients any, res resource.Resource, cac
 	groupARN := *trail.CloudWatchLogsLogGroupArn
 	region := arnRegionOf(groupARN, "logs")
 	return answerIn(clients, "logs", region, readListIn(ctx, clients, cache, "logs", region, func(logList []resource.Resource, rc domain.RefContext, truncated bool) relatedRead {
-		logGroupName, local := resource.ResolveRef("logs", groupARN, rc)
+		logGroupName, local := trailLogGroup(trail, rc)
 		if !local {
 			return relatedRead{partial: true}
 		}

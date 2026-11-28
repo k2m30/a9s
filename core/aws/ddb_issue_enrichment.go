@@ -23,6 +23,10 @@ const (
 	ddbCodePublicPolicy       domain.FindingCode = "ddb.public-policy"
 )
 
+// ddbBackupTarget is what a backup selection is evaluated against for a
+// table, for the backup pivot and the coverage finding alike.
+var ddbBackupTarget = backupTargetFromFields("DescribeTable")
+
 // EnrichDynamoDBPITR calls DescribeContinuousBackups for each table (cap EnrichmentCap)
 // and returns a Finding when PITR is not enabled.
 // Severity is "~" (informational); PITR-disabled findings do not bump the menu badge.
@@ -43,8 +47,8 @@ func EnrichDynamoDBPITR(ctx context.Context, clients *ServiceClients, resources 
 			}
 		}
 	}
-	targetOf, tagErr := backupTagsAccessor(ctx, cache, resources, backupTargetFromFields("DescribeTable"), tagRead, &result, "ListTagsOfResource")
-	addBackupCoverage(cache, CodeDDBNotInBackupPlan, resources, targetOf, &result)
+	targetOf, tagErr := backupTagsAccessor(ctx, cache, resources, ddbBackupTarget, tagRead, &result, "ListTagsOfResource")
+	addBackupCoverage(cache, CodeDDBNotInBackupPlan, resources, oneBackupTarget(targetOf), &result)
 
 	if clients.DynamoDB == nil {
 		return result, tagErr

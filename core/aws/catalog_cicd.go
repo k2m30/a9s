@@ -290,7 +290,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{TargetType: "eb-rule", DisplayName: "EventBridge Rules", Checker: checkECREbRule, NeedsTargetCache: true, Truncated: true},
 			{TargetType: "ecs-task", DisplayName: "ECS Tasks", Checker: checkECRECSTask, NeedsTargetCache: true, Truncated: true, Mirror: true},
 			{TargetType: "pipeline", DisplayName: "CodePipelines", Checker: checkECRPipeline, NeedsTargetCache: true, Truncated: true, Mirror: true},
-			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkECRRole},
+			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkECRRole, Truncated: true},
 		},
 		Navigable: []domain.NavigableField{
 			{FieldPath: "EncryptionConfiguration.KmsKey", TargetType: "kms"},

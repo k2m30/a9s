@@ -5,6 +5,7 @@ package aws
 
 import (
 	"context"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ec2svc "github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -34,16 +35,10 @@ func EnrichEBSVolumeStatus(ctx context.Context, clients *ServiceClients, resourc
 	// snapshot of it exists.
 	account := accountIDFromClients(ctx, clients, clients.IdentityStore())
 	region := sessionRegion(clients)
-	addBackupCoverage(cache, CodeEBSNotInBackupPlan, resources, func(r resource.Resource) backupTarget {
-		tags, known := ebsVolumeTags(r)
-		t := backupTarget{arn: ebsVolumeARN(r, region, account), tags: tags}
-		switch {
-		case account == "":
-			t.unread = CheckOwnAccountUnknown
-		case !known:
-			t.unread = "DescribeVolumes"
-		}
-		return t
+	arnOf := func(kind, id string) string { return ec2ARN(region, account, kind, id) }
+	instances, _ := completeList(cache, "ec2")
+	addBackupCoverage(cache, CodeEBSNotInBackupPlan, resources, func(r resource.Resource) []backupTarget {
+		return ebsBackupTargets(arnOf, instances, r)
 	}, &result)
 	addEBSSnapshotCoverage(cache, resources, &result)
 
@@ -116,23 +111,11 @@ func EnrichEBSVolumeStatus(ctx context.Context, clients *ServiceClients, resourc
 	return result, walkErr
 }
 
-// ebsVolumeARN builds the ARN a backup selection matches on. The ebs fetcher
-// writes neither the account nor the region, so the account comes from the
-// session's caller identity and the region and partition from the session
-// itself. The availability zone is not a region and cannot stand in for one:
-// a Local Zone's name carries a segment the region does not. An unresolved
-// account or region yields no ARN, which the join reads as "cannot tell"
-// rather than "uncovered".
-func ebsVolumeARN(r resource.Resource, region, account string) string {
-	volumeID := r.Fields["volume_id"]
-	if volumeID == "" {
-		volumeID = r.ID
-	}
-	return ec2ARN(region, account, "volume", volumeID)
-}
-
 // ec2ARN builds an EC2 resource ARN from the session's region and caller
-// account, or "" when any part is unknown.
+// account, or "" when any part is unknown. The ebs and ec2 fetchers write
+// neither the account nor the region, and an availability zone cannot stand
+// in for the region: a Local Zone's name carries a segment the region does
+// not.
 func ec2ARN(region, account, kind, id string) string {
 	if account == "" || id == "" || region == "" {
 		return ""
@@ -179,27 +162,19 @@ func ebsVolumeTags(r resource.Resource) (map[string]string, bool) {
 // A volume that is not attached is left alone — there is nothing running to
 // lose.
 func addEBSSnapshotCoverage(cache resource.ResourceCache, resources []resource.Resource, result *IssueEnricherResult) {
-	entry, ok := cache["ebs-snap"]
-	listed := ok && !entry.IsTruncated
-	snapshotted := make(map[string]bool, len(entry.Resources))
-	for _, snap := range entry.Resources {
-		if ebsSnapshotUnusable(snap.Fields["state"]) {
-			continue
-		}
-		if v := snap.Fields["volume_id"]; v != "" {
-			snapshotted[v] = true
-		}
-	}
+	snaps, check := completeList(cache, "ebs-snap")
 	for _, r := range resources {
 		volumeID := r.Fields["volume_id"]
 		if volumeID == "" {
 			volumeID = r.ID
 		}
-		if volumeID == "" || !catalog.AppliesToRow("ebs", CodeEBSNoSnapshot, r) || snapshotted[volumeID] {
+		if volumeID == "" || !catalog.AppliesToRow("ebs", CodeEBSNoSnapshot, r) || slices.ContainsFunc(snapshotsOfVolume(snaps, volumeID), func(s resource.Resource) bool {
+			return !ebsSnapshotUnusable(s.Fields["state"])
+		}) {
 			continue
 		}
-		if !listed {
-			markUninspected(result, r.ID, checkListIncomplete("ebs-snap"))
+		if check != "" {
+			markUninspected(result, r.ID, check)
 			continue
 		}
 		setWave2Finding(result, r.ID, CodeEBSNoSnapshot, []domain.DetailRow{{Label: "Snapshots", Value: "0"}})

@@ -186,6 +186,7 @@ func realisticRedisReplicationGroup() elasticachetypes.ReplicationGroup {
 		ARN:                      new("arn:aws:elasticache:us-east-1:123456789012:replicationgroup:redis-prod-001"),
 		Description:              new("Prod Redis replication group"),
 		Status:                   new("available"),
+		Engine:                   new("redis"),
 		CacheNodeType:            new("cache.r6g.large"),
 		MemberClusters:           []string{"redis-prod-001-001", "redis-prod-001-002", "redis-prod-001-003"},
 		MultiAZ:                  elasticachetypes.MultiAZStatusEnabled,

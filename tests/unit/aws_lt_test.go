@@ -16,8 +16,10 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -31,13 +33,57 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// fetchLTDemoPage fetches the shared demo fixture page. The demo set
-// includes the details-denied fixture (WarnLTDeniedID), so the fetch returns
-// rows plus a composite error naming only that fixture; any other error
-// fails the test.
+// fetchLTDemoPage fetches the shared demo fixture page; every demo template's
+// default version is readable, so any error fails the test.
 func fetchLTDemoPage(t *testing.T) resource.FetchResult {
 	t.Helper()
 	result, err := BindPage("lt")(awsclient.FetchLaunchTemplatesPage(context.Background(), fakes.NewEC2(), ""))
+	if err != nil {
+		t.Fatalf("FetchLaunchTemplatesPage over the demo: %v", err)
+	}
+	return result
+}
+
+type LTDeniedTemplateEC2 struct{ *fakes.EC2Fake }
+
+func NewLTDeniedTemplateEC2() *LTDeniedTemplateEC2 {
+	return &LTDeniedTemplateEC2{fakes.NewEC2()}
+}
+
+func (f *LTDeniedTemplateEC2) DescribeLaunchTemplates(ctx context.Context, in *ec2.DescribeLaunchTemplatesInput, opts ...func(*ec2.Options)) (*ec2.DescribeLaunchTemplatesOutput, error) {
+	out, err := f.EC2Fake.DescribeLaunchTemplates(ctx, in, opts...)
+	if err != nil {
+		return out, err
+	}
+	cp := *out
+	cp.LaunchTemplates = append(slices.Clone(out.LaunchTemplates), ec2types.LaunchTemplate{
+		LaunchTemplateId:     aws.String(fixtures.WarnLTDeniedID),
+		LaunchTemplateName:   aws.String("warn-lt-denied"),
+		DefaultVersionNumber: aws.Int64(2),
+		LatestVersionNumber:  aws.Int64(2),
+		CreatedBy:            aws.String("arn:aws:iam::123456789012:user/acme-platform-admin"),
+		CreateTime:           aws.Time(time.Date(2025, 5, 5, 8, 0, 0, 0, time.UTC)),
+		Tags: []ec2types.Tag{
+			{Key: aws.String("Name"), Value: aws.String("warn-lt-denied")},
+			{Key: aws.String("Environment"), Value: aws.String("staging")},
+		},
+	})
+	return &cp, nil
+}
+
+func (f *LTDeniedTemplateEC2) DescribeLaunchTemplateVersions(ctx context.Context, in *ec2.DescribeLaunchTemplateVersionsInput, opts ...func(*ec2.Options)) (*ec2.DescribeLaunchTemplateVersionsOutput, error) {
+	if aws.ToString(in.LaunchTemplateId) == fixtures.WarnLTDeniedID {
+		return nil, &smithy.GenericAPIError{
+			Code:    "UnauthorizedOperation",
+			Message: "You are not authorized to perform this operation. User: arn:aws:sts::123456789012:assumed-role/example-readonly/session is not authorized to perform: ec2:DescribeLaunchTemplateVersions",
+		}
+	}
+	return f.EC2Fake.DescribeLaunchTemplateVersions(ctx, in, opts...)
+}
+
+func fetchLTDeniedPage(t *testing.T) resource.FetchResult {
+	t.Helper()
+	result, err := BindPage("lt")(awsclient.FetchLaunchTemplatesPage(context.Background(), NewLTDeniedTemplateEC2(), ""))
 	if err == nil || !strings.Contains(err.Error(), fixtures.WarnLTDeniedID) {
 		t.Fatalf("expected the details-denied composite error naming %q, got %v", fixtures.WarnLTDeniedID, err)
 	}
@@ -366,14 +412,7 @@ func TestFetchLaunchTemplatesPage_MultiStackOrdered(t *testing.T) {
 // appended; the composite error names the id.
 
 func TestFetchLaunchTemplatesPage_DetailsDeniedRich(t *testing.T) {
-	result, err := BindPage("lt")(awsclient.FetchLaunchTemplatesPage(context.Background(), fakes.NewEC2(), ""))
-	if err == nil {
-		t.Fatal("expected a composite error naming the details-denied template, got nil")
-	}
-	if !strings.Contains(err.Error(), fixtures.WarnLTDeniedID) {
-		t.Errorf("composite error must name %q, got: %q", fixtures.WarnLTDeniedID, err.Error())
-	}
-
+	result := fetchLTDeniedPage(t)
 	r := mustFindLTResource(t, result.Resources, fixtures.WarnLTDeniedID)
 
 	if r.Fields["name"] != "warn-lt-denied" {
@@ -733,7 +772,7 @@ func TestEnrichLTDeprecatedAMI_SSMReferenceNoFinding(t *testing.T) {
 // against a fully loaded, non-empty AMI cache: the nil-LaunchTemplateData
 // guard must skip it silently, never panic on the nil ImageId dereference.
 func TestEnrichLTDeprecatedAMI_DetailsDeniedRowNoPanic(t *testing.T) {
-	demo := fetchLTDemoPage(t)
+	demo := fetchLTDeniedPage(t)
 	lt := mustFindLTResource(t, demo.Resources, fixtures.WarnLTDeniedID)
 	raw := ltAsRaw(t, lt.RawStruct)
 	if raw.DefaultVersion.LaunchTemplateData != nil {

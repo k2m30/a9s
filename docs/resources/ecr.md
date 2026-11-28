@@ -239,5 +239,5 @@ ecr — CI/CD. Status key: `state` — the column naming it is the status column
 | eb-rule | EventBridge Rules | yes |
 | ecs-task | ECS Tasks | yes |
 | pipeline | CodePipelines | yes |
-| role | IAM Roles | no |
+| role | IAM Roles | yes |
 <!-- END GENERATED: related -->

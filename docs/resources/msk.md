@@ -148,9 +148,9 @@ Per-broker runtime state is not on any read-only AWS action: `ListNodes` returns
   - **State bucket**: Broken.
   - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
 
-- **Signal**: the cluster runs a broker version behind the newest AWS offers.
+- **Signal**: the cluster's broker Kafka version (`Provisioned.CurrentBrokerSoftwareInfo.KafkaVersion`) is one `ListKafkaVersions` reports `DEPRECATED`.
   - **State bucket**: Warning.
-  - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
+  - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type; `ListKafkaVersions` is read once for the pass. A version the answer does not list, a refused read, or a client without `ListKafkaVersions` leaves the cluster not inspected for this check while the posture checks still answer; no version number is compared by a9s itself.
 
 - **Signal**: client-broker encryption allows plaintext (`EncryptionInTransit.ClientBroker` is `PLAINTEXT` or `TLS_PLAINTEXT`), or broker-to-broker traffic is plaintext (`EncryptionInTransit.InCluster == false`; unset means on). The rows name the hop: `Client to broker: plaintext` / `TLS or plaintext`, `Broker to broker: plaintext`.
   - **State bucket**: Warning.
@@ -184,7 +184,7 @@ One row per signal from §3:
 | `State == FAILED` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `failed` |
 | `PublicAccess.Type` publishes the brokers | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `brokers reachable from the internet` |
 | `ClientAuthentication.Unauthenticated.Enabled` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `unauthenticated access allowed` |
-| the cluster runs a broker version behind the newest AWS offers | 2 | Warning | `~` | S2, S3, S4, S5 | `broker software outdated` |
+| the broker Kafka version is one `ListKafkaVersions` reports `DEPRECATED` | 2 | Warning | `~` | S2, S3, S4, S5 | `broker software outdated` |
 | client-broker or broker-to-broker encryption allows plaintext | 2 | Warning | `~` | S2, S3, S4, S5 | `encryption in transit not enforced` |
 | `State` outside `ClusterState.Values()` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `<state> (unrecognised)` |
 

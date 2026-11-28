@@ -991,6 +991,17 @@ func (w t576Lambda) ListEventSourceMappings(ctx context.Context, in *lambda.List
 	return res, err
 }
 
+func (w t576Lambda) ListFunctionEventInvokeConfigs(ctx context.Context, in *lambda.ListFunctionEventInvokeConfigsInput, o ...func(*lambda.Options)) (*lambda.ListFunctionEventInvokeConfigsOutput, error) {
+	if err := w.inj.before("Lambda", "ListFunctionEventInvokeConfigs", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		ListFunctionEventInvokeConfigs(context.Context, *lambda.ListFunctionEventInvokeConfigsInput, ...func(*lambda.Options)) (*lambda.ListFunctionEventInvokeConfigsOutput, error)
+	}).ListFunctionEventInvokeConfigs(ctx, in, o...)
+	w.inj.after("Lambda", "ListFunctionEventInvokeConfigs", in, res)
+	return res, err
+}
+
 func (w t576Lambda) ListFunctionUrlConfigs(ctx context.Context, in *lambda.ListFunctionUrlConfigsInput, o ...func(*lambda.Options)) (*lambda.ListFunctionUrlConfigsOutput, error) {
 	if err := w.inj.before("Lambda", "ListFunctionUrlConfigs", in); err != nil {
 		return nil, err
@@ -3277,6 +3288,17 @@ func (w t576MSK) ListClustersV2(ctx context.Context, in *kafka.ListClustersV2Inp
 		ListClustersV2(context.Context, *kafka.ListClustersV2Input, ...func(*kafka.Options)) (*kafka.ListClustersV2Output, error)
 	}).ListClustersV2(ctx, in, o...)
 	w.inj.after("MSK", "ListClustersV2", in, res)
+	return res, err
+}
+
+func (w t576MSK) ListKafkaVersions(ctx context.Context, in *kafka.ListKafkaVersionsInput, o ...func(*kafka.Options)) (*kafka.ListKafkaVersionsOutput, error) {
+	if err := w.inj.before("MSK", "ListKafkaVersions", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		ListKafkaVersions(context.Context, *kafka.ListKafkaVersionsInput, ...func(*kafka.Options)) (*kafka.ListKafkaVersionsOutput, error)
+	}).ListKafkaVersions(ctx, in, o...)
+	w.inj.after("MSK", "ListKafkaVersions", in, res)
 	return res, err
 }
 

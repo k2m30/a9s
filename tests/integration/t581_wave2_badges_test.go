@@ -38,7 +38,7 @@ func TestT581Dev_Wave2WitnessesAfterTheSweep(t *testing.T) {
 
 	scenario := &fullIntegrationScenario{t: t, model: m}
 	counts := renderedMenuCounts(t, scenario.currentView())
-	for short, want := range map[string]int{"ecr": 3, "lt": 3, "transfer": 9} {
+	for short, want := range map[string]int{"ecr": 3, "lt": 1, "transfer": 9} {
 		got, ok := counts[short]
 		if !ok {
 			t.Errorf("the demo menu shows no count for %s", short)

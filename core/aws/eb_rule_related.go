@@ -46,11 +46,7 @@ func ebRuleTargets(ctx context.Context, clients any, cache resource.ResourceCach
 	walk := pagedRead(complete, err)
 	var arns []string
 	for _, t := range targets {
-		named := []string{aws.ToString(t.Arn)}
-		if t.DeadLetterConfig != nil {
-			named = append(named, aws.ToString(t.DeadLetterConfig.Arn))
-		}
-		for _, a := range named {
+		for _, a := range []string{aws.ToString(t.Arn), ebTargetDeadLetterQueue(t)} {
 			if _, ok := ARNForService(a, service); ok {
 				arns = append(arns, a)
 			}
@@ -106,7 +102,7 @@ func ebRulesWithDLQ(ctx context.Context, clients any, cache resource.ResourceCac
 		}
 		read.partial = read.partial || !complete
 		if slices.ContainsFunc(targets, func(t eventbridgetypes.Target) bool {
-			return t.DeadLetterConfig != nil && aws.ToString(t.DeadLetterConfig.Arn) == queueARN
+			return ebTargetDeadLetterQueue(t) == queueARN
 		}) {
 			read.ids = append(read.ids, rule.ID)
 		}

@@ -62,7 +62,56 @@ func newDepsFixture(t *testing.T, goDirective string) *depsFixture {
 	}
 	writeDepsFile(t, filepath.Join(root, "go.mod"),
 		"module example.com/fixture\n\ngo "+goDirective+"\n")
-	return &depsFixture{root: root, binDir: binDir, ghLogTxt: filepath.Join(root, "gh-calls.log")}
+	f := &depsFixture{root: root, binDir: binDir, ghLogTxt: filepath.Join(root, "gh-calls.log")}
+	f.lambdaRuntimes(t, depsRuntimeTableCurrent, depsRuntimePageCurrent)
+	return f
+}
+
+// depsRuntimeTableCurrent is a lambda runtime table in the shape
+// core/aws/lambda_runtimes.go declares it; depsRuntimePageCurrent is an AWS
+// runtimes page whose rows agree with it.
+const (
+	depsRuntimeTableCurrent = `var lambdaRuntimeDeprecation = map[string]time.Time{
+	"python3.9":  lambdaRuntimeDate(2025, 12, 15),
+	"nodejs24.x": lambdaRuntimeDate(2028, 4, 30),
+}
+`
+	depsRuntimePageCurrent = `<table><thead><tr><th>Name</th><th>Identifier</th><th>Operating system</th><th>Deprecation date</th></tr></thead>
+<tr>
+  <td tabindex="-1"><p>Node.js 24</p></td>
+  <td tabindex="-1"><p><code class="code">nodejs24.x</code></p></td>
+  <td tabindex="-1"><p>Amazon Linux 2023</p></td>
+  <td tabindex="-1"><p>            Apr 30, 2028
+  </p></td>
+</tr>
+<tr>
+  <td tabindex="-1"><p>Python 3.9</p></td>
+  <td tabindex="-1"><p><code class="code">python3.9</code></p></td>
+  <td tabindex="-1"><p>Amazon Linux 2</p></td>
+  <td tabindex="-1"><p>Dec 15, 2025</p></td>
+</tr>
+<tr>
+  <td tabindex="-1"><p>OS-only Runtime</p></td>
+  <td tabindex="-1"><p><code class="code">provided.al2023</code></p></td>
+  <td tabindex="-1"><p>Amazon Linux 2023</p></td>
+  <td tabindex="-1"><p>Not scheduled</p></td>
+</tr>
+</table>
+`
+)
+
+// lambdaRuntimes answers both AWS runtimes pages the section reads with the
+// one page, so a fixture states each runtime once.
+func (f *depsFixture) lambdaRuntimes(t *testing.T, table, page string) {
+	t.Helper()
+	dir := filepath.Join(f.root, "core", "aws")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeDepsFile(t, filepath.Join(dir, "lambda_runtimes.go"), table)
+	pagePath := filepath.Join(f.root, "runtimes-page.html")
+	writeDepsFile(t, pagePath, page)
+	f.writeStub(t, "curl-stub", "cat "+shellQuote(pagePath)+"\n")
 }
 
 func writeDepsFile(t *testing.T, path, content string) {
