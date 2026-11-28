@@ -11,7 +11,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -89,7 +88,7 @@ func ConvertHistoryEvent(event sfntypes.HistoryEvent, lastStateName *string) res
 		ID:   fmt.Sprintf("%d", event.Id),
 		Name: HumanizeEventType(eventType),
 		Fields: map[string]string{
-			"status":            ClassifyEventStatus(eventType),
+			"status":            eventType,
 			"timestamp":         timestamp,
 			"event_type":        eventType,
 			"event_type_short":  HumanizeEventType(eventType),
@@ -99,20 +98,7 @@ func ConvertHistoryEvent(event sfntypes.HistoryEvent, lastStateName *string) res
 			"previous_event_id": fmt.Sprintf("%d", event.PreviousEventId),
 		},
 		RawStruct: event,
-	}, sfnHistoryEventFindings(eventType)...)
-}
-
-// sfnHistoryEventFindings returns a wave1 finding for a history event whose
-// type classifies as "failed" (ClassifyEventStatus — the *Failed/*TimedOut/
-// ExecutionAborted suffix family). The Phrase names the specific event (e.g.
-// "task failed", "execution timed out") rather than a generic "failed" label,
-// since a single execution's history can carry several distinct failure event
-// types across its Task/Activity/Lambda/MapRun branches.
-func sfnHistoryEventFindings(eventType string) []domain.Finding {
-	if ClassifyEventStatus(eventType) != "failed" {
-		return nil
-	}
-	return []domain.Finding{wave1Finding(CodeSFNHistoryEventFailed, strings.ToLower(HumanizeEventType(eventType)))}
+	}, withState("sfn_execution_history", eventType, nil)...)
 }
 
 // resolveStateName determines the state name for a history event.
@@ -143,25 +129,6 @@ func resolveStateName(event sfntypes.HistoryEvent, lastStateName *string) string
 // form. For example, "TaskFailed" becomes "Task Failed".
 func HumanizeEventType(eventType string) string {
 	return camelSplitter.ReplaceAllString(eventType, "${1} ${2}")
-}
-
-// ClassifyEventStatus maps an SFN history event type string to a synthetic
-// status string used for row coloring in the TUI.
-func ClassifyEventStatus(eventType string) string {
-	// ExecutionStarted must be checked before generic suffix matching
-	if eventType == "ExecutionStarted" {
-		return "active"
-	}
-	if strings.HasSuffix(eventType, "Succeeded") || strings.HasSuffix(eventType, "Exited") {
-		return "succeeded"
-	}
-	if strings.HasSuffix(eventType, "Failed") || strings.HasSuffix(eventType, "TimedOut") || eventType == "ExecutionAborted" {
-		return "failed"
-	}
-	if strings.HasSuffix(eventType, "Scheduled") || strings.HasSuffix(eventType, "Started") || strings.HasSuffix(eventType, "Entered") {
-		return "pending"
-	}
-	return "active"
 }
 
 // ExtractEventDetail extracts a human-readable detail string from a history event.

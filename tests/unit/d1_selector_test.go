@@ -307,30 +307,18 @@ func TestD1_ChildTaskRowsCarryTheSameFindingsAsTheParentType(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ecs-task fetch: %v", err)
 	}
-	// The ecs-task state table covers the top-level type; the child kind's
-	// rows carry the stop code and health findings, so the comparison is over
-	// those.
-	stateCode := map[domain.FindingCode]bool{}
-	for _, def := range parentTD.Findings {
-		if len(def.States) > 0 {
-			stateCode[def.Code] = true
-		}
-	}
+	// The child kind classifies a task through the ecs-task state table, so
+	// both lists carry the same state, stop-code and health findings.
 	parentByARN := map[string][]domain.Finding{}
 	for _, r := range parentPage.Resources {
-		var kept []domain.Finding
-		for _, f := range r.Findings {
-			if !stateCode[f.Code] {
-				kept = append(kept, f)
-			}
-		}
-		parentByARN[r.Fields["arn"]] = kept
+		parentByARN[r.Fields["arn"]] = r.Findings
 	}
 
 	child, err := awsclient.FetchEcsSvcTasks(context.Background(), fake, fake, d1ClusterARN, "acme-app", "")
 	if err != nil {
 		t.Fatalf("child fetch: %v", err)
 	}
+	awsclient.BindForTest("ecs_tasks", child.Resources)
 	if len(child.Resources) != len(fake.tasks) {
 		t.Fatalf("child view returned %d rows for %d tasks", len(child.Resources), len(fake.tasks))
 	}

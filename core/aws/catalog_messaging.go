@@ -66,9 +66,13 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 			}
 			return consolelink.Regional(region, "states/home?region="+region+"#/executions/details/"+arn)
 		},
-		Columns:   resource.SFNExecutionColumns(),
-		CopyField: "execution_arn",
-		Color:     colorAnyFindingOrHealthy,
+		Columns:       resource.SFNExecutionColumns(),
+		CopyField:     "execution_arn",
+		Color:         colorAnyFindingOrHealthy,
+		StateEnum:     enumValues[sfntypes.ExecutionStatus](),
+		NormalStates:  []string{string(sfntypes.ExecutionStatusSucceeded)},
+		UnknownState:  CodeSFNExecutionUnrecognised,
+		StateRequired: true,
 		FieldKeys: []string{
 			"execution_arn", "name", "status", "start_date", "stop_date",
 			"duration", "state_machine_arn", "state_machine_alias_arn",
@@ -85,9 +89,12 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 			return FetchSFNExecutions(ctx, c.SFN, parentCtx, continuationToken)
 		}),
 		Findings: []catalog.FindingDef{
-			{Code: CodeSFNExecutionFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "The execution ended in a failure, so the workflow it represents did not complete and any compensating steps after the failing state never ran. Open the execution history for the state that threw, and its error and cause fields."},
-			{Code: CodeSFNExecutionTimedOut, Phrase: "timed out", Severity: domain.SevBroken, Source: "wave1", Detail: "The execution exceeded its timeout and was ended part-way, leaving the workflow in whatever partial state it had reached. Find the state that hung — usually a task waiting on a service with no timeout of its own — and check whether the work it started needs undoing."},
-			{Code: CodeSFNExecutionAborted, Phrase: "aborted", Severity: domain.SevBroken, Source: "wave1", Detail: "The execution was stopped before it finished, so its later states never ran and anything its earlier states created is still there. Confirm whether that needs cleaning up, then start a new execution if the work still has to happen."},
+			{Code: CodeSFNExecutionFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "The execution ended in a failure, so the workflow it represents did not complete and any compensating steps after the failing state never ran. Open the execution history for the state that threw, and its error and cause fields.", States: []string{string(sfntypes.ExecutionStatusFailed)}, Class: catalog.LifecycleFailedLive},
+			{Code: CodeSFNExecutionTimedOut, Phrase: "timed out", Severity: domain.SevBroken, Source: "wave1", Detail: "The execution exceeded its timeout and was ended part-way, leaving the workflow in whatever partial state it had reached. Find the state that hung — usually a task waiting on a service with no timeout of its own — and check whether the work it started needs undoing.", States: []string{string(sfntypes.ExecutionStatusTimedOut)}, Class: catalog.LifecycleFailedLive},
+			{Code: CodeSFNExecutionAborted, Phrase: "aborted", Severity: domain.SevDim, Source: "wave1", States: []string{string(sfntypes.ExecutionStatusAborted)}, Class: catalog.LifecyclePaused},
+			{Code: CodeSFNExecutionRunning, Phrase: "running", Severity: domain.SevWarn, Source: "wave1", Detail: "The execution is still running, so the workflow has not reached its end and the work its later states do has not happened yet. Follow the execution history for the state it is in now.", States: []string{string(sfntypes.ExecutionStatusRunning)}, Class: catalog.LifecycleTransitional},
+			{Code: CodeSFNExecutionPendingRedrive, Phrase: "pending redrive", Severity: domain.SevWarn, Source: "wave1", Detail: "A redrive of this execution was requested and has not started yet, so the states that failed before have not been run again. Wait for it to start running, then follow its history from the state it resumes at.", States: []string{string(sfntypes.ExecutionStatusPendingRedrive)}, Class: catalog.LifecycleTransitional},
+			unrecognisedStateDef(CodeSFNExecutionUnrecognised, "<status>", "wave1", "Step Functions reports an execution status a9s does not recognise, so a9s cannot tell whether the workflow is running, finished or failed. Open the execution in the Step Functions console before relying on its result."),
 		},
 	},
 	{
@@ -102,9 +109,13 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 			}
 			return consolelink.Regional(region, "states/home?region="+region+"#/executions/details/"+arn)
 		},
-		Columns:   resource.SFNExecutionHistoryColumns(),
-		CopyField: "event_detail",
-		Color:     colorAnyFindingOrHealthy,
+		Columns:       resource.SFNExecutionHistoryColumns(),
+		CopyField:     "event_detail",
+		Color:         colorAnyFindingOrHealthy,
+		StateEnum:     enumValues[sfntypes.HistoryEventType](),
+		NormalStates:  sfnHistoryNormalEvents,
+		UnknownState:  CodeSFNHistoryEventUnrecognised,
+		StateRequired: true,
 		FieldKeys: []string{
 			"timestamp", "event_type", "event_type_short",
 			"state_name", "event_detail", "event_id", "previous_event_id", "execution_arn",
@@ -114,7 +125,9 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 			return FetchSFNExecutionHistory(ctx, c.SFN, parentCtx, continuationToken)
 		}),
 		Findings: []catalog.FindingDef{
-			{Code: CodeSFNHistoryEventFailed, Phrase: "<failed event type>", Severity: domain.SevBroken, Source: "wave1", Detail: "This step of the workflow failed, and unless a catcher handled it everything after it was skipped. The event's error and cause fields name the service call that failed and what it returned."},
+			{Code: CodeSFNHistoryEventFailed, Phrase: "<failed event type>", Severity: domain.SevBroken, Source: "wave1", Detail: "This step of the workflow failed, and unless a catcher handled it everything after it was skipped. The event's error and cause fields name the service call that failed and what it returned.", States: sfnHistoryFailedEvents, Class: catalog.LifecycleFailedLive},
+			{Code: CodeSFNHistoryEventAborted, Phrase: "<aborted event type>", Severity: domain.SevDim, Source: "wave1", States: sfnHistoryAbortedEvents, Class: catalog.LifecyclePaused},
+			unrecognisedStateDef(CodeSFNHistoryEventUnrecognised, "<event type>", "wave1", "Step Functions reports a history event type a9s does not recognise, so a9s cannot tell whether this step succeeded or failed. Read the event's detail before relying on it."),
 		},
 	},
 	{

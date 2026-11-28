@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/eks"
@@ -293,29 +294,17 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 			"task_id", "status", "health", "task_def_short",
 			"started_at", "stopped_reason", "stop_code", "task_arn",
 		},
-		Color: func(r domain.Resource) domain.Color {
-			if c, ok := colorFromAnyFinding(r); ok {
-				return c
-			}
-			return colorFromFindings(ecsTaskStructuralFindings(
-				r.Fields["status"], r.Fields["stop_code"], r.Fields["health"]))
-		},
+		Color:        colorAnyFindingOrHealthy,
+		StateEnum:    ecsTaskStatuses,
+		NormalStates: []string{"RUNNING"},
+		UnknownState: CodeECSTaskStateUnrecognised,
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchEcsSvcTasks(ctx, c.ECS, c.ECS, parentCtx["cluster"], parentCtx["service_name"], continuationToken)
 		}),
-		Findings: []catalog.FindingDef{
-			{Code: CodeECSTaskHealthUnhealthy, Phrase: "unhealthy", Severity: domain.SevBroken, Source: "wave1", Detail: "The container health check inside this task is failing. A task run by a service is replaced by the scheduler under its deployment settings, and a load balancer stops routing to it only if its target group also marks it unhealthy; a task started on its own is neither replaced nor drained. Read the container logs from when the check started failing, and confirm the check command and its grace period suit the application's startup."},
-			ecsTaskStopCodeFailedDef,
-			{Code: CodeECSTaskStateStopped, Phrase: "stopped (task exited)", Severity: domain.SevDim, Source: "wave1"},
-			{Code: CodeECSTaskStateProvisioning, Phrase: "provisioning", Severity: domain.SevWarn, Source: "wave1", Detail: "The task is waiting for its network interface and volumes before its containers start, so it is not serving yet. If it stays here, check the subnet's free addresses and the interface limit on the instance or account."},
-			{Code: CodeECSTaskStatePending, Phrase: "pending", Severity: domain.SevWarn, Source: "wave1", Detail: "The task has been placed but its containers are not up, usually while an image is pulled. A long stay here points at a slow or failing image pull — check the registry credentials and the network path to it."},
-			{Code: CodeECSTaskStateActivating, Phrase: "activating", Severity: domain.SevWarn, Source: "wave1", Detail: "The containers are running but the task's supporting work — service discovery, sidecar startup, load balancer registration — has not finished, so it takes no traffic yet. Wait; if it stays here, read the container dependencies in the task definition."},
-			{Code: CodeECSTaskStateDeactivating, Phrase: "deactivating", Severity: domain.SevWarn, Source: "wave1", Detail: "The task is being taken out of service and deregistered from its targets, so it is shedding traffic. Confirm a replacement task is already healthy if this service has to stay available."},
-			{Code: CodeECSTaskStateStopping, Phrase: "stopping", Severity: domain.SevWarn, Source: "wave1", Detail: "The task's containers are being shut down and will not come back, so anything in flight on them ends here. Check the stop reason once it settles to see whether a deployment, a scale-in or a failure caused it."},
-			{Code: CodeECSTaskStateDeprovisioning, Phrase: "deprovisioning", Severity: domain.SevWarn, Source: "wave1", Detail: "The containers have exited and AWS is releasing the task's network interface and volumes. Nothing to act on; the task disappears from this list shortly."},
+		Findings: slices.Concat(ecsTaskFindingDefs, []catalog.FindingDef{
 			DetailsDeniedFindingDef("ecs_tasks", ""),
 			DetailsUnavailableFindingDef("ecs_tasks"),
-		},
+		}),
 	},
 	{
 		Name:      "Service Events",

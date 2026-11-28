@@ -12,8 +12,8 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
-	elbtypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -26,7 +26,7 @@ const (
 
 // EnrichTargetGroupHealth calls DescribeTargetHealth for each target group (1 per TG, cap ~50).
 // Returns a Finding for each TG with at least one target whose TargetHealth.State
-// is literally "unhealthy" ("initial", "draining", "unused", and other non-"unhealthy"
+// the tg_health table calls failed (initial, draining, unused and the other
 // states do not count toward the numerator). Severity is graduated: "~" when
 // 0 < unhealthy < total, "!" when every reporting target is unhealthy.
 // Summary: "unhealthy targets: X/Y".
@@ -70,22 +70,25 @@ func EnrichTargetGroupHealth(ctx context.Context, clients *ServiceClients, resou
 			return
 		}
 		targetCount := len(out.TargetHealthDescriptions)
-		// notHealthy drives the health_summary display field (any state other
-		// than "healthy" counts) — unrelated to the Finding numerator below.
+		// notHealthy drives the health_summary display field (any state the
+		// tg_health table does not call normal counts) — unrelated to the
+		// Finding numerator below.
 		notHealthy := 0
-		// literalUnhealthy is the Finding numerator: only State=="unhealthy"
-		// counts. "initial", "draining", "unused", etc. are transitional or
-		// intentional states, not failures, and must not trigger a finding.
+		// literalUnhealthy is the Finding numerator: only a target the table
+		// calls failed counts. Initial, draining, unused and the other
+		// states are transitional or intentional, not failures, and must not
+		// trigger a finding.
 		literalUnhealthy := 0
 		var unhealthyRows []domain.DetailRow
 		for _, t := range out.TargetHealthDescriptions {
 			if t.TargetHealth == nil {
 				continue
 			}
-			if t.TargetHealth.State != elbtypes.TargetHealthStateEnumHealthy {
+			class, _ := catalog.LifecycleOf("tg_health", string(t.TargetHealth.State))
+			if class != catalog.LifecycleNormal {
 				notHealthy++
 			}
-			if t.TargetHealth.State != elbtypes.TargetHealthStateEnumUnhealthy {
+			if class != catalog.LifecycleFailedLive {
 				continue
 			}
 			literalUnhealthy++

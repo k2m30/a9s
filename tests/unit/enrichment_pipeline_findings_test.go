@@ -40,13 +40,28 @@ func (f *pipelineStateFake) GetPipelineState(
 	return &codepipeline.GetPipelineStateOutput{}, nil
 }
 
+// stageState is a stage as GetPipelineState returns it. A stage fails because
+// one of its actions failed, so a Failed stage carries that Failed action.
 func stageState(stageName string, status cptypes.StageExecutionStatus) cptypes.StageState {
-	return cptypes.StageState{
+	s := cptypes.StageState{
 		StageName: aws.String(stageName),
 		LatestExecution: &cptypes.StageExecution{
 			Status: status,
 		},
 	}
+	if status == cptypes.StageExecutionStatusFailed {
+		s.ActionStates = []cptypes.ActionState{{
+			ActionName: aws.String(stageName + "Action"),
+			LatestExecution: &cptypes.ActionExecution{
+				Status: cptypes.ActionExecutionStatusFailed,
+				ErrorDetails: &cptypes.ErrorDetails{
+					Code:    aws.String("JobFailed"),
+					Message: aws.String("Action " + stageName + "Action failed"),
+				},
+			},
+		}}
+	}
+	return s
 }
 
 // TestEnrichCodePipelineStatus_FailedStageKeyedByResourceID verifies findings
@@ -75,7 +90,11 @@ func TestEnrichCodePipelineStatus_FailedStageKeyedByResourceID(t *testing.T) {
 	if _, ok := result.Findings["my-pipeline"]; ok {
 		t.Error("finding must not be keyed by r.Name")
 	}
-	if got := result.Findings["pipe-id"][0].Severity; got != domain.SevBroken {
+	fs := result.Findings["pipe-id"]
+	if len(fs) != 1 {
+		t.Fatalf("Findings[%q] = %+v, want one stage-failed finding", "pipe-id", fs)
+	}
+	if got := fs[0].Severity; got != domain.SevBroken {
 		t.Errorf("Findings[%q].Severity = %v, want SevBroken", "pipe-id", got)
 	}
 }
@@ -100,7 +119,11 @@ func TestEnrichCodePipelineStatus_SummaryIsTheCodesPhrase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	finding := result.Findings["summary-pipeline"][0]
+	fs := result.Findings["summary-pipeline"]
+	if len(fs) != 1 {
+		t.Fatalf("Findings = %+v, want one stage-failed finding", fs)
+	}
+	finding := fs[0]
 	if want := catalog.Phrase("pipeline.stage-failed"); finding.Phrase != want {
 		t.Errorf("Phrase = %q, want the catalog's %q", finding.Phrase, want)
 	}

@@ -1,8 +1,5 @@
 package unit
 
-// computeDBCSnapFindings and computeRDSDBClusterSnapshotFindings are
-// unexported; these tests reach them through the per-SDK page fetchers.
-//
 // DBClusterSnapshot carries no progress or failure-reason field, so a creating
 // snapshot's Issues holds just "creating". Old automated snapshots belong to the
 // cross-ref enricher's past-retention rule, not to the fetcher.

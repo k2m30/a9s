@@ -716,8 +716,8 @@ func TestEnrichCodePipelineStatus_ActionErrorDetailsAppended(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	fs, ok := result.Findings["err-pipe-id"]
-	if !ok {
+	fs := result.Findings["err-pipe-id"]
+	if len(fs) == 0 {
 		t.Fatalf("expected finding for err-pipe-id, got none")
 	}
 	f := fs[0]
@@ -748,7 +748,8 @@ func TestEnrichCodePipelineStatus_ActionNilExecutionSkipped(t *testing.T) {
 							Status: cptypes.StageExecutionStatusFailed,
 						},
 						ActionStates: []cptypes.ActionState{
-							{LatestExecution: nil}, // must not panic
+							{ActionName: aws.String("Approve"), LatestExecution: nil},
+							{ActionName: aws.String("DeployAction"), LatestExecution: &cptypes.ActionExecution{Status: cptypes.ActionExecutionStatusFailed}},
 						},
 					},
 				},
@@ -764,8 +765,8 @@ func TestEnrichCodePipelineStatus_ActionNilExecutionSkipped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	fs, ok := result.Findings["nil-exec-pipe"]
-	if !ok {
+	fs := result.Findings["nil-exec-pipe"]
+	if len(fs) == 0 {
 		t.Fatalf("expected finding for nil-exec-pipe")
 	}
 	f := fs[0]

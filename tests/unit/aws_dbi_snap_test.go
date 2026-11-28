@@ -25,6 +25,7 @@ func fetchSnap(t *testing.T, snaps ...rdstypes.DBSnapshot) []resourceRow {
 	if err != nil {
 		t.Fatalf("FetchDBISnapshotsPage: unexpected error: %v", err)
 	}
+	awsclient.BindForTest("dbi-snap", result.Resources)
 	rows := make([]resourceRow, len(result.Resources))
 	for i, r := range result.Resources {
 		rows[i] = resourceRow{
@@ -181,15 +182,20 @@ func TestDBISnap_Fetcher_SeverityBrokenBeatsWarning(t *testing.T) {
 		t.Fatalf("expected 1 row, got %d", len(rows))
 	}
 	r := rows[0]
+	// Posture is judged on a live snapshot; a failed one holds no restorable
+	// copy, so only its state finding stands.
 	if r.status != "failed" {
-		t.Errorf("Status = %q, want %q (Broken wins; unencrypted suppressed when Status=failed)", r.status, "failed")
+		t.Errorf("Status = %q, want %q", r.status, "failed")
 	}
 	if len(r.findings) != 1 || r.findings[0].Phrase != "failed" {
 		phrases := make([]string, len(r.findings))
 		for i, f := range r.findings {
 			phrases[i] = f.Phrase
 		}
-		t.Errorf("Findings = %v, want [failed] (Broken suppresses Warning in same row)", phrases)
+		t.Errorf("Findings = %v, want [failed]", phrases)
+	}
+	if r.fields["status"] != "failed" {
+		t.Errorf("Fields[status] = %q, want the AWS value %q", r.fields["status"], "failed")
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	gluetypes "github.com/aws/aws-sdk-go-v2/service/glue/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -105,8 +106,9 @@ func TestGlue_ContinuousLogging_OnlyBefore5(t *testing.T) {
 	}
 }
 
-// A run that expired never produced its output, which the job-runs child view
-// already calls broken; the job that owns it reads the same way.
+// An expired latest run reads on the job as the job-runs view reads it: the
+// same phrase, and the latest-run-failed finding exactly when the runs table
+// puts EXPIRED in the failed class.
 func TestGlue_ExpiredRunIsNotHealthy(t *testing.T) {
 	const job = "acme-etl"
 	fake := &glueJobFake{jobRuns: map[string]gluetypes.JobRunState{job: gluetypes.JobRunStateExpired}}
@@ -116,11 +118,14 @@ func TestGlue_ExpiredRunIsNotHealthy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnrichGlueJobStatus: %v", err)
 	}
-	if !b2HasCode(res.Findings[job], domain.FindingCode("glue.latest-run-failed")) {
-		t.Errorf("an EXPIRED latest run produced %v, want glue.latest-run-failed", res.Findings)
+	expired := string(gluetypes.JobRunStateExpired)
+	class, _ := catalog.LifecycleOf("glue_runs", expired)
+	if got := b2HasCode(res.Findings[job], domain.FindingCode("glue.latest-run-failed")); got != (class == catalog.LifecycleFailedLive) {
+		t.Errorf("an EXPIRED latest run (class %v) produced %v, want glue.latest-run-failed = %v", class, res.Findings, class == catalog.LifecycleFailedLive)
 	}
-	if got := res.FieldUpdates[job]["last_run"]; got != string(gluetypes.JobRunStateExpired) {
-		t.Errorf("last_run = %q, want %q", got, gluetypes.JobRunStateExpired)
+	want, _ := awsclient.StateFinding("glue_runs", expired)
+	if got := res.FieldUpdates[job]["last_run"]; got != want.Phrase || got == "" {
+		t.Errorf("last_run = %q, want the runs list phrase %q", got, want.Phrase)
 	}
 }
 

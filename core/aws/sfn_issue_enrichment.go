@@ -6,9 +6,7 @@ package aws
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
@@ -27,9 +25,8 @@ const (
 	sfnCodeDefinitionSecret domain.FindingCode = "sfn.definition-secret"
 )
 
-// EnrichStepFunctionsStatus calls ListExecutions(max:1) for each state machine (1 per SFN, cap ~50).
-// Returns a Finding for each state machine whose latest execution is FAILED, TIMED_OUT, or ABORTED.
-// Severity is "!" (broken/degraded). Summary: "latest execution <STATUS>".
+// EnrichStepFunctionsStatus calls ListExecutions(max:1) for each state
+// machine (1 per SFN, cap ~50); AWS lists the most recent execution first.
 func EnrichStepFunctionsStatus(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
 	result := IssueEnricherResult{
 		Findings:     make(map[string][]domain.Finding),
@@ -90,26 +87,10 @@ func EnrichStepFunctionsStatus(ctx context.Context, clients *ServiceClients, res
 			return
 		}
 		if len(out.Executions) > 0 {
-			s := out.Executions[0].Status
 			exec := out.Executions[0]
-			// Only a completed execution earns "OK"; a RUNNING or PENDING_REDRIVE
-			// one has not finished and has nothing to report yet.
-			lastRunVal := string(s)
-			if s == sfntypes.ExecutionStatusSucceeded {
-				lastRunVal = "OK"
-			}
-			if s == sfntypes.ExecutionStatusFailed || s == sfntypes.ExecutionStatusTimedOut || s == sfntypes.ExecutionStatusAborted {
-				statusVal := string(s)
-				statusPhrase := domain.HumanizeStatusPhrase(statusVal)
-				if exec.StopDate != nil {
-					elapsed := time.Since(*exec.StopDate)
-					hours := int(elapsed.Hours())
-					lastRunVal = fmt.Sprintf("%s %dh ago", statusVal, hours)
-				} else {
-					lastRunVal = statusVal
-				}
+			setLatestItem(&result, r.ID, "last_run", "sfn_executions", string(exec.Status), sfnCodeLatestExecutionFailed, func(phrase string) []domain.DetailRow {
 				rows := []domain.DetailRow{
-					{Label: "Latest Status", Value: statusPhrase, Tier: "!"},
+					{Label: "Latest Status", Value: phrase, Tier: "!"},
 				}
 				if exec.StopDate != nil {
 					rows = append(rows, domain.DetailRow{Label: "Ended", Value: exec.StopDate.Format("2006-01-02")})
@@ -117,11 +98,8 @@ func EnrichStepFunctionsStatus(ctx context.Context, clients *ServiceClients, res
 				if exec.Name != nil && *exec.Name != "" {
 					rows = append(rows, domain.DetailRow{Label: "Execution Name", Value: *exec.Name})
 				}
-				setWave2Finding(&result, r.ID, sfnCodeLatestExecutionFailed, rows, statusPhrase)
-			}
-			result.FieldUpdates[r.ID] = map[string]string{
-				"last_run": lastRunVal,
-			}
+				return rows
+			})
 		}
 	})
 

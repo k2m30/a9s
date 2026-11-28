@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"time"
 
@@ -22,10 +23,26 @@ import (
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 )
 
-// ecsTaskStopCodeFailedDef is the stop-code finding, declared once. The
-// ecs-task and ecs_tasks catalog entries are the same rows reached by two
-// routes, so the definition they share is one literal.
+// ecsTaskStopCodeFailedDef is the stop-code finding; the task-failed Wave 2
+// finding stands in the same classes.
 var ecsTaskStopCodeFailedDef = catalog.FindingDef{Code: CodeECSTaskStopCodeFailed, Phrase: "stopped: <reason>", Severity: domain.SevBroken, Source: "wave1", Detail: "The task stopped because something went wrong rather than because the scheduler or the platform stopped it, so whatever it was serving stopped with it. The stop reason names the cause: an essential container exiting, a task that never started, or the host it was placed on going unhealthy are the common ones.", AppliesIn: []catalog.LifecycleClass{catalog.LifecycleNormal, catalog.LifecycleTransitional, catalog.LifecycleFailedLive, catalog.LifecyclePaused, catalog.LifecycleTearingDown, catalog.LifecycleEnded, catalog.LifecyclePendingDeletion}}
+
+// ecsTaskFindingDefs is the ecs-task state table with the task's container
+// health and stop code beside it. The ecs-task and ecs_tasks catalog entries
+// are the same rows reached by two routes, so both declare this one table.
+var ecsTaskFindingDefs = []catalog.FindingDef{ //nolint:gochecknoglobals // static catalog: intentional package-level var
+	{Code: CodeECSTaskStateProvisioning, Phrase: "provisioning", Severity: domain.SevWarn, Source: "wave1", Detail: "The task is waiting for its network interface and volumes before its containers start, so it is not serving yet. If it stays here, check the subnet's free addresses and the interface limit on the instance or account.", States: []string{"PROVISIONING"}, Class: catalog.LifecycleTransitional},
+	{Code: CodeECSTaskStatePending, Phrase: "pending", Severity: domain.SevWarn, Source: "wave1", Detail: "The task has been placed but its containers are not up, usually while an image is pulled. A long stay here points at a slow or failing image pull — check the registry credentials and the network path to it.", States: []string{"PENDING"}, Class: catalog.LifecycleTransitional},
+	{Code: CodeECSTaskStateActivating, Phrase: "activating", Severity: domain.SevWarn, Source: "wave1", Detail: "The containers are running but the task's supporting work — service discovery, sidecar startup, load balancer registration — has not finished, so it takes no traffic yet. Wait; if it stays here, read the container dependencies in the task definition.", States: []string{"ACTIVATING"}, Class: catalog.LifecycleTransitional},
+	{Code: CodeECSTaskStateDeactivating, Phrase: "deactivating", Severity: domain.SevWarn, Source: "wave1", Detail: "The task is being taken out of service and deregistered from its targets, so it is shedding traffic. Confirm a replacement task is already healthy if this service has to stay available.", States: []string{"DEACTIVATING"}, Class: catalog.LifecycleTearingDown},
+	{Code: CodeECSTaskStateStopping, Phrase: "stopping", Severity: domain.SevWarn, Source: "wave1", Detail: "The task's containers are being shut down and will not come back, so anything in flight on them ends here. Check the stop reason once it settles to see whether a deployment, a scale-in or a failure caused it.", States: []string{"STOPPING"}, Class: catalog.LifecycleTearingDown},
+	{Code: CodeECSTaskStateDeprovisioning, Phrase: "deprovisioning", Severity: domain.SevWarn, Source: "wave1", Detail: "The containers have exited and AWS is releasing the task's network interface and volumes. Nothing to act on; the task disappears from this list shortly.", States: []string{"DEPROVISIONING"}, Class: catalog.LifecycleTearingDown},
+	{Code: CodeECSTaskStateStopped, Phrase: "stopped (task exited)", Severity: domain.SevDim, Source: "wave1", States: []string{"STOPPED"}, Class: catalog.LifecycleEnded},
+	{Code: CodeECSTaskStateDeleted, Phrase: "deleted", Severity: domain.SevDim, Source: "wave1", States: []string{"DELETED"}, Class: catalog.LifecycleEnded},
+	unrecognisedStateDef(CodeECSTaskStateUnrecognised, "<status>", "wave1", "Amazon ECS reports a task status a9s does not recognise, so a9s cannot tell whether the task is running its containers. Check the task in the ECS console before relying on it."),
+	ecsTaskStopCodeFailedDef,
+	{Code: CodeECSTaskHealthUnhealthy, Phrase: "unhealthy", Severity: domain.SevBroken, Source: "wave1", Detail: "The container health check inside this task is failing. A task run by a service is replaced by the scheduler under its deployment settings, and a load balancer stops routing to it only if its target group also marks it unhealthy; a task started on its own is neither replaced nor drained. Read the container logs from when the check started failing, and confirm the check command and its grace period suit the application's startup."},
+}
 
 // lambdaRuntimeDeprecation maps a Lambda runtime identifier to its AWS
 // deprecation date: the "Deprecated runtimes" table and the dates the
@@ -543,18 +560,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Navigable: []domain.NavigableField{
 			{FieldPath: "ClusterArn", TargetType: "ecs"},
 		},
-		Findings: []catalog.FindingDef{
-			{Code: CodeECSTaskStateProvisioning, Phrase: "provisioning", Severity: domain.SevWarn, Source: "wave1", Detail: "The task is waiting for its network interface and volumes before its containers start, so it is not serving yet. If it stays here, check the subnet's free addresses and the interface limit on the instance or account.", States: []string{"PROVISIONING"}, Class: catalog.LifecycleTransitional},
-			{Code: CodeECSTaskStatePending, Phrase: "pending", Severity: domain.SevWarn, Source: "wave1", Detail: "The task has been placed but its containers are not up, usually while an image is pulled. A long stay here points at a slow or failing image pull — check the registry credentials and the network path to it.", States: []string{"PENDING"}, Class: catalog.LifecycleTransitional},
-			{Code: CodeECSTaskStateActivating, Phrase: "activating", Severity: domain.SevWarn, Source: "wave1", Detail: "The containers are running but the task's supporting work — service discovery, sidecar startup, load balancer registration — has not finished, so it takes no traffic yet. Wait; if it stays here, read the container dependencies in the task definition.", States: []string{"ACTIVATING"}, Class: catalog.LifecycleTransitional},
-			{Code: CodeECSTaskStateDeactivating, Phrase: "deactivating", Severity: domain.SevWarn, Source: "wave1", Detail: "The task is being taken out of service and deregistered from its targets, so it is shedding traffic. Confirm a replacement task is already healthy if this service has to stay available.", States: []string{"DEACTIVATING"}, Class: catalog.LifecycleTearingDown},
-			{Code: CodeECSTaskStateStopping, Phrase: "stopping", Severity: domain.SevWarn, Source: "wave1", Detail: "The task's containers are being shut down and will not come back, so anything in flight on them ends here. Check the stop reason once it settles to see whether a deployment, a scale-in or a failure caused it.", States: []string{"STOPPING"}, Class: catalog.LifecycleTearingDown},
-			{Code: CodeECSTaskStateDeprovisioning, Phrase: "deprovisioning", Severity: domain.SevWarn, Source: "wave1", Detail: "The containers have exited and AWS is releasing the task's network interface and volumes. Nothing to act on; the task disappears from this list shortly.", States: []string{"DEPROVISIONING"}, Class: catalog.LifecycleTearingDown},
-			{Code: CodeECSTaskStateStopped, Phrase: "stopped (task exited)", Severity: domain.SevDim, Source: "wave1", States: []string{"STOPPED"}, Class: catalog.LifecycleEnded},
-			{Code: CodeECSTaskStateDeleted, Phrase: "deleted", Severity: domain.SevDim, Source: "wave1", States: []string{"DELETED"}, Class: catalog.LifecycleEnded},
-			unrecognisedStateDef(CodeECSTaskStateUnrecognised, "<status>", "wave1", "Amazon ECS reports a task status a9s does not recognise, so a9s cannot tell whether the task is running its containers. Check the task in the ECS console before relying on it."),
-			ecsTaskStopCodeFailedDef,
-			{Code: CodeECSTaskHealthUnhealthy, Phrase: "unhealthy", Severity: domain.SevBroken, Source: "wave1", Detail: "The container health check inside this task is failing. A task run by a service is replaced by the scheduler under its deployment settings, and a load balancer stops routing to it only if its target group also marks it unhealthy; a task started on its own is neither replaced nor drained. Read the container logs from when the check started failing, and confirm the check command and its grace period suit the application's startup."},
+		Findings: slices.Concat(ecsTaskFindingDefs, []catalog.FindingDef{
 			{Code: ecsTaskCodeTaskFailed, Phrase: "task failed", Severity: domain.SevBroken, Source: "wave2", AppliesIn: ecsTaskStopCodeFailedDef.AppliesIn, Detail: "This task ended in a failure rather than a clean stop, so the work it was doing did not complete. Read its containers' exit codes and stopped reasons to see which one went and why."},
 			{Code: ecsTaskCodePrivileged, Phrase: "privileged container", Severity: domain.SevBroken, Source: "wave2", Detail: "A container in this task runs privileged, so it holds the host's full device and kernel-capability set and a container escape becomes a host compromise. Drop the privileged flag and grant only the specific Linux capabilities the workload needs."},
 			{Code: ecsTaskCodeHostNamespace, Phrase: "shares the host network or process namespace", Severity: domain.SevWarn, Source: "wave2", Detail: "This task shares the host's network or process namespace, so its containers can see and reach every other process and loopback service on that instance. Switch the task definition to the awsvpc network mode and leave the process-namespace setting unset."},
@@ -563,7 +569,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Code: ecsTaskCodeEnvSecret, Phrase: "credential in container environment", Severity: domain.SevBroken, Source: "wave2", Detail: "A credential is stored as a plaintext environment variable in this task definition, readable by anyone who can call ecs:DescribeTaskDefinition. Move the value to Secrets Manager or Systems Manager Parameter Store and reference it through the container's `secrets` block."},
 			DetailsDeniedFindingDef("ecs-task", ""),
 			DetailsUnavailableFindingDef("ecs-task"),
-		},
+		}),
 	},
 	{
 		Name:      "Lambda Functions",
@@ -1039,15 +1045,21 @@ var computeChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // 
 			}
 			return consolelink.Regional(region, "ec2/home?region="+region+"#AutoScalingGroupDetails:id="+url.PathEscape(name)+";view=activity")
 		},
-		Columns:   resource.AsgActivityColumns(),
-		Color:     colorAnyFindingOrHealthy,
-		FieldKeys: []string{"start_time", "status_code", "description", "cause", "asg_name"},
+		Columns:       resource.AsgActivityColumns(),
+		Color:         colorAnyFindingOrHealthy,
+		StateEnum:     enumValues[asgtypes.ScalingActivityStatusCode](),
+		NormalStates:  stateValues(asgtypes.ScalingActivityStatusCodeSuccessful),
+		UnknownState:  CodeAsgActivityUnrecognised,
+		StateRequired: true,
+		FieldKeys:     []string{"start_time", "status_code", "description", "cause", "asg_name"},
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchAsgActivities(ctx, c.AutoScaling, parentCtx, continuationToken)
 		}),
 		Findings: []catalog.FindingDef{
-			{Code: CodeAsgActivityFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "This scaling action did not complete, so the group did not reach the size it was aiming for. The activity's status message names the cause; fix it before the next scaling event repeats it."},
-			{Code: CodeAsgActivityCancelled, Phrase: "cancelled", Severity: domain.SevWarn, Source: "wave1", Detail: "The action was cancelled before it finished, usually because a newer scaling decision superseded it. Check the activities around it to confirm the group ended up at the size you expect."},
+			{Code: CodeAsgActivityFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "This scaling action did not complete, so the group did not reach the size it was aiming for. The activity's status message names the cause; fix it before the next scaling event repeats it.", States: stateValues(asgtypes.ScalingActivityStatusCodeFailed), Class: catalog.LifecycleFailedLive},
+			{Code: CodeAsgActivityCancelled, Phrase: "cancelled", Severity: domain.SevDim, Source: "wave1", States: stateValues(asgtypes.ScalingActivityStatusCodeCancelled), Class: catalog.LifecyclePaused},
+			{Code: CodeAsgActivityInProgress, Phrase: "<in-progress status, in words>", Severity: domain.SevWarn, Source: "wave1", Detail: "This scaling action is still running, so the group has not reached the size it is moving to and the instances it launches or terminates are mid-way. Wait for the activity to succeed before reading the group's capacity as settled.", States: asgActivityInProgress, Class: catalog.LifecycleTransitional},
+			unrecognisedStateDef(CodeAsgActivityUnrecognised, "<status>", "wave1", "Auto Scaling reports an activity status a9s does not recognise, so a9s cannot tell whether the scaling action finished. Check the activity in the EC2 console before relying on the group's size."),
 		},
 	},
 }

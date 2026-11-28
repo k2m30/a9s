@@ -220,9 +220,12 @@ var dataChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			}
 			return consolelink.Regional(region, "gluestudio/home?region="+region+"#/editor/job/"+url.PathEscape(job))
 		},
-		Columns:   resource.GlueRunColumns(),
-		CopyField: "error_message",
-		Color:     colorAnyFindingOrHealthy,
+		Columns:      resource.GlueRunColumns(),
+		CopyField:    "error_message",
+		Color:        colorAnyFindingOrHealthy,
+		StateEnum:    enumValues[gluetypes.JobRunState](),
+		NormalStates: []string{string(gluetypes.JobRunStateSucceeded)},
+		UnknownState: CodeGlueRunUnrecognised,
 		FieldKeys: []string{
 			"run_id_short", "job_run_state", "started_on",
 			"execution_time_human", "error_message", "dpu_hours",
@@ -232,15 +235,16 @@ var dataChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			return FetchGlueJobRuns(ctx, c.Glue, parentCtx["job_name"], continuationToken)
 		}),
 		Findings: []catalog.FindingDef{
-			{Code: CodeGlueRunFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "The job run stopped with an error, so the data it was meant to produce for this window is missing and anything downstream is reading stale partitions. Read the run's error message and the driver logs, fix the cause, then rerun the job for the same window."},
-			{Code: CodeGlueRunTimeout, Phrase: "timeout", Severity: domain.SevBroken, Source: "wave1", Detail: "The run hit the job's timeout and was killed part-way, which usually leaves a partial write behind. Check the output location for incomplete data, then either raise the timeout or split the workload before rerunning."},
-			{Code: CodeGlueRunError, Phrase: "error", Severity: domain.SevBroken, Source: "wave1", Detail: "The run ended in an error state, so its output for this window cannot be trusted. Open the run's error string and its CloudWatch logs to see whether the fault was in the script, the data, or the connection to a source."},
-			{Code: CodeGlueRunExpired, Phrase: "expired", Severity: domain.SevBroken, Source: "wave1", Detail: "The run ended as expired rather than finishing or failing outright. For a streaming job this is routine maintenance, where Glue retires a run and starts a successor from its checkpoints; for anything else it means the run was ended before it completed. Read the run's state detail before treating the window as lost work."},
-			{Code: CodeGlueRunRunning, Phrase: "running", Severity: domain.SevWarn, Source: "wave1", Detail: "The job is running now, so its output is being written and downstream readers may see a partial dataset. Wait for it to succeed before treating this window's data as complete."},
-			{Code: CodeGlueRunStarting, Phrase: "starting", Severity: domain.SevWarn, Source: "wave1", Detail: "Glue is allocating workers for this run; the script has not begun processing yet. A long stay here means capacity is not available for the worker type the job asks for."},
-			{Code: CodeGlueRunStopping, Phrase: "stopping", Severity: domain.SevWarn, Source: "wave1", Detail: "The run is being cancelled, so it will not finish this window and whatever it had already written stays behind. Clean up the partial output before rerunning."},
-			{Code: CodeGlueRunWaiting, Phrase: "waiting", Severity: domain.SevWarn, Source: "wave1", Detail: "The run is queued and consuming no workers yet, held back by the job's own concurrency limit, an account quota, or capacity for the worker type it asks for. Read the run's state detail for which of those it is, and raise the job's concurrency only if that is the one named."},
-			{Code: CodeGlueRunStopped, Phrase: "stopped (cancelled)", Severity: domain.SevDim, Source: "wave1"},
+			{Code: CodeGlueRunFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "The job run stopped with an error, so the data it was meant to produce for this window is missing and anything downstream is reading stale partitions. Read the run's error message and the driver logs, fix the cause, then rerun the job for the same window.", States: []string{string(gluetypes.JobRunStateFailed)}, Class: catalog.LifecycleFailedLive},
+			{Code: CodeGlueRunTimeout, Phrase: "timeout", Severity: domain.SevBroken, Source: "wave1", Detail: "The run hit the job's timeout and was killed part-way, which usually leaves a partial write behind. Check the output location for incomplete data, then either raise the timeout or split the workload before rerunning.", States: []string{string(gluetypes.JobRunStateTimeout)}, Class: catalog.LifecycleFailedLive},
+			{Code: CodeGlueRunError, Phrase: "error", Severity: domain.SevBroken, Source: "wave1", Detail: "The run ended in an error state, so its output for this window cannot be trusted. Open the run's error string and its CloudWatch logs to see whether the fault was in the script, the data, or the connection to a source.", States: []string{string(gluetypes.JobRunStateError)}, Class: catalog.LifecycleFailedLive},
+			{Code: CodeGlueRunExpired, Phrase: "expired", Severity: domain.SevBroken, Source: "wave1", Detail: "The run ended as expired rather than finishing or failing outright. For a streaming job this is routine maintenance, where Glue retires a run and starts a successor from its checkpoints; for anything else it means the run was ended before it completed. Read the run's state detail before treating the window as lost work.", States: []string{string(gluetypes.JobRunStateExpired)}, Class: catalog.LifecycleFailedLive},
+			{Code: CodeGlueRunRunning, Phrase: "running", Severity: domain.SevWarn, Source: "wave1", Detail: "The job is running now, so its output is being written and downstream readers may see a partial dataset. Wait for it to succeed before treating this window's data as complete.", States: []string{string(gluetypes.JobRunStateRunning)}, Class: catalog.LifecycleTransitional},
+			{Code: CodeGlueRunStarting, Phrase: "starting", Severity: domain.SevWarn, Source: "wave1", Detail: "Glue is allocating workers for this run; the script has not begun processing yet. A long stay here means capacity is not available for the worker type the job asks for.", States: []string{string(gluetypes.JobRunStateStarting)}, Class: catalog.LifecycleTransitional},
+			{Code: CodeGlueRunStopping, Phrase: "stopping", Severity: domain.SevWarn, Source: "wave1", Detail: "The run is being cancelled, so it will not finish this window and whatever it had already written stays behind. Clean up the partial output before rerunning.", States: []string{string(gluetypes.JobRunStateStopping)}, Class: catalog.LifecycleTransitional},
+			{Code: CodeGlueRunWaiting, Phrase: "waiting", Severity: domain.SevWarn, Source: "wave1", Detail: "The run is queued and consuming no workers yet, held back by the job's own concurrency limit, an account quota, or capacity for the worker type it asks for. Read the run's state detail for which of those it is, and raise the job's concurrency only if that is the one named.", States: []string{string(gluetypes.JobRunStateWaiting)}, Class: catalog.LifecycleTransitional},
+			{Code: CodeGlueRunStopped, Phrase: "stopped (cancelled)", Severity: domain.SevDim, Source: "wave1", States: []string{string(gluetypes.JobRunStateStopped)}, Class: catalog.LifecyclePaused},
+			unrecognisedStateDef(CodeGlueRunUnrecognised, "<state>", "wave1", "Glue reports a job-run state a9s does not recognise, so a9s cannot tell whether the run is still going, finished or failed. Open the run in the Glue console before relying on the data it writes."),
 		},
 	},
 	{

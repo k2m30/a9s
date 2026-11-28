@@ -401,8 +401,9 @@ func buildASGActivities() map[string][]asgtypes.Activity {
 		result[name] = buildActivitiesFor(name)
 	}
 	// asg-scaling-failed's most-recent activity (index 0 — DescribeScalingActivities
-	// returns newest-first) is itself Failed, unlike buildActivitiesFor's groups
-	// where the newest activity is always Successful. Pins
+	// returns activities still in progress first, then the rest newest-first) is
+	// itself Failed, unlike buildActivitiesFor's groups whose first activity is
+	// still in progress. Pins
 	// EnrichASGScalingActivities's asg.scaling-activity-failed finding.
 	result["asg-scaling-failed"] = []asgtypes.Activity{
 		{
@@ -468,6 +469,14 @@ export DB_PASSWORD=Pr0dWebLegacy2024
 func buildActivitiesFor(asgName string) []asgtypes.Activity {
 	return []asgtypes.Activity{
 		{
+			ActivityId:           aws.String("act-demo-004"),
+			AutoScalingGroupName: aws.String(asgName),
+			StatusCode:           asgtypes.ScalingActivityStatusCodeInProgress,
+			Description:          aws.String("Launching a new EC2 instance: scale out triggered"),
+			StartTime:            aws.Time(mustTime("2026-03-22T07:45:00Z")),
+			Progress:             aws.Int32(50),
+		},
+		{
 			ActivityId:            aws.String("act-demo-001"),
 			AutoScalingGroupName:  aws.String(asgName),
 			AutoScalingGroupARN:   aws.String("arn:aws:autoscaling:us-east-1:123456789012:autoScalingGroup:11111111-1111-1111-1111-111111111111:autoScalingGroupName/" + asgName),
@@ -497,17 +506,6 @@ func buildActivitiesFor(asgName string) []asgtypes.Activity {
 			EndTime:              aws.Time(mustTime("2026-03-22T08:16:00Z")),
 			Progress:             aws.Int32(0),
 		},
-		{
-			ActivityId:           aws.String("act-demo-004"),
-			AutoScalingGroupName: aws.String(asgName),
-			StatusCode:           asgtypes.ScalingActivityStatusCodeInProgress,
-			Description:          aws.String("Launching a new EC2 instance: scale out triggered"),
-			StartTime:            aws.Time(mustTime("2026-03-22T07:45:00Z")),
-			Progress:             aws.Int32(50),
-		},
-		// Cancelled — the only demo activity with StatusCode=Cancelled,
-		// which drives asg_activities' Findings-based coloring
-		// (asgActivityFindings, core/aws/asg_activities.go).
 		{
 			ActivityId:           aws.String("act-demo-005"),
 			AutoScalingGroupName: aws.String(asgName),

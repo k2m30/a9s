@@ -144,8 +144,8 @@ func TestCTFederationRowNeedsAProvider(t *testing.T) {
 	}
 }
 
-// TestSFNRunningExecutionIsNotOK pins that a state machine whose latest
-// execution is still running does not report its last run as OK.
+// A state machine whose latest execution is still running shows the
+// executions list's phrase for it, not a claim of success.
 func TestSFNRunningExecutionIsNotOK(t *testing.T) {
 	const arn = "arn:aws:states:us-east-1:123456789012:stateMachine:ingest"
 	now := time.Now()
@@ -164,7 +164,8 @@ func TestSFNRunningExecutionIsNotOK(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnrichStepFunctionsStatus: %v", err)
 	}
-	if got := res.FieldUpdates["ingest"]["last_run"]; got != "RUNNING" {
-		t.Errorf("last_run = %q, want %q", got, "RUNNING")
+	want, _ := awsclient.StateFinding("sfn_executions", string(sfntypes.ExecutionStatusRunning))
+	if got := res.FieldUpdates["ingest"]["last_run"]; got != want.Phrase || got == "" {
+		t.Errorf("last_run = %q, want the executions list phrase %q", got, want.Phrase)
 	}
 }

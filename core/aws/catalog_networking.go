@@ -862,12 +862,17 @@ var networkingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 		Columns:      resource.TargetHealthColumns(),
 		Color:        colorAnyFindingOrHealthy,
 		LifecycleKey: "health",
+		StateEnum:    enumValues[elbv2types.TargetHealthStateEnum](),
+		NormalStates: stateValues(elbv2types.TargetHealthStateEnumHealthy),
+		UnknownState: CodeTGHealthUnrecognised,
 		FieldKeys:    []string{"target_id", "port", "az", "health", "reason", "reason_human", "description", "target_group_arn"},
 		Findings: []catalog.FindingDef{
-			{Code: CodeTGHealthUnhealthy, Phrase: "<unhealthy check reason>", Severity: domain.SevBroken, Source: "wave1", Detail: "This target is failing the group's health check, so the load balancer stops sending it requests while other targets are still passing. If every target in the group is failing, the load balancer routes to all of them rather than serving nothing, so a whole group in this state is already taking traffic it cannot serve. Fix the reported reason, or the check's path, port and matcher if the target is actually well."},
-			{Code: CodeTGHealthUnavailable, Phrase: "<unavailable check reason>", Severity: domain.SevWarn, Source: "wave1", Detail: "The load balancer cannot health-check this target at all, usually because a security group or network path blocks the check. Open the check's port from the load balancer to the target."},
-			{Code: CodeTGHealthDraining, Phrase: "<draining check reason>", Severity: domain.SevWarn, Source: "wave1", Detail: "The target is deregistering and finishing the requests it already holds. It stops receiving new ones and leaves the group when the deregistration delay elapses."},
-			{Code: CodeTGHealthInitial, Phrase: "<initial check reason>", Severity: domain.SevDim, Source: "wave1"},
+			{Code: CodeTGHealthUnhealthy, Phrase: "<unhealthy check reason>", SlotDefault: "unhealthy", Severity: domain.SevBroken, Source: "wave1", Detail: "This target is failing the group's health check, so the load balancer stops sending it requests while other targets are still passing. If every target in the group is failing, the load balancer routes to all of them rather than serving nothing, so a whole group in this state is already taking traffic it cannot serve. Fix the reported reason, or the check's path, port and matcher if the target is actually well.", States: stateValues(elbv2types.TargetHealthStateEnumUnhealthy, elbv2types.TargetHealthStateEnumUnhealthyDraining), Class: catalog.LifecycleFailedLive},
+			{Code: CodeTGHealthUnavailable, Phrase: "<unavailable check reason>", SlotDefault: "target unavailable", Severity: domain.SevDim, Source: "wave1", States: stateValues(elbv2types.TargetHealthStateEnumUnavailable), Class: catalog.LifecyclePaused},
+			{Code: CodeTGHealthDraining, Phrase: "<draining check reason>", SlotDefault: "draining", Severity: domain.SevWarn, Source: "wave1", Detail: "The target is deregistering and finishing the requests it already holds. It stops receiving new ones and leaves the group when the deregistration delay elapses.", States: stateValues(elbv2types.TargetHealthStateEnumDraining), Class: catalog.LifecycleTearingDown},
+			{Code: CodeTGHealthInitial, Phrase: "<initial check reason>", SlotDefault: "initial health check pending", Severity: domain.SevWarn, Source: "wave1", Detail: "The load balancer is still running the first health checks on this target, so it takes no requests until enough of them pass. A target that stays here is failing them; read the reason once it turns unhealthy.", States: stateValues(elbv2types.TargetHealthStateEnumInitial), Class: catalog.LifecycleTransitional},
+			{Code: CodeTGHealthUnused, Phrase: "<unused check reason>", SlotDefault: "not in use", Severity: domain.SevDim, Source: "wave1", States: stateValues(elbv2types.TargetHealthStateEnumUnused), Class: catalog.LifecyclePaused},
+			unrecognisedStateDef(CodeTGHealthUnrecognised, "<state>", "wave1", "Elastic Load Balancing reports a target health state a9s does not recognise, so a9s cannot tell whether this target takes traffic. Check the target in the EC2 console before relying on it."),
 		},
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchTargetHealth(ctx, c.ELBv2, parentCtx["target_group_arn"], continuationToken)
@@ -893,7 +898,10 @@ var networkingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 			{Key: "partner_profile", Title: "Partner Profile", Width: 16},
 			{Key: "base_directory", Title: "Base Directory", Width: 30},
 		},
-		Color: colorAnyFindingOrHealthy,
+		Color:        colorAnyFindingOrHealthy,
+		StateEnum:    enumValues[transfertypes.AgreementStatusType](),
+		NormalStates: stateValues(transfertypes.AgreementStatusTypeActive),
+		UnknownState: transferCodeAgreementUnrecognised,
 		FieldKeys: []string{
 			"agreement_id", "description", "status", "local_profile", "partner_profile", "base_directory", "server_id",
 		},
@@ -902,7 +910,8 @@ var networkingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 		}),
 		DetailEnrich: enrichTransferAgreement,
 		Findings: []catalog.FindingDef{
-			{Code: transferCodeAgreementInactive, Phrase: "inactive: partner traffic rejected", Severity: domain.SevWarn, Source: "wave1", Detail: "The agreement is inactive, so traffic from this partner is rejected while the server itself is healthy and everything else about the configuration looks correct. Activate it, or tell the partner it is deliberate."},
+			{Code: transferCodeAgreementInactive, Phrase: "inactive: partner traffic rejected", Severity: domain.SevWarn, Source: "wave1", Detail: "The agreement is inactive, so traffic from this partner is rejected while the server itself is healthy and everything else about the configuration looks correct. Activate it, or tell the partner it is deliberate.", States: stateValues(transfertypes.AgreementStatusTypeInactive), Class: catalog.LifecyclePaused, SeverityDeviates: true},
+			unrecognisedStateDef(transferCodeAgreementUnrecognised, "<status>", "wave1", "Transfer Family reports an agreement status a9s does not recognise, so a9s cannot tell whether this partner's traffic is accepted. Check the agreement in the Transfer Family console before relying on it."),
 			{Code: transferCodeCertExpired, Phrase: "expired", Severity: domain.SevBroken, Source: "wave1", Detail: "The certificate has expired, so partner connections that present or verify it now fail. Import a renewed certificate and point the profile at it."},
 			{Code: transferCodeCertExpiring, Phrase: "expires in <N>d", Severity: domain.SevWarn, Source: "wave1", Detail: "The certificate expires soon; once it does, partner connections that present or verify it will fail. Import a renewed certificate before the inactive date."},
 			DetailsDeniedFindingDef("transfer_agreements", "Reading this agreement was denied, so its base directory, access role and signing settings are unjudged rather than clean. Grant the role you browse with permission to describe the agreement, then refresh."),

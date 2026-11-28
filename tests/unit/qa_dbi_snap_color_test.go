@@ -10,7 +10,7 @@ import (
 )
 
 // d1DbiSnapBaseline is a healthy RDS snapshot: available and encrypted, so
-// ComputeDBISnapStatusAndIssues returns nothing for it.
+// its fetch raises no finding.
 func d1DbiSnapBaseline() rdstypes.DBSnapshot {
 	return rdstypes.DBSnapshot{
 		DBSnapshotIdentifier: aws.String("acme-pg-prod-snap"),

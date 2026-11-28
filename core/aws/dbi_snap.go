@@ -6,55 +6,28 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// ComputeDBISnapStatusAndIssues computes findings for an RDS snapshot.
-// Returns nil for a healthy (available + encrypted) snapshot.
-//
-// Precedence ladder (Broken > Warning, in order within severity):
-//  1. Broken: failed
-//  2. Broken: incompatible-* (keyword preserved verbatim)
-//  3. Warning: creating: <pct>%
-//  4. Warning: unencrypted (only when available; suppressed for broken end-states)
-//
-// Cross-ref signals (orphan, past-retention) are added by the Wave-1 issue enricher
-// which has access to the sibling dbi cache.
-func ComputeDBISnapStatusAndIssues(snap rdstypes.DBSnapshot) []domain.Finding {
-	rawStatus := aws.ToString(snap.Status)
-
-	if rawStatus == "failed" {
-		return []domain.Finding{wave1Finding(CodeDBISnapFailed)}
-	}
-	if strings.HasPrefix(rawStatus, "incompatible-") {
-		return []domain.Finding{wave1Finding(CodeDBISnapIncompatible, rawStatus)}
-	}
-
-	var findings []domain.Finding
-	switch {
-	case rawStatus == "creating":
-		pct := int32(0)
-		if snap.PercentProgress != nil {
-			pct = *snap.PercentProgress
-		}
-		findings = append(findings, wave1Finding(CodeDBISnapCreating, strconv.Itoa(int(pct))))
-	case rawStatus != "" && rawStatus != "available":
-		// Any other state AWS reports is one the snapshot cannot be restored
-		// from yet — copying, pending, and whatever RDS adds next. Passing the
-		// keyword through keeps a new state visible instead of silently ready.
-		findings = append(findings, wave1Finding(CodeDBISnapTransitional, rawStatus))
-	}
+// dbiSnapFindings is a snapshot's state finding from the dbi-snap table
+// beside its encryption; a creating snapshot's phrase carries its progress.
+func dbiSnapFindings(snap rdstypes.DBSnapshot) []domain.Finding {
+	var posture []domain.Finding
 	if isSnapUnencrypted(snap) {
-		findings = append(findings, wave1Finding(CodeDBISnapUnencrypted))
+		posture = append(posture, wave1Finding(CodeDBISnapUnencrypted))
 	}
-	return findings
+	status := aws.ToString(snap.Status)
+	if _, code := catalog.LifecycleOf("dbi-snap", status); code == CodeDBISnapCreating {
+		return withState("dbi-snap", status, posture, strconv.Itoa(int(aws.ToInt32(snap.PercentProgress))))
+	}
+	return withState("dbi-snap", status, posture)
 }
 
 // isSnapUnencrypted returns true when the snapshot's Encrypted field is
@@ -112,7 +85,7 @@ func FetchDBISnapshotsPage(ctx context.Context, api RDSDescribeDBSnapshotsAPI, c
 
 		encryptedStr := strconv.FormatBool(!isSnapUnencrypted(snap))
 
-		findings := ComputeDBISnapStatusAndIssues(snap)
+		findings := dbiSnapFindings(snap)
 
 		r := withWave1(resource.Resource{
 			ID:   snapshotID,
@@ -120,6 +93,7 @@ func FetchDBISnapshotsPage(ctx context.Context, api RDSDescribeDBSnapshotsAPI, c
 			Fields: map[string]string{
 				"snapshot_id":   snapshotID,
 				"db_instance":   dbInstance,
+				"status":        aws.ToString(snap.Status),
 				"encrypted":     encryptedStr,
 				"engine":        engine,
 				"snapshot_type": snapshotType,

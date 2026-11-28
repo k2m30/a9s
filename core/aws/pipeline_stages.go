@@ -10,7 +10,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/codepipeline"
 	cptypes "github.com/aws/aws-sdk-go-v2/service/codepipeline/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -146,14 +145,12 @@ func convertPipelineStageAction(stageName, stageStatus string, action cptypes.Ac
 		}
 	}
 
-	id := stageName + "/" + actionName
-	status := pipelineActionStatus(actionStatus)
+	id := pipelineActionRowID(stageName, actionName)
 
 	return withWave1(resource.Resource{
 		ID:   id,
 		Name: actionName,
 		Fields: map[string]string{
-			"status":               status,
 			"stage_name":           displayStageName,
 			"stage_status":         displayStageStatus,
 			"action_name":          actionName,
@@ -179,32 +176,11 @@ func convertPipelineStageAction(stageName, stageStatus string, action cptypes.Ac
 			RevisionId:       revisionID,
 			RevisionSummary:  revisionSummary,
 		},
-	}, pipelineActionFindings(cptypes.ActionExecutionStatus(actionStatus))...)
+	}, withState("pipeline_stages", actionStatus, nil)...)
 }
 
-// pipelineActionFindings returns a wave1 finding for an action execution
-// status of Failed — the stage-action pair's own terminal failure signal
-// (a stage's overall LatestExecution.Status is Failed exactly when one of
-// its actions is). Succeeded/InProgress/Abandoned/unset carry no finding.
-func pipelineActionFindings(status cptypes.ActionExecutionStatus) []domain.Finding {
-	if status == cptypes.ActionExecutionStatusFailed {
-		return []domain.Finding{wave1Finding(CodePipelineActionFailed)}
-	}
-	return nil
-}
-
-// pipelineActionStatus maps action execution status to the row coloring status.
-func pipelineActionStatus(actionStatus string) string {
-	switch cptypes.ActionExecutionStatus(actionStatus) {
-	case cptypes.ActionExecutionStatusSucceeded:
-		return "running"
-	case cptypes.ActionExecutionStatusFailed:
-		return "failed"
-	case cptypes.ActionExecutionStatusInProgress:
-		return "pending"
-	case cptypes.ActionExecutionStatusAbandoned:
-		return "terminated"
-	default:
-		return "terminated"
-	}
+// pipelineActionRowID is the identity of one stage-action pair, the row the
+// pipeline_stages list shows for it.
+func pipelineActionRowID(stageName, actionName string) string {
+	return stageName + "/" + actionName
 }

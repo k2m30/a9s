@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -17,6 +18,16 @@ func enumValues[T interface {
 }]() []string {
 	var zero T
 	vs := zero.Values()
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// stateValues spells SDK enum constants as the strings a state table
+// declares.
+func stateValues[T ~string](vs ...T) []string {
 	out := make([]string, len(vs))
 	for i, v := range vs {
 		out[i] = string(v)
@@ -50,18 +61,47 @@ func liveSource(shortName, target string, check resource.RelatedChecker) resourc
 	}
 }
 
-// StateFinding is the one Wave-1 emitter of a state finding. slots default
-// to AWS's word for raw, so a value the table does not know is shown as AWS
-// reported it.
+// StateFinding is the one Wave-1 emitter of a state finding. An empty slot
+// takes the code's declared SlotDefault; with none declared, or no slots
+// passed, the slot is AWS's word for raw. A value the table does not know is
+// always shown as AWS reported it, whatever the caller passed.
 func StateFinding(shortName, raw string, slots ...string) (domain.Finding, bool) {
-	_, code := catalog.LifecycleOf(shortName, raw)
+	td, _ := catalog.StateTable(shortName)
+	_, code := catalog.Lifecycle(td, raw)
 	if code == "" {
 		return domain.Finding{}, false
 	}
-	if len(slots) == 0 {
-		slots = []string{domain.HumanizeStatusPhrase(raw)}
+	word := cmp.Or(domain.HumanizeStatusPhrase(raw), "no status")
+	if len(slots) == 0 || code == td.UnknownState {
+		slots = []string{word}
 	}
-	return wave1Finding(code, slots...), true
+	filled := make([]string, len(slots))
+	for i, s := range slots {
+		filled[i] = cmp.Or(s, catalog.SlotDefault(code), word)
+	}
+	return wave1Finding(code, filled...), true
+}
+
+// latestItemState is a parent's newest child item as the item kind's own
+// table words it: the phrase the item's Status cell shows, "" for a normal
+// value, and whether the item failed. A parent's latest-item cell and its
+// latest-failed finding are this one answer.
+func latestItemState(childShort, raw string) (phrase string, failed bool) {
+	f, _ := StateFinding(childShort, raw)
+	return f.Phrase, LifecycleClassOf(childShort, raw) == catalog.LifecycleFailedLive
+}
+
+// setLatestItem writes a parent's newest-item cell with the item's own Status
+// phrase and raises failed on the parent when the item failed. An item still
+// running, ended by hand or unknown to the table is not a fault of the
+// parent, which keeps the colour its other findings give it. failedRows
+// details an item that failed; it is called with the phrase.
+func setLatestItem(result *IssueEnricherResult, key, field, childShort, raw string, failed domain.FindingCode, failedRows func(phrase string) []domain.DetailRow) {
+	phrase, itemFailed := latestItemState(childShort, raw)
+	result.FieldUpdates[key] = map[string]string{field: phrase}
+	if itemFailed {
+		setWave2Finding(result, key, failed, failedRows(phrase), phrase)
+	}
 }
 
 // appliesAny is catalog.Applies for a pass that reads one object for several

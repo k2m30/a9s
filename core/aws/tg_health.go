@@ -125,33 +125,8 @@ func humanizeTargetHealthReason(rawReason string) string {
 	return domain.HumanizeStatusPhrase(rest)
 }
 
-// targetHealthFindings maps a TargetHealthStateEnum value to the Wave-1
-// Finding(s) that communicate its cause. healthy/unused targets carry no
-// finding — the row renders with the default healthy color.
+// targetHealthFindings is the target's state finding from the tg_health
+// table, worded by the reason AWS gives for it.
 func targetHealthFindings(health, humanizedReason string) []domain.Finding {
-	phrase := humanizedReason
-	switch health {
-	case string(elbv2types.TargetHealthStateEnumUnhealthy), string(elbv2types.TargetHealthStateEnumUnhealthyDraining):
-		if phrase == "" {
-			phrase = "unhealthy"
-		}
-		return []domain.Finding{wave1Finding(CodeTGHealthUnhealthy, phrase)}
-	case string(elbv2types.TargetHealthStateEnumUnavailable):
-		if phrase == "" {
-			phrase = "target unavailable"
-		}
-		return []domain.Finding{wave1Finding(CodeTGHealthUnavailable, phrase)}
-	case string(elbv2types.TargetHealthStateEnumDraining):
-		if phrase == "" {
-			phrase = "draining"
-		}
-		return []domain.Finding{wave1Finding(CodeTGHealthDraining, phrase)}
-	case string(elbv2types.TargetHealthStateEnumInitial):
-		if phrase == "" {
-			phrase = "initial health check pending"
-		}
-		return []domain.Finding{wave1Finding(CodeTGHealthInitial, phrase)}
-	default:
-		return nil
-	}
+	return withState("tg_health", health, nil, humanizedReason)
 }

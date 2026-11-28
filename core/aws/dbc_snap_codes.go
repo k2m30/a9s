@@ -12,9 +12,11 @@ const (
 
 	CodeDBCSnapCreating domain.FindingCode = "dbc-snap.warn.creating"
 
-	// CodeDBCSnapTransitional — any other non-terminal snapshot state AWS reports
-	// (copying, pending, …). Severity: SevWarn.
+	// CodeDBCSnapTransitional — a snapshot being copied or modified.
 	CodeDBCSnapTransitional domain.FindingCode = "dbc-snap.warn.transitional"
+	CodeDBCSnapDeleting     domain.FindingCode = "dbc-snap.warn.deleting"
+	CodeDBCSnapDeleted      domain.FindingCode = "dbc-snap.dim.deleted"
+	CodeDBCSnapUnrecognised domain.FindingCode = "dbc-snap.unrecognised"
 	CodeDBCSnapManualUnused domain.FindingCode = "dbc-snap.warn.manual_unused"
 	CodeDBCSnapUnencrypted  domain.FindingCode = "dbc-snap.warn.unencrypted"
 )

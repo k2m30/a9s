@@ -776,9 +776,9 @@ func init() {
 	// The bulk pool sets DeletionProtection, so only warn-dbi-unprotected
 	// carries dbi.warn.deletion_protection_off.
 	Register(Pin{ShortName: "dbi", Rows: 61, Issues: 35, CoverageGaps: []string{"dim"}})
-	Register(Pin{ShortName: "dbi-snap", Rows: 13, Issues: 7, CoverageGaps: []string{"dim"}})
+	Register(Pin{ShortName: "dbi-snap", Rows: 15, Issues: 8})
 	// dbc issues counts Wave 1 only: healthy-dbc-maint-overdue's finding
 	// arrives in Wave 2.
 	Register(Pin{ShortName: "dbc", Rows: 25, Issues: 21, CoverageGaps: []string{"dim"}})
-	Register(Pin{ShortName: "dbc-snap", Rows: 14, Issues: 6, CoverageGaps: []string{"dim"}})
+	Register(Pin{ShortName: "dbc-snap", Rows: 16, Issues: 7})
 }

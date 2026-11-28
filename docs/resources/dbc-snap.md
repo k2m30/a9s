@@ -87,7 +87,19 @@ green and blank.
   - **State bucket**: Warning.
   - **How obtained**: `DBClusterSnapshot.Status` on the list response.
 
-- **Signal**: `Status` is any other value that is neither `available` nor an enumerated broken state (e.g. `copying`, `pending`) → Warning. The snapshot cannot be restored from yet, and passing the keyword through keeps a state AWS adds later visible instead of reading as ready.
+- **Signal**: `Status` is `copying`, `modifying`, `rebooting` or `resetting-master-credentials` → Warning. The snapshot cannot be restored from yet.
+  - **State bucket**: Warning.
+  - **How obtained**: `DBClusterSnapshot.Status` on the list response.
+
+- **Signal**: `Status == "deleting"` → Warning. The snapshot is going and can no longer be restored.
+  - **State bucket**: Warning.
+  - **How obtained**: `DBClusterSnapshot.Status` on the list response.
+
+- **Signal**: `Status == "deleted"` → Dim. The snapshot is gone and holds no recovery point.
+  - **State bucket**: Dim.
+  - **How obtained**: `DBClusterSnapshot.Status` on the list response.
+
+- **Signal**: `Status` is a value the state table does not declare → Warning, `<status> (unrecognised)`. The keyword stays visible, so a state AWS adds later does not read as ready.
   - **State bucket**: Warning.
   - **How obtained**: `DBClusterSnapshot.Status` on the list response.
 
@@ -95,9 +107,9 @@ green and blank.
   - **State bucket**: Broken.
   - **How obtained**: `DBClusterSnapshot.Status` on the list response.
 
-- **Signal**: `Status` matches `incompatible-*` (e.g. `incompatible-restore`) — the snapshot exists but cannot be restored without manual intervention.
+- **Signal**: `Status` is `incompatible-restore` or `incompatible-parameters` — the snapshot exists but cannot be restored without manual intervention.
   - **State bucket**: Broken.
-  - **How obtained**: `DBClusterSnapshot.Status` prefix match on the list response. AWS does not officially enumerate this status family for `DBClusterSnapshot` in the public API reference, but it surfaces in practice (mirrors the documented `DBSnapshot.Status` family) and `dbi-snap` handles it identically. Defensive parity — keep the keyword verbatim per the §4 table rules.
+  - **How obtained**: `DBClusterSnapshot.Status` on the list response. AWS does not officially enumerate this status family for `DBClusterSnapshot` in the public API reference, but it surfaces in practice (mirrors the `DBSnapshot.Status` family) and `dbi-snap` handles it identically. Keep the keyword verbatim per the §4 table rules.
 
 - **Signal**: manual snapshot age > 365d (cost drift — forgotten long-lived manual snapshot).
   - **State bucket**: Warning.
@@ -145,9 +157,12 @@ One row per signal from §3:
 | Signal (short) | Wave | State bucket | Severity | Surfaces reached | List text (S4) |
 |---|---|---|---|---|---|
 | `Status == creating` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `creating` |
-| `Status` neither `available` nor an enumerated state | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `<status>` |
+| `Status == copying`, `modifying`, `rebooting` or `resetting-master-credentials` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `<status>` |
+| `Status` not in the state table | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `<status> (unrecognised)` |
+| `Status == deleting` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `deleting` |
+| `Status == deleted` | 1 | Dim | n/a | S2, S4 | `deleted` |
 | `Status == failed` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `failed` |
-| `Status` matches `incompatible-*` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `<incompatible-* status>` |
+| `Status == incompatible-restore` or `incompatible-parameters` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `<incompatible-* status>` |
 | manual age > 365d | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `manual, unused <N>d` |
 | `StorageEncrypted == false` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `unencrypted` |
 | orphan: source cluster deleted | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `orphan: source cluster deleted` |
@@ -195,7 +210,7 @@ One bullet per claim in §§2–4.1. Citation sources, in order of authority:
 - a9s-devops persona (2026-04-20) — no per-row cause text for `creating`/`failed` Status values — possible=no on the DocDB SDK shape. Rationale: the operator must pivot to `ct-events` to get the failure cause; this is an acceptable design limit given AWS's own surface is thin here.
 
 <!-- BEGIN GENERATED: header -->
-dbc-snap — DATABASES & STORAGE. Status key: `status` — the column naming it is the status column, and no fetcher writes it, so the cell is the finding phrase.
+dbc-snap — DATABASES & STORAGE. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->
@@ -205,6 +220,9 @@ dbc-snap — DATABASES & STORAGE. Status key: `status` — the column naming it 
 | dbc-snap.broken.incompatible | <incompatible-\* status> | broken | wave1 | all | This snapshot cannot be restored in its current form, usually because its engine version or options are no longer offered. Copy it and upgrade the copy, or restore into a configuration matching the cluster it came from. |
 | dbc-snap.warn.creating | creating | warn | wave1 | all | The snapshot is still being written and is not restorable yet. Wait for it to complete before treating it as a recovery point. |
 | dbc-snap.warn.transitional | <status> | warn | wave1 | all | The snapshot is being copied or modified and cannot be restored from while that runs. Wait for it to become available. |
+| dbc-snap.warn.deleting | deleting | warn | wave1 | all | The snapshot is being deleted, so it can no longer be restored or copied and the recovery point it held is going away. If the deletion was not intended, take a new snapshot of the source while it still exists. |
+| dbc-snap.dim.deleted | deleted | dim | wave1 | all | — |
+| dbc-snap.unrecognised | <status> (unrecognised) | warn | wave1 | all | Amazon RDS reports a cluster snapshot status a9s does not recognise, so a9s cannot tell whether the snapshot can be restored from. Check it in the RDS console before counting it as a recovery point. |
 | dbc-snap.warn.manual_unused | manual, unused <N>d | warn | wave1 | manual | This manual snapshot has sat unused for a long time, and manual snapshots are never removed automatically, so it is billed indefinitely until somebody deletes it. Confirm whether it is a deliberate archive, and delete it if it is not. |
 | dbc-snap.warn.unencrypted | unencrypted | warn | wave1 | all | The snapshot is stored unencrypted, and any cluster restored from it inherits that. Copy it with a KMS key and restore from the copy. Delete the original only if it is a manual snapshot; an automated one goes when its retention period expires. |
 | dbc-snap.orphan | orphan: source cluster deleted | broken | wave2 | all | The cluster this snapshot came from is gone, so nothing is producing newer recovery points from it. Check the other snapshots and backups of that cluster before deciding whether this is the last copy. Give it a retention decision and an owner, or delete it. |

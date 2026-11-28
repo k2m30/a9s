@@ -10,7 +10,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -107,20 +106,15 @@ func convertAsgActivity(activity asgtypes.Activity, asgName string) resource.Res
 			"asg_name":    asgName,
 		},
 		RawStruct: activity,
-	}, asgActivityFindings(activity.StatusCode)...)
+	}, withState("asg_activities", statusCode, nil)...)
 }
 
-// asgActivityFindings returns a wave1 finding for a scaling activity whose
-// StatusCode is Failed or Cancelled — the two non-successful terminal states
-// DescribeScalingActivities reports (the in-flight WaitingFor*/InProgress/
-// PendingSpotBidPlacement states and PreInService/Successful are normal
-// lifecycle, not findings).
-func asgActivityFindings(statusCode asgtypes.ScalingActivityStatusCode) []domain.Finding {
-	switch statusCode {
-	case asgtypes.ScalingActivityStatusCodeFailed:
-		return []domain.Finding{wave1Finding(CodeAsgActivityFailed)}
-	case asgtypes.ScalingActivityStatusCodeCancelled:
-		return []domain.Finding{wave1Finding(CodeAsgActivityCancelled)}
-	}
-	return nil
-}
+var asgActivityInProgress = stateValues( //nolint:gochecknoglobals // static AWS status partition
+	asgtypes.ScalingActivityStatusCodePendingSpotBidPlacement, asgtypes.ScalingActivityStatusCodeWaitingForSpotInstanceRequestId,
+	asgtypes.ScalingActivityStatusCodeWaitingForSpotInstanceId, asgtypes.ScalingActivityStatusCodeWaitingForInstanceId,
+	asgtypes.ScalingActivityStatusCodePreInService, asgtypes.ScalingActivityStatusCodeInProgress,
+	asgtypes.ScalingActivityStatusCodeWaitingForELBConnectionDraining, asgtypes.ScalingActivityStatusCodeMidLifecycleAction,
+	asgtypes.ScalingActivityStatusCodeWaitingForInstanceWarmup, asgtypes.ScalingActivityStatusCodeWaitingForConnectionDraining,
+	asgtypes.ScalingActivityStatusCodeWaitingForInPlaceUpdateToStart, asgtypes.ScalingActivityStatusCodeWaitingForInPlaceUpdateToFinalize,
+	asgtypes.ScalingActivityStatusCodeInPlaceUpdateInProgress,
+)

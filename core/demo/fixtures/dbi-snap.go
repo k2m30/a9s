@@ -52,6 +52,12 @@ const (
 	BrokenDBISnapFailedID  = "prod-dbi-1-failed-snap"
 	BrokenDBISnapFailedARN = "arn:aws:rds:us-east-1:123456789012:snapshot:prod-dbi-1-failed-snap"
 
+	WarnDBISnapDeletingID  = "prod-dbi-1-retired-snap"
+	WarnDBISnapDeletingARN = "arn:aws:rds:us-east-1:123456789012:snapshot:prod-dbi-1-retired-snap"
+
+	DimDBISnapDeletedID  = "prod-dbi-1-removed-snap"
+	DimDBISnapDeletedARN = "arn:aws:rds:us-east-1:123456789012:snapshot:prod-dbi-1-removed-snap"
+
 	// BrokenDBISnapIncompatibleID — Broken: Status=incompatible-restore.
 	BrokenDBISnapIncompatibleID  = "legacy-mysql-snap-incompatible"
 	BrokenDBISnapIncompatibleARN = "arn:aws:rds:us-east-1:123456789012:snapshot:legacy-mysql-snap-incompatible"
@@ -234,6 +240,46 @@ func buildDBISnapInstances() []rdstypes.DBSnapshot {
 			MasterUsername:       aws.String("pgadmin"),
 			LicenseModel:         aws.String("postgresql-license"),
 			PercentProgress:      aws.Int32(0),
+			SourceRegion:         aws.String("us-east-1"),
+		},
+
+		{
+			DBSnapshotIdentifier: aws.String(WarnDBISnapDeletingID),
+			DBSnapshotArn:        aws.String(WarnDBISnapDeletingARN),
+			DBInstanceIdentifier: aws.String(ProdDbiID),
+			Status:               aws.String("deleting"),
+			Engine:               aws.String("postgres"),
+			EngineVersion:        aws.String("16.2"),
+			SnapshotType:         aws.String("manual"),
+			SnapshotCreateTime:   aws.Time(recentSnapTime),
+			AllocatedStorage:     aws.Int32(100),
+			StorageType:          aws.String("gp3"),
+			Encrypted:            aws.Bool(true),
+			KmsKeyId:             aws.String(dbiKMSKeyID),
+			AvailabilityZone:     aws.String("us-east-1a"),
+			MasterUsername:       aws.String("pgadmin"),
+			LicenseModel:         aws.String("postgresql-license"),
+			PercentProgress:      aws.Int32(100),
+			SourceRegion:         aws.String("us-east-1"),
+		},
+
+		{
+			DBSnapshotIdentifier: aws.String(DimDBISnapDeletedID),
+			DBSnapshotArn:        aws.String(DimDBISnapDeletedARN),
+			DBInstanceIdentifier: aws.String(ProdDbiID),
+			Status:               aws.String("deleted"),
+			Engine:               aws.String("postgres"),
+			EngineVersion:        aws.String("16.2"),
+			SnapshotType:         aws.String("manual"),
+			SnapshotCreateTime:   aws.Time(recentSnapTime),
+			AllocatedStorage:     aws.Int32(100),
+			StorageType:          aws.String("gp3"),
+			Encrypted:            aws.Bool(true),
+			KmsKeyId:             aws.String(dbiKMSKeyID),
+			AvailabilityZone:     aws.String("us-east-1a"),
+			MasterUsername:       aws.String("pgadmin"),
+			LicenseModel:         aws.String("postgresql-license"),
+			PercentProgress:      aws.Int32(100),
 			SourceRegion:         aws.String("us-east-1"),
 		},
 

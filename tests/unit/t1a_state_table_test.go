@@ -19,8 +19,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	acmtypes "github.com/aws/aws-sdk-go-v2/service/acm/types"
 	athenatypes "github.com/aws/aws-sdk-go-v2/service/athena/types"
+	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
+	cbtypes "github.com/aws/aws-sdk-go-v2/service/codebuild/types"
+	cptypes "github.com/aws/aws-sdk-go-v2/service/codepipeline/types"
 	"github.com/aws/aws-sdk-go-v2/service/docdb"
 	docdbtypes "github.com/aws/aws-sdk-go-v2/service/docdb/types"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -33,6 +36,7 @@ import (
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk/types"
 	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	ebridgetypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
+	gluetypes "github.com/aws/aws-sdk-go-v2/service/glue/types"
 	kafkatypes "github.com/aws/aws-sdk-go-v2/service/kafka/types"
 	kinesistypes "github.com/aws/aws-sdk-go-v2/service/kinesis/types"
 	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
@@ -40,6 +44,7 @@ import (
 	mwaatypes "github.com/aws/aws-sdk-go-v2/service/mwaa/types"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
+	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 	transfertypes "github.com/aws/aws-sdk-go-v2/service/transfer/types"
 	"golang.org/x/tools/go/packages"
 
@@ -127,16 +132,52 @@ var t1aStateDomains = map[string]t1aDomain{
 	"athena":   t1aEnum[athenatypes.WorkGroupState](),
 	"dbi":      {values: t1aDBIStatuses},
 	"redshift": {values: t1aRedshiftStatuses},
+
+	"glue_runs":             t1aEnum[gluetypes.JobRunState](),
+	"sfn_executions":        t1aEnum[sfntypes.ExecutionStatus](),
+	"sfn_execution_history": t1aEnum[sfntypes.HistoryEventType](),
+	"cb_builds":             t1aEnum[cbtypes.StatusType](),
+	"pipeline_stages":       t1aEnum[cptypes.ActionExecutionStatus](),
+	"cfn_resources":         t1aEnum[cfntypes.ResourceStatus](),
+	"cfn_events":            t1aCFNEventStatuses(),
+	"asg_activities":        t1aEnum[asgtypes.ScalingActivityStatusCode](),
+	"tg_health":             t1aEnum[elbv2types.TargetHealthStateEnum](),
+	"transfer_agreements":   t1aEnum[transfertypes.AgreementStatusType](),
+	"ecs_tasks":             {values: t1aECSTaskStatuses},
 }
 
-// t1aStateScope is every top-level type whose AWS answer carries a lifecycle
-// status.
+// t1aECSTaskStatuses is the task lastStatus list of the Amazon ECS Developer
+// Guide, "Amazon ECS task lifecycle"; the SDK types it as a plain string.
+var t1aECSTaskStatuses = []string{
+	"PROVISIONING", "PENDING", "ACTIVATING", "RUNNING", "DEACTIVATING",
+	"STOPPING", "DEPROVISIONING", "STOPPED", "DELETED",
+}
+
+// t1aCFNEventStatuses is what StackEvent.ResourceStatus carries: a resource's
+// ResourceStatus, and for the event of the stack itself the stack's
+// StackStatus.
+func t1aCFNEventStatuses() t1aDomain {
+	d := t1aEnum[cfntypes.ResourceStatus]()
+	for _, v := range t1aEnum[cfntypes.StackStatus]().values {
+		if !slices.Contains(d.values, v) {
+			d.values = append(d.values, v)
+		}
+	}
+	return d
+}
+
+// t1aStateScope is every type and child kind whose AWS answer carries a
+// lifecycle status.
 var t1aStateScope = []string{
 	"acm", "alarm", "ami", "asg", "athena", "cf", "cfn", "dbc", "dbi", "ddb",
 	"eb", "eb-rule", "ebs", "ec2", "ecs", "ecs-svc", "ecs-task", "efs", "eks",
 	"elb", "eni", "igw", "kinesis", "kms", "lambda", "msk", "mwaa", "nat", "ng",
 	"opensearch", "redis", "redshift", "secrets", "subnet", "tgw", "transfer",
 	"vpc", "vpce",
+	"dbi-snap", "dbc-snap",
+	"glue_runs", "sfn_executions", "sfn_execution_history", "cb_builds",
+	"pipeline_stages", "cfn_events", "cfn_resources", "asg_activities",
+	"tg_health", "ecs_tasks", "transfer_agreements",
 }
 
 func t1aNonLive(c catalog.LifecycleClass) bool {
@@ -146,7 +187,7 @@ func t1aNonLive(c catalog.LifecycleClass) bool {
 func t1aTables(t *testing.T) []catalog.ResourceTypeDef {
 	t.Helper()
 	var out []catalog.ResourceTypeDef
-	for _, td := range catalog.All() {
+	for _, td := range slices.Concat(catalog.All(), catalog.AllChildren()) {
 		if len(td.StateEnum) > 0 {
 			out = append(out, td)
 		}
@@ -176,7 +217,7 @@ func t1aHas(fs []domain.Finding, code domain.FindingCode) bool {
 // table declares no value AWS never reports.
 func TestT1aGuard_StateTablePartitionsTheEnum(t *testing.T) {
 	declared := map[string]bool{}
-	for _, td := range catalog.All() {
+	for _, td := range slices.Concat(catalog.All(), catalog.AllChildren()) {
 		declared[td.ShortName] = len(td.StateEnum) > 0
 	}
 	for _, s := range t1aStateScope {
@@ -757,10 +798,8 @@ func TestT1aGuard_NoPhraseInFieldsAndNoTeardownFile(t *testing.T) {
 		t.Errorf("core/aws/teardown.go still exists")
 	}
 	fset := token.NewFileSet()
-	// transfer_children.go builds the rows of the transfer_agreements child
-	// kind; the guard covers the fetchers of top-level types.
 	pkgs, err := parser.ParseDir(fset, dir, func(fi os.FileInfo) bool {
-		return !strings.HasSuffix(fi.Name(), "_test.go") && fi.Name() != "transfer_children.go"
+		return !strings.HasSuffix(fi.Name(), "_test.go")
 	}, 0)
 	if err != nil {
 		t.Fatalf("parse core/aws: %v", err)
@@ -810,6 +849,9 @@ func TestT1aGuard_NoLifecycleEnumComparedOutsideTheTable(t *testing.T) {
 		}
 		files += len(p.Syntax)
 		enumConst := func(e ast.Expr) (string, bool) {
+			if conv, ok := ast.Unparen(e).(*ast.CallExpr); ok && len(conv.Args) == 1 && p.TypesInfo.Types[conv.Fun].IsType() {
+				e = conv.Args[0]
+			}
 			tv, ok := p.TypesInfo.Types[e]
 			if !ok || tv.Value == nil {
 				return "", false
@@ -825,6 +867,8 @@ func TestT1aGuard_NoLifecycleEnumComparedOutsideTheTable(t *testing.T) {
 			ast.Inspect(f, func(n ast.Node) bool {
 				var hits []ast.Expr
 				switch x := n.(type) {
+				case *ast.FuncDecl:
+					return x.Body != nil && !t1bEnumDerived(x)
 				case *ast.CaseClause:
 					hits = x.List
 				case *ast.BinaryExpr:

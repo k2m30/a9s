@@ -136,10 +136,9 @@ func TestQA_ECSTasks_FetchSuccess(t *testing.T) {
 	}
 
 	r2 := resources[1]
-	// A normal (empty/UserInitiated stop_code) STOPPED task carries
-	// CodeECSTaskStateStopped/SevDim from ecsTaskStructuralFindings
-	// (core/aws/ecs_task_codes.go): colorECSTask is colorFromAnyFinding-first,
-	// so Color needs its own Finding to color from.
+	// A normal (empty/UserInitiated stop_code) STOPPED task carries the
+	// ecs-task table's CodeECSTaskStateStopped/SevDim finding, the only thing
+	// its colour reads.
 	if r2.Fields["status"] != "STOPPED" {
 		t.Errorf("r2 Fields[status]: expected %q, got %q", "STOPPED", r2.Fields["status"])
 	}

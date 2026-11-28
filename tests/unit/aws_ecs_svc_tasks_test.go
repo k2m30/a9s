@@ -3,6 +3,7 @@ package unit
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,6 +12,8 @@ import (
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/catalog"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -209,8 +212,6 @@ func TestFetchEcsSvcTasks_MixedStatus(t *testing.T) {
 		t.Fatalf("expected 2 resources, got %d", len(result.Resources))
 	}
 
-	// RUNNING and STOPPED are healthy or terminal states with no Finding; the
-	// state lives in Fields["status"].
 	t.Run("running_task_status", func(t *testing.T) {
 		r := result.Resources[0]
 		if r.Fields["status"] != "RUNNING" {
@@ -226,13 +227,22 @@ func TestFetchEcsSvcTasks_MixedStatus(t *testing.T) {
 		if r.Fields["status"] != "STOPPED" {
 			t.Errorf("Fields[status]: expected %q, got %q", "STOPPED", r.Fields["status"])
 		}
-		// The stop code is what makes this row actionable, so it is a finding
-		// rather than a field the reader has to open the row to see. A task
-		// stopped by anything other than a person is broken.
-		// The phrase reads the stop code in plain English; the identifier
-		// itself is stated once, in the finding's supporting row.
-		if len(r.Findings) != 1 || r.Findings[0].Phrase != "stopped: essential container exited" {
-			t.Errorf("Findings = %+v, want one stop-code finding", r.Findings)
+		// The row carries the state finding its kind's table gives STOPPED and,
+		// because a task stopped by anything other than a person is broken, the
+		// stop-code finding, which is the one the Status cell shows.
+		_, stateCode := catalog.LifecycleOf("ecs_tasks", "STOPPED")
+		if stateCode == "" {
+			t.Fatalf("the ecs_tasks table gives STOPPED no state finding")
+		}
+		var codes []domain.FindingCode
+		for _, f := range r.Findings {
+			codes = append(codes, f.Code)
+		}
+		if len(r.Findings) != 2 || !slices.Contains(codes, stateCode) || !slices.Contains(codes, "ecs-task.stop-code.failed") {
+			t.Errorf("Findings = %v, want [%s ecs-task.stop-code.failed]", codes, stateCode)
+		}
+		if top, _ := domain.TopFinding(r.Findings); top.Phrase != "stopped: essential container exited" {
+			t.Errorf("top finding = %+v, want the stop-code phrase", top)
 		}
 	})
 

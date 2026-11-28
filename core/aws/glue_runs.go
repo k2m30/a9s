@@ -11,36 +11,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/glue"
 	gluetypes "github.com/aws/aws-sdk-go-v2/service/glue/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
-
-// glueRunFindings returns wave1 findings derived from a Glue job-run state.
-// FAILED/TIMEOUT/ERROR → broken; RUNNING/STARTING/STOPPING/WAITING → warn;
-// STOPPED → dim. SUCCEEDED and unknown states return nil (healthy).
-func glueRunFindings(state gluetypes.JobRunState) []domain.Finding {
-	switch state {
-	case gluetypes.JobRunStateFailed:
-		return []domain.Finding{wave1Finding(CodeGlueRunFailed)}
-	case gluetypes.JobRunStateTimeout:
-		return []domain.Finding{wave1Finding(CodeGlueRunTimeout)}
-	case gluetypes.JobRunStateError:
-		return []domain.Finding{wave1Finding(CodeGlueRunError)}
-	case gluetypes.JobRunStateExpired:
-		return []domain.Finding{wave1Finding(CodeGlueRunExpired)}
-	case gluetypes.JobRunStateRunning:
-		return []domain.Finding{wave1Finding(CodeGlueRunRunning)}
-	case gluetypes.JobRunStateStarting:
-		return []domain.Finding{wave1Finding(CodeGlueRunStarting)}
-	case gluetypes.JobRunStateStopping:
-		return []domain.Finding{wave1Finding(CodeGlueRunStopping)}
-	case gluetypes.JobRunStateWaiting:
-		return []domain.Finding{wave1Finding(CodeGlueRunWaiting)}
-	case gluetypes.JobRunStateStopped:
-		return []domain.Finding{wave1Finding(CodeGlueRunStopped)}
-	}
-	return nil
-}
 
 // FetchGlueJobRuns calls the Glue GetJobRuns API and converts the response
 // into a FetchResult with pagination support. A single API call is made per
@@ -149,5 +121,5 @@ func convertGlueJobRun(run gluetypes.JobRun) resource.Resource {
 			"job_name":             jobName,
 		},
 		RawStruct: run,
-	}, glueRunFindings(run.JobRunState)...)
+	}, withState("glue_runs", jobRunState, nil)...)
 }

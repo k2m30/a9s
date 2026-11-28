@@ -2,6 +2,7 @@ package unit_test
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -715,9 +716,7 @@ func TestListRawStruct_ChildViews(t *testing.T) {
 				},
 				RawStruct: asgtypes.Activity{ActivityId: new("act-list-001"), StatusCode: asgtypes.ScalingActivityStatusCodeSuccessful},
 			},
-			// The "Status"-titled column routes through domain.HumanizeStatusPhrase
-			// (title-based Status cascade): "Successful" -> "successful".
-			[]string{"successful"}, nil,
+			[]string{"Launching a new EC2 instance"}, []string{"Successful", "successful"},
 		},
 		{
 			"AlarmHistory", "alarm_history",
@@ -757,8 +756,7 @@ func TestListRawStruct_ChildViews(t *testing.T) {
 				},
 				RawStruct: cbtypes.Build{BuildNumber: new(int64(142)), BuildStatus: cbtypes.StatusTypeSucceeded},
 			},
-			// Status column humanizes the all-caps AWS enum "SUCCEEDED" -> "succeeded".
-			[]string{"succeeded", "142"}, nil,
+			[]string{"142"}, []string{"SUCCEEDED", "succeeded"},
 		},
 		{
 			"CBBuildLogs", "cb_build_logs",
@@ -867,14 +865,11 @@ func TestListRawStruct_ChildViews(t *testing.T) {
 					JobRunState: gluetypes.JobRunStateSucceeded, StartedOn: &ts,
 				},
 			},
-			// glue_runs's config-driven State column is {Title:"State",
-			// Path:"JobRunState"} — Key-less, Path-based — so it routes RawStruct
-			// through domain.HumanizeStatusPhrase; the raw AWS enum must not reach
-			// the row.
-			[]string{"jr_abc12", "succeeded"}, []string{"SUCCEEDED"},
+			[]string{"jr_abc12"}, []string{"SUCCEEDED", "succeeded"},
 		},
 	}
 
+	normalChecked := map[string]bool{}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			c := wave3ChildListController(t, tc.shortName)
@@ -889,7 +884,31 @@ func TestListRawStruct_ChildViews(t *testing.T) {
 					t.Errorf("%s row cells should NOT contain raw enum %q, got: %q", tc.shortName, forbidden, joined)
 				}
 			}
+			td := resource.GetChildType(tc.shortName)
+			raw := tc.res.Fields[td.StatusKey()]
+			if !slices.Contains(td.NormalStates, raw) {
+				return
+			}
+			normalChecked[tc.shortName] = true
+			lb := c.Snapshot().Body.List
+			found := false
+			for i, col := range lb.Columns {
+				if col.Key == td.StatusKey() || col.Title == "Status" || col.Title == "State" {
+					found = true
+					if cell := lb.Rows[0].Cells[i]; cell != "" {
+						t.Errorf("%s %q cell = %q for the normal value %q, want blank", tc.shortName, col.Title, cell, raw)
+					}
+				}
+			}
+			if !found {
+				t.Errorf("%s list has no status column; columns %+v", tc.shortName, lb.Columns)
+			}
 		})
+	}
+	for _, short := range []string{"asg_activities", "cb_builds", "glue_runs"} {
+		if !normalChecked[short] {
+			t.Errorf("%s: Fields[lifecycle key] holds no normal value of the kind's table", short)
+		}
 	}
 }
 

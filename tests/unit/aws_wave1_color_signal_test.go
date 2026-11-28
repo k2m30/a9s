@@ -17,6 +17,7 @@ import (
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -194,14 +195,18 @@ func TestCfnEvents_ColorSignal(t *testing.T) {
 		{cfntypes.ResourceStatusDeleteFailed, resource.ColorBroken, awsclient.CodeCfnEventFailed},
 		{cfntypes.ResourceStatusCreateInProgress, resource.ColorWarning, awsclient.CodeCfnEventInProgress},
 		{cfntypes.ResourceStatusUpdateInProgress, resource.ColorWarning, awsclient.CodeCfnEventInProgress},
-		{cfntypes.ResourceStatusDeleteInProgress, resource.ColorWarning, awsclient.CodeCfnEventInProgress},
+		{cfntypes.ResourceStatusDeleteInProgress, resource.ColorWarning, awsclient.CodeCfnEventDeleting},
 		{cfntypes.ResourceStatusDeleteComplete, resource.ColorDim, awsclient.CodeCfnEventDeleted},
 		{cfntypes.ResourceStatusCreateComplete, resource.ColorHealthy, ""},
 		{cfntypes.ResourceStatusUpdateComplete, resource.ColorHealthy, ""},
 	}
 	for _, tc := range cases {
-		tc := tc
 		t.Run(string(tc.status), func(t *testing.T) {
+			// An event in a status a stack can also be in has the stack's class.
+			eventClass, _ := catalog.LifecycleOf("cfn_events", string(tc.status))
+			if stackClass, _ := catalog.LifecycleOf("cfn", string(tc.status)); eventClass != stackClass {
+				t.Errorf("%s: cfn_events class %v, the stack's class %v", tc.status, eventClass, stackClass)
+			}
 			r := fetchOneCfnEvent(t, tc.status)
 			if got := td.ResolveColor(r); got != tc.wantColor {
 				t.Errorf("ResolveColor(%s) = %v, want %v", tc.status, got, tc.wantColor)

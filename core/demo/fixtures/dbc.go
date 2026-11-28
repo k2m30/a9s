@@ -65,6 +65,12 @@ const (
 	WarnDBCSnapCopyingID  = "acme-docdb-prod-snap-copying"
 	WarnDBCSnapCopyingARN = "arn:aws:rds:us-east-1:123456789012:cluster-snapshot:acme-docdb-prod-snap-copying"
 
+	WarnDBCSnapDeletingID  = "acme-docdb-prod-snap-retired"
+	WarnDBCSnapDeletingARN = "arn:aws:rds:us-east-1:123456789012:cluster-snapshot:acme-docdb-prod-snap-retired"
+
+	DimDBCSnapDeletedID  = "acme-docdb-prod-snap-removed"
+	DimDBCSnapDeletedARN = "arn:aws:rds:us-east-1:123456789012:cluster-snapshot:acme-docdb-prod-snap-removed"
+
 	// WarnDBCSnapOrphanID — orphan: parent cluster NOT in dbc list.
 	WarnDBCSnapOrphanID  = "orphan-deleted-cluster-snap"
 	WarnDBCSnapOrphanARN = "arn:aws:rds:us-east-1:123456789012:cluster-snapshot:orphan-deleted-cluster-snap"
@@ -94,8 +100,8 @@ const (
 
 	// WarnDBCSnapManualUnusedID — available + manual + age > 365d. Raises
 	// CodeDBCSnapManualUnused on its own (unlike
-	// WarnDBCSnapFailedAndManualOldID, whose Status=failed early-return
-	// suppresses the manual-age check in computeDBCSnapFindings).
+	// WarnDBCSnapFailedAndManualOldID: the manual-age check does not apply
+	// to a failed snapshot).
 	WarnDBCSnapManualUnusedID  = "manual-forgotten-dbc-snap"
 	WarnDBCSnapManualUnusedARN = "arn:aws:rds:us-east-1:123456789012:cluster-snapshot:manual-forgotten-dbc-snap"
 
@@ -347,8 +353,8 @@ func buildDBCSnapshots() []docdbtypes.DBClusterSnapshot {
 			VpcId:                       aws.String(dbcVPCID),
 		},
 		// failed + manual + 400d age + parent missing — three Wave-1 phrases.
-		// Status=failed (Broken) early-returns from computeDBCSnapFindings,
-		// so only the "failed" phrase is in Issues (Broken wins). Orphan signal
+		// The age and encryption checks do not apply to a failed snapshot,
+		// so only the "failed" phrase is in Issues. Orphan signal
 		// from the cross-ref enricher arrives as a separate Wave-2 finding; the
 		// merged "<top> (+N)" display is composed at render time by
 		// domain.StatusPhrase.
@@ -390,6 +396,32 @@ func buildDBCSnapshots() []docdbtypes.DBClusterSnapshot {
 			EngineVersion:               aws.String("5.0.0"),
 			SnapshotType:                aws.String("automated"),
 			SnapshotCreateTime:          aws.Time(time.Now().UTC().Add(-10 * time.Minute)),
+			StorageType:                 aws.String("standard"),
+			StorageEncrypted:            aws.Bool(true),
+			VpcId:                       aws.String(dbcVPCID),
+		},
+		{
+			DBClusterSnapshotIdentifier: aws.String(WarnDBCSnapDeletingID),
+			DBClusterIdentifier:         aws.String(ProdDbcID),
+			DBClusterSnapshotArn:        aws.String(WarnDBCSnapDeletingARN),
+			Status:                      aws.String("deleting"),
+			Engine:                      aws.String("docdb"),
+			EngineVersion:               aws.String("5.0.0"),
+			SnapshotType:                aws.String("manual"),
+			SnapshotCreateTime:          aws.Time(time.Now().UTC().Add(-2 * 24 * time.Hour)),
+			StorageType:                 aws.String("standard"),
+			StorageEncrypted:            aws.Bool(true),
+			VpcId:                       aws.String(dbcVPCID),
+		},
+		{
+			DBClusterSnapshotIdentifier: aws.String(DimDBCSnapDeletedID),
+			DBClusterIdentifier:         aws.String(ProdDbcID),
+			DBClusterSnapshotArn:        aws.String(DimDBCSnapDeletedARN),
+			Status:                      aws.String("deleted"),
+			Engine:                      aws.String("docdb"),
+			EngineVersion:               aws.String("5.0.0"),
+			SnapshotType:                aws.String("manual"),
+			SnapshotCreateTime:          aws.Time(time.Now().UTC().Add(-2 * 24 * time.Hour)),
 			StorageType:                 aws.String("standard"),
 			StorageEncrypted:            aws.Bool(true),
 			VpcId:                       aws.String(dbcVPCID),
