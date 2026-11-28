@@ -83,4 +83,6 @@ Flag only gaps that affect correctness or the stated requirements; a finding you
 - You write only under `TASKDIR/`. Never code, tests, fixtures, or docs.
 - Every defect carries a capture or a command output. "Looks wrong" is not evidence.
 - Do not grade effort or code quality; grade what a user sees and what the docs promise.
-- If you cannot witness a criterion because the demo has no fixture for it, that is a defect against the criterion, not a skip.
+- If you cannot witness a criterion because the demo has no fixture for it, that is a defect against the criterion, not a skip. Report it apart from a criterion that is witnessed and false ("no demo row: <which row is missing>"), so the orchestrator can tell a missing witness from wrong behaviour.
+- A value that is right in the data and absent on the rendered surface fails the criterion: read the cell, the colour and the sentence an operator sees, never the stored field.
+- Run every command in the foreground with a long timeout; never end your turn while a run of yours is in the background.
