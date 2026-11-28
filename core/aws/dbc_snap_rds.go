@@ -6,50 +6,12 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
-	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
-
-// computeRDSDBClusterSnapshotFindings returns []domain.Finding for an RDS cluster snapshot.
-func computeRDSDBClusterSnapshotFindings(snap rdstypes.DBClusterSnapshot) []domain.Finding {
-	rawStatus := aws.ToString(snap.Status)
-
-	if rawStatus == "failed" {
-		return []domain.Finding{wave1Finding(CodeDBCSnapFailed)}
-	}
-	if strings.HasPrefix(rawStatus, "incompatible-") {
-		return []domain.Finding{wave1Finding(CodeDBCSnapIncompatible, rawStatus)}
-	}
-
-	var findings []domain.Finding
-	switch {
-	case rawStatus == "creating":
-		findings = append(findings, wave1Finding(CodeDBCSnapCreating))
-	case rawStatus != "" && rawStatus != "available":
-		// Any other state AWS reports is one the snapshot cannot be restored
-		// from yet — copying, pending, and whatever the API adds next. Passing
-		// the keyword through keeps a new state visible instead of silently
-		// ready, the way computeDBCFindings does for a cluster.
-		findings = append(findings, wave1Finding(CodeDBCSnapTransitional, rawStatus))
-	}
-	if snap.SnapshotCreateTime != nil {
-		ageD := int(time.Since(*snap.SnapshotCreateTime).Hours() / 24)
-		if ageD > dbcSnapManualUnusedAfterDays {
-			findings = append(findings, wave1Finding(CodeDBCSnapManualUnused, strconv.Itoa(ageD)))
-		}
-	}
-	if snap.StorageEncrypted != nil && !*snap.StorageEncrypted {
-		findings = append(findings, wave1Finding(CodeDBCSnapUnencrypted))
-	}
-	return findings
-}
 
 // FetchRDSDBClusterSnapshotsPage fetches a single page of Aurora + Multi-AZ DB
 // cluster snapshots via the RDS SDK.
@@ -82,7 +44,7 @@ func FetchRDSDBClusterSnapshotsPage(ctx context.Context, api RDSDescribeDBCluste
 			clusterID = *snapshot.DBClusterIdentifier
 		}
 
-		findings := computeRDSDBClusterSnapshotFindings(snapshot)
+		findings := dbcSnapFindings(aws.ToString(snapshot.Status), snapshot.SnapshotCreateTime, snapshot.StorageEncrypted)
 
 		engine := ""
 		if snapshot.Engine != nil {
@@ -115,6 +77,7 @@ func FetchRDSDBClusterSnapshotsPage(ctx context.Context, api RDSDescribeDBCluste
 			Fields: map[string]string{
 				"snapshot_id":          snapshotID,
 				"cluster_id":           clusterID,
+				"status":               aws.ToString(snapshot.Status),
 				"engine":               engine,
 				"snapshot_type":        snapshotType,
 				"snapshot_create_time": snapshotCreateTime,

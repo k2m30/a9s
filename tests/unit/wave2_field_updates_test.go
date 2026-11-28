@@ -337,9 +337,8 @@ func (f *sfnFakeW) ListExecutions(
 	return &sfn.ListExecutionsOutput{Executions: execs}, nil
 }
 
-// TestEnrichStepFunctionsStatus_WritesLastRun verifies that EnrichStepFunctionsStatus
-// populates FieldUpdates[sfnARN]["last_run"] with a value containing "FAILED" when
-// the latest execution is in FAILED state.
+// The state machine's Last Run cell is the phrase the executions list shows
+// for the newest execution.
 func TestEnrichStepFunctionsStatus_WritesLastRun(t *testing.T) {
 	sfnARN := "arn:aws:states:us-east-1:123456789012:stateMachine:my-sfn"
 
@@ -374,9 +373,9 @@ func TestEnrichStepFunctionsStatus_WritesLastRun(t *testing.T) {
 	if !ok {
 		t.Fatalf("FieldUpdates missing entry for sfn %q — coder must add last_run FieldUpdates to EnrichStepFunctionsStatus", sfnName)
 	}
-	lastRun := fu["last_run"]
-	if !strings.Contains(lastRun, "FAILED") {
-		t.Errorf("sfn last_run = %q, want value containing %q", lastRun, "FAILED")
+	want, _ := awsclient.StateFinding("sfn_executions", string(sfntypes.ExecutionStatusFailed))
+	if lastRun := fu["last_run"]; lastRun != want.Phrase || lastRun == "" {
+		t.Errorf("sfn last_run = %q, want the executions list phrase %q", lastRun, want.Phrase)
 	}
 }
 
@@ -543,30 +542,34 @@ func (f *cpGetPipelineStateFake) GetPipelineState(
 	return out, nil
 }
 
-// TestEnrichCodePipelineStatus_WritesLastStatus verifies that EnrichCodePipelineStatus
-// populates FieldUpdates[pipelineKey]["last_status"] containing "FAILED" or a stage name
-// when the pipeline has a failed stage.
+// The Last Status column names the first stage whose action failed, and is
+// written blank for a pipeline whose stages all succeeded so a stale stage
+// name is cleared.
 func TestEnrichCodePipelineStatus_WritesLastStatus(t *testing.T) {
-	pipelineName := "my-deploy-pipeline"
+	failing, healthy := "my-deploy-pipeline", "my-green-pipeline"
 
 	fake := &cpGetPipelineStateFake{
 		results: map[string]*codepipeline.GetPipelineStateOutput{
-			pipelineName: {
-				PipelineName: aws.String(pipelineName),
+			failing: {
+				PipelineName: aws.String(failing),
 				StageStates: []cptypes.StageState{
-					{
-						StageName: aws.String("Build"),
-						LatestExecution: &cptypes.StageExecution{
-							Status: cptypes.StageExecutionStatusFailed,
-						},
-					},
+					stageState("Source", cptypes.StageExecutionStatusSucceeded),
+					stageState("Build", cptypes.StageExecutionStatusFailed),
+				},
+			},
+			healthy: {
+				PipelineName: aws.String(healthy),
+				StageStates: []cptypes.StageState{
+					stageState("Source", cptypes.StageExecutionStatusSucceeded),
+					stageState("Build", cptypes.StageExecutionStatusSucceeded),
 				},
 			},
 		},
 	}
 
 	resources := []resource.Resource{
-		{ID: pipelineName, Name: pipelineName},
+		{ID: failing, Name: failing},
+		{ID: healthy, Name: healthy},
 	}
 
 	result, err := awsclient.EnrichCodePipelineStatus(context.Background(), &awsclient.ServiceClients{CodePipeline: fake}, resources, nil)
@@ -574,13 +577,15 @@ func TestEnrichCodePipelineStatus_WritesLastStatus(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	fu, ok := result.FieldUpdates[pipelineName]
-	if !ok {
-		t.Fatalf("FieldUpdates missing for pipeline %q — coder must add last_status FieldUpdates to EnrichCodePipelineStatus", pipelineName)
-	}
-	lastStatus := fu["last_status"]
-	if !strings.Contains(lastStatus, "FAILED") && !strings.Contains(lastStatus, "Build") {
-		t.Errorf("pipeline last_status = %q, want value containing \"FAILED\" or stage name \"Build\"", lastStatus)
+	for name, want := range map[string]string{failing: "Build", healthy: ""} {
+		fu, ok := result.FieldUpdates[name]
+		if !ok {
+			t.Errorf("FieldUpdates missing for pipeline %q", name)
+			continue
+		}
+		if got, written := fu["last_status"]; !written || got != want {
+			t.Errorf("%s last_status = %q (written %v), want %q", name, got, written, want)
+		}
 	}
 }
 
@@ -620,9 +625,8 @@ func (f *cbFakeW) BatchGetBuilds(
 	return &codebuild.BatchGetBuildsOutput{Builds: builds}, nil
 }
 
-// TestEnrichCodeBuildStatus_WritesLastBuild verifies that EnrichCodeBuildStatus
-// populates FieldUpdates[projectName]["last_build"] containing "FAILED" when
-// the latest build status is FAILED.
+// The project's Last Build cell is the phrase the builds list shows for the
+// newest build.
 func TestEnrichCodeBuildStatus_WritesLastBuild(t *testing.T) {
 	projectName := "my-build-project"
 	buildID := projectName + ":aabbcc001122"
@@ -656,9 +660,9 @@ func TestEnrichCodeBuildStatus_WritesLastBuild(t *testing.T) {
 	if !ok {
 		t.Fatalf("FieldUpdates missing for project %q — coder must add last_build FieldUpdates to EnrichCodeBuildStatus", projectName)
 	}
-	lastBuild := fu["last_build"]
-	if !strings.Contains(lastBuild, "FAILED") {
-		t.Errorf("cb last_build = %q, want value containing %q", lastBuild, "FAILED")
+	want, _ := awsclient.StateFinding("cb_builds", string(cbtypes.StatusTypeFailed))
+	if lastBuild := fu["last_build"]; lastBuild != want.Phrase || lastBuild == "" {
+		t.Errorf("cb last_build = %q, want the builds list phrase %q", lastBuild, want.Phrase)
 	}
 }
 
@@ -756,9 +760,8 @@ func (f *glueFakeW) GetJobRuns(
 	return &glue.GetJobRunsOutput{JobRuns: runs}, nil
 }
 
-// TestEnrichGlueJobStatus_WritesLastRun verifies that EnrichGlueJobStatus
-// populates FieldUpdates[jobKey]["last_run"] containing "ERROR" or "FAILED" when
-// the latest job run is in an error state.
+// The job's Last Run cell is the phrase the runs list shows for the newest
+// run.
 func TestEnrichGlueJobStatus_WritesLastRun(t *testing.T) {
 	jobName := "my-glue-etl-job"
 
@@ -789,9 +792,9 @@ func TestEnrichGlueJobStatus_WritesLastRun(t *testing.T) {
 	if !ok {
 		t.Fatalf("FieldUpdates missing for glue job %q — coder must add last_run FieldUpdates to EnrichGlueJobStatus", jobName)
 	}
-	lastRun := fu["last_run"]
-	if !strings.Contains(lastRun, "ERROR") && !strings.Contains(lastRun, "FAILED") {
-		t.Errorf("glue last_run = %q, want value containing \"ERROR\" or \"FAILED\"", lastRun)
+	want, _ := awsclient.StateFinding("glue_runs", string(gluetypes.JobRunStateError))
+	if lastRun := fu["last_run"]; lastRun != want.Phrase || lastRun == "" {
+		t.Errorf("glue last_run = %q, want the runs list phrase %q", lastRun, want.Phrase)
 	}
 }
 

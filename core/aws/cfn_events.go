@@ -5,36 +5,33 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// cfnEventFindings returns wave1 findings derived from a stack-event
-// status. *_FAILED → broken; *_IN_PROGRESS → warn; DELETE_COMPLETE → dim.
-// Steady-state *_COMPLETE rows emit no finding (render healthy). Mirrors
-// cfnResourceFindings because StackEvent and StackResourceSummary share the
-// same ResourceStatus enum.
-func cfnEventFindings(status cfntypes.ResourceStatus) []domain.Finding {
-	s := string(status)
-	if s == "" {
-		return nil
+// cfnEventStatuses is what StackEvent.ResourceStatus carries: a resource's
+// ResourceStatus, and on the event of the stack itself the stack's
+// StackStatus.
+func cfnEventStatuses() []string {
+	out := enumValues[cfntypes.ResourceStatus]()
+	for _, s := range enumValues[cfntypes.StackStatus]() {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
 	}
-	if s == "DELETE_COMPLETE" {
-		return []domain.Finding{wave1Finding(CodeCfnEventDeleted)}
-	}
-	if strings.HasSuffix(s, "_FAILED") {
-		return []domain.Finding{wave1Finding(CodeCfnEventFailed, cfnStatusWords(s))}
-	}
-	if strings.HasSuffix(s, "_IN_PROGRESS") {
-		return []domain.Finding{wave1Finding(CodeCfnEventInProgress, cfnStatusWords(s))}
-	}
-	return nil
+	return out
 }
+
+// cfnEventInProgress is a resource operation in flight, and the in-flight
+// stack statuses only the stack's own event reports.
+var cfnEventInProgress = slices.Concat(cfnResourceInProgress, stateValues( //nolint:gochecknoglobals // static AWS status partition
+	cfntypes.StackStatusUpdateCompleteCleanupInProgress, cfntypes.StackStatusUpdateRollbackCompleteCleanupInProgress,
+	cfntypes.StackStatusReviewInProgress))
 
 // FetchCfnEvents calls the CloudFormation DescribeStackEvents API and converts
 // the response into a FetchResult with pagination support. A single API call is
@@ -139,5 +136,5 @@ func convertCfnEvent(event cfntypes.StackEvent) resource.Resource {
 			"stack_arn":              stackArn,
 		},
 		RawStruct: event,
-	}, cfnEventFindings(event.ResourceStatus)...)
+	}, withState("cfn_events", resourceStatus, nil)...)
 }

@@ -59,8 +59,9 @@ var ecsTaskStatuses = []string{ //nolint:gochecknoglobals // static AWS status d
 
 // ecsTaskFindings is a task's state finding beside its container health and
 // its stop code, a second axis AWS sets once a stop starts; the stop-code
-// FindingDef declares every class, a stopped task's included.
-func ecsTaskFindings(status, stopCode, healthStatus string) []domain.Finding {
+// FindingDef declares every class, a stopped task's included. shortName is
+// the catalog entry the row is listed under, ecs-task or ecs_tasks.
+func ecsTaskFindings(shortName, status, stopCode, healthStatus string) []domain.Finding {
 	var posture []domain.Finding
 	if strings.EqualFold(healthStatus, string(ecstypes.HealthStatusUnhealthy)) {
 		posture = append(posture, wave1Finding(CodeECSTaskHealthUnhealthy))
@@ -68,7 +69,7 @@ func ecsTaskFindings(status, stopCode, healthStatus string) []domain.Finding {
 	if stopCode != "" && !ecsStopCodeIsRoutine(stopCode) {
 		posture = append(posture, wave1Finding(CodeECSTaskStopCodeFailed, domain.HumanizeStatusPhrase(stopCode)))
 	}
-	return withState("ecs-task", status, posture)
+	return withState(shortName, status, posture)
 }
 
 // ecsStopCodeIsRoutine reports whether a StopCode names the platform doing its
@@ -88,47 +89,12 @@ func ecsStopCodeIsRoutine(stopCode string) bool {
 	return false
 }
 
-func ecsTaskWave1Findings(status string) []domain.Finding {
-	switch status {
-	case "PROVISIONING":
-		return []domain.Finding{wave1Finding(CodeECSTaskStateProvisioning)}
-	case "PENDING":
-		return []domain.Finding{wave1Finding(CodeECSTaskStatePending)}
-	case "ACTIVATING":
-		return []domain.Finding{wave1Finding(CodeECSTaskStateActivating)}
-	case "DEACTIVATING":
-		return []domain.Finding{wave1Finding(CodeECSTaskStateDeactivating)}
-	case "STOPPING":
-		return []domain.Finding{wave1Finding(CodeECSTaskStateStopping)}
-	case "DEPROVISIONING":
-		return []domain.Finding{wave1Finding(CodeECSTaskStateDeprovisioning)}
-	}
-	return nil
-}
-
 // ecsTaskHealthWords renders a container health status as the word an operator
 // says. HEALTHY is the SDK's spelling of the enum; a task AWS reports no
 // health for at all stays empty, which is not the same as reporting unknown.
 //
-// Both task fetchers route through here and so does the predicate below, so
-// the column and the finding can never disagree about what the string is.
+// Both task fetchers route through here, so the column and the finding can
+// never disagree about what the string is.
 func ecsTaskHealthWords(status ecstypes.HealthStatus) string {
 	return strings.ToLower(string(status))
-}
-
-func ecsTaskStructuralFindings(status, stopCode, healthStatus string) []domain.Finding {
-	// Compared case-insensitively because this predicate also runs over rows
-	// rebuilt from the on-disk type cache, which may hold the SDK's uppercase
-	// spelling. Reading it strictly would drop the finding on those rows: the
-	// cell would say the task is unhealthy while the row coloured green.
-	if strings.EqualFold(healthStatus, string(ecstypes.HealthStatusUnhealthy)) {
-		return []domain.Finding{wave1Finding(CodeECSTaskHealthUnhealthy)}
-	}
-	if status == "STOPPED" {
-		if stopCode != "" && !ecsStopCodeIsRoutine(stopCode) {
-			return []domain.Finding{wave1Finding(CodeECSTaskStopCodeFailed, domain.HumanizeStatusPhrase(stopCode))}
-		}
-		return []domain.Finding{wave1Finding(CodeECSTaskStateStopped)}
-	}
-	return ecsTaskWave1Findings(status)
 }

@@ -6,49 +6,30 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/docdb"
-	docdbtypes "github.com/aws/aws-sdk-go-v2/service/docdb/types"
 
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// computeDBCSnapFindings returns []domain.Finding for a DocDB cluster snapshot.
-func computeDBCSnapFindings(snap docdbtypes.DBClusterSnapshot) []domain.Finding {
-	rawStatus := aws.ToString(snap.Status)
-
-	if rawStatus == "failed" {
-		return []domain.Finding{wave1Finding(CodeDBCSnapFailed)}
-	}
-	if strings.HasPrefix(rawStatus, "incompatible-") {
-		return []domain.Finding{wave1Finding(CodeDBCSnapIncompatible, rawStatus)}
-	}
-
-	var findings []domain.Finding
-	switch {
-	case rawStatus == "creating":
-		findings = append(findings, wave1Finding(CodeDBCSnapCreating))
-	case rawStatus != "" && rawStatus != "available":
-		// Any other state AWS reports is one the snapshot cannot be restored
-		// from yet — copying, pending, and whatever the API adds next. Passing
-		// the keyword through keeps a new state visible instead of silently
-		// ready, the way computeDBCFindings does for a cluster.
-		findings = append(findings, wave1Finding(CodeDBCSnapTransitional, rawStatus))
-	}
-	if snap.SnapshotCreateTime != nil {
-		ageD := int(time.Since(*snap.SnapshotCreateTime).Hours() / 24)
+// dbcSnapFindings is a cluster snapshot's state finding from the dbc-snap
+// table beside its age and encryption, for a DocumentDB and an RDS cluster
+// snapshot alike.
+func dbcSnapFindings(status string, created *time.Time, encrypted *bool) []domain.Finding {
+	var posture []domain.Finding
+	if created != nil {
+		ageD := int(time.Since(*created).Hours() / 24)
 		if ageD > dbcSnapManualUnusedAfterDays {
-			findings = append(findings, wave1Finding(CodeDBCSnapManualUnused, strconv.Itoa(ageD)))
+			posture = append(posture, wave1Finding(CodeDBCSnapManualUnused, strconv.Itoa(ageD)))
 		}
 	}
-	if snap.StorageEncrypted != nil && !*snap.StorageEncrypted {
-		findings = append(findings, wave1Finding(CodeDBCSnapUnencrypted))
+	if encrypted != nil && !*encrypted {
+		posture = append(posture, wave1Finding(CodeDBCSnapUnencrypted))
 	}
-	return findings
+	return withState("dbc-snap", status, posture)
 }
 
 // FetchDocDBClusterSnapshotsPage fetches a single page of DocumentDB cluster
@@ -84,7 +65,7 @@ func FetchDocDBClusterSnapshotsPage(ctx context.Context, api DocDBDescribeDBClus
 			clusterID = *snapshot.DBClusterIdentifier
 		}
 
-		findings := computeDBCSnapFindings(snapshot)
+		findings := dbcSnapFindings(aws.ToString(snapshot.Status), snapshot.SnapshotCreateTime, snapshot.StorageEncrypted)
 
 		engine := ""
 		if snapshot.Engine != nil {
@@ -117,6 +98,7 @@ func FetchDocDBClusterSnapshotsPage(ctx context.Context, api DocDBDescribeDBClus
 			Fields: map[string]string{
 				"snapshot_id":          snapshotID,
 				"cluster_id":           clusterID,
+				"status":               aws.ToString(snapshot.Status),
 				"engine":               engine,
 				"snapshot_type":        snapshotType,
 				"snapshot_create_time": snapshotCreateTime,

@@ -197,7 +197,13 @@ var sharedGlueFixtures = shared(func() *GlueFixtures {
 			},
 		},
 		JobRuns: map[string][]gluetypes.JobRun{
-			"acme-etl-orders": {
+			GlueInFlightNewest: {
+				{
+					Id:          aws.String("jr_ccc33333-3333-3333-3333-333333333333"),
+					JobName:     aws.String("acme-etl-orders"),
+					JobRunState: gluetypes.JobRunStateRunning,
+					StartedOn:   aws.Time(mustParseGlueTime("2026-03-21T02:00:00+00:00")),
+				},
 				{
 					Id:              aws.String("jr_aaa11111-1111-1111-1111-111111111111"),
 					JobName:         aws.String("acme-etl-orders"),
@@ -225,12 +231,6 @@ var sharedGlueFixtures = shared(func() *GlueFixtures {
 					ExecutionTime: 312,
 					ErrorMessage:  aws.String("An error occurred while calling o42.pyWriteDynamicFrame: Connection refused"),
 					DPUSeconds:    &dpuFailed,
-				},
-				{
-					Id:          aws.String("jr_ccc33333-3333-3333-3333-333333333333"),
-					JobName:     aws.String("acme-etl-orders"),
-					JobRunState: gluetypes.JobRunStateRunning,
-					StartedOn:   aws.Time(mustParseGlueTime("2026-03-21T02:00:00+00:00")),
 				},
 				{
 					Id:            aws.String("jr_ddd44444-4444-4444-4444-444444444444"),
@@ -326,7 +326,8 @@ const (
 	GlueArgumentSecret = "glue-error-run"
 	// GlueRayJob — a Ray job, the kind the security-configuration and
 	// continuous-logging findings do not apply to.
-	GlueRayJob = "acme-feature-builder"
+	GlueRayJob         = "acme-feature-builder"
+	GlueInFlightNewest = "acme-etl-orders"
 )
 
 func init() {

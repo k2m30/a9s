@@ -78,8 +78,11 @@ var backupChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // s
 			}
 			return consolelink.Regional(region, "cloudformation/home?region="+region+"#/stacks/events?stackId="+arn)
 		},
-		Columns: resource.CfnEventColumns(),
-		Color:   colorAnyFindingOrHealthy,
+		Columns:      resource.CfnEventColumns(),
+		Color:        colorAnyFindingOrHealthy,
+		StateEnum:    cfnEventStatuses(),
+		NormalStates: cfnResourceNormal,
+		UnknownState: CodeCfnEventUnrecognised,
 		FieldKeys: []string{
 			"timestamp", "logical_resource_id", "resource_type",
 			"resource_status", "resource_status_reason", "stack_arn",
@@ -88,9 +91,12 @@ var backupChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // s
 			return FetchCfnEvents(ctx, c.CloudFormation, parentCtx["stack_name"], continuationToken)
 		}),
 		Findings: []catalog.FindingDef{
-			{Code: CodeCfnEventFailed, Phrase: "<failure status, lowercased>", Severity: domain.SevBroken, Source: "wave1", Detail: "This resource operation failed. What happens next depends on the stack's failure options and on what else depended on this resource: CloudFormation may roll the stack back, keep the resources that already succeeded, or carry on with independent ones. Read this event's status reason and then the stack's terminal status before acting."},
-			{Code: CodeCfnEventInProgress, Phrase: "<in-progress status, lowercased>", Severity: domain.SevWarn, Source: "wave1", Detail: "The step is still running, so the stack is mid-change and its resources may be replaced or briefly unavailable until it finishes. Wait for the matching completion event rather than starting another operation on the stack."},
-			{Code: CodeCfnEventDeleted, Phrase: "deleted", Severity: domain.SevDim, Source: "wave1"},
+			{Code: CodeCfnEventFailed, Phrase: "<failure status, lowercased>", Severity: domain.SevBroken, Source: "wave1", Detail: "This resource operation failed. What happens next depends on the stack's failure options and on what else depended on this resource: CloudFormation may roll the stack back, keep the resources that already succeeded, or carry on with independent ones. Read this event's status reason and then the stack's terminal status before acting.", States: cfnResourceFailed, Class: catalog.LifecycleFailedLive},
+			{Code: CodeCfnEventRollback, Phrase: "<rollback status, lowercased>", Severity: domain.SevBroken, Source: "wave1", Detail: "CloudFormation finished undoing a change here, so what is deployed is the previous configuration and the change the operation carried is not in place. Read the failed event before this one for what started the rollback.", States: cfnResourceRollback, Class: catalog.LifecycleFailedLive},
+			{Code: CodeCfnEventInProgress, Phrase: "<in-progress status, lowercased>", Severity: domain.SevWarn, Source: "wave1", Detail: "The step is still running, so the stack is mid-change and its resources may be replaced or briefly unavailable until it finishes. Wait for the matching completion event rather than starting another operation on the stack.", States: cfnEventInProgress, Class: catalog.LifecycleTransitional},
+			{Code: CodeCfnEventDeleting, Phrase: "delete in progress", Severity: domain.SevWarn, Source: "wave1", Detail: "CloudFormation is deleting this resource as part of the stack operation; once it finishes, the resource and its data are gone unless a retain policy keeps them. Wait for the matching completion event before acting on the stack.", States: stateValues(cfntypes.ResourceStatusDeleteInProgress), Class: catalog.LifecycleTearingDown},
+			{Code: CodeCfnEventDeleted, Phrase: "deleted", Severity: domain.SevDim, Source: "wave1", States: stateValues(cfntypes.ResourceStatusDeleteComplete), Class: catalog.LifecycleEnded},
+			unrecognisedStateDef(CodeCfnEventUnrecognised, "<status>", "wave1", "CloudFormation reports an event status a9s does not recognise, so a9s cannot tell whether this step succeeded, failed or is still running. Read the event's status reason before acting on the stack."),
 		},
 	},
 	{
@@ -105,8 +111,12 @@ var backupChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // s
 			}
 			return consolelink.Regional(region, "cloudformation/home?region="+region+"#/stacks/resources?stackId="+arn)
 		},
-		Columns: resource.CfnResourceColumns(),
-		Color:   colorAnyFindingOrHealthy,
+		Columns:       resource.CfnResourceColumns(),
+		Color:         colorAnyFindingOrHealthy,
+		StateEnum:     enumValues[cfntypes.ResourceStatus](),
+		NormalStates:  cfnResourceNormal,
+		UnknownState:  CodeCfnResourceUnrecognised,
+		StateRequired: true,
 		FieldKeys: []string{
 			"logical_resource_id", "physical_resource_id", "resource_type",
 			"resource_status", "drift_status", "last_updated", "stack_arn",
@@ -125,9 +135,12 @@ var backupChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // s
 			return result, nil
 		}),
 		Findings: []catalog.FindingDef{
-			{Code: CodeCfnResourceFailed, Phrase: "<failure status, lowercased>", Severity: domain.SevBroken, Source: "wave1", Detail: "CloudFormation could not create, update or delete this resource, so the stack no longer matches its template and a rollback may have left the resource behind. Read the status reason, fix the underlying cause, then retry the stack operation or import the resource back."},
-			{Code: CodeCfnResourceInProgress, Phrase: "<in-progress status, lowercased>", Severity: domain.SevWarn, Source: "wave1", Detail: "The resource is mid-operation, so its live configuration matches neither the old template nor the new one yet. Wait for it to settle before reading its attributes or starting another stack change."},
-			{Code: CodeCfnResourceDeleted, Phrase: "deleted", Severity: domain.SevDim, Source: "wave1"},
+			{Code: CodeCfnResourceFailed, Phrase: "<failure status, lowercased>", Severity: domain.SevBroken, Source: "wave1", Detail: "CloudFormation could not create, update or delete this resource, so the stack no longer matches its template and a rollback may have left the resource behind. Read the status reason, fix the underlying cause, then retry the stack operation or import the resource back.", States: cfnResourceFailed, Class: catalog.LifecycleFailedLive},
+			{Code: CodeCfnResourceRollback, Phrase: "<rollback status, lowercased>", Severity: domain.SevBroken, Source: "wave1", Detail: "The resource was returned to its previous configuration after a stack operation failed, so the change the template asked for is not deployed. Read the stack events for the failure that started the rollback.", States: cfnResourceRollback, Class: catalog.LifecycleFailedLive},
+			{Code: CodeCfnResourceInProgress, Phrase: "<in-progress status, lowercased>", Severity: domain.SevWarn, Source: "wave1", Detail: "The resource is mid-operation, so its live configuration matches neither the old template nor the new one yet. Wait for it to settle before reading its attributes or starting another stack change.", States: cfnResourceInProgress, Class: catalog.LifecycleTransitional},
+			{Code: CodeCfnResourceDeleting, Phrase: "delete in progress", Severity: domain.SevWarn, Source: "wave1", Detail: "CloudFormation is deleting this resource; once it finishes, the resource and its data are gone unless a retain policy keeps them. Do not start another change on the stack until it settles.", States: stateValues(cfntypes.ResourceStatusDeleteInProgress), Class: catalog.LifecycleTearingDown},
+			{Code: CodeCfnResourceDeleted, Phrase: "deleted", Severity: domain.SevDim, Source: "wave1", States: stateValues(cfntypes.ResourceStatusDeleteComplete), Class: catalog.LifecycleEnded},
+			unrecognisedStateDef(CodeCfnResourceUnrecognised, "<status>", "wave1", "CloudFormation reports a resource status a9s does not recognise, so a9s cannot tell whether the resource is deployed as the template describes. Read the stack events for it before acting on the stack."),
 		},
 	},
 }

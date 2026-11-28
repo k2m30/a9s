@@ -11,6 +11,7 @@ var (
 	detailByCode   map[domain.FindingCode]string          //nolint:gochecknoglobals // process-scope catalog index, set with the registry
 	phraseByCode   map[domain.FindingCode]string          //nolint:gochecknoglobals // process-scope catalog index, set with the registry
 	severityByCode map[domain.FindingCode]domain.Severity //nolint:gochecknoglobals // process-scope catalog index, set with the registry
+	slotByCode     map[domain.FindingCode]string          //nolint:gochecknoglobals // process-scope catalog index, set with the registry
 )
 
 func indexDetails(types []ResourceTypeDef) {
@@ -23,6 +24,9 @@ func indexDetails(types []ResourceTypeDef) {
 	if severityByCode == nil {
 		severityByCode = map[domain.FindingCode]domain.Severity{}
 	}
+	if slotByCode == nil {
+		slotByCode = map[domain.FindingCode]string{}
+	}
 	for _, t := range types {
 		for _, f := range t.Findings {
 			if f.Detail != "" {
@@ -32,6 +36,9 @@ func indexDetails(types []ResourceTypeDef) {
 				phraseByCode[f.Code] = f.Phrase
 			}
 			severityByCode[f.Code] = f.Severity
+			if f.SlotDefault != "" {
+				slotByCode[f.Code] = f.SlotDefault
+			}
 		}
 	}
 }
@@ -61,4 +68,10 @@ func Phrase(code domain.FindingCode) string {
 // panic on an uninstalled catalog; an unknown code has the zero Severity.
 func Severity(code domain.FindingCode) domain.Severity {
 	return severityByCode[code]
+}
+
+// SlotDefault returns the wording the installed catalog declares for code's
+// slot when the emitter has no value for it, or "".
+func SlotDefault(code domain.FindingCode) string {
+	return slotByCode[code]
 }

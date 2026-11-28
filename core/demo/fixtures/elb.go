@@ -551,6 +551,27 @@ func buildListeners(f *ELBFixtures) {
 // the two are two rows and the healthy one does not stand for the other.
 const TGInstanceOnTwoPorts = "i-0a1b2c3d4e5f60003"
 
+// The prod-api target group's targets in each target health state other
+// than healthy and unhealthy, one per state.
+const (
+	TGDrainingTargetIP    = "10.0.1.51"
+	TGInitialTargetIP     = "10.0.1.52"
+	TGUnusedTargetIP      = "10.0.1.53"
+	TGUnavailableTargetIP = "10.0.1.54"
+)
+
+// TGUnhealthyDrainingTargetIP is the acme-grpc-tg target in the unhealthy
+// draining interval.
+const TGUnhealthyDrainingTargetIP = "10.0.6.91"
+
+func tgStateWitness(ip string, state elbv2types.TargetHealthStateEnum, reason elbv2types.TargetHealthReasonEnum, description string) elbv2types.TargetHealthDescription {
+	return elbv2types.TargetHealthDescription{
+		Target:          &elbv2types.TargetDescription{Id: aws.String(ip), Port: aws.Int32(8080), AvailabilityZone: aws.String("us-east-1a")},
+		HealthCheckPort: aws.String("8080"),
+		TargetHealth:    &elbv2types.TargetHealth{State: state, Reason: reason, Description: aws.String(description)},
+	}
+}
+
 func buildTargetHealth(f *ELBFixtures) {
 	f.TargetHealth[fixtProdWebTGARN] = []elbv2types.TargetHealthDescription{
 		{
@@ -611,23 +632,33 @@ func buildTargetHealth(f *ELBFixtures) {
 				State: elbv2types.TargetHealthStateEnumHealthy,
 			},
 		},
+		tgStateWitness(TGDrainingTargetIP, elbv2types.TargetHealthStateEnumDraining, elbv2types.TargetHealthReasonEnumDeregistrationInProgress, "Target deregistration is in progress"),
+		tgStateWitness(TGInitialTargetIP, elbv2types.TargetHealthStateEnumInitial, elbv2types.TargetHealthReasonEnumInitialHealthChecking, "Initial health checks in progress"),
+		tgStateWitness(TGUnusedTargetIP, elbv2types.TargetHealthStateEnumUnused, elbv2types.TargetHealthReasonEnumNotInUse, "Target group is not configured to receive traffic from the load balancer"),
+		tgStateWitness(TGUnavailableTargetIP, elbv2types.TargetHealthStateEnumUnavailable, elbv2types.TargetHealthReasonEnumHealthCheckDisabled, "Health checks disabled"),
 	}
-	// acme-grpc-tg — every target reports literal "unhealthy": the only demo
-	// target group in the tg Broken color bucket (EnrichTargetGroupHealth: "!"
-	// only when every reporting target is unhealthy, not merely a mix), and
+	// acme-grpc-tg — every target is unhealthy, TGUnhealthyDrainingTargetIP
+	// in the unhealthy draining interval and the rest "unhealthy": the only
+	// demo target group in the tg Broken color bucket (EnrichTargetGroupHealth:
+	// "!" only when every reporting target is unhealthy, not merely a mix), and
 	// the only demo finding with more supporting rows than the
 	// detail view shows. Twelve is the smallest count that puts two rows past
 	// awsclient.FindingRowCap, so the closing "… +2 more" row renders with a
 	// count no reader can mistake for the number of targets.
 	grpcTargets := make([]elbv2types.TargetHealthDescription, 0, 12)
 	for i := range 12 {
+		ip := fmt.Sprintf("10.0.6.%d", 80+i)
+		state := elbv2types.TargetHealthStateEnumUnhealthy
+		if ip == TGUnhealthyDrainingTargetIP {
+			state = elbv2types.TargetHealthStateEnumUnhealthyDraining
+		}
 		grpcTargets = append(grpcTargets, elbv2types.TargetHealthDescription{
 			Target: &elbv2types.TargetDescription{
-				Id:   aws.String(fmt.Sprintf("10.0.6.%d", 80+i)),
+				Id:   aws.String(ip),
 				Port: aws.Int32(50051),
 			},
 			TargetHealth: &elbv2types.TargetHealth{
-				State:       elbv2types.TargetHealthStateEnumUnhealthy,
+				State:       state,
 				Reason:      elbv2types.TargetHealthReasonEnumFailedHealthChecks,
 				Description: aws.String("Health checks failed"),
 			},

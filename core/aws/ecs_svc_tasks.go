@@ -226,7 +226,7 @@ func convertEcsTask(task ecstypes.Task) resource.Resource {
 
 	stopCode := string(task.StopCode)
 
-	findings := ecsTaskStructuralFindings(status, stopCode, health)
+	findings := ecsTaskFindings("ecs_tasks", status, stopCode, health)
 
 	return withWave1(resource.Resource{
 		ID:   taskIDShort,

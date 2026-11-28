@@ -256,6 +256,11 @@ type ResourceTypeDef struct {
 	StateEnum    []string
 	NormalStates []string
 	UnknownState domain.FindingCode
+	// StateRequired declares that AWS always sets the lifecycle field (the
+	// SDK documents the member as required), so an empty value is one the
+	// table does not know and raises UnknownState. Without it an empty value
+	// is Normal: the field is optional and AWS may leave it unset.
+	StateRequired bool
 }
 
 // PolicyKind is how a policy document is evaluated: as a resource or trust
@@ -362,6 +367,9 @@ type FindingDef struct {
 	// Source is the provenance class: "wave1" (emitted by the fetcher)
 	// or "wave2" (emitted by the Wave 2 enricher).
 	Source string
+	// SlotDefault words the phrase's slot when the emitter has no value for
+	// it (a target health state AWS gives no reason for).
+	SlotDefault string
 	// Detail is the operator sentence the finding renders in the
 	// detail-view Attention section, and the sentence catalogen writes into
 	// the docs. Empty means the finding renders its Phrase alone and the doc

@@ -6,14 +6,11 @@ package aws
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/codebuild"
-	cbtypes "github.com/aws/aws-sdk-go-v2/service/codebuild/types"
 
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -24,9 +21,8 @@ const (
 	cbCodeLatestBuildFailed domain.FindingCode = "cb.latest-build-failed"
 )
 
-// EnrichCodeBuildStatus calls BatchGetBuilds for the latest build of each project
-// and returns a Finding for every project whose latest build is not SUCCEEDED.
-// Severity is "!" (broken/degraded). Summary: "latest build failed (<date>)".
+// EnrichCodeBuildStatus judges each project by its newest build: AWS lists a
+// project's build IDs in descending build number by default.
 func EnrichCodeBuildStatus(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
 	result := IssueEnricherResult{
 		Findings:     make(map[string][]domain.Finding),
@@ -106,48 +102,30 @@ func EnrichCodeBuildStatus(ctx context.Context, clients *ServiceClients, resourc
 		if projectName == "" {
 			continue
 		}
-		switch b.BuildStatus {
-		case cbtypes.StatusTypeSucceeded:
-			result.FieldUpdates[projectName] = map[string]string{"last_build": "OK"}
-			continue
-		case cbtypes.StatusTypeInProgress, cbtypes.StatusTypeStopped:
-			// Neither one succeeded: the first has not finished, the second
-			// was cancelled, and "OK" would claim a result for both.
-			result.FieldUpdates[projectName] = map[string]string{"last_build": string(b.BuildStatus)}
-			continue
-		}
-		statusVal := string(b.BuildStatus)
-		statusPhrase := domain.HumanizeStatusPhrase(statusVal)
-		lastBuildVal := statusVal
-		if b.EndTime != nil {
-			elapsed := time.Since(*b.EndTime)
-			hours := int(elapsed.Hours())
-			lastBuildVal = fmt.Sprintf("%s %dh ago", statusVal, hours)
-		}
-		rows := []domain.DetailRow{
-			{Label: "Status", Value: statusPhrase, Tier: "!"},
-		}
-		if b.EndTime != nil {
-			rows = append(rows, domain.DetailRow{Label: "Ended", Value: b.EndTime.Format("2006-01-02")})
-		}
-		if !b.BuildComplete {
-			if b.CurrentPhase != nil && *b.CurrentPhase != "" {
-				rows = append(rows, domain.DetailRow{Label: "Current Phase", Value: cbPhaseWords(*b.CurrentPhase), Tier: "~"})
+		setLatestItem(&result, projectName, "last_build", "cb_builds", string(b.BuildStatus), cbCodeLatestBuildFailed, func(phrase string) []domain.DetailRow {
+			rows := []domain.DetailRow{
+				{Label: "Status", Value: phrase, Tier: "!"},
 			}
-		} else {
+			if b.EndTime != nil {
+				rows = append(rows, domain.DetailRow{Label: "Ended", Value: b.EndTime.Format("2006-01-02")})
+			}
+			if !b.BuildComplete {
+				if b.CurrentPhase != nil && *b.CurrentPhase != "" {
+					rows = append(rows, domain.DetailRow{Label: "Current Phase", Value: cbPhaseWords(*b.CurrentPhase), Tier: "~"})
+				}
+				return rows
+			}
 			for i := len(b.Phases) - 1; i >= 0; i-- {
 				ph := b.Phases[i]
-				// A build can end on FAULT or TIMED_OUT as well as FAILED,
-				// and the phase that ended it is the one to name.
-				if ph.PhaseStatus != "" && ph.PhaseStatus != cbtypes.StatusTypeSucceeded &&
-					ph.PhaseStatus != cbtypes.StatusTypeInProgress {
+				// A phase reports the build's StatusType, so the phase that
+				// ended a failed build is the newest one that failed.
+				if _, phaseFailed := latestItemState("cb_builds", string(ph.PhaseStatus)); phaseFailed {
 					rows = append(rows, domain.DetailRow{Label: "Phase", Value: cbPhaseWords(string(ph.PhaseType)), Tier: "!"})
 					break
 				}
 			}
-		}
-		setWave2Finding(&result, projectName, cbCodeLatestBuildFailed, rows, statusPhrase)
-		result.FieldUpdates[projectName] = map[string]string{"last_build": lastBuildVal}
+			return rows
+		})
 	}
 	return result, listErr
 }

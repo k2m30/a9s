@@ -510,6 +510,14 @@ var sharedCFNFixtures = shared(func() *CFNFixtures {
 				ResourceStatus:       cfntypes.ResourceStatusCreateComplete,
 				LastUpdatedTimestamp: aws.Time(mustParseCFNTime("2026-03-21T11:05:00+00:00")),
 			},
+			// A nested stack whose create was undone with its parent's.
+			{
+				LogicalResourceId:    aws.String(CFNRollbackCompleteResource),
+				PhysicalResourceId:   aws.String("arn:aws:cloudformation:us-east-1:123456789012:stack/acme-legacy-api-ApiAlarmsStack-9F8E7D6C5B4A/3c4d5e6f-07a8-11ef-9b0c-0e1f2a3b4c5d"),
+				ResourceType:         aws.String("AWS::CloudFormation::Stack"),
+				ResourceStatus:       cfntypes.ResourceStatusRollbackComplete,
+				LastUpdatedTimestamp: aws.Time(mustParseCFNTime("2026-03-21T11:24:00+00:00")),
+			},
 		},
 		"acme-vpc-stack": {
 			{
@@ -617,7 +625,8 @@ const (
 	cfnBillingStackID    = "arn:aws:cloudformation:us-east-1:123456789012:stack/acme-billing-api/ffff8888-aaaa-9999-bbbb-cccccccccccc"
 	cfnRetiredETLStackID = "arn:aws:cloudformation:us-east-1:123456789012:stack/acme-retired-etl/1111bbbb-2222-cccc-3333-dddd4444eeee"
 	// CFNOutputSecret — a stack output whose value looks like a credential.
-	CFNOutputSecret = "acme-rds-aurora"
+	CFNOutputSecret             = "acme-rds-aurora"
+	CFNRollbackCompleteResource = "ApiAlarmsStack"
 )
 
 func init() {

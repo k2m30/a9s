@@ -13,6 +13,7 @@ import (
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -114,8 +115,9 @@ func TestEnrichStepFunctionsStatus_SummaryTimedOut(t *testing.T) {
 	}
 }
 
-// TestEnrichStepFunctionsStatus_SummaryAborted verifies the summary for
-// ABORTED is humanized to "aborted" and never leaks the raw AWS enum.
+// An aborted execution was stopped on purpose: it is in the cancelled class,
+// so the state machine raises no latest-execution-failed finding, and its
+// Last Run cell shows the phrase the execution's own row shows.
 func TestEnrichStepFunctionsStatus_SummaryAborted(t *testing.T) {
 	smName := "ab-sm"
 	smARN := "arn:aws:states:us-east-1:123456789012:stateMachine:ab-sm"
@@ -127,13 +129,18 @@ func TestEnrichStepFunctionsStatus_SummaryAborted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	summary := result.Findings[smName][0].Phrase
-	wantSummary := "latest execution aborted"
-	if summary != wantSummary {
-		t.Errorf("summary = %q, want %q", summary, wantSummary)
+	if class, _ := catalog.LifecycleOf("sfn_executions", string(sfntypes.ExecutionStatusAborted)); class == catalog.LifecycleFailedLive {
+		t.Errorf("ABORTED is in the failed class, want the cancelled class")
 	}
-	if strings.Contains(summary, "ABORTED") {
-		t.Errorf("summary %q must NOT contain the raw AWS enum %q — humanize it", summary, "ABORTED")
+	if fs := result.Findings[smName]; len(fs) != 0 {
+		t.Errorf("findings = %+v, want none for an aborted latest execution", fs)
+	}
+	want, ok := awsclient.StateFinding("sfn_executions", string(sfntypes.ExecutionStatusAborted))
+	if !ok {
+		t.Fatalf("sfn_executions raises no state finding for ABORTED")
+	}
+	if got := result.FieldUpdates[smName]["last_run"]; got != want.Phrase {
+		t.Errorf("last_run = %q, want %q", got, want.Phrase)
 	}
 }
 

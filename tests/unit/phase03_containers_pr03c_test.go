@@ -52,6 +52,7 @@ package unit_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -651,14 +652,9 @@ func TestPR03c_ECSTaskFetcher_RunningEmitsNoFinding(t *testing.T) {
 	}
 }
 
-// TestPR03c_ECSTaskFetcher_StoppedUserInitiatedEmitsDimFinding: a STOPPED
-// ECS task with a normal (UserInitiated) stop code emits exactly one SevDim
-// Finding (CodeECSTaskStateStopped), because colorECSTask is
-// colorFromAnyFinding-first (core/aws/catalog_compute.go) — it needs a
-// Finding to color from, not a bare stop_code Fields read;
-// ecsTaskStructuralFindings (core/aws/ecs_task_codes.go) emits the Dim
-// Finding for this branch. See qa_color_findings_conformance_test.go for the
-// standing architectural gate.
+// A STOPPED task with a normal (UserInitiated) stop code carries exactly one
+// finding, the ecs-task table's SevDim stopped state: the row's colour comes
+// from its findings, and a person stopping a task is not a failure.
 func TestPR03c_ECSTaskFetcher_StoppedUserInitiatedEmitsDimFinding(t *testing.T) {
 	taskARN := "arn:aws:ecs:us-east-1:000000000000:task/prod-cluster/b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5"
 	clusterARN := "arn:aws:ecs:us-east-1:000000000000:cluster/prod-cluster"
@@ -816,66 +812,56 @@ func pr03cFetchECSTasks(ctx context.Context, listClusters *pr03cECSListClustersM
 // ECS-TASKS child type (per-service task list)
 // =============================================================================
 
-// TestPR03c_EcsTasksChildType_ColorReadsFindings asserts that the "ecs_tasks"
-// child type has a Color func that (a) reads wave1 Findings first and (b) applies
-// structural overrides for UNHEALTHY health status and STOPPED + non-UserInitiated
-// stop_code. Without the Color func the child type falls back to fallbackColor,
-// which returns ColorHealthy for every status — masking PROVISIONING/STOPPING/
-// DEPROVISIONING tasks in the per-service task list view.
+// A per-service task row is coloured by the findings its fetcher emits: the
+// state finding from the ecs-task table, the stop-code finding and the health
+// finding. A row's Fields alone colour nothing.
 func TestPR03c_EcsTasksChildType_ColorReadsFindings(t *testing.T) {
 	td := resource.GetChildType("ecs_tasks")
 	if td == nil {
 		t.Fatal("ecs_tasks child type not registered")
 	}
 	if td.Color == nil {
-		t.Fatal("ecs_tasks child type Color func not set — CR P2 regression")
+		t.Fatal("ecs_tasks child type has no Color func")
 	}
 
-	// PROVISIONING via wave1 Finding → ColorWarning
-	r := resource.Resource{
-		Type: "ecs_tasks",
-		Findings: []domain.Finding{
-			{Code: awsclient.CodeECSTaskStateProvisioning, Phrase: "provisioning", Severity: domain.SevWarn, Source: "wave1"},
-		},
-		Fields: map[string]string{"status": "PROVISIONING"},
+	const prefix = "arn:aws:ecs:us-east-1:123456789012:task/prod-cluster/"
+	taskDef := aws.String("arn:aws:ecs:us-east-1:123456789012:task-definition/api:5")
+	tasks := []ecstypes.Task{
+		{TaskArn: aws.String(prefix + "provisioning"), LastStatus: aws.String("PROVISIONING"), DesiredStatus: aws.String("RUNNING"), TaskDefinitionArn: taskDef},
+		{TaskArn: aws.String(prefix + "crashed"), LastStatus: aws.String("STOPPED"), DesiredStatus: aws.String("STOPPED"), TaskDefinitionArn: taskDef,
+			StopCode: ecstypes.TaskStopCodeEssentialContainerExited, StoppedReason: aws.String("Essential container in task exited")},
+		{TaskArn: aws.String(prefix + "running"), LastStatus: aws.String("RUNNING"), DesiredStatus: aws.String("RUNNING"), TaskDefinitionArn: taskDef, HealthStatus: ecstypes.HealthStatusHealthy},
+		{TaskArn: aws.String(prefix + "unhealthy"), LastStatus: aws.String("RUNNING"), DesiredStatus: aws.String("RUNNING"), TaskDefinitionArn: taskDef, HealthStatus: ecstypes.HealthStatusUnhealthy},
 	}
-	if got := td.Color(r); got != resource.ColorWarning {
-		t.Errorf("PROVISIONING task: Color = %v, want ColorWarning", got)
+	want := map[string]resource.Color{
+		"provisioning": resource.ColorWarning,
+		"crashed":      resource.ColorBroken,
+		"running":      resource.ColorHealthy,
+		"unhealthy":    resource.ColorBroken,
 	}
-
-	// STOPPED + non-UserInitiated stop_code → ColorBroken (structural override).
-	r2 := resource.Resource{
-		Type:     "ecs_tasks",
-		Findings: nil,
-		Fields: map[string]string{
-			"status":    "STOPPED",
-			"stop_code": "EssentialContainerExited",
-		},
+	page, err := awsclient.FetchEcsSvcTasks(context.Background(),
+		&pr03cECSListTasksMock{taskArns: []string{prefix + "provisioning", prefix + "crashed", prefix + "running", prefix + "unhealthy"}},
+		&pr03cECSDescribeTasksMock{tasks: tasks},
+		"arn:aws:ecs:us-east-1:123456789012:cluster/prod-cluster", "api", "")
+	if err != nil {
+		t.Fatalf("FetchEcsSvcTasks: %v", err)
 	}
-	if got := td.Color(r2); got != resource.ColorBroken {
-		t.Errorf("STOPPED + non-UserInitiated stop_code: Color = %v, want ColorBroken", got)
+	awsclient.BindForTest("ecs_tasks", page.Resources)
+	if len(page.Resources) != len(tasks) {
+		t.Fatalf("%d rows for %d tasks", len(page.Resources), len(tasks))
 	}
-
-	// RUNNING → ColorHealthy
-	r3 := resource.Resource{
-		Type:     "ecs_tasks",
-		Findings: nil,
-		Fields:   map[string]string{"status": "RUNNING"},
-	}
-	if got := td.Color(r3); got != resource.ColorHealthy {
-		t.Errorf("RUNNING task: Color = %v, want ColorHealthy", got)
-	}
-
-	// health == UNHEALTHY → ColorBroken (structural override).
-	r4 := resource.Resource{
-		Type:     "ecs_tasks",
-		Findings: nil,
-		Fields: map[string]string{
-			"status": "RUNNING",
-			"health": "UNHEALTHY",
-		},
-	}
-	if got := td.Color(r4); got != resource.ColorBroken {
-		t.Errorf("UNHEALTHY task: Color = %v, want ColorBroken", got)
+	for _, r := range page.Resources {
+		name := strings.TrimPrefix(r.Fields["task_arn"], prefix)
+		if got := td.Color(r); got != want[name] {
+			t.Errorf("%s task (findings %v): Color = %v, want %v", name, r.Findings, got, want[name])
+		}
+		if len(r.Findings) == 0 {
+			continue
+		}
+		bare := r
+		bare.Findings = nil
+		if got := td.Color(bare); got != resource.ColorHealthy {
+			t.Errorf("%s task with its Fields and no findings: Color = %v, want ColorHealthy", name, got)
+		}
 	}
 }

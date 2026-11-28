@@ -6,7 +6,7 @@ package aws
 import (
 	"context"
 	"errors"
-	"strings"
+	"slices"
 	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -25,7 +25,8 @@ const (
 
 // EnrichCFNStackEvents calls DescribeStackEvents for each stack (first page only,
 // up to EnrichmentCap stacks). It scans the events of the stack's latest
-// operation for any resource with ResourceStatus ending in "_FAILED". A failed
+// operation for any resource event the cfn_events table calls failed; the
+// stack's own events are what the stack row's status already says. A failed
 // resource event produces a "!" finding: "recent resource failure:
 // <ResourceType>/<LogicalResourceId>". This surfaces hidden failures that are
 // not reflected in the top-level StackStatus.
@@ -67,7 +68,7 @@ func EnrichCFNStackEvents(ctx context.Context, clients *ServiceClients, resource
 		var failedRows []domain.DetailRow
 		for _, ev := range cfnLatestOperation(out.StackEvents) {
 			status := string(ev.ResourceStatus)
-			if !strings.HasSuffix(status, "_FAILED") {
+			if _, failed := latestItemState("cfn_events", status); !failed || cfnStackOwnEvent(ev) {
 				continue
 			}
 			logicalID := ""
@@ -109,25 +110,34 @@ func EnrichCFNStackEvents(ctx context.Context, clients *ServiceClients, resource
 	return result, errors.Join(loopErr, AggregateFailures("DescribeStackEvents", failures, total))
 }
 
+// cfnOperationStarts are the statuses the stack's own event reports when a
+// create, update, delete or import begins.
+var cfnOperationStarts = stateValues(cfntypes.ResourceStatusCreateInProgress, cfntypes.ResourceStatusUpdateInProgress, //nolint:gochecknoglobals // static AWS status set
+	cfntypes.ResourceStatusDeleteInProgress, cfntypes.ResourceStatusImportInProgress)
+
 // cfnLatestOperation is the newest-first events of the stack's latest
 // operation: everything down to and including the newest event of the stack
-// itself that starts a create, update, delete or import. The stack's own
-// events are the ones whose PhysicalResourceId is the stack ID; a nested
-// stack's events carry the nested stack's ID, and a rollback or cleanup phase
-// belongs to the operation that started it. DescribeStackEvents keeps every
+// itself that starts a create, update, delete or import. A rollback or
+// cleanup phase belongs to the operation that started it. DescribeStackEvents keeps every
 // past operation, so a failure an earlier one recovered from is history.
 func cfnLatestOperation(events []cfntypes.StackEvent) []cfntypes.StackEvent {
 	for i, ev := range events {
-		if id := aws.ToString(ev.StackId); id == "" || aws.ToString(ev.PhysicalResourceId) != id {
+		if !cfnStackOwnEvent(ev) {
 			continue
 		}
-		switch ev.ResourceStatus {
-		case cfntypes.ResourceStatusCreateInProgress, cfntypes.ResourceStatusUpdateInProgress,
-			cfntypes.ResourceStatusDeleteInProgress, cfntypes.ResourceStatusImportInProgress:
+		if slices.Contains(cfnOperationStarts, string(ev.ResourceStatus)) {
 			return events[:i+1]
 		}
 	}
 	return events
+}
+
+// cfnStackOwnEvent reports whether ev is an event of the stack itself rather
+// than of one of its resources: its PhysicalResourceId is the stack ID. A
+// nested stack's events carry the nested stack's ID.
+func cfnStackOwnEvent(ev cfntypes.StackEvent) bool {
+	id := aws.ToString(ev.StackId)
+	return id != "" && aws.ToString(ev.PhysicalResourceId) == id
 }
 
 // EnrichCFNCombined merges findings from EnrichCFNStackEvents and EnrichCFNDrift.

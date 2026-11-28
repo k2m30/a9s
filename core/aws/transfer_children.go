@@ -32,9 +32,10 @@ import (
 
 // transfer.* agreement/certificate FindingCodes.
 const (
-	transferCodeAgreementInactive domain.FindingCode = "transfer.warn.agreement_inactive"
-	transferCodeCertExpired       domain.FindingCode = "transfer.broken.cert_expired"
-	transferCodeCertExpiring      domain.FindingCode = "transfer.warn.cert_expiring"
+	transferCodeAgreementInactive     domain.FindingCode = "transfer.warn.agreement_inactive"
+	transferCodeAgreementUnrecognised domain.FindingCode = "transfer.warn.agreement_unrecognised"
+	transferCodeCertExpired           domain.FindingCode = "transfer.broken.cert_expired"
+	transferCodeCertExpiring          domain.FindingCode = "transfer.warn.cert_expiring"
 )
 
 // transferCertExpiringWindow is the "expires soon" lookahead window.
@@ -109,11 +110,6 @@ func FetchTransferAgreements(ctx context.Context, api TransferAPI, serverID stri
 func buildTransferAgreementResource(agreement *transfertypes.DescribedAgreement, serverID string) resource.Resource {
 	id := aws.ToString(agreement.AgreementId)
 
-	var findings []domain.Finding
-	if agreement.Status == transfertypes.AgreementStatusTypeInactive {
-		findings = append(findings, wave1Finding(transferCodeAgreementInactive))
-	}
-
 	return withWave1(resource.Resource{
 		ID:   id,
 		Name: id,
@@ -127,20 +123,16 @@ func buildTransferAgreementResource(agreement *transfertypes.DescribedAgreement,
 			"server_id":       serverID,
 		},
 		RawStruct: agreement,
-	}, findings...)
+	}, withState("transfer_agreements", string(agreement.Status), nil)...)
 }
 
-// buildTransferAgreementDegradedResource: the listed Status still decides the
-// inactive warning, and RawStruct is the *ListedAgreement, so the detail
+// buildTransferAgreementDegradedResource: the listed Status still raises the
+// agreement's state finding, and RawStruct is the *ListedAgreement, so the detail
 // renders the listed fields and enrichTransferAgreement still resolves both
 // profiles.
 func buildTransferAgreementDegradedResource(listed transfertypes.ListedAgreement, serverID string, err error) resource.Resource {
 	id := aws.ToString(listed.AgreementId)
 
-	var findings []domain.Finding
-	if listed.Status == transfertypes.AgreementStatusTypeInactive {
-		findings = append(findings, wave1Finding(transferCodeAgreementInactive))
-	}
 	return markDegraded(withWave1(resource.Resource{
 		ID:   id,
 		Name: id,
@@ -153,7 +145,7 @@ func buildTransferAgreementDegradedResource(listed transfertypes.ListedAgreement
 			"server_id":       serverID,
 		},
 		RawStruct: &listed,
-	}, findings...), err)
+	}, withState("transfer_agreements", string(listed.Status), nil)...), err)
 }
 
 // enrichTransferAgreement is the on-demand DetailEnrich for the Agreements

@@ -28,7 +28,8 @@ const (
 )
 
 // EnrichASGScalingActivities calls DescribeScalingActivities(MaxRecords=1) for each ASG
-// (cap EnrichmentCap) and returns a Finding when the latest activity StatusCode == Failed.
+// (cap EnrichmentCap) and returns a Finding when the asg_activities table calls
+// the latest activity failed.
 // Severity is "!" (broken/degraded). Summary: "latest scaling activity failed: <statusMessage>".
 func EnrichASGScalingActivities(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
 	result := IssueEnricherResult{
@@ -67,7 +68,7 @@ func EnrichASGScalingActivities(ctx context.Context, clients *ServiceClients, re
 			return
 		}
 		act := out.Activities[0]
-		if act.StatusCode != asgtypes.ScalingActivityStatusCodeFailed {
+		if _, failed := latestItemState("asg_activities", string(act.StatusCode)); !failed {
 			return
 		}
 		statusMsg := ""

@@ -87,8 +87,9 @@ func TestD1_DbiSnapCreatingDoesNotAlsoFireTransitional(t *testing.T) {
 	}
 }
 
-// A broken end-state returns before the transitional arm, so the row reports
-// the failure alone rather than the failure plus "not restorable yet".
+// A snapshot in a broken end-state reports its state finding alone: posture
+// such as encryption is judged on a live snapshot, not on one that holds no
+// restorable copy.
 func TestD1_DbiSnapBrokenStatusesDoNotFireTransitional(t *testing.T) {
 	for _, status := range []string{"failed", "incompatible-restore", "incompatible-parameters"} {
 		t.Run(status, func(t *testing.T) {
@@ -144,6 +145,7 @@ func d1FetchDbcSnapRDS(t *testing.T, snap rdstypes.DBClusterSnapshot) []domain.F
 	if err != nil {
 		t.Fatalf("FetchRDSDBClusterSnapshotsPage: %v", err)
 	}
+	awsclient.BindForTest("dbc-snap", page.Resources)
 	if len(page.Resources) != 1 {
 		t.Fatalf("expected 1 resource, got %d", len(page.Resources))
 	}
@@ -174,6 +176,7 @@ func d1FetchDbcSnapDocDB(t *testing.T, snap docdbtypes.DBClusterSnapshot) []doma
 	if err != nil {
 		t.Fatalf("FetchDocDBClusterSnapshotsPage: %v", err)
 	}
+	awsclient.BindForTest("dbc-snap", page.Resources)
 	if len(page.Resources) != 1 {
 		t.Fatalf("expected 1 resource, got %d", len(page.Resources))
 	}

@@ -12,6 +12,7 @@ import (
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -88,21 +89,12 @@ func TestFetchSFNExecutionHistory_Basic(t *testing.T) {
 		}
 	})
 
-	t.Run("first_event_Status_active", func(t *testing.T) {
-		if resources[0].Fields["status"] != "active" {
-			t.Errorf("Fields[\"status\"]: expected %q, got %q", "active", resources[0].Fields["status"])
-		}
-	})
-
-	t.Run("second_event_Status_pending", func(t *testing.T) {
-		if resources[1].Fields["status"] != "pending" {
-			t.Errorf("Fields[\"status\"]: expected %q, got %q", "pending", resources[1].Fields["status"])
-		}
-	})
-
-	t.Run("third_event_Status_succeeded", func(t *testing.T) {
-		if resources[2].Fields["status"] != "succeeded" {
-			t.Errorf("Fields[\"status\"]: expected %q, got %q", "succeeded", resources[2].Fields["status"])
+	t.Run("lifecycle_field_is_the_event_type", func(t *testing.T) {
+		key := catalog.FindAny("sfn_execution_history").StatusKey()
+		for i, want := range []sfntypes.HistoryEventType{sfntypes.HistoryEventTypeExecutionStarted, sfntypes.HistoryEventTypeTaskScheduled, sfntypes.HistoryEventTypeTaskSucceeded} {
+			if got := resources[i].Fields[key]; got != string(want) {
+				t.Errorf("event %d Fields[%q] = %q, want %q", i+1, key, got, want)
+			}
 		}
 	})
 
@@ -425,44 +417,6 @@ func TestHumanizeEventType(t *testing.T) {
 			if got != tc.want {
 				t.Errorf("HumanizeEventType(%q): expected %q, got %q",
 					tc.input, tc.want, got)
-			}
-		})
-	}
-}
-
-func TestClassifyEventStatus(t *testing.T) {
-	tests := []struct {
-		name      string
-		eventType string
-		want      string
-	}{
-		// ExecutionStarted is matched before the generic *Started suffix.
-		{"ExecutionStarted_active", "ExecutionStarted", "active"},
-
-		{"TaskSucceeded", "TaskSucceeded", "succeeded"},
-		{"LambdaFunctionSucceeded", "LambdaFunctionSucceeded", "succeeded"},
-		{"StateExited", "ChoiceStateExited", "succeeded"},
-		{"ExecutionSucceeded", "ExecutionSucceeded", "succeeded"},
-
-		{"TaskFailed", "TaskFailed", "failed"},
-		{"LambdaFunctionTimedOut", "LambdaFunctionTimedOut", "failed"},
-		{"ExecutionAborted", "ExecutionAborted", "failed"},
-		{"ExecutionTimedOut", "ExecutionTimedOut", "failed"},
-
-		{"TaskScheduled", "TaskScheduled", "pending"},
-		{"TaskStarted", "TaskStarted", "pending"},
-		{"StateEntered", "TaskStateEntered", "pending"},
-		{"MapRunStarted", "MapRunStarted", "pending"},
-
-		{"unknown_event", "SomethingUnknown", "active"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := awsclient.ClassifyEventStatus(tc.eventType)
-			if got != tc.want {
-				t.Errorf("ClassifyEventStatus(%q): expected %q, got %q",
-					tc.eventType, tc.want, got)
 			}
 		})
 	}

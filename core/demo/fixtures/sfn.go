@@ -20,6 +20,8 @@ const (
 	//nolint:gosec // G101 false positive: a fixture resource name, not a credential
 	SFNDefinitionSecret = "sfn-definition-secret"
 
+	SFNInFlightNewest = "data-pipeline-orchestrator"
+
 	sfnARNPrefix           = "arn:aws:states:us-east-1:123456789012:stateMachine:"
 	sfnARNLoggingOff       = sfnARNPrefix + SFNLoggingOff
 	sfnARNNoCMK            = sfnARNPrefix + SFNNoCMK
@@ -70,9 +72,8 @@ type SFNFixtures struct {
 	LogGroups map[string]string
 	// History maps execution ARN -> GetExecutionHistory events, served by
 	// SFNFake.GetExecutionHistory. Required for the sfn_execution_history
-	// child view and its sfn-execution-history.broken.event_failed finding
-	// (ClassifyEventStatus classifies *Failed/*TimedOut/
-	// ExecutionAborted event types as "failed").
+	// child view and the findings its state table raises for a failed or an
+	// aborted event type.
 	History map[string][]sfntypes.HistoryEvent
 }
 
@@ -129,8 +130,8 @@ var sharedSFNFixtures = shared(func() *SFNFixtures {
 				CreationDate:    aws.Time(time.Date(2025, 9, 15, 10, 0, 0, 0, time.UTC)),
 			},
 			{
-				Name:            aws.String("data-pipeline-orchestrator"),
-				StateMachineArn: aws.String("arn:aws:states:us-east-1:123456789012:stateMachine:data-pipeline-orchestrator"),
+				Name:            aws.String(SFNInFlightNewest),
+				StateMachineArn: aws.String(sfnARNPrefix + SFNInFlightNewest),
 				Type:            sfntypes.StateMachineTypeStandard,
 				CreationDate:    aws.Time(time.Date(2025, 8, 3, 14, 22, 0, 0, time.UTC)),
 			},
@@ -206,6 +207,23 @@ var sharedSFNFixtures = shared(func() *SFNFixtures {
 					StartDate:       &start7,
 					StopDate:        &stop7,
 					StateMachineArn: aws.String(smARNOrderFulfillment),
+					Status:          sfntypes.ExecutionStatusSucceeded,
+				},
+			},
+			sfnARNPrefix + SFNInFlightNewest: {
+				{
+					ExecutionArn:    aws.String("arn:aws:states:us-east-1:123456789012:execution:data-pipeline-orchestrator:exec-2026-0322-0600-d3e4f5a6"),
+					Name:            aws.String("exec-2026-0322-0600-d3e4f5a6"),
+					StartDate:       aws.Time(time.Date(2026, 3, 22, 6, 0, 0, 0, time.UTC)),
+					StateMachineArn: aws.String(sfnARNPrefix + SFNInFlightNewest),
+					Status:          sfntypes.ExecutionStatusRunning,
+				},
+				{
+					ExecutionArn:    aws.String("arn:aws:states:us-east-1:123456789012:execution:data-pipeline-orchestrator:exec-2026-0321-0600-e4f5a6b7"),
+					Name:            aws.String("exec-2026-0321-0600-e4f5a6b7"),
+					StartDate:       aws.Time(time.Date(2026, 3, 21, 6, 0, 0, 0, time.UTC)),
+					StopDate:        aws.Time(time.Date(2026, 3, 21, 6, 40, 0, 0, time.UTC)),
+					StateMachineArn: aws.String(sfnARNPrefix + SFNInFlightNewest),
 					Status:          sfntypes.ExecutionStatusSucceeded,
 				},
 			},

@@ -113,7 +113,7 @@ No Wave 1 signals — `ListPipelines` is config-only (returns `PipelineSummary` 
 
 One bullet per distinct signal.
 
-- **Signal**: any `stageStates[].latestExecution.status` in `Failed`.
+- **Signal**: any `stageStates[].latestExecution.status` in `Failed`. AWS fails a stage when an action in it fails and when an entry or on-success condition with the Fail result fails it; the failed action, when there is one, is named in a `Failed Action` row.
   - **State bucket**: Broken.
   - **API call**: `GetPipelineState` per pipeline — one call per pipeline.
   - **Cost shape**: per-resource.

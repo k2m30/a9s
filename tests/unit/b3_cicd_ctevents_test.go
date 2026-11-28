@@ -56,8 +56,8 @@ func TestCBListBuildsSendsNoSortOrder(t *testing.T) {
 	}
 }
 
-// TestCBRunningBuildIsNotOK pins that a build still running, and one that was
-// cancelled, report their own status instead of claiming success.
+// A build still running, and one that was cancelled, show the builds list's
+// own phrase for their status instead of claiming success.
 func TestCBRunningBuildIsNotOK(t *testing.T) {
 	fake := &codeBuildEnrichFake{
 		projectBuilds: map[string]string{"api": "api:1", "web": "web:1"},
@@ -72,9 +72,10 @@ func TestCBRunningBuildIsNotOK(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnrichCodeBuildStatus: %v", err)
 	}
-	for id, want := range map[string]string{"api": "IN_PROGRESS", "web": "STOPPED"} {
-		if got := res.FieldUpdates[id]["last_build"]; got != want {
-			t.Errorf("%s last_build = %q, want %q", id, got, want)
+	for id, status := range map[string]cbtypes.StatusType{"api": cbtypes.StatusTypeInProgress, "web": cbtypes.StatusTypeStopped} {
+		want, _ := awsclient.StateFinding("cb_builds", string(status))
+		if got := res.FieldUpdates[id]["last_build"]; got != want.Phrase || got == "" {
+			t.Errorf("%s last_build = %q, want the builds list phrase %q", id, got, want.Phrase)
 		}
 	}
 }

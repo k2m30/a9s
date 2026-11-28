@@ -12,6 +12,7 @@ import (
 	cptypes "github.com/aws/aws-sdk-go-v2/service/codepipeline/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -437,16 +438,16 @@ func TestFetchPipelineStages_NilActionStates(t *testing.T) {
 func TestFetchPipelineStages_StatusMapping(t *testing.T) {
 	lastChange := time.Date(2024, 6, 15, 10, 0, 0, 0, time.UTC)
 
+	key := catalog.FindAny("pipeline_stages").StatusKey()
 	tests := []struct {
 		actionStatus cptypes.ActionExecutionStatus
-		wantStatus   string
 	}{
-		{cptypes.ActionExecutionStatusSucceeded, "running"},
-		{cptypes.ActionExecutionStatusFailed, "failed"},
-		{cptypes.ActionExecutionStatusInProgress, "pending"},
-		{cptypes.ActionExecutionStatusAbandoned, "terminated"},
-		{cptypes.ActionExecutionStatus("Stopped"), "terminated"},
-		{"", "terminated"},
+		{cptypes.ActionExecutionStatusSucceeded},
+		{cptypes.ActionExecutionStatusFailed},
+		{cptypes.ActionExecutionStatusInProgress},
+		{cptypes.ActionExecutionStatusAbandoned},
+		{cptypes.ActionExecutionStatus("Stopped")},
+		{""},
 	}
 
 	for _, tc := range tests {
@@ -484,9 +485,8 @@ func TestFetchPipelineStages_StatusMapping(t *testing.T) {
 			if len(resources) != 1 {
 				t.Fatalf("expected 1 resource, got %d", len(resources))
 			}
-			if resources[0].Fields["status"] != tc.wantStatus {
-				t.Errorf("Status for action %q: expected %q, got %q",
-					tc.actionStatus, tc.wantStatus, resources[0].Fields["status"])
+			if got := resources[0].Fields[key]; got != string(tc.actionStatus) {
+				t.Errorf("action %q: Fields[%q] = %q, want the status AWS reported", tc.actionStatus, key, got)
 			}
 		})
 	}

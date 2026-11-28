@@ -53,6 +53,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A default security group whose only rule is the egress AWS creates in a
   dual-stack VPC (all traffic to `0.0.0.0/0` and `::/0`) no longer reports
   "default group allows traffic".
+- Drill-down lists read their status the same way top-level lists do: Glue
+  job runs, Step Functions executions and execution history, CodeBuild
+  builds, pipeline actions, CloudFormation events and resources, Auto
+  Scaling activities, target health, ECS service tasks, Transfer agreements
+  and RDS and DocumentDB snapshots. A healthy row's Status cell is blank, a
+  status a9s does not know reads "`<status>` (unrecognised)" instead of
+  passing as healthy, and every in-flight or cancelled item reads alike:
+  - A running Step Functions execution, a pending redrive, a scaling
+    activity still in progress, a pipeline action in progress and a target
+    still on its first health checks now show as in progress, in yellow.
+  - A cancelled item is grey on every kind: an aborted Step Functions
+    execution (was red) and a cancelled scaling activity (was yellow). An
+    abandoned pipeline action and an unused target read the same way.
+  - A stack resource or event in a rollback status (`ROLLBACK_COMPLETE`,
+    `UPDATE_ROLLBACK_COMPLETE`, ...) is red like the stack in that status,
+    and one being deleted reads "delete in progress".
+  - An execution-history event reads the event type's own words; the
+    invented "active", "pending" and "succeeded" are gone. An aborted event
+    is grey instead of red.
+  - A target in `unhealthy.draining` is red like an unhealthy target and
+    counts as unhealthy in its target group. A target whose health checks
+    are disabled (`unavailable`) is grey.
+  - A snapshot being deleted reads "deleting", one already deleted is grey,
+    and `modifying`, `rebooting` and `resetting-master-credentials` read as
+    in progress.
+  - A Step Functions execution, history event, stack resource or scaling
+    activity that AWS reports with no status reads "no status
+    (unrecognised)".
+- The Last Run cell of a Glue job and a state machine, and the Status cell
+  of a CodeBuild project, show the same words the newest run's own row shows
+  ("running", "in progress"), blank when it succeeded; "OK" and "FAILED 3h
+  ago" are gone. The parent turns red only when that run failed, and its
+  Status cell then reads "latest run failed" and its siblings; a run still
+  going, stopped or aborted leaves the parent's colour as it was.
+- A list refresh keeps the cells a background check wrote (a CodeBuild
+  project's newest build, a target group's health count) until the next
+  check answers, also when the refresh could not read every resource.
+- A pipeline's failed-stage finding names the action that failed, when one
+  did; a stage failed by a stage condition is still reported.
 - A finding now shows only on the kinds of resource that can have its defect,
   and each resource page lists the kinds a finding applies to:
   - Glue: a Ray job no longer reports "no security configuration" (AWS Glue

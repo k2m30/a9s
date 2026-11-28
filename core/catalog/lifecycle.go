@@ -59,10 +59,10 @@ func (c LifecycleClass) Live() bool {
 // Lifecycle maps a lifecycle value of td to its class and the state finding
 // it raises; code is "" for a normal value. A value td's table does not
 // declare raises td.UnknownState and keeps the row live, because nothing says
-// the resource is leaving. A type without a table, or a row with no value,
-// is Normal.
+// the resource is leaving. A type without a table is Normal, and so is a row
+// with no value unless the type declares StateRequired.
 func Lifecycle(td ResourceTypeDef, raw string) (LifecycleClass, domain.FindingCode) {
-	if len(td.StateEnum) == 0 || raw == "" || slices.Contains(td.NormalStates, raw) {
+	if len(td.StateEnum) == 0 || (raw == "" && !td.StateRequired) || slices.Contains(td.NormalStates, raw) {
 		return LifecycleNormal, ""
 	}
 	for _, def := range td.Findings {

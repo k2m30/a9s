@@ -233,13 +233,17 @@ func TestT1aDevGuard_NoFindingPhraseStoredInTheLifecycleField(t *testing.T) {
 	t.Logf("checked %d lifecycle values, %d degraded rows", checked, degraded)
 }
 
-// G4: a type whose AWS answer carries a lifecycle value declares a state
-// table. The demo rows say which types: the lifecycle key holds the value of
-// a status or state field of the struct the type stores.
+// G4: a type or child kind whose AWS answer carries a lifecycle value
+// declares a state table. The demo rows, the drilled child rows among them,
+// say which: the lifecycle key holds the value of a status or state field of
+// the struct the row stores.
 func TestT1aDevGuard_EveryTypeWithAnAWSLifecycleDeclaresATable(t *testing.T) {
-	byType, _ := buildVisibilityTypeCache(t)
+	byType := map[string][]resource.Resource{}
+	for _, row := range t9bDemoRows(t) {
+		byType[row.typ] = append(byType[row.typ], row.res)
+	}
 	inScope := 0
-	for _, td := range catalog.All() {
+	for _, td := range slices.Concat(catalog.All(), catalog.AllChildren()) {
 		reason := ""
 		for _, r := range byType[td.ShortName] {
 			v := r.Fields[td.StatusKey()]
@@ -259,7 +263,7 @@ func TestT1aDevGuard_EveryTypeWithAnAWSLifecycleDeclaresATable(t *testing.T) {
 			t.Errorf("%s: %s, and the type declares no state table", td.ShortName, reason)
 		}
 	}
-	if inScope < 30 {
+	if inScope < 45 {
 		t.Fatalf("only %d types found with an AWS lifecycle; the catalog walk lost them", inScope)
 	}
 	t.Logf("%d types carry an AWS lifecycle", inScope)
@@ -277,7 +281,10 @@ type t1aDevLifecycle struct {
 // declared lifecycle key in Fields, or through a variable or a parameter that
 // one of those flows into — is a second answer outside the table.
 func TestT1aDevGuard_NoLifecycleValueComparedToALiteral(t *testing.T) {
-	byType, _ := buildVisibilityTypeCache(t)
+	byType := map[string][]resource.Resource{}
+	for _, row := range t9bDemoRows(t) {
+		byType[row.typ] = append(byType[row.typ], row.res)
+	}
 	byField := map[string][]t1aDevLifecycle{}
 	byKey := map[string][]t1aDevLifecycle{}
 	for _, td := range t1aTables(t) {
@@ -303,9 +310,6 @@ func TestT1aDevGuard_NoLifecycleValueComparedToALiteral(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	// The ecs_tasks child kind classifies its tasks with its own switch; a
-	// child kind has no state table.
-	childKinds := map[string]bool{"ecsTaskWave1Findings": true, "ecsTaskStructuralFindings": true}
 	var sites []string
 	for _, p := range pkgs {
 		for _, e := range p.Errors {
@@ -403,7 +407,7 @@ func TestT1aDevGuard_NoLifecycleValueComparedToALiteral(t *testing.T) {
 		for _, f := range p.Syntax {
 			for _, decl := range f.Decls {
 				fd, ok := decl.(*ast.FuncDecl)
-				if !ok || fd.Body == nil || childKinds[fd.Name.Name] {
+				if !ok || fd.Body == nil {
 					continue
 				}
 				ast.Inspect(fd.Body, func(n ast.Node) bool {

@@ -71,9 +71,20 @@ func (c *Controller) applyResourcesLoaded(ls *ListState, typeName string, resour
 	// onto this screen) BEFORE they are overwritten, keyed by resource ID, so
 	// they can be carried onto the incoming replacement rows for any ID that
 	// survives the swap.
-	priorFindings, priorDetails := outgoingRowFindingsByID(ls, func() []resource.Resource {
+	priorFindings, priorDetails, priorFields := outgoingRowFindingsByID(ls, func() []resource.Resource {
 		return c.cachedResources(typeName)
-	})
+	}, resource.GetIssueEnricherFieldKeys(resource.CanonicalShortName(typeName)))
+
+	// A fetch never writes the cells a Wave-2 answer owns (a parent's newest
+	// item, a group's health count), and no result re-folds them after the
+	// swap the way the enrichment store re-folds findings, so each surviving
+	// row keeps the value the last answer wrote until the next answer
+	// replaces it.
+	if !appendPage {
+		for i := range resources {
+			resources[i].Fields = withMissingFields(resources[i].Fields, priorFields[resources[i].ID])
+		}
+	}
 
 	// Silent-swap findings carry (continued): a silent swap is exactly the
 	// !appendPage replace path below. Fold the captured prior findings onto the incoming
@@ -251,7 +262,7 @@ func (c *Controller) applyResourcesLoaded(ls *ListState, typeName string, resour
 // FindingCode present in the first, so it is captured verbatim (r.
 // AttentionDetails itself, not a filtered copy) with no cost to the common
 // no-findings path.
-func outgoingRowFindingsByID(ls *ListState, cachedRows func() []resource.Resource) (map[string][]domain.Finding, map[string]map[domain.FindingCode]domain.AttentionDetail) {
+func outgoingRowFindingsByID(ls *ListState, cachedRows func() []resource.Resource, fieldKeys []string) (map[string][]domain.Finding, map[string]map[domain.FindingCode]domain.AttentionDetail, map[string]map[string]string) {
 	// The fallback is a function, not a slice: reading the type cache clones
 	// every row it holds, and the common case (a screen that already has rows)
 	// never looks at it. Passed eagerly, that clone would copy the type's
@@ -263,13 +274,25 @@ func outgoingRowFindingsByID(ls *ListState, cachedRows func() []resource.Resourc
 		source = cachedRows()
 	}
 	if len(source) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	out := make(map[string][]domain.Finding, len(source))
 	var details map[string]map[domain.FindingCode]domain.AttentionDetail
+	var fields map[string]map[string]string
 	for _, r := range source {
 		if len(r.Findings) > 0 {
 			out[r.ID] = r.Findings
+		}
+		for _, k := range fieldKeys {
+			if v := r.Fields[k]; v != "" {
+				if fields == nil {
+					fields = make(map[string]map[string]string, len(source))
+				}
+				if fields[r.ID] == nil {
+					fields[r.ID] = make(map[string]string, len(fieldKeys))
+				}
+				fields[r.ID][k] = v
+			}
 		}
 		if len(r.AttentionDetails) > 0 {
 			if details == nil {
@@ -278,7 +301,29 @@ func outgoingRowFindingsByID(ls *ListState, cachedRows func() []resource.Resourc
 			details[r.ID] = r.AttentionDetails
 		}
 	}
-	return out, details
+	return out, details, fields
+}
+
+// withMissingFields returns fields with every key of carried it lacks or holds
+// empty, as a fresh map when anything is added; a value the fetch wrote wins.
+func withMissingFields(fields, carried map[string]string) map[string]string {
+	var out map[string]string
+	for k, v := range carried {
+		if fields[k] != "" {
+			continue
+		}
+		if out == nil {
+			out = maps.Clone(fields)
+			if out == nil {
+				out = make(map[string]string, len(carried))
+			}
+		}
+		out[k] = v
+	}
+	if out == nil {
+		return fields
+	}
+	return out
 }
 
 // materializeListFieldsForType resolves the column set for typeName the same

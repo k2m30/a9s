@@ -6,8 +6,6 @@ import (
 	"context"
 	"fmt"
 
-	"strings"
-
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 
@@ -15,26 +13,22 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// cfnResourceFindings returns wave1 findings derived from a stack-resource
-// status. *_FAILED → broken; *_IN_PROGRESS → warn; DELETE_COMPLETE → dim.
-// Steady-state *_COMPLETE rows emit no finding (render healthy).
-func cfnResourceFindings(status cfntypes.ResourceStatus) []domain.Finding {
-	s := string(status)
-	if s == "" {
-		return nil
-	}
-	switch s {
-	case "DELETE_COMPLETE":
-		return []domain.Finding{wave1Finding(CodeCfnResourceDeleted)}
-	}
-	if strings.HasSuffix(s, "_FAILED") {
-		return []domain.Finding{wave1Finding(CodeCfnResourceFailed, cfnStatusWords(s))}
-	}
-	if strings.HasSuffix(s, "_IN_PROGRESS") {
-		return []domain.Finding{wave1Finding(CodeCfnResourceInProgress, cfnStatusWords(s))}
-	}
-	return nil
-}
+// The cfn_resources state table, partitioning ResourceStatus in the classes
+// the stack table gives the statuses the two share.
+var ( //nolint:gochecknoglobals // static AWS status partition
+	cfnResourceNormal = stateValues(cfntypes.ResourceStatusCreateComplete, cfntypes.ResourceStatusUpdateComplete,
+		cfntypes.ResourceStatusImportComplete, cfntypes.ResourceStatusExportComplete, cfntypes.ResourceStatusDeleteSkipped)
+	cfnResourceFailed = stateValues(cfntypes.ResourceStatusCreateFailed, cfntypes.ResourceStatusUpdateFailed,
+		cfntypes.ResourceStatusDeleteFailed, cfntypes.ResourceStatusImportFailed, cfntypes.ResourceStatusExportFailed,
+		cfntypes.ResourceStatusRollbackFailed, cfntypes.ResourceStatusUpdateRollbackFailed,
+		cfntypes.ResourceStatusImportRollbackFailed, cfntypes.ResourceStatusExportRollbackFailed)
+	cfnResourceRollback = stateValues(cfntypes.ResourceStatusRollbackComplete, cfntypes.ResourceStatusUpdateRollbackComplete,
+		cfntypes.ResourceStatusImportRollbackComplete, cfntypes.ResourceStatusExportRollbackComplete)
+	cfnResourceInProgress = stateValues(cfntypes.ResourceStatusCreateInProgress, cfntypes.ResourceStatusUpdateInProgress,
+		cfntypes.ResourceStatusImportInProgress, cfntypes.ResourceStatusExportInProgress,
+		cfntypes.ResourceStatusRollbackInProgress, cfntypes.ResourceStatusUpdateRollbackInProgress,
+		cfntypes.ResourceStatusImportRollbackInProgress, cfntypes.ResourceStatusExportRollbackInProgress)
+)
 
 // FetchCfnResources calls the CloudFormation ListStackResources API and converts
 // the response into a FetchResult with pagination support. A single API call is
@@ -127,5 +121,5 @@ func convertCfnResource(summary cfntypes.StackResourceSummary) resource.Resource
 			"last_updated":         lastUpdated,
 		},
 		RawStruct: summary,
-	}, cfnResourceFindings(summary.ResourceStatus)...)
+	}, withState("cfn_resources", resourceStatus, nil)...)
 }

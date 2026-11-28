@@ -449,12 +449,7 @@ func TestEnrichmentFinding_KeptEnricherFindingsAreNeverBare(t *testing.T) {
 				states: map[string]*codepipeline.GetPipelineStateOutput{
 					"inv-pipeline": {
 						StageStates: []cptypes.StageState{
-							{
-								StageName: aws.String("Deploy"),
-								LatestExecution: &cptypes.StageExecution{
-									Status: cptypes.StageExecutionStatusFailed,
-								},
-							},
+							stageState("Deploy", cptypes.StageExecutionStatusFailed),
 						},
 					},
 				},

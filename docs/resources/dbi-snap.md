@@ -68,7 +68,19 @@ green and blank.
   - **State bucket**: Warning.
   - **How obtained**: `DBSnapshot.Status` on the `DescribeDBSnapshots` response.
 
-- **Signal**: `Status` is any other value that is neither `available` nor an enumerated broken state (e.g. `copying`, `pending`) → Warning. The snapshot cannot be restored from yet, and passing the keyword through keeps a state AWS adds later visible instead of reading as ready.
+- **Signal**: `Status` is `copying`, `modifying`, `rebooting` or `resetting-master-credentials` → Warning. The snapshot cannot be restored from yet.
+  - **State bucket**: Warning.
+  - **How obtained**: `DBSnapshot.Status` on the `DescribeDBSnapshots` response.
+
+- **Signal**: `Status == "deleting"` → Warning. The snapshot is going and can no longer be restored.
+  - **State bucket**: Warning.
+  - **How obtained**: `DBSnapshot.Status` on the `DescribeDBSnapshots` response.
+
+- **Signal**: `Status == "deleted"` → Dim. The snapshot is gone and holds no recovery point.
+  - **State bucket**: Dim.
+  - **How obtained**: `DBSnapshot.Status` on the `DescribeDBSnapshots` response.
+
+- **Signal**: `Status` is a value the state table does not declare → Warning, `<status> (unrecognised)`. The keyword stays visible, so a state AWS adds later does not read as ready.
   - **State bucket**: Warning.
   - **How obtained**: `DBSnapshot.Status` on the `DescribeDBSnapshots` response.
 
@@ -76,7 +88,7 @@ green and blank.
   - **State bucket**: Broken.
   - **How obtained**: `DBSnapshot.Status` on the `DescribeDBSnapshots` response.
 
-- **Signal**: `Status` matches `incompatible-*` (e.g. `incompatible-restore`, `incompatible-parameters`) → Broken.
+- **Signal**: `Status` is `incompatible-restore` or `incompatible-parameters` → Broken.
   - **State bucket**: Broken.
   - **How obtained**: `DBSnapshot.Status` on the `DescribeDBSnapshots` response.
 
@@ -122,9 +134,12 @@ One row per signal from §3:
 | Signal (short) | Wave | State bucket | Severity | Surfaces reached | List text (S4) |
 |---|---|---|---|---|---|
 | `Status == creating` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `creating: <pct>%` |
-| `Status` neither `available` nor an enumerated state | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `<status>` |
+| `Status == copying`, `modifying`, `rebooting` or `resetting-master-credentials` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `<status>` |
+| `Status` not in the state table | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `<status> (unrecognised)` |
+| `Status == deleting` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `deleting` |
+| `Status == deleted` | 1 | Dim | n/a | S2, S4 | `deleted` |
 | `Status == failed` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `failed` |
-| `Status == incompatible-*` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `<incompatible-* status>` |
+| `Status == incompatible-restore` or `incompatible-parameters` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `<incompatible-* status>` |
 | `Encrypted == false` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `unencrypted` |
 | orphan: source DB deleted | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `orphan: source DB deleted` |
 | automated age > parent `BackupRetentionPeriod` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `automated, <N>d past retention` |
@@ -183,7 +198,7 @@ One bullet per claim in §§2–4.1. Citation sources, in order of authority:
 - Count-shown values for the related panel — a9s-devops persona (2026-04-20): possible=yes (for cached-sibling lookups), worth=yes. For `dbi`, `kms`, `dbc`, `backup` the counts come from already-loaded siblings and are exact and cheap; `ct-events` is windowed and a count would be misleading, hence `unknown`.
 
 <!-- BEGIN GENERATED: header -->
-dbi-snap — DATABASES & STORAGE. Status key: `status` — the column naming it is the status column, and no fetcher writes it, so the cell is the finding phrase.
+dbi-snap — DATABASES & STORAGE. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->
@@ -193,6 +208,9 @@ dbi-snap — DATABASES & STORAGE. Status key: `status` — the column naming it 
 | dbi-snap.broken.incompatible | <incompatible-\* status> | broken | wave1 | all | The snapshot cannot be restored as it stands, usually because its engine version or options are no longer offered in this account or region. Copy it and upgrade the copy's engine version, or restore into a configuration matching what it was taken from. |
 | dbi-snap.warn.creating | creating: <pct>% | warn | wave1 | all | The snapshot is still being written and cannot be restored from or copied yet. Wait for it to complete before counting it as this window's recovery point. |
 | dbi-snap.warn.transitional | <status> | warn | wave1 | all | The snapshot is being modified or copied and is not usable for a restore until it settles. Wait for it to reach an available state. |
+| dbi-snap.warn.deleting | deleting | warn | wave1 | all | The snapshot is being deleted, so it can no longer be restored or copied and the recovery point it held is going away. If the deletion was not intended, take a new snapshot of the source while it still exists. |
+| dbi-snap.dim.deleted | deleted | dim | wave1 | all | — |
+| dbi-snap.unrecognised | <status> (unrecognised) | warn | wave1 | all | Amazon RDS reports a DB snapshot status a9s does not recognise, so a9s cannot tell whether the snapshot can be restored from. Check it in the RDS console before counting it as a recovery point. |
 | dbi-snap.warn.unencrypted | unencrypted | warn | wave1 | all | The snapshot's contents are stored unencrypted, and any instance restored from it starts unencrypted too. Copy it with a KMS key and restore from the copy. An automated snapshot cannot be deleted on its own, so remove the original only if it is a manual one and otherwise let the retention period expire it. |
 | dbi-snap.orphan | orphan: source DB deleted | broken | wave2 | all | The instance this snapshot was taken from no longer exists, so nothing is producing newer recovery points from it. Check what else covers that data before you decide: this may be the last copy or one of several. Give it a retention decision and an owner, or delete it, because it is billed for its stored size either way. |
 | dbi-snap.past-retention | automated, <N>d past retention | broken | wave2 | automated | This automated snapshot has outlived the instance's retention period, so something other than the backup policy is keeping it and nobody is managing its lifecycle. An automated snapshot cannot be renamed into a managed manual one, so copy it if the data is worth keeping deliberately, and otherwise adjust the retention setting or remove the retained automated backup that holds it. |

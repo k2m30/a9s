@@ -10,25 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
-
-// sfnExecutionFindings returns wave1 findings derived from an SFN execution
-// status. FAILED/TIMED_OUT/ABORTED classify as broken (the operator-facing
-// terminal failure states); RUNNING, SUCCEEDED, and PENDING_REDRIVE return
-// nil so the row renders healthy/default.
-func sfnExecutionFindings(status sfntypes.ExecutionStatus) []domain.Finding {
-	switch status {
-	case sfntypes.ExecutionStatusFailed:
-		return []domain.Finding{wave1Finding(CodeSFNExecutionFailed)}
-	case sfntypes.ExecutionStatusTimedOut:
-		return []domain.Finding{wave1Finding(CodeSFNExecutionTimedOut)}
-	case sfntypes.ExecutionStatusAborted:
-		return []domain.Finding{wave1Finding(CodeSFNExecutionAborted)}
-	}
-	return nil
-}
 
 // FetchSFNExecutions calls the SFN ListExecutions API and converts the
 // response into a FetchResult with pagination support. A single API call is
@@ -167,7 +150,7 @@ func convertSFNExecution(item sfntypes.ExecutionListItem) resource.Resource {
 			"redrive_date":              redriveDate,
 		},
 		RawStruct: item,
-	}, sfnExecutionFindings(item.Status)...)
+	}, withState("sfn_executions", status, nil)...)
 }
 
 // FormatHumanDuration formats a time.Duration into a human-readable string.

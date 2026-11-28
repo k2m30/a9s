@@ -22,21 +22,7 @@ func TestScenario_DBISnapVisual(t *testing.T) {
 	// The menu badge is read while the menu is the root view.
 	// The count is the rows whose colour is an issue, and colour is the worst
 	// severity among a row's findings across both waves.
-	// Over the 12 dbi-snap fixtures:
-	//   Wave-1 Broken (3):  prod-dbi-1-failed-snap, failed-with-unenc-snap,
-	//                       legacy-mysql-snap-incompatible
-	//   Wave-1 Warning (4): dev-feature-branch-snap (creating: 42%),
-	//                       cross-region-copy-snap (copying),
-	//                       unenc-pre-migration-snap,
-	//                       multi-orphan-unenc-snap
-	//   Wave-2 only (3):    orphan-deleted-db-snap (orphan),
-	//                       rds:retention-test-2026-03-25 (past retention),
-	//                       shared-with-all-dbi-snap (shared with all accounts)
-	//   Not counted (2):    rds:prod-dbi-1-2026-04-15 and
-	//                       awsbackup:job-deadbeef-snap are clean.
-	// 3 + 4 + 3 = 10. The copying row carries a snapshot state a9s does not
-	// enumerate by name.
-	scenario.ExpectMenuIssueCount("dbi-snap", 10)
+	scenario.ExpectMenuIssueCount("dbi-snap", 11)
 
 	scenario.OpenList("dbi-snap")
 

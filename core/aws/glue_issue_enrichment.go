@@ -55,9 +55,9 @@ func glueSecurityConfigOffRows(cfg *gluetypes.SecurityConfiguration) []domain.De
 	return rows
 }
 
-// EnrichGlueJobStatus calls GetJobRuns(max:1) for each job (1 per job, cap ~50).
-// Returns a Finding for each job whose latest run is FAILED, ERROR, or TIMEOUT.
-// Severity is "!" (broken/degraded). Summary: "latest run <STATUS>".
+// EnrichGlueJobStatus calls GetJobRuns(max:1) for each job (1 per job, cap
+// ~50), writes the newest run's Status phrase from the glue_runs table into
+// last_run, and raises the latest-run-failed finding when that run failed.
 func EnrichGlueJobStatus(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
 	result := IssueEnricherResult{
 		Findings:     make(map[string][]domain.Finding),
@@ -134,10 +134,7 @@ func EnrichGlueJobStatus(ctx context.Context, clients *ServiceClients, resources
 		}
 		if len(out.JobRuns) > 0 {
 			run := out.JobRuns[0]
-			s := run.JobRunState
-			if s == gluetypes.JobRunStateFailed || s == gluetypes.JobRunStateError || s == gluetypes.JobRunStateTimeout || s == gluetypes.JobRunStateExpired {
-				stateVal := string(s)
-				statePhrase := domain.HumanizeStatusPhrase(stateVal)
+			setLatestItem(&result, key, "last_run", "glue_runs", string(run.JobRunState), glueCodeLatestRunFailed, func(string) []domain.DetailRow {
 				var rows []domain.DetailRow
 				if run.CompletedOn != nil {
 					rows = append(rows, domain.DetailRow{Label: "Ended", Value: run.CompletedOn.Format("2006-01-02")})
@@ -145,11 +142,8 @@ func EnrichGlueJobStatus(ctx context.Context, clients *ServiceClients, resources
 				if run.ErrorMessage != nil && *run.ErrorMessage != "" {
 					rows = append(rows, domain.DetailRow{Label: "Error", Value: *run.ErrorMessage, Tier: "!"})
 				}
-				setWave2Finding(&result, key, glueCodeLatestRunFailed, rows, statePhrase)
-				result.FieldUpdates[key] = map[string]string{"last_run": stateVal}
-			} else {
-				result.FieldUpdates[key] = map[string]string{"last_run": "OK"}
-			}
+				return rows
+			})
 		}
 	})
 	return result, errors.Join(loopErr, AggregateFailures("GetJobRuns", failures, n), AggregateFailures("GetSecurityConfiguration", cfgFailures, n))

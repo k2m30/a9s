@@ -183,7 +183,7 @@ func fetchECSTasksPageWithJoin(
 					joinFailures = append(joinFailures, FailedCall(taskID, joinErr))
 				}
 
-				findings := ecsTaskFindings(status, stopCode, healthStatus)
+				findings := ecsTaskFindings("ecs-task", status, stopCode, healthStatus)
 
 				r := withWave1(resource.Resource{
 					ID:        taskID,

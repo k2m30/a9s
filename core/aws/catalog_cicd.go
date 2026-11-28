@@ -403,9 +403,12 @@ var cicdChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			}
 			return consolelink.Regional(region, "codesuite/codebuild/"+acct+"/projects/"+url.PathEscape(proj)+"/build/"+url.PathEscape(buildID))
 		},
-		Columns:   resource.CBBuildColumns(),
-		CopyField: "build_id",
-		Color:     colorAnyFindingOrHealthy,
+		Columns:      resource.CBBuildColumns(),
+		CopyField:    "build_id",
+		Color:        colorAnyFindingOrHealthy,
+		StateEnum:    enumValues[cbtypes.StatusType](),
+		NormalStates: []string{string(cbtypes.StatusTypeSucceeded)},
+		UnknownState: CodeCBBuildUnrecognised,
 		FieldKeys: []string{
 			"build_number", "build_status", "start_time", "end_time",
 			"duration", "source_version_short", "initiator", "build_id",
@@ -428,11 +431,12 @@ var cicdChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			return FetchCBBuilds(ctx, c.CodeBuild, c.CodeBuild, parentCtx, continuationToken)
 		}),
 		Findings: []catalog.FindingDef{
-			{Code: CodeCBBuildFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "The build did not succeed, so nothing it produced has been proven. Artifacts may still have been uploaded, because the upload phase runs even after the build phase fails, and a stale or partial artifact in the usual place is worse than none. Open the failing phase in the logs, and treat any output as unpublished until it has been rebuilt."},
-			{Code: CodeCBBuildFault, Phrase: "fault", Severity: domain.SevBroken, Source: "wave1", Detail: "The build stopped because of an error inside the build service rather than in your commands, so the failure says nothing about the code. Retry it, and if it repeats check the compute type, the build image, and the VPC configuration the project uses."},
-			{Code: CodeCBBuildTimedOut, Phrase: "timed out", Severity: domain.SevBroken, Source: "wave1", Detail: "The build hit the project's timeout and was killed part-way, so its artifacts are incomplete or absent. Find the phase that was still running when it was cut off — a hung test or a slow dependency fetch is typical — or raise the project's timeout if the build genuinely needs longer."},
-			{Code: CodeCBBuildInProgress, Phrase: "in progress", Severity: domain.SevWarn, Source: "wave1", Detail: "This build is still running, so its outcome is not known and any artifact it will publish does not exist yet. Wait for it to finish before treating the tag or artifact it targets as available."},
-			{Code: CodeCBBuildStopped, Phrase: "stopped (cancelled)", Severity: domain.SevDim, Source: "wave1"},
+			{Code: CodeCBBuildFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "The build did not succeed, so nothing it produced has been proven. Artifacts may still have been uploaded, because the upload phase runs even after the build phase fails, and a stale or partial artifact in the usual place is worse than none. Open the failing phase in the logs, and treat any output as unpublished until it has been rebuilt.", States: []string{string(cbtypes.StatusTypeFailed)}, Class: catalog.LifecycleFailedLive},
+			{Code: CodeCBBuildFault, Phrase: "fault", Severity: domain.SevBroken, Source: "wave1", Detail: "The build stopped because of an error inside the build service rather than in your commands, so the failure says nothing about the code. Retry it, and if it repeats check the compute type, the build image, and the VPC configuration the project uses.", States: []string{string(cbtypes.StatusTypeFault)}, Class: catalog.LifecycleFailedLive},
+			{Code: CodeCBBuildTimedOut, Phrase: "timed out", Severity: domain.SevBroken, Source: "wave1", Detail: "The build hit the project's timeout and was killed part-way, so its artifacts are incomplete or absent. Find the phase that was still running when it was cut off — a hung test or a slow dependency fetch is typical — or raise the project's timeout if the build genuinely needs longer.", States: []string{string(cbtypes.StatusTypeTimedOut)}, Class: catalog.LifecycleFailedLive},
+			{Code: CodeCBBuildInProgress, Phrase: "in progress", Severity: domain.SevWarn, Source: "wave1", Detail: "This build is still running, so its outcome is not known and any artifact it will publish does not exist yet. Wait for it to finish before treating the tag or artifact it targets as available.", States: []string{string(cbtypes.StatusTypeInProgress)}, Class: catalog.LifecycleTransitional},
+			{Code: CodeCBBuildStopped, Phrase: "stopped (cancelled)", Severity: domain.SevDim, Source: "wave1", States: []string{string(cbtypes.StatusTypeStopped)}, Class: catalog.LifecyclePaused},
+			unrecognisedStateDef(CodeCBBuildUnrecognised, "<status>", "wave1", "CodeBuild reports a build status a9s does not recognise, so a9s cannot tell whether the build is running, succeeded or failed. Open the build in the CodeBuild console before relying on its artifacts."),
 			DetailsDeniedFindingDef("cb_builds", ""),
 			DetailsUnavailableFindingDef("cb_builds"),
 		},
@@ -463,20 +467,26 @@ var cicdChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			}
 			return consolelink.Regional(region, "codesuite/codepipeline/pipelines/"+url.PathEscape(name)+"/view?region="+region)
 		},
-		Columns:   resource.PipelineStageColumns(),
-		CopyField: "external_url",
-		Color:     colorAnyFindingOrHealthy,
+		Columns:      resource.PipelineStageColumns(),
+		CopyField:    "external_url",
+		Color:        colorAnyFindingOrHealthy,
+		LifecycleKey: "action_status",
+		StateEnum:    enumValues[cptypes.ActionExecutionStatus](),
+		NormalStates: []string{string(cptypes.ActionExecutionStatusSucceeded)},
+		UnknownState: CodePipelineActionUnrecognised,
 		FieldKeys: []string{
 			"stage_name", "stage_status", "action_name", "action_status",
 			"last_change_time", "external_url", "action_token",
 			"action_error_details", "revision_id", "revision_summary", "pipeline_name",
-			"status",
 		},
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchPipelineStages(ctx, c.CodePipeline, parentCtx, continuationToken)
 		}),
 		Findings: []catalog.FindingDef{
-			{Code: CodePipelineActionFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "This action failed, so the pipeline stopped here and the change never reached the stages after it. Open the action's execution details for the provider error it returned, fix that, then retry the stage."},
+			{Code: CodePipelineActionFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "This action failed, so the pipeline stopped here and the change never reached the stages after it. Open the action's execution details for the provider error it returned, fix that, then retry the stage.", States: []string{string(cptypes.ActionExecutionStatusFailed)}, Class: catalog.LifecycleFailedLive},
+			{Code: CodePipelineActionInProgress, Phrase: "in progress", Severity: domain.SevWarn, Source: "wave1", Detail: "This action is running now, so the change it carries has not reached the stages after it yet. Wait for it to finish before treating the release as deployed.", States: []string{string(cptypes.ActionExecutionStatusInProgress)}, Class: catalog.LifecycleTransitional},
+			{Code: CodePipelineActionAbandoned, Phrase: "abandoned", Severity: domain.SevDim, Source: "wave1", States: []string{string(cptypes.ActionExecutionStatusAbandoned)}, Class: catalog.LifecyclePaused},
+			unrecognisedStateDef(CodePipelineActionUnrecognised, "<status>", "wave1", "CodePipeline reports an action status a9s does not recognise, so a9s cannot tell whether the action ran, failed or is still running. Open the pipeline execution in the CodePipeline console before relying on this stage."),
 		},
 	},
 }

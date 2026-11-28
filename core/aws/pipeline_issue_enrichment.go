@@ -6,6 +6,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -63,34 +64,28 @@ func EnrichCodePipelineStatus(ctx context.Context, clients *ServiceClients, reso
 		// name, and this pass cannot tell those three apart.
 		lastStatus := ""
 		for _, stage := range out.StageStates {
-			if stage.LatestExecution == nil || stage.LatestExecution.Status != cptypes.StageExecutionStatusFailed {
+			if !pipelineStageFailed(stage) {
 				continue
 			}
-			stageName := ""
-			if stage.StageName != nil {
-				stageName = *stage.StageName
-			}
+			stageName := aws.ToString(stage.StageName)
 			if lastStatus == "" {
 				lastStatus = stageName
 			}
-			rows := []domain.DetailRow{
-				{Label: "Failed Stage", Value: stageName, Tier: "!"},
-				{Label: "Status", Value: domain.HumanizeStatusPhrase(string(stage.LatestExecution.Status))},
+			rows := []domain.DetailRow{{Label: "Failed Stage", Value: stageName, Tier: "!"}}
+			if stage.LatestExecution != nil {
+				rows = append(rows, domain.DetailRow{Label: "Status", Value: domain.HumanizeStatusPhrase(string(stage.LatestExecution.Status))})
 			}
-			for _, action := range stage.ActionStates {
-				if action.LatestExecution == nil {
+			if i := slices.IndexFunc(stage.ActionStates, pipelineActionFailed); i >= 0 {
+				rows = append(rows, domain.DetailRow{Label: "Failed Action", Value: pipelineActionRowID(stageName, aws.ToString(stage.ActionStates[i].ActionName)), Tier: "!"})
+			}
+			for _, a := range stage.ActionStates {
+				if !pipelineActionFailed(a) || a.LatestExecution.ErrorDetails == nil || a.LatestExecution.ErrorDetails.Message == nil {
 					continue
 				}
-				if action.LatestExecution.Status != cptypes.ActionExecutionStatusFailed {
-					continue
+				if msg := *a.LatestExecution.ErrorDetails.Message; msg != "" {
+					rows = append(rows, domain.DetailRow{Label: "Error", Value: msg, Tier: "!"})
 				}
-				if action.LatestExecution.ErrorDetails != nil && action.LatestExecution.ErrorDetails.Message != nil {
-					msg := *action.LatestExecution.ErrorDetails.Message
-					if msg != "" {
-						rows = append(rows, domain.DetailRow{Label: "Error", Value: msg, Tier: "!"})
-					}
-					break
-				}
+				break
 			}
 			setWave2Finding(&result, key, pipelineCodeStageFailed, rows)
 		}
@@ -98,4 +93,22 @@ func EnrichCodePipelineStatus(ctx context.Context, clients *ServiceClients, reso
 	})
 
 	return result, errors.Join(loopErr, AggregateFailures("GetPipelineState", failures, total))
+}
+
+// pipelineActionFailed is the pipeline_stages table's judgement of the action
+// row a stage-action pair renders.
+func pipelineActionFailed(a cptypes.ActionState) bool {
+	if a.LatestExecution == nil {
+		return false
+	}
+	_, failed := latestItemState("pipeline_stages", string(a.LatestExecution.Status))
+	return failed
+}
+
+// pipelineStageFailed is the stage's own verdict, a second axis beside its
+// action rows: AWS reports a stage Failed when an action in it failed and
+// when a stage condition (an entry or on-success rule with the Fail result)
+// failed it with every action succeeded.
+func pipelineStageFailed(stage cptypes.StageState) bool {
+	return stage.LatestExecution != nil && stage.LatestExecution.Status == cptypes.StageExecutionStatusFailed
 }
