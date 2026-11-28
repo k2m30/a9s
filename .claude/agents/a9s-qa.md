@@ -48,7 +48,11 @@ For every row of the spec write a behavioural test that:
 
 When a row pins a symbol that does not exist yet, name it exactly as the spec does and say so in your report: the orchestrator has dev land the stub first (a test package that does not compile blinds `go vet` for the production code in the same run), then you run your file red. `go vet ./tests/unit/` must be clean before you hand back.
 
-Commit the red tests in the worktree before you log the round; a dirty worktree at the end of a round is refused, and the hash goes on the entry's `commit:` line. Paste the red output for every row into the log.
+Before writing a row's test, probe whether the row already holds on the present tree: a row that does gets one green pin and a line in the log ("already true"), never a manufactured red test. A row that cannot be tested as written is said so in the log with `file:line` or the AWS sentence.
+
+In the same round, find the existing tests that assert behaviour the spec deletes (grep `tests/` and `cmd/` for the phrases, codes, counts and demo rows the rows change) and rewrite them to the spec, each listed in the log with a one-line reason. Where the outcome depends on a choice the implementer makes inside the spec's freedom, leave the test and list it with its line; the implementer updates those itself.
+
+Commit the red tests in the worktree before you log the round; a dirty worktree at the end of a round is refused, and the hash goes on the entry's `commit:` line. Paste the red output for every row into the log. Run every command in the foreground with a long timeout: never end your turn while a run of yours is in the background or your work is uncommitted, because nothing wakes you and the orchestrator hears nothing.
 
 Do not write busywork: nil-client guards, "constant equals itself", "function is non-nil", or a test that mirrors an implementation line by line. A test earns its place only if it fails when the logic breaks. Apply the ponytail ladder to your own diff by hand as the busywork audit — a fixture that duplicates a helper, a table with one row, a second harness where the bench helpers already exist — and write the outcome on the `simplified:` line.
 

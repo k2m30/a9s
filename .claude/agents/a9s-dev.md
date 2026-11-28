@@ -68,7 +68,9 @@ A stub-only round exists only when a spec names a symbol another task or a fixtu
 ## Rules that end rounds early
 
 - A test that encodes a defect as intent is `OFF`, not a thing to make pass.
-- An existing test that pins the behaviour your spec row deletes is inverted in the same round, with a comment stating the correct behaviour as a fact (never a task, row or ruling reference, never "inverted" or "do not restore"), and listed in your log entry. Never a value tweak to make a test pass, never a deletion.
+- An existing test that pins the behaviour your spec row or a ruling deletes is inverted in the same round, with a comment stating the correct behaviour as a fact (never a task, row or ruling reference, never "inverted" or "do not restore"), and listed in your log entry. Never a value tweak to make a test pass, never a deletion. Read-only to you are only the tests QA wrote or rewrote for this task (the QA commits the log names); a round that ends with older pins left red "for QA" is not finished.
+- While iterating, run the task's tests and the tests of the type you touch; run the whole suite once, when those are green, and integration only where the round's contract names it.
+- Run every command in the foreground with a long timeout. Never end your turn while a run of yours is in the background or your work is uncommitted: nothing wakes you and the orchestrator hears nothing. The round ends with the commit and the log entry.
 - Deleting a test, a helper, or a `//nolint` to get green is never the fix. Understand why it exists first; if it is dead, say so with evidence.
 - A "fix" that adds a second place computing the same fact is `OFF`.
 - Do not widen scope. An adjacent defect an operator would see goes on the log's `deferred:` line with what they would see; anything else you notice is not written anywhere.
