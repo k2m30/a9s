@@ -10,6 +10,7 @@ package runtime
 
 import (
 	"maps"
+	"slices"
 	"time"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
@@ -318,7 +319,7 @@ func (c *Core) handleAvailabilityChecked(msg messages.AvailabilityChecked) ([]UI
 
 	// Record this probe's scan status regardless of outcome — a
 	// hard-failed probe still needs to be visible via Core.ScanStatus.
-	outcome, errClass := availabilityOutcome(c, canon, len(msg.Resources) > 0, msg.Truncated, msg.Err)
+	outcome, errClass := availabilityOutcome(c, canon, len(msg.Resources) > 0, msg.Truncated || msg.RowsMissing, msg.Err)
 	// This probe IS the new Wave-1 baseline: aggregate == baseline.
 	c.setProbeStatus(canon, outcome, msg.Duration, errClass, time.Now(), outcome, msg.Duration, errClass, false)
 
@@ -339,7 +340,7 @@ func (c *Core) handleAvailabilityChecked(msg messages.AvailabilityChecked) ([]UI
 		intents = append(intents, PatchMenuAvailability{
 			ResourceType: canon,
 			Count:        msg.Count,
-			Truncated:    msg.Truncated,
+			Truncated:    msg.Truncated || msg.RowsMissing,
 			// A live AvailabilityChecked result confirms this type
 			// this session — origin flips from "cache" (or unset) to
 			// "verified" regardless of whether the exactness guard in
@@ -363,7 +364,7 @@ func (c *Core) handleAvailabilityChecked(msg messages.AvailabilityChecked) ([]UI
 		// write destination.
 		previous, _ := c.ProbeResources(canon)
 		freshResources := carryWave2ForResources(previous, msg.Resources, issueEnricherFieldKeysFor(canon))
-		c.ObserveFetchResult(canon, resource.FetchResult{Resources: freshResources, Pagination: &resource.PaginationMeta{IsTruncated: msg.Truncated}}, msg.Err, session.OriginProbe, false)
+		c.ObserveFetchResult(canon, resource.FetchResult{Resources: freshResources, Pagination: &resource.PaginationMeta{IsTruncated: msg.Truncated, RowsMissing: msg.RowsMissing}}, msg.Err, session.OriginProbe, false)
 		issues, lowerBound := c.issueBadge(canon)
 		intents = append(intents, PatchMenu{ResourceType: canon, Issues: issues, Truncated: lowerBound})
 	}
@@ -718,6 +719,10 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 			c.session.EnrichmentTruncatedIDs = make(map[string]map[string]string)
 		}
 		c.session.EnrichmentTruncatedIDs[msg.ResourceType] = msg.TruncatedIDs
+		if c.session.EnrichmentMarks == nil {
+			c.session.EnrichmentMarks = make(map[string]map[string]map[string]string)
+		}
+		c.session.EnrichmentMarks[msg.ResourceType] = msg.Marks
 
 		// allFindings is the full per-resource slice this call folds onto rows
 		// and counts from — every independently-evaluated Wave-2 condition per
@@ -732,7 +737,7 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 		// it proved for them lands and their other Wave-2 findings stand. The same
 		// set rides out on the ListEnrichmentPatch below, so the rows on
 		// screen keep exactly what the stored rows keep.
-		c.applyEnrichment(msg.ResourceType, allFindings, msg.AttentionDetails, msg.TruncatedIDs)
+		c.applyEnrichment(msg.ResourceType, allFindings, msg.AttentionDetails, msg.TruncatedIDs, msg.Answered)
 
 		// Merge FieldUpdates into RowStore: a type's rows live in exactly one
 		// RowStore entry, so AmendRows' copy-on-write fold below is this
@@ -776,6 +781,7 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 			Findings:         allFindings,
 			AttentionDetails: msg.AttentionDetails,
 			TruncatedIDs:     msg.TruncatedIDs,
+			Answered:         msg.Answered,
 		}
 		if len(msg.FieldUpdates) > 0 {
 			enrichPatch.FieldUpdates = msg.FieldUpdates
@@ -788,14 +794,34 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 
 		// ResourceID empty = all detail views of this type; the adapter looks up
 		// the findings for each view's specific resource ID from
-		// EnrichmentFindings. allFindings carries every independently-evaluated
-		// Wave-2 condition per resource, so an already-open detail's Attention
-		// block shows every condition, not just the worst-severity one.
+		// EnrichmentFindings. They are the folded rows' Wave-2 findings, so an
+		// open detail of a row the result answered in part keeps the codes the
+		// fold kept. The result's own findings go through whole: the fold keeps
+		// one finding per code, the detail lists each one the enricher reported.
+		detailFindings, detailDetails := c.storedWave2(msg.ResourceType)
+		for id, fs := range allFindings {
+			var kept []domain.Finding
+			for _, f := range detailFindings[id] {
+				if !slices.ContainsFunc(fs, func(g domain.Finding) bool { return g.Code == f.Code }) {
+					kept = append(kept, f)
+				}
+			}
+			detailFindings[id] = append(kept, fs...)
+			ad := detailDetails[id]
+			if ad == nil {
+				ad = map[domain.FindingCode]domain.AttentionDetail{}
+			}
+			maps.Copy(ad, msg.AttentionDetails[id])
+			detailDetails[id] = ad
+		}
+		if len(detailFindings) == 0 {
+			detailFindings, detailDetails = nil, nil
+		}
 		intents = append(intents, PatchDetail{
 			ResourceType:               msg.ResourceType,
 			FieldUpdates:               msg.FieldUpdates,
-			EnrichmentFindings:         allFindings,
-			EnrichmentAttentionDetails: msg.AttentionDetails,
+			EnrichmentFindings:         detailFindings,
+			EnrichmentAttentionDetails: detailDetails,
 		})
 	}
 
@@ -865,7 +891,7 @@ func (c *Core) rowStoreResourcesAndTruncated() (map[string][]resource.Resource, 
 	for shortName, tr := range all {
 		if len(tr.Rows) == 0 {
 			liveExactZeroPopulation := (tr.Origin == session.OriginProbe || tr.Origin == session.OriginFetch) &&
-				tr.Pagination != nil && !tr.Pagination.IsTruncated
+				tr.Pagination != nil && !tr.Pagination.LowerBound()
 			if !liveExactZeroPopulation {
 				continue
 			}
@@ -877,7 +903,7 @@ func (c *Core) rowStoreResourcesAndTruncated() (map[string][]resource.Resource, 
 		// .IsTruncated` here would let an unobserved (nil-Pagination) entry
 		// read as exact, letting a downstream Exact-count derivation silently
 		// downgrade a genuinely deeper stored-exact total.
-		truncated[shortName] = tr.Pagination == nil || tr.Pagination.IsTruncated
+		truncated[shortName] = tr.Pagination == nil || tr.Pagination.LowerBound()
 	}
 	return resources, truncated
 }
@@ -991,5 +1017,5 @@ func (c *Core) issueBadge(canon string) (issues int, lowerBound bool) {
 // list, per the Pagination its last observation recorded.
 func (c *Core) pageTruncated(shortName string) bool {
 	tr := c.session.RowStore.Snapshot(shortName)
-	return tr.Pagination != nil && tr.Pagination.IsTruncated
+	return tr.Pagination.LowerBound()
 }

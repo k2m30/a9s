@@ -94,8 +94,8 @@ func TestEnrichEFS_CappedMountTargetWalkKeepsPolicyFinding(t *testing.T) {
 		t.Fatalf("precondition: DescribeFileSystemPolicy called %d times, want 1", fake.policyCalls)
 	}
 
-	if got := res.TruncatedIDs["fs-0123456789abcdef0"]; got != awsclient.CheckCap {
-		t.Errorf("TruncatedIDs[fs-0123456789abcdef0] = %q, want %q: the mount-target check went unrun", got, awsclient.CheckCap)
+	if got := res.TruncatedIDs["fs-0123456789abcdef0"]; got != awsclient.CheckPageCap {
+		t.Errorf("TruncatedIDs[fs-0123456789abcdef0] = %q, want %q: the mount-target check went unrun", got, awsclient.CheckPageCap)
 	}
 	if !hasFindingCode(res.Findings["fs-0123456789abcdef0"], "efs.public-policy") {
 		t.Errorf("findings for the capped file system = %v, want efs.public-policy — "+
@@ -132,8 +132,8 @@ func TestEnrichEFS_HealthyPolicyOnCappedWalkRaisesNothing(t *testing.T) {
 	if got := codesOf(res.Findings["fs-0123456789abcdef1"]); len(got) != 0 {
 		t.Errorf("findings for a healthy, page-capped file system = %v, want none", got)
 	}
-	if got := res.TruncatedIDs["fs-0123456789abcdef1"]; got != awsclient.CheckCap {
-		t.Errorf("TruncatedIDs[fs-0123456789abcdef1] = %q, want %q", got, awsclient.CheckCap)
+	if got := res.TruncatedIDs["fs-0123456789abcdef1"]; got != awsclient.CheckPageCap {
+		t.Errorf("TruncatedIDs[fs-0123456789abcdef1] = %q, want %q", got, awsclient.CheckPageCap)
 	}
 }
 

@@ -13,11 +13,11 @@ import (
 )
 
 // t6DevCutRecorders are the helpers that record what an early stop left: a
-// mark, an unreached row, or an error wrapping errPageCap, which MarkSkipped
-// turns into one.
+// mark, an unreached row, or an error wrapping errPageCap or errWalkCap, which
+// MarkSkipped and the signal runner turn into one.
 var t6DevCutRecorders = map[string]bool{
 	"MarkSkipped": true, "markUninspected": true, "MarkUnusable": true,
-	"markUnreached": true, "errPageCap": true, "errRedshiftParamsCutShort": true,
+	"markUnreached": true, "errPageCap": true, "errWalkCap": true, "errRedshiftParamsCutShort": true,
 }
 
 // t6DevUnmarkedCuts are the walks whose cut leaves no row unanswered, keyed by
@@ -210,9 +210,9 @@ const (
 // t6DevSeverityDrawing are the functions outside the owner that read a
 // severity to draw a finding, never to count or keep a row.
 var t6DevSeverityDrawing = map[string]string{
-	"github.com/k2m30/a9s/v3/core/app.buildAttentionEntries": "the detail Attention block's tier",
-	"github.com/k2m30/a9s/v3/cmd/catalogen.severityColor":    "the generated catalog's severity colour",
-	"github.com/k2m30/a9s/v3/cmd/catalogen.severityLabel":    "the generated catalog's severity label",
+	"github.com/k2m30/a9s/v3/core/app.attentionTier":      "the detail Attention block's tier",
+	"github.com/k2m30/a9s/v3/cmd/catalogen.severityColor": "the generated catalog's severity colour",
+	"github.com/k2m30/a9s/v3/cmd/catalogen.severityLabel": "the generated catalog's severity label",
 }
 
 func t6DevLoadApp(t *testing.T) []*packages.Package {

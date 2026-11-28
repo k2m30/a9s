@@ -34,7 +34,7 @@ func policyFindingDefs(d catalog.PolicyDecl) []catalog.FindingDef {
 	}
 	if d.Unread != "" {
 		defs = append(defs, catalog.FindingDef{
-			Code: d.Unread, Phrase: d.Noun + " policy not inspected", Severity: domain.SevWarn, Source: d.Source,
+			Code: d.Unread, Phrase: d.Noun + " policy not inspected", Severity: domain.NotInspectedSeverity, Source: d.Source,
 			Detail: "The " + d.Noun + " policy document AWS returned does not parse, so a9s cannot say whether it opens this " + d.Subject +
 				" to anyone. Read the document in the detail view and judge its grants by hand.",
 		})

@@ -416,7 +416,7 @@ func (c *Controller) syncExactTotalToMenu(screen *Screen, canon string) {
 		return
 	}
 	newCount := len(ls.Rows)
-	newTrunc := ls.HasPagination
+	newTrunc := ls.HasPagination || ls.RowsMissing
 
 	ms := c.rootMenuState()
 	if ms == nil {

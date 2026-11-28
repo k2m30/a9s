@@ -109,10 +109,9 @@ func colorFor(t *testing.T, body app.ListBody, id string) string {
 }
 
 // TestUninspectedRow_ListStatusCellSaysNotInspected pins the list surface: the
-// row the enricher could not inspect reads "not inspected" in its Status cell,
-// its neighbour keeps its lifecycle word, and neither row's colour moves (an
-// unknown posture is not an issue — it must not colour the row or bump a
-// badge).
+// row the enricher could not inspect reads "not inspected" in its Status cell
+// and is not painted healthy, since nobody looked; its inspected neighbour
+// keeps its lifecycle word and its healthy colour.
 func TestUninspectedRow_ListStatusCellSaysNotInspected(t *testing.T) {
 	c, core := newTestControllerAndCore(t)
 	c.Apply(app.Action{Kind: app.ActionCommand, Arg: "ec2"})
@@ -140,8 +139,14 @@ func TestUninspectedRow_ListStatusCellSaysNotInspected(t *testing.T) {
 	if got := statusCellFor(t, body, "i-0bbb222222222222b"); got == "not inspected" {
 		t.Errorf("inspected row Status cell = %q — the truncation mark leaked onto a row the enricher DID answer for", got)
 	}
-	if got := colorFor(t, body, "i-0aaa111111111111a"); got != wantHealthy {
-		t.Errorf("uninspected row Color = %q, want %q (unchanged) — an unknown posture must not colour the row", got, wantHealthy)
+	if wantHealthy != "healthy" {
+		t.Fatalf("precondition: a running instance with no finding is painted %q, want healthy", wantHealthy)
+	}
+	if got := colorFor(t, body, "i-0aaa111111111111a"); got == "healthy" {
+		t.Errorf("uninspected row Color = %q — a row nobody inspected is painted as inspected-and-healthy", got)
+	}
+	if got := colorFor(t, body, "i-0bbb222222222222b"); got != "healthy" {
+		t.Errorf("inspected neighbour Color = %q, want healthy", got)
 	}
 }
 

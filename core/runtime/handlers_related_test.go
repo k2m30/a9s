@@ -106,23 +106,16 @@ func TestRelatedFetchTasks_PartialCoverage_TruncatedCache_FetchMore(t *testing.T
 	}
 }
 
-// An empty NextToken on a truncated cache entry still travels as a
-// FetchMorePayload (ContinuationToken=""). The runtime is the single
-// decision-maker; without the payload the adapter would re-derive state.
+// A truncated cache entry with no NextToken has no next page to ask for: a
+// fetch-more with an empty token reads the first page again and appends it,
+// so the list is fetched whole.
 func TestRelatedFetchTasks_FetchMore_EmptyToken(t *testing.T) {
 	s := newTestSession()
 	s.RowStore.Observe("ec2", []resource.Resource{{ID: "i-1"}}, &resource.PaginationMeta{IsTruncated: true, NextToken: ""}, session.OriginFetch, false)
 
 	tasks := relatedFetchTasks(s, "ec2", []string{"i-1", "i-missing"}, "")
-	if len(tasks) != 1 || tasks[0].Key.Kind != KindFetchMore {
-		t.Fatalf("tasks = %+v, want one KindFetchMore task", tasks)
-	}
-	payload, ok := tasks[0].Payload.(FetchMorePayload)
-	if !ok {
-		t.Fatalf("Payload = %T, want FetchMorePayload", tasks[0].Payload)
-	}
-	if payload.ContinuationToken != "" {
-		t.Errorf("ContinuationToken = %q, want empty string", payload.ContinuationToken)
+	if len(tasks) != 1 || tasks[0].Key.Kind != KindFetchResources {
+		t.Fatalf("tasks = %+v, want one KindFetchResources task", tasks)
 	}
 }
 

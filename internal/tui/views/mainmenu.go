@@ -3,7 +3,6 @@
 package views
 
 import (
-	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -178,12 +177,8 @@ func (m *MainMenuModel) RenderBody(body app.MenuBody) string {
 		nameFieldW := max(m.width-4-aliasW-3, 10)
 
 		nameStr := item.Display
-		if item.AvailKnown {
-			countSuffix := " (" + strconv.Itoa(item.Availability) + ")"
-			if item.AvailTruncated {
-				countSuffix = " (" + strconv.Itoa(item.Availability) + "+)"
-			}
-			nameStr += countSuffix
+		if count := item.CountText(); count != "" {
+			nameStr += " " + count
 		}
 		nameStr += entryIssueBadge(item)
 		namePadded := text.PadOrTrunc(nameStr, nameFieldW)

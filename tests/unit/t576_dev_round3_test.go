@@ -100,8 +100,8 @@ func TestT576Dev_PageCapIsNotAFailure(t *testing.T) {
 		t.Errorf("a page cap reported as a failure: %v", err)
 	}
 	for _, r := range rows {
-		if check := res.TruncatedIDs[r.ID]; check != awsclient.CheckCap {
-			t.Errorf("%s: not-inspected check = %q, want %q", r.ID, check, awsclient.CheckCap)
+		if check := res.TruncatedIDs[r.ID]; check != awsclient.CheckPageCap {
+			t.Errorf("%s: not-inspected check = %q, want %q", r.ID, check, awsclient.CheckPageCap)
 		}
 	}
 }

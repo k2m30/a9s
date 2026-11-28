@@ -274,6 +274,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A read that answers now clears its own finding even when another read of
+  the same resource is refused. For Lambda, RDS instances, Glue jobs, EC2
+  instances and VPCs, each Wave 2 read is answered and marked on its own:
+  - A Lambda function that was `Pending` and is now `Active` no longer keeps
+    "pending" when `ListFunctionUrlConfigs` is refused; the function reads
+    "not inspected: ListFunctionUrlConfigs" for its exposure only.
+  - A Glue job whose run history no longer holds a failed run loses its
+    "latest run failed" finding and its Last run cell, also when its security
+    configuration read is refused.
+  - EC2 instances past the inspection cap name the refused
+    `DescribeInstanceStatus` beside the cap, and opening such an instance's
+    detail reads its user data alone instead of walking the account's
+    instance status again.
+  - RDS instances on one engine version make one `DescribeDBEngineVersions`
+    call per sweep; when it is refused it is one refused call, and every
+    instance on that version names it.
+  - A Lambda function whose `GetFunction` read is refused no longer gets a
+    dead-letter verdict from the state the list read earlier; it reads "not
+    inspected: GetFunction, function state unknown".
+  - A sweep that finishes after an instance's detail check keeps that check's
+    answer instead of marking the instance at the cap again, and an open
+    detail keeps the findings the sweep did not re-read.
+- A list whose fetch could not read some rows ("(11+)") keeps that lower
+  bound in the menu after a background refresh, and no longer reads as an
+  exact population.
+- A row marked "not inspected" is no longer painted healthy: it takes the
+  colour of a policy that could not be read, in the terminal and the web
+  lane, and its detail sentence names the check that did not answer instead
+  of "a cap or an API error".
+- The menu count and the list title show a lower bound, "(11+)", when a
+  parent's list call was refused (EKS node groups with one cluster's
+  `ListNodegroups` denied; ECS services and tasks the same way), through the
+  formatter the issue badge uses.
 - An exposure finding now combines every layer AWS combines, so a resource a
   second layer already closes is no longer reported open:
   - S3: the account-level public access block is read (S3 Control, once per
@@ -529,8 +562,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Athena, CodeBuild, CodeArtifact policy, DynamoDB backup, ECS cluster and
   IAM role reads retry when throttled, like the other reads of their checks.
 - A list check that stops at a9s's own page limit reads `not inspected:
-  stopped at the inspection cap` and is no longer reported as a failed AWS
-  call. A Route 53 record page that comes back truncated with no next record
+  stopped at the page limit for one resource` and is no longer reported as a
+  failed AWS call; opening its detail does not start a check that would walk
+  the same pages. A Route 53 record page that comes back truncated with no next record
   names the missing field instead of the page limit.
 - A Lambda function whose reads are refused for two different actions
   reports both, so granting one does not leave the row failing again.

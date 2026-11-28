@@ -272,8 +272,9 @@ func TestEnrichEC2InstanceStatus_APIErrorIsPropagated(t *testing.T) {
 	apiErr := errors.New("ec2: describe instance status failed")
 	fake := &ec2InstanceStatusFake{err: apiErr}
 	clients := &awsclient.ServiceClients{EC2: fake}
+	resources := []resource.Resource{{ID: "i-0impaired0000001", Fields: map[string]string{"state": "running"}}}
 
-	_, err := awsclient.EnrichEC2InstanceStatus(context.Background(), clients, nil, nil)
+	_, err := awsclient.EnrichEC2InstanceStatus(context.Background(), clients, resources, nil)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

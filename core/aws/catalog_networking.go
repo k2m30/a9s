@@ -232,8 +232,8 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchVPCsPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichVPCFlowLogs, Priority: 100},
-		IssueEnricherFieldKeys: []string{"flow_logs"},
+		Wave2:                  IssueEnricher{Fn: EnrichVPCFlowLogs, Priority: 100, Signals: vpcSignals},
+		IssueEnricherFieldKeys: signalFields(vpcSignals...),
 		FieldKeys:              []string{"vpc_id", "name", "cidr_block", "state", "is_default", "subnet_ids", "subnet_ids_unread"},
 		Related: []domain.RelatedDef{
 			{TargetType: "subnet", DisplayName: "Subnets", Checker: checkVPCSubnet, NeedsTargetCache: true, Truncated: true, Mirror: true},

@@ -3,6 +3,9 @@
 package runtime
 
 import (
+	"maps"
+	"slices"
+
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -120,12 +123,16 @@ func (c *Core) BeginDetailOperation(resourceType string, res resource.Resource, 
 	// needs one skips silently, which would read as a clean answer. The sweep
 	// and its rows are the session Region's, so a resource read elsewhere is
 	// never one of them, whatever its ID.
+	// A row whose signals carry their own marks is checked when any of them
+	// stopped at the cap, whatever the others say.
 	canon := resource.CanonicalShortName(op.ResourceType)
-	if check, ok := c.session.EnrichmentTruncatedIDs[canon][op.Resource.ID]; ok && op.Region == "" && check == awsclient.CheckCap && c.HasIssueEnricher(op.ResourceType) && c.session.RowStore.Snapshot(canon).Origin != session.OriginDisk {
+	marks := c.session.EnrichmentMarks[canon][op.Resource.ID]
+	capped := slices.Contains(slices.Collect(maps.Values(marks)), awsclient.CheckCap)
+	if check, ok := c.session.EnrichmentTruncatedIDs[canon][op.Resource.ID]; ok && op.Region == "" && (check == awsclient.CheckCap || capped) && c.HasIssueEnricher(op.ResourceType) && c.session.RowStore.Snapshot(canon).Origin != session.OriginDisk {
 		tasks = append(tasks, TaskRequest{
 			Key:     TaskKey{Kind: KindEnrichRow, Scope: scope},
 			Cache:   CacheNone,
-			Payload: EnrichRowPayload{Op: op, Gen: c.session.EnrichmentGen, TypeGen: c.session.EnrichmentTypeGenGet(canon)},
+			Payload: EnrichRowPayload{Op: op, Gen: c.session.EnrichmentGen, TypeGen: c.session.EnrichmentTypeGenGet(canon), Marks: maps.Clone(marks)},
 		})
 	}
 

@@ -405,6 +405,7 @@ type AvailabilityChecked struct {
 	HasResources bool
 	Count        int                 // number of resources found
 	Truncated    bool                // true if count is from a truncated first page
+	RowsMissing  bool                // true if the walk could not list some rows (PaginationMeta.RowsMissing)
 	Err          error               // non-nil means "couldn't check" -- treat as unknown, don't grey out
 	Gen          domain.Gen          // generation counter -- ignore if != current availabilityGen
 	Resources    []resource.Resource // Populated on success AND on partial-success (Err non-nil but partial results present)
@@ -450,9 +451,15 @@ type EnrichmentChecked struct {
 	// Keyed by Resource.ID. Rows in this set are rendered as "?" because the
 	// enricher could not fully inspect them (per-resource API error or page cap).
 	TruncatedIDs map[string]string
-	Err          error      // enrichment error (nil on success)
-	Gen          domain.Gen // session-wide generation counter (stale probe protection; profile/region switch)
-	TypeGen      domain.Gen // per-type generation counter; bumped on every rerun for that type. Stale
+	// Marks and Answered are the per-signal record of a type that declares
+	// signals (IssueEnricherResult.Marks/Answered): the session keeps Marks
+	// for the on-demand row check, and the fold replaces a partly answered
+	// row's Answered codes.
+	Marks    map[string]map[string]string
+	Answered map[string][]domain.FindingCode
+	Err      error      // enrichment error (nil on success)
+	Gen      domain.Gen // session-wide generation counter (stale probe protection; profile/region switch)
+	TypeGen  domain.Gen // per-type generation counter; bumped on every rerun for that type. Stale
 	// results whose TypeGen doesn't match the current per-type gen are discarded.
 	// Duration is the wall time ExecuteTaskAt spent inside ProbeEnrichment for
 	// this probe (runtime.ProbeStatus.Duration) — summed onto the
@@ -535,8 +542,14 @@ type RowEnriched struct {
 	FieldUpdates     map[string]map[string]string
 	Uninspected      bool
 	Check            string
-	Err              error
-	OperationID      domain.Gen
+	// Marks is the row's per-signal marks after the check, and Answered the
+	// codes the check answered, for a type that declares signals: the check
+	// ran only the signals the cap stopped, so the row keeps every other
+	// signal's codes. Answered is nil for any other type.
+	Marks       map[string]string
+	Answered    []domain.FindingCode
+	Err         error
+	OperationID domain.Gen
 	// Gen and TypeGen are the enrichment epoch the check ran in; a refresh
 	// since makes the answer stale.
 	Gen     domain.Gen

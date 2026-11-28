@@ -13,6 +13,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -217,7 +218,8 @@ func (c *Controller) buildDetailFieldItems(ds *DetailState) detailItems {
 	}
 	content := sectionsToFieldItemsDetail(sections, humanized)
 	c.resolveNavIDs(ds.ResourceType, r, content, c.detailRegionLocked(ds))
-	attention, keys := buildAttentionSectionDetail(ds, td, c.detailNotInspected(ds))
+	check, marked := c.detailNotInspected(ds)
+	attention, keys := buildAttentionSectionDetail(ds, td, marked, check)
 	built := detailItems{
 		items:   append(attention, content...),
 		keys:    keys,
@@ -314,28 +316,49 @@ func relocateDetailCursor(was detailLayout, cursor int, built detailItems) int {
 	return cursor
 }
 
-// detailNotInspected returns the Attention entry's phrase for a row the Wave-2
-// enricher could not inspect, and "" for a row it answered for. It reads the
-// same session set the list's Status cell reads
-// (Controller.listUninspectedIDs), so the two surfaces can never disagree
-// about whether a row's posture is known.
-//
-// The check the recorder carried is named after the phrase, because "a check
-// did not answer" and "DescribeInstanceStatus was refused" are different facts
-// and only the second one is actionable. A row marked by a recorder that had
-// no name to give keeps the bare phrase.
-func (c *Controller) detailNotInspected(ds *DetailState) string {
+// detailNotInspected reports whether the Wave-2 enricher left the row not
+// inspected, and the check it recorded for it. It reads the same session set
+// the list's Status cell reads (Controller.listUninspectedIDs), so the two
+// surfaces can never disagree about whether a row's posture is known.
+func (c *Controller) detailNotInspected(ds *DetailState) (check string, marked bool) {
 	if ds == nil || ds.Resource.ID == "" || ds.ResourceType == "" {
-		return ""
+		return "", false
 	}
-	check, ok := c.listUninspectedIDs(ds.ResourceType)[ds.Resource.ID]
-	switch {
-	case !ok:
-		return ""
-	case check == "":
-		return domain.NotInspectedPhrase
+	check, marked = c.listUninspectedIDs(ds.ResourceType)[ds.Resource.ID]
+	return check, marked
+}
+
+func attentionTier(sev domain.Severity) string {
+	if sev == domain.SevBroken {
+		return "!"
 	}
-	return domain.NotInspectedPhrase + ": " + check
+	return "~"
+}
+
+// notInspectedEntry is the Attention entry of a row left not inspected. The
+// check is named in the phrase and in the sentence, because "a check did not
+// answer" and "DescribeInstanceStatus was refused" are different facts and
+// only the second one is actionable. A row marked by a recorder that had no
+// name to give keeps the bare phrase.
+func notInspectedEntry(check string, width int) attentionEntry {
+	primary := domain.NotInspectedPhrase
+	sentence := "A check for this row did not answer, so its posture is unknown rather than clean."
+	switch check {
+	case "":
+	case awsclient.CheckPageCap:
+		primary += ": " + check
+		sentence = "a9s read this resource's list up to its page limit and the answer was on a page after it, so its posture is unknown rather than clean. Opening the detail does not read further."
+	default:
+		primary += ": " + check
+		sentence = "Not answered for this row: " + check + ". Its posture is unknown rather than clean."
+	}
+	return attentionEntry{
+		tier:          attentionTier(domain.NotInspectedSeverity),
+		code:          "not-inspected",
+		primary:       primary,
+		detailLines:   wrapSentence(sentence, width),
+		splitKeyValue: true,
+	}
 }
 
 // quotedSections name the sections that reproduce a document a9s did not
@@ -560,28 +583,16 @@ func wrapSentence(s string, width int) []string {
 // (warning), stable otherwise — the SAME order both the renderer and the
 // prepend-count calculation must observe, so they extract from this one
 // function rather than deriving the order independently in two places.
-func buildAttentionEntries(findings []domain.Finding, attentionDetails map[domain.FindingCode]domain.AttentionDetail, width int, notInspected string) []attentionEntry {
+func buildAttentionEntries(findings []domain.Finding, attentionDetails map[domain.FindingCode]domain.AttentionDetail, width int, notInspected bool, check string) []attentionEntry {
 	var entries []attentionEntry
-	if notInspected != "" {
-		entries = append(entries, attentionEntry{
-			tier:          "~",
-			code:          "not-inspected",
-			primary:       notInspected,
-			detailLines:   wrapSentence("The attention checks for this row did not answer (a cap or an API error), so its posture is unknown rather than clean.", width),
-			splitKeyValue: true,
-		})
+	if notInspected {
+		entries = append(entries, notInspectedEntry(check, width))
 	}
 	for _, f := range findings {
 		if !f.Severity.IsIssue() {
 			continue
 		}
-		var tier string
-		switch f.Severity {
-		case domain.SevBroken:
-			tier = "!"
-		default:
-			tier = "~"
-		}
+		tier := attentionTier(f.Severity)
 		var rows []domain.DetailRow
 		if attentionDetails != nil {
 			if det, ok := attentionDetails[f.Code]; ok {
@@ -618,8 +629,8 @@ func buildAttentionEntries(findings []domain.Finding, attentionDetails map[domai
 // issue-severity findings, and one identity per row it emits. It is the only
 // place the block is built: the renderer paints the rows it returns. Returns
 // nil, nil when there is nothing to attend to.
-func buildAttentionSectionDetail(ds *DetailState, td *resource.ResourceTypeDef, notInspected string) ([]fieldpath.FieldItem, []string) {
-	entries := buildAttentionEntries(ds.Findings, ds.AttentionDetails, ds.ViewportWidth, notInspected)
+func buildAttentionSectionDetail(ds *DetailState, td *resource.ResourceTypeDef, notInspected bool, check string) ([]fieldpath.FieldItem, []string) {
+	entries := buildAttentionEntries(ds.Findings, ds.AttentionDetails, ds.ViewportWidth, notInspected, check)
 	if len(entries) == 0 {
 		return nil, nil
 	}

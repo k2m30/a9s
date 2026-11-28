@@ -32,9 +32,13 @@ type ProbeAvailabilityResult struct {
 	ResourceType string
 	HasResources bool
 	Count        int
-	Truncated    bool
-	Resources    []resource.Resource
-	Err          error
+	// Truncated is "a next page exists"; RowsMissing is
+	// PaginationMeta.RowsMissing, a walk that could not list some rows.
+	// Either makes Count a lower bound.
+	Truncated   bool
+	RowsMissing bool
+	Resources   []resource.Resource
+	Err         error
 }
 
 // ProbeEnrichmentResult carries the outcome of a single Wave-2 issue
@@ -53,7 +57,11 @@ type ProbeEnrichmentResult struct {
 	AttentionDetails map[string]map[domain.FindingCode]domain.AttentionDetail
 	FieldUpdates     map[string]map[string]string
 	TruncatedIDs     map[string]string
-	Err              error
+	// Marks and Answered are IssueEnricherResult's per-signal record, set
+	// only for a type that declares signals.
+	Marks    map[string]map[string]string
+	Answered map[string][]domain.FindingCode
+	Err      error
 }
 
 // DemoPrefetchResult carries the combined outcome of a synchronous demo
@@ -832,6 +840,7 @@ func (c *Core) ProbeResourceAvailability(ctx context.Context, clients *awsclient
 	result, err := pf(probeCtx, clients, "")
 
 	truncated := result.Pagination != nil && result.Pagination.IsTruncated
+	rowsMissing := result.Pagination != nil && result.Pagination.RowsMissing
 
 	if err != nil {
 		if len(result.Resources) == 0 {
@@ -849,6 +858,7 @@ func (c *Core) ProbeResourceAvailability(ctx context.Context, clients *awsclient
 			HasResources: true,
 			Count:        len(result.Resources),
 			Truncated:    truncated,
+			RowsMissing:  rowsMissing,
 			Resources:    result.Resources,
 			Err:          err,
 		}
@@ -858,6 +868,7 @@ func (c *Core) ProbeResourceAvailability(ctx context.Context, clients *awsclient
 		HasResources: len(result.Resources) > 0,
 		Count:        len(result.Resources),
 		Truncated:    truncated,
+		RowsMissing:  rowsMissing,
 		Resources:    result.Resources,
 	}
 }
@@ -916,7 +927,7 @@ func (c *Core) DemoPrefetchCounts(ctx context.Context, clients *awsclient.Servic
 		if result.Pagination != nil {
 			pagination[shortName] = result.Pagination
 		}
-		if result.Pagination != nil && result.Pagination.IsTruncated {
+		if result.Pagination.LowerBound() {
 			truncated[shortName] = true
 		}
 		// Retain first-page resources for Wave 2 enricher consumption.
@@ -978,7 +989,7 @@ func (c *Core) BuildEnrichQueue() []string {
 // probe alone has retained.
 func (c *Core) ProbeEnrichment(ctx context.Context, clients *awsclient.ServiceClients, shortName string) ProbeEnrichmentResult {
 	resources, _ := c.ProbeResources(shortName)
-	return c.probeEnrichmentRows(ctx, clients, shortName, resources)
+	return c.probeEnrichmentRows(ctx, clients, shortName, resources, false, nil)
 }
 
 // badgeLowerBound is issueLowerBound for a type file about to be written: the
@@ -989,8 +1000,9 @@ func badgeLowerBound(shortName string, tf cache.TypeFile, pageTruncated bool) bo
 }
 
 // probeEnrichmentRows runs shortName's Wave-2 enricher over exactly the rows
-// given: the type's retained rows for a sweep, one row for KindEnrichRow.
-func (c *Core) probeEnrichmentRows(ctx context.Context, clients *awsclient.ServiceClients, shortName string, resources []resource.Resource) ProbeEnrichmentResult {
+// given: the type's retained rows for a sweep, one row for KindEnrichRow,
+// which passes onDemand and the row's per-signal marks.
+func (c *Core) probeEnrichmentRows(ctx context.Context, clients *awsclient.ServiceClients, shortName string, resources []resource.Resource, onDemand bool, rowMarks map[string]string) ProbeEnrichmentResult {
 	if clients == nil {
 		return ProbeEnrichmentResult{
 			ResourceType: shortName,
@@ -1030,7 +1042,7 @@ func (c *Core) probeEnrichmentRows(ctx context.Context, clients *awsclient.Servi
 		}
 	}
 
-	result, err := e.Fn(probeCtx, clients, resources, cacheSnap)
+	result, err := e.Run(probeCtx, clients, resources, cacheSnap, onDemand, rowMarks)
 	keepApplicable(resources, &result)
 	if !answeredNobody(result, err) {
 		writeDeclaredFields(shortName, resources, &result)
@@ -1041,6 +1053,8 @@ func (c *Core) probeEnrichmentRows(ctx context.Context, clients *awsclient.Servi
 		AttentionDetails: result.AttentionDetails,
 		FieldUpdates:     result.FieldUpdates,
 		TruncatedIDs:     result.TruncatedIDs,
+		Marks:            result.Marks,
+		Answered:         result.Answered,
 		Err:              err,
 	}
 }
@@ -1161,7 +1175,7 @@ func prefetchDeclaredRead(ctx context.Context, clients *awsclient.ServiceClients
 	}
 	return resource.ResourceCacheEntry{
 		Resources:   fr.Resources,
-		IsTruncated: fr.Pagination != nil && fr.Pagination.IsTruncated,
+		IsTruncated: fr.Pagination.LowerBound(),
 		Pagination:  fr.Pagination,
 	}, true
 }
@@ -1202,7 +1216,7 @@ func (c *Core) BuildResourceCacheSnapshot() resource.ResourceCache {
 		if tr.Gen == 0 {
 			continue
 		}
-		isTruncated := tr.Partial || (tr.Pagination != nil && tr.Pagination.IsTruncated)
+		isTruncated := tr.Partial || tr.Pagination.LowerBound()
 		// A Partial entry on a never-observed type also reports OriginDisk
 		// (the zero value), but its rows came from FetchByIDs and are whole.
 		snap[shortName] = resource.ResourceCacheEntry{

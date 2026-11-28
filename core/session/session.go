@@ -306,11 +306,22 @@ type Session struct {
 	EnrichmentRan          map[string]bool
 	enrichmentRanMu        sync.Mutex
 	EnrichmentTruncatedIDs map[string]map[string]string
+	// EnrichmentMarks is the per-(row, signal) record EnrichmentTruncatedIDs
+	// projects, for a type whose enricher declares signals: type to row ID to
+	// signal name to cause. The on-demand row check reads it to run the
+	// signals the cap stopped.
+	EnrichmentMarks map[string]map[string]map[string]string
 	// EnrichmentRowAnswered is the per-type set of rows a KindEnrichRow
 	// answered for since the type's last refresh. A sweep that was already in
 	// flight when the answer landed reports those rows at its cap; the answer
 	// stands, because the sweep never looked at them.
 	EnrichmentRowAnswered map[string]map[string]struct{}
+	// EnrichmentSignalAnswered is EnrichmentRowAnswered for a type whose
+	// enricher declares signals: per row, the signals a KindEnrichRow
+	// answered since the type's last refresh and their codes. A sweep in
+	// flight that reports one of those signals at its cap keeps the answer
+	// for that signal alone.
+	EnrichmentSignalAnswered map[string]map[string]SignalAnswer
 
 	// EnrichmentTypeGen is the per-type Wave-2 enrichment counter, guarded by
 	// enrichmentTypeGenMu — like ProbeStatus above, a dispatch-time snapshot
@@ -460,23 +471,25 @@ func New() *Session {
 		// active-list re-fetch once connected, exactly like a post-switch
 		// reconnect. On a menu-only startup, maybeRefreshIntents consumes this
 		// flag harmlessly via the HasActiveRL gate.
-		PendingRefresh:         true,
-		EnrichmentRan:          make(map[string]bool),
-		EnrichmentTypeGen:      make(map[string]domain.Gen),
-		listFetchSeq:           make(map[domain.Gen]domain.Gen),
-		EnrichmentTruncatedIDs: make(map[string]map[string]string),
-		EnrichmentRowAnswered:  make(map[string]map[string]struct{}),
-		ScanHealthLogged:       make(map[string]bool),
-		RowStore:               NewRowStore(),
-		RelatedCache:           NewRelatedCacheLRU(MaxRelatedCacheEntries),
-		FilteredRows:           NewFilteredRowsLRU(MaxFilteredRowsEntries),
-		SweptPairs:             make(map[string]bool),
-		ConnectGen:             1,
-		EnrichmentGen:          1,
-		AvailabilityGen:        1,
-		DetailOpGen:            1,
-		PendingDetailRefresh:   make(map[string]domain.Gen),
-		DetailDocCache:         &awsclient.DetailDocCache{},
+		PendingRefresh:           true,
+		EnrichmentRan:            make(map[string]bool),
+		EnrichmentTypeGen:        make(map[string]domain.Gen),
+		listFetchSeq:             make(map[domain.Gen]domain.Gen),
+		EnrichmentTruncatedIDs:   make(map[string]map[string]string),
+		EnrichmentMarks:          make(map[string]map[string]map[string]string),
+		EnrichmentRowAnswered:    make(map[string]map[string]struct{}),
+		EnrichmentSignalAnswered: make(map[string]map[string]SignalAnswer),
+		ScanHealthLogged:         make(map[string]bool),
+		RowStore:                 NewRowStore(),
+		RelatedCache:             NewRelatedCacheLRU(MaxRelatedCacheEntries),
+		FilteredRows:             NewFilteredRowsLRU(MaxFilteredRowsEntries),
+		SweptPairs:               make(map[string]bool),
+		ConnectGen:               1,
+		EnrichmentGen:            1,
+		AvailabilityGen:          1,
+		DetailOpGen:              1,
+		PendingDetailRefresh:     make(map[string]domain.Gen),
+		DetailDocCache:           &awsclient.DetailDocCache{},
 	}
 	s.resetClientStores()
 	return s
@@ -913,6 +926,13 @@ func (s *Session) EnrichmentRanReset() {
 	s.EnrichmentRan = make(map[string]bool)
 }
 
+// SignalAnswer is what on-demand row checks answered for one row: the
+// signals that are no longer marked and the codes they own.
+type SignalAnswer struct {
+	Signals []string
+	Codes   []domain.FindingCode
+}
+
 // EnrichmentRowsReset forgets every type's uninspected rows and on-demand
 // answers (global refresh / Rotate); EnrichmentRowsForget forgets one type's
 // (its refresh). The two sets are one fact — which rows the last sweep did
@@ -920,12 +940,16 @@ func (s *Session) EnrichmentRanReset() {
 // ever cleared together.
 func (s *Session) EnrichmentRowsReset() {
 	s.EnrichmentTruncatedIDs = make(map[string]map[string]string)
+	s.EnrichmentMarks = make(map[string]map[string]map[string]string)
 	s.EnrichmentRowAnswered = make(map[string]map[string]struct{})
+	s.EnrichmentSignalAnswered = make(map[string]map[string]SignalAnswer)
 }
 
 func (s *Session) EnrichmentRowsForget(rt string) {
 	delete(s.EnrichmentTruncatedIDs, rt)
+	delete(s.EnrichmentMarks, rt)
 	delete(s.EnrichmentRowAnswered, rt)
+	delete(s.EnrichmentSignalAnswered, rt)
 }
 
 // Rotate rotates the session when the user switches profile or region. Every

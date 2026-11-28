@@ -102,7 +102,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchRDSInstancesPage(ctx, c.RDS, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichDBIMaintenance, Priority: 10, Reads: []string{"backup"}},
+		Wave2: IssueEnricher{Fn: EnrichDBIMaintenance, Priority: 10, Reads: []string{"backup"}, Signals: dbiSignals},
 		FieldKeys: []string{
 			"db_identifier", "engine", "engine_version", "status", "status_raw", "class", "endpoint",
 			"multi_az", "arn", "publicly_accessible", "storage_encrypted",

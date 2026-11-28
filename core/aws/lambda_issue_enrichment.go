@@ -10,7 +10,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -28,105 +27,161 @@ const (
 	lambdaCodeFunctionURLPublic  domain.FindingCode = "lambda.function-url-public"
 )
 
-// EnrichLambdaPosture asks, per function (capped at EnrichmentCap), GetPolicy
-// for the resource policy, ListFunctionUrlConfigs for unauthenticated function
-// URLs, and GetFunction for its lifecycle state — ListFunctions returns none
-// of State, StateReasonCode or LastUpdateStatus. A function with no
-// dead-letter queue is also asked ListFunctionEventInvokeConfigs for an
-// on-failure destination. All of them are read-only.
-//
-// A function with no resource policy answers GetPolicy with
-// ResourceNotFoundException — that is the healthy answer, not a failure and
-// not a coverage gap, so it is neither recorded in TruncatedIDs nor folded
-// into the composite error. GetFunction answering the same code means the
-// function is gone.
-//
-// Who may invoke the function and through which endpoint is one join of the
-// policy and the URL reads (lambdaExposure), so a failed policy read decides
-// neither exposure finding; a failed URL read leaves the policy's own grants
-// standing. Only the read that failed leaves the row uninspected.
-func EnrichLambdaPosture(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:         make(map[string][]domain.Finding),
-		AttentionDetails: make(map[string]map[domain.FindingCode]domain.AttentionDetail),
-		TruncatedIDs:     make(map[string]string),
-		FieldUpdates:     make(map[string]map[string]string),
-	}
-	if clients.Lambda == nil {
-		return result, nil
-	}
-	api, ok := clients.Lambda.(LambdaPostureAPI)
-	if !ok {
-		return result, nil
-	}
+// EnrichLambdaPosture runs lambdaSignals: per function, GetFunction for its
+// lifecycle state (ListFunctions returns none of State, StateReasonCode or
+// LastUpdateStatus), GetPolicy and ListFunctionUrlConfigs for who may invoke
+// it, and, for a function with no dead-letter queue,
+// ListFunctionEventInvokeConfigs for an on-failure destination. All of them
+// are read-only.
+func EnrichLambdaPosture(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, lambdaSignals...)
+}
 
-	invokeAPI, hasInvokeAPI := clients.Lambda.(LambdaListFunctionEventInvokeConfigsAPI)
-	targets := capAtEnrichmentCap(&result, resources, func(r resource.Resource) bool { return r.ID != "" }, resourceIDsOf)
-
-	ownAccount := accountIDFromClients(ctx, clients, clients.IdentityStore())
-	const op = "function state, policy and URL posture"
-	var mu sync.Mutex
-	var failures []Failure
-	loopErr := ForEachRow(ctx, &result, resourceIDs(targets), EnrichmentParallelism, func(i int) {
-		r := targets[i]
-		// Every read runs here, on this row's own goroutine; the mutex below
-		// only records results, so no row waits on another's round trip.
-		policy, policyErr := lambdaPolicy(ctx, api, r.ID, "")
-		urls, urlErr := lambdaFunctionURLs(ctx, api, r.ID)
-		urlPolicies, qualifierErrs := lambdaURLPolicies(ctx, api, r.ID, urls)
-		cfg, getErr := lambdaGetConfiguration(ctx, api, r.ID)
-		failureTarget, invokeErr := true, error(nil)
-		if r.Fields["dlq_target_arn"] == "" && hasInvokeAPI {
-			failureTarget, invokeErr = lambdaHasOnFailureDestination(ctx, invokeAPI, r.ID)
-			if noCallMade(invokeErr) {
-				failureTarget, invokeErr = true, nil
+// lambdaSignals are lambda's Wave 2 reads. The verdicts on the policy and the
+// dead-letter queue are gated by the function's lifecycle state, which only
+// GetFunction returns; it writes the state field, so it is judged first.
+var lambdaSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	// Who may invoke the function and through which endpoint is one join of
+	// the policy and the URL reads (lambdaExposure), so the reads are one
+	// signal. A failed policy read decides neither exposure finding; a failed
+	// URL read leaves the policy's own grants standing.
+	&Signal[lambdaExposureAnswer]{
+		Name:  "GetPolicy and ListFunctionUrlConfigs",
+		Codes: []domain.FindingCode{lambdaCodePublicPolicy, lambdaCodeCrossAccountPolicy, lambdaCodeFunctionURLPublic},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (lambdaExposureAnswer, error) {
+			api, ok := p.Clients.Lambda.(interface {
+				LambdaGetPolicyAPI
+				LambdaListFunctionUrlConfigsAPI
+			})
+			if !ok {
+				return lambdaExposureAnswer{}, nil
 			}
-		}
-
-		mu.Lock()
-		defer mu.Unlock()
-		if isLambdaNoPolicy(getErr) {
-			// Gone between the list call and this one: a race, not a failure
-			// to log, and nothing was inspected either.
-			markUninspected(&result, r.ID, "GetFunction")
-			return
-		}
-		class, state := catalog.LifecycleNormal, ""
-		if cfg != nil {
-			state = string(cfg.State)
-			class = LifecycleClassOf("lambda", state)
-			result.FieldUpdates[r.ID] = map[string]string{
+			a := lambdaExposureAnswer{read: true, ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore())}
+			a.policy, a.policyErr = lambdaPolicy(ctx, api, r.ID, "")
+			a.urls, a.urlErr = lambdaFunctionURLs(ctx, api, r.ID)
+			a.urlPolicies, a.qualifierErrs = lambdaURLPolicies(ctx, api, r.ID, a.urls)
+			return a, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a lambdaExposureAnswer) error {
+			if !a.read {
+				return nil
+			}
+			class, state, _ := lambdaLifecycle(r)
+			read := func(doc string) policyReading { return readPolicy("lambda", doc, a.ownAccount, r.Fields["arn"]) }
+			if a.policyErr == nil {
+				a.urlPolicies[""] = a.policy
+			}
+			if a.policyErr == nil || isLambdaNoPolicy(a.policyErr) {
+				lambdaExposure(out, r.ID, read, a.urlPolicies, a.urls, a.urlErr == nil, class, state)
+			}
+			// Two calls refused for two different actions are two grants the
+			// operator needs, so each failed read is its own cause.
+			var errs []error
+			for _, err := range append([]error{a.policyErr, a.urlErr}, a.qualifierErrs...) {
+				if err != nil && !isLambdaNoPolicy(err) {
+					errs = append(errs, err)
+				}
+			}
+			return errors.Join(errs...)
+		},
+	},
+	&Signal[*lambdatypes.FunctionConfiguration]{
+		Name: "GetFunction",
+		Codes: []domain.FindingCode{
+			CodeLambdaStatePending, CodeLambdaStateFailed, CodeLambdaInactive, CodeLambdaDeactivating,
+			CodeLambdaDeactivated, CodeLambdaActiveNonInvocable, CodeLambdaDeleting, CodeLambdaUnrecognisedState,
+			CodeLambdaLastUpdateFailed,
+		},
+		Fields: []string{"state", "last_update_status"},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*lambdatypes.FunctionConfiguration, error) {
+			api, ok := p.Clients.Lambda.(LambdaGetFunctionAPI)
+			if !ok {
+				return nil, nil
+			}
+			cfg, err := lambdaGetConfiguration(ctx, api, r.ID)
+			if isLambdaNoPolicy(err) {
+				// Gone between the list call and this one: a race, not a
+				// failure to log, and nothing was inspected either.
+				return nil, notInspected("GetFunction")
+			}
+			return cfg, err
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, cfg *lambdatypes.FunctionConfiguration) error {
+			if cfg == nil {
+				return nil
+			}
+			out.FieldUpdates[r.ID] = map[string]string{
 				"state":              string(cfg.State),
 				"last_update_status": string(cfg.LastUpdateStatus),
 			}
 			if f, ok := StateFinding("lambda", string(cfg.State)); ok {
-				setWave2Finding(&result, r.ID, f.Code, nil, domain.HumanizeStatusPhrase(string(cfg.State)))
+				setWave2Finding(out, r.ID, f.Code, nil, domain.HumanizeStatusPhrase(string(cfg.State)))
 			}
 			if cfg.LastUpdateStatus == lambdatypes.LastUpdateStatusFailed {
-				setWave2Finding(&result, r.ID, CodeLambdaLastUpdateFailed, nil)
+				setWave2Finding(out, r.ID, CodeLambdaLastUpdateFailed, nil)
 			}
-		}
-		if !failureTarget && invokeErr == nil && catalog.Applies("lambda", CodeLambdaNoDLQ, class, state, "") {
-			setWave2Finding(&result, r.ID, CodeLambdaNoDLQ, nil)
-		}
-		read := func(doc string) policyReading { return readPolicy("lambda", doc, ownAccount, r.Fields["arn"]) }
-		if policyErr == nil {
-			urlPolicies[""] = policy
-		}
-		if policyErr == nil || isLambdaNoPolicy(policyErr) {
-			lambdaExposure(&result, r.ID, read, urlPolicies, urls, urlErr == nil, class, state)
-		}
-		// Each read that failed is recorded: two calls refused for two
-		// different actions are two grants the operator needs.
-		for _, err := range append([]error{getErr, policyErr, urlErr, invokeErr}, qualifierErrs...) {
-			if err != nil && !isLambdaNoPolicy(err) {
-				MarkSkipped(&result, r.ID, &failures, err)
+			return nil
+		},
+	},
+	&Signal[bool]{
+		Name:    "ListFunctionEventInvokeConfigs",
+		Codes:   []domain.FindingCode{CodeLambdaNoDLQ},
+		Applies: func(r resource.Resource) bool { return r.Fields["dlq_target_arn"] == "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (bool, error) {
+			api, ok := p.Clients.Lambda.(LambdaListFunctionEventInvokeConfigsAPI)
+			if !ok {
+				return true, nil
 			}
-		}
-	})
+			found, err := lambdaHasOnFailureDestination(ctx, api, r.ID)
+			if noCallMade(err) {
+				return true, nil
+			}
+			return found, err
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, failureTarget bool) error {
+			if failureTarget {
+				return nil
+			}
+			class, state, known := lambdaLifecycle(r)
+			if !known {
+				return notInspected(checkLambdaStateUnknown)
+			}
+			if catalog.Applies("lambda", CodeLambdaNoDLQ, class, state, "") {
+				setWave2Finding(out, r.ID, CodeLambdaNoDLQ, nil)
+			}
+			return nil
+		},
+	},
+}
 
-	err := errors.Join(loopErr, AggregateFailures(op, failures, len(targets)))
-	return result, err
+// lambdaExposureAnswer is what the policy and URL reads returned for one
+// function; read is false when the session has no client that serves them.
+type lambdaExposureAnswer struct {
+	read          bool
+	ownAccount    string
+	policy        string
+	policyErr     error
+	urls          []lambdatypes.FunctionUrlConfig
+	urlErr        error
+	urlPolicies   map[string]string
+	qualifierErrs []error
+}
+
+// checkLambdaStateUnknown is what a function records when the dead-letter
+// verdict, which only some lifecycle states allow, has no state to read: the
+// GetFunction read did not answer this pass.
+const checkLambdaStateUnknown = "function state unknown"
+
+// lambdaLifecycle is the lifecycle the GetFunction signal wrote on the row; a
+// function whose state is empty is judged as running normally. known is
+// false when the row holds no state at all: the GetFunction read did not
+// answer.
+func lambdaLifecycle(r resource.Resource) (class catalog.LifecycleClass, state string, known bool) {
+	state, known = r.Fields["state"]
+	if state == "" {
+		return catalog.LifecycleNormal, "", known
+	}
+	return LifecycleClassOf("lambda", state), state, known
 }
 
 // lambdaHasOnFailureDestination reports whether the unpublished version of

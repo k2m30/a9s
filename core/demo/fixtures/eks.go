@@ -652,5 +652,5 @@ var EKSEndOfStandardSupport = time.Date(2025, 11, 26, 0, 0, 0, 0, time.UTC) //no
 
 func init() {
 	Register(Pin{ShortName: "eks", Rows: 12, Issues: 9, CoverageGaps: []string{"dim"}})
-	Register(Pin{ShortName: "ng", Rows: 11, Issues: 9, CoverageGaps: []string{"dim"}})
+	Register(Pin{ShortName: "ng", Rows: 11, Issues: 9, Truncated: true, CoverageGaps: []string{"dim"}})
 }

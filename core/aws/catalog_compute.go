@@ -204,7 +204,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		FetchByIDs: fetchByIDsWithClients(func(ctx context.Context, c *ServiceClients, ids []string) ([]resource.Resource, error) {
 			return FetchEC2InstancesByIDs(ctx, c.EC2, ids)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichEC2InstanceStatus, Priority: 100, Reads: []string{"sg", "rtb"}},
+		Wave2: IssueEnricher{Fn: EnrichEC2InstanceStatus, Priority: 100, Reads: []string{"sg", "rtb"}, Signals: ec2Signals},
 		FieldKeys: []string{
 			"instance_id", "name", "state", "type", "private_ip", "public_ip", "ipv6_address",
 			"launch_time", "lifecycle", "image_id", "vpc_id",
@@ -546,7 +546,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			"timeout", "handler", "last_modified", "code_size", "log_group",
 			"package_type", "event_source_arn", "dlq_target_arn", "arn",
 		},
-		IssueEnricherFieldKeys: []string{"state", "last_update_status"},
+		IssueEnricherFieldKeys: signalFields(lambdaSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkLambdaRole, Mirror: true},
 			{TargetType: "alarm", DisplayName: "CW Alarms", Checker: checkLambdaAlarms, NeedsTargetCache: true, Truncated: true},
@@ -574,7 +574,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{TargetType: "secrets", DisplayName: "Secrets", Checker: checkLambdaSecrets, NeedsTargetCache: true, Truncated: true, Distinct: "the secret ARNs in FunctionConfiguration.Environment.Variables"},
 			{TargetType: "ssm", DisplayName: "SSM Parameters", Checker: checkLambdaSSM, NeedsTargetCache: true, Truncated: true},
 		},
-		Wave2:        IssueEnricher{Fn: EnrichLambdaPosture, Priority: 100},
+		Wave2:        IssueEnricher{Fn: EnrichLambdaPosture, Priority: 100, Signals: lambdaSignals},
 		DetailEnrich: enrichLambda,
 		Navigable: []domain.NavigableField{
 			{FieldPath: "Role", TargetType: "role"},
