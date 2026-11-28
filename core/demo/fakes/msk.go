@@ -43,6 +43,12 @@ func (f *MSKFake) DescribeClusterV2(_ context.Context, input *kafka.DescribeClus
 	}
 }
 
+// ListKafkaVersions returns the fixture's Kafka versions and their status,
+// backing EnrichMSKCluster's broker-version check (msk.broker-outdated).
+func (f *MSKFake) ListKafkaVersions(_ context.Context, _ *kafka.ListKafkaVersionsInput, _ ...func(*kafka.Options)) (*kafka.ListKafkaVersionsOutput, error) {
+	return &kafka.ListKafkaVersionsOutput{KafkaVersions: f.fix.KafkaVersions}, nil
+}
+
 // ListScramSecrets returns SCRAM secret ARNs for the given cluster from
 // fixture data. Backs the msk:secrets related-panel pivot (checkMSKSecrets).
 func (f *MSKFake) ListScramSecrets(_ context.Context, input *kafka.ListScramSecretsInput, _ ...func(*kafka.Options)) (*kafka.ListScramSecretsOutput, error) {

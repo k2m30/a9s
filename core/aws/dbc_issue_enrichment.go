@@ -54,7 +54,7 @@ func EnrichDBCMaintenance(ctx context.Context, clients *ServiceClients, resource
 		}
 	}
 	targetOf, tagErr := backupTagsAccessor(ctx, cache, resources, backupTargetFromFields("DescribeDBClusters"), tagRead, &result, "ListTagsForResource")
-	addBackupCoverage(cache, CodeDBCNotInBackupPlan, resources, targetOf, &result)
+	addBackupCoverage(cache, CodeDBCNotInBackupPlan, resources, oneBackupTarget(targetOf), &result)
 
 	if clients == nil || clients.DocDB == nil {
 		return result, tagErr

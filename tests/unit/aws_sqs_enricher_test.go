@@ -106,7 +106,10 @@ func TestEnrichSQSAttributes_MissingRedrivePolicyProducesFindingSevTilde(t *test
 	clients := &awsclient.ServiceClients{SQS: fake}
 	resources := sqsResources("my-queue-1", "my-queue-2")
 
-	result, err := awsclient.EnrichSQSAttributes(context.Background(), clients, resources, nil)
+	// A queue is a dead-letter queue when another queue's redrive policy names
+	// it, which only the whole sqs list can tell.
+	cache := t8SQSJudged(resources)
+	result, err := awsclient.EnrichSQSAttributes(context.Background(), clients, resources, cache)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

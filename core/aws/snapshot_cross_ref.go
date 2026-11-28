@@ -103,6 +103,13 @@ type SnapshotCrossRefConfig struct {
 	// RetentionEnabled is true.
 	PastRetentionCode domain.FindingCode
 
+	// Held, when non-nil, reads from cache the snapshots something registered
+	// is created from: such a snapshot is no orphan whatever became of its
+	// parent. A non-empty check says the holders were read from an incomplete
+	// list, so a snapshot whose parent is gone and that no read holder names
+	// is not inspected under check.
+	Held func(cache resource.ResourceCache) (held map[string]bool, check string)
+
 	// PublicAttr, when non-nil, reads one snapshot's share attributes from
 	// AWS so the helper can report a snapshot shared with every account.
 	// This is the one part of the helper that makes an API call; consumers
@@ -164,21 +171,24 @@ func EnrichSnapshotCrossRef(cfg SnapshotCrossRefConfig) IssueEnricherFunc {
 			return parentID
 		}
 
-		// The cross-ref enricher requires the parent
-		// list to be loaded. If absent, both rules skip, and every snapshot
-		// with a parent is marked: neither rule was judged for it.
-		parentEntry, parentLoaded := cache[cfg.ParentShortName]
-		if !parentLoaded {
-			for _, res := range resources {
-				if localParentID(res.RawStruct) != "" {
-					markUninspected(&result, res.ID, checkListIncomplete(cfg.ParentShortName))
-				}
-			}
-			return result, publicErr
+		// A parent list not loaded in full judges only the snapshots whose
+		// parent it holds; every other snapshot with a parent is marked. The
+		// default lookup is by ID, which a degraded parent row still carries;
+		// IsParent reads a parent's details.
+		parentList := completeIDList
+		if cfg.IsParent != nil {
+			parentList = completeList
+		}
+		parents, parentCheck := parentList(cache, cfg.ParentShortName)
+
+		var held map[string]bool
+		heldCheck := ""
+		if cfg.Held != nil {
+			held, heldCheck = cfg.Held(cache)
 		}
 
-		parentByID := make(map[string]resource.Resource, len(parentEntry.Resources))
-		for _, p := range parentEntry.Resources {
+		parentByID := make(map[string]resource.Resource, len(parents))
+		for _, p := range parents {
 			parentByID[p.ID] = p
 		}
 		findParent := func(raw any, parentID string) (resource.Resource, bool) {
@@ -186,11 +196,11 @@ func EnrichSnapshotCrossRef(cfg SnapshotCrossRefConfig) IssueEnricherFunc {
 				p, ok := parentByID[parentID]
 				return p, ok
 			}
-			i := slices.IndexFunc(parentEntry.Resources, func(p resource.Resource) bool { return cfg.IsParent(raw, p) })
+			i := slices.IndexFunc(parents, func(p resource.Resource) bool { return cfg.IsParent(raw, p) })
 			if i < 0 {
 				return resource.Resource{}, false
 			}
-			return parentEntry.Resources[i], true
+			return parents[i], true
 		}
 
 		for _, res := range resources {
@@ -207,11 +217,19 @@ func EnrichSnapshotCrossRef(cfg SnapshotCrossRefConfig) IssueEnricherFunc {
 
 			switch {
 			case !parentFound:
-				// Orphan rule: when the cache is truncated AND the parent
-				// isn't in the visible window, absence is non-definitive —
-				// skip rather than emit a false positive, and say so.
-				if parentEntry.IsTruncated {
-					markUninspected(&result, res.ID, checkListIncomplete(cfg.ParentShortName))
+				// A snapshot a holder keeps is not an orphan whatever the
+				// parent list holds. Otherwise a parent absent from a list
+				// not loaded in full is non-definitive — skip rather than
+				// emit a false positive, and say so.
+				if held[res.ID] {
+					continue
+				}
+				if parentCheck != "" {
+					markUninspected(&result, res.ID, parentCheck)
+					continue
+				}
+				if heldCheck != "" {
+					markUninspected(&result, res.ID, heldCheck)
 					continue
 				}
 				code = cfg.OrphanCode

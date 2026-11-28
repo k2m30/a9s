@@ -6,7 +6,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
@@ -46,19 +45,6 @@ func checkAMIEBSSnaps(_ context.Context, _ any, res resource.Resource, _ resourc
 		return NotRead("ebs-snap")
 	}
 	return relatedResultTrunc("ebs-snap", amiSnapshotIDs(img), false)
-}
-
-// amiSnapshotIDs is the snapshots the AMI's EBS block devices are created
-// from, Image.BlockDeviceMappings[].Ebs.SnapshotId
-// (https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_EbsBlockDevice.html).
-func amiSnapshotIDs(img ec2types.Image) []string {
-	var ids []string
-	for _, bdm := range img.BlockDeviceMappings {
-		if bdm.Ebs != nil && aws.ToString(bdm.Ebs.SnapshotId) != "" {
-			ids = append(ids, *bdm.Ebs.SnapshotId)
-		}
-	}
-	return ids
 }
 
 // amiSnapshotRows reads the snapshot rows the AMI is registered from out of

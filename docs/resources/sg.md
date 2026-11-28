@@ -103,10 +103,10 @@ One bullet per distinct signal. Keep AWS field names verbatim.
 
 ### 3.2 Wave 2 — bounded extra API calls
 
-- **Signal**: Cross-ref `eni` — this SG's `GroupId` is not referenced by any `NetworkInterface.Groups[].GroupId` in the loaded `eni` list.
+- **Signal**: Cross-ref `eni`, `lt` and `sg` — this SG's `GroupId` is named by no `NetworkInterface.Groups[].GroupId` in the loaded `eni` list, by no launch template's default version (`SecurityGroupIds` or `NetworkInterfaces[].Groups`, the relation the `lt` → `sg` pivot reads) in the loaded `lt` list, and by no other group's rule (`UserIdGroupPairs[].GroupId`, the relation the `sg` → `sg` pivot reads) in the loaded `sg` list.
   - **Finding**: `sg.unused`, phrase `not attached to anything`.
   - **State bucket**: Warning.
-  - **How obtained**: `EnrichSGUsage` cross-references the already-loaded `eni` list by `Groups[].GroupId`. Zero AWS calls. Emits nothing when the `eni` list was not loaded this sweep or was truncated at the first page — an incomplete list cannot distinguish "no users" from "didn't look". Default groups are exempt: AWS creates one per VPC and it cannot be deleted, so unattached is its normal state.
+  - **How obtained**: `EnrichSGUsage` cross-references the three already-loaded lists. A launch can use any version of a template — an Auto Scaling group names "The version number, `$Latest`, or `$Default`" ([LaunchTemplateSpecification](https://docs.aws.amazon.com/autoscaling/ec2/APIReference/API_LaunchTemplateSpecification.html)) — and the `lt` list holds the default version, so for a group no list row names, every version of each template with more than one is read (`DescribeLaunchTemplateVersions`, one walk per template, at most 50 templates); otherwise zero AWS calls. A refused version read leaves the group not inspected under that call, and more templates than the cap under the inspection cap. AWS (`DeleteSecurityGroup`) refuses to delete a group "associated with an instance or network interface, referenced by another security group in the same VPC, or [with] a VPC association", and deletes a group only a launch template names, so the template's next launch fails; the finding names all three places. A group none of the read rows names is not inspected when any of the three lists was not loaded in full, or holds a row whose details could not be read — an incomplete list cannot distinguish "no users" from "didn't look". Default groups are exempt: AWS creates one per VPC and it cannot be deleted, so unattached is its normal state.
 
 ### 3.3 Wave 3 — OUT OF SCOPE
 
@@ -128,7 +128,7 @@ One row per signal from §3:
 | an all-protocols (`-1`) rule open to `0.0.0.0/0` or `::/0` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `all ports open to <range>` |
 | `GroupName == "default"` carrying ingress rules, or egress beyond the AWS-created allow-all | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `default group allows traffic` |
 | ingress opens a sensitive port (SSH, RDP, a database port) to `0.0.0.0/0` or `::/0` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `<port(s) LIST> open to <range>` |
-| Not referenced by any ENI in the loaded, untruncated ENI list (non-default groups only) | 2 | Warning | `~` | S2, S3, S4, S5 | `not attached to anything` |
+| Named by no ENI, launch template or other group's rule in the loaded, complete `eni`, `lt` and `sg` lists (non-default groups only) | 2 | Warning | `~` | S2, S3, S4, S5 | `not attached to anything` |
 
 Rules for filling list and detail text:
 
@@ -181,7 +181,7 @@ sg — NETWORKING. Status key: `risk_summary` — the column naming it is the st
 | sg.ingress.wide-open | all ports open to <range> | broken | wave1 | One ingress rule opens every port and protocol to the whole internet, so nothing this group protects is reachable only from where you intended. Replace it with rules naming the ports each workload actually serves and the addresses allowed to reach them. |
 | sg.ingress.dangerous-ports | <port(s) LIST> open to <range> | broken | wave1 | An administrative or database port on this group accepts connections from any address on the internet, which is how credential-stuffing and direct database access start. Narrow the rule to the addresses that need it, or move the access behind a bastion or private link. |
 | sg.default-with-rules | default group allows traffic | warn | wave1 | The VPC's default security group still carries rules, and AWS attaches it to any resource launched without an explicit group. Remove every ingress rule and every egress rule other than the AWS-created allow-all, and give each workload its own group. |
-| sg.unused | not attached to anything | warn | wave2 | No network interface in this account references this group, so its rules protect nothing and its name still gets picked from the console list. Delete it, or attach it to the workload it was written for. |
+| sg.unused | not attached to anything | warn | wave2 | No network interface, launch template or other security group in this account names this group, so its rules protect nothing and its name still gets picked from the console list. Delete it, or attach it to the workload it was written for. |
 <!-- END GENERATED: findings -->
 
 <!-- BEGIN GENERATED: related -->

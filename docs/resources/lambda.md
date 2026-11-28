@@ -191,10 +191,7 @@ renders green and blank.
 
 - **Signal**: `Runtime` whose AWS deprecation date — from the ["Deprecated runtimes" table, or the date the "Supported runtimes" table schedules](https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html) — is on or before today.
   - **State bucket**: Broken.
-  - **How obtained**: `ListFunctions` response field `Runtime`, looked up in the table's identifiers and deprecation dates baked into the build, and the date compared with the current date.
-- **Signal**: `DeadLetterConfig==nil`.
-  - **State bucket**: Warning.
-  - **How obtained**: `ListFunctions` response field `DeadLetterConfig` (nil means async-invocation failures are silently dropped after retries).
+  - **How obtained**: `ListFunctions` response field `Runtime`, looked up in the table's identifiers and deprecation dates baked into the build, and the date compared with the current date. No Lambda API reports these dates; `make check-deps` compares the table with the AWS runtimes pages and reports a date AWS moved or a runtime AWS added.
 - **Signal**: a plaintext environment variable holds what looks like a credential.
   - **State bucket**: Broken.
   - **How obtained**: `ListFunctions` response field `Environment.Variables`, scanned for credential-shaped values.
@@ -221,6 +218,10 @@ read failed, is not inspected: its Status cell stays empty, never `Active`.
   - **State bucket**: Broken.
   - **API call**: `GetFunction` response fields `Configuration.LastUpdateStatus` + `LastUpdateStatusReason` + `LastUpdateStatusReasonCode`.
   - **Cost shape**: per-resource.
+- **Signal**: `DeadLetterConfig==nil` and no on-failure destination.
+  - **State bucket**: Warning.
+  - **API call**: `ListFunctionEventInvokeConfigs` for a function whose `ListFunctions` entry has no `DeadLetterConfig.TargetArn`: an `EventInvokeConfig.DestinationConfig.OnFailure.Destination` on the unqualified function or `$LATEST` is where Lambda sends an asynchronous event that exhausted its retries, "in addition to or instead of a dead-letter queue" ([PutFunctionEventInvokeConfig](https://docs.aws.amazon.com/lambda/latest/api/API_PutFunctionEventInvokeConfig.html)). An on-success destination is not one, and one set on an alias or a published version covers only events sent to that qualifier: the row is the unpublished version, the configuration `ListFunctions` returns unless `FunctionVersion` is `ALL`. A refused read leaves the function not inspected.
+  - **Cost shape**: per-resource, only for functions with no dead-letter queue.
 Who may invoke the function is one join of the resource policy (`GetPolicy`) and its URL configs (`ListFunctionUrlConfigs`), and that join raises both exposure signals below, so one fact is one finding. `lambda:InvokeFunctionUrl` authorizes calls to the function URL alone, and "If you delete your function URL with auth type NONE, Lambda doesn't automatically delete the associated resource-based policy": a public grant of that action reaches something only while a URL exists. Since October 2025 the policy AWS writes for a `NONE` URL also grants `lambda:InvokeFunction` to everyone under `Bool lambda:InvokedViaFunctionUrl=true`; that statement reaches the function through its URL alone, so it is part of the URL grant, not a grant of its own. A resource policy is per qualifier, and `ListFunctionUrlConfigs` returns the URLs of every alias: each URL is judged by the policy of its own qualifier (`GetPolicy` with the alias the URL's `FunctionArn` names, one read per alias with a URL), and the `Alias` row names an alias URL. A refused `GetPolicy` decides neither signal; a refused `ListFunctionUrlConfigs` leaves the policy's grants of other actions standing.
 
 - **Signal**: the function's resource policy allows a wildcard principal an action other than `lambda:InvokeFunctionUrl`, or grants that action on a URL whose `AuthType` is `AWS_IAM`, which any AWS account can sign, so any AWS caller can call the actions it grants.
@@ -283,7 +284,7 @@ One row per signal from §3:
 | `State==Failed` (`GetFunction`) | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `failed` |
 | `LastUpdateStatus==Failed` (`GetFunction`) | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `last update failed to apply` |
 | `Runtime` deprecated | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `runtime is end-of-life` |
-| `DeadLetterConfig==nil` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `no dead-letter queue configured` |
+| `DeadLetterConfig==nil` and no on-failure destination | 2 | Warning | `~` | S2, S3, S4, S5 | `no dead-letter queue configured` |
 | credential in `Environment.Variables` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `credential in environment variables` |
 | resource policy allows a wildcard principal an action other than `lambda:InvokeFunctionUrl`, or that action on an `AWS_IAM` URL (`GetPolicy` + `ListFunctionUrlConfigs`) | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `resource policy open to anyone` |
 | resource policy admits another account — names a principal in it, or a condition on a `*` or service-principal grant names it (`GetPolicy`) | 2 | Warning | `~` | S2, S3, S4, S5 | `resource policy grants another account` |
@@ -380,7 +381,7 @@ One bullet per claim in §§2–4.1. Citation sources, in order of authority:
 - Wave 2 `State` values `Active`/`Pending`/`Inactive`/`Failed` — AWS SDK Go v2 — lambda/types.State § constants; `ListFunctions` does not return `State` (lambda/types.FunctionConfiguration § `State`: "use GetFunction").
 - Wave 2 `LastUpdateStatus==Failed` — AWS SDK Go v2 — lambda/types.FunctionConfiguration § `LastUpdateStatus` and lambda/types.LastUpdateStatus § constants.
 - Wave 1 runtime deprecation dates — AWS docs `lambda/latest/dg/lambda-runtimes.html` § Deprecated runtimes and § Supported runtimes (fetched 2026-09-23); the finding it feeds is `docs/attention-signals.md § Signals § COMPUTE` row `lambda`.
-- Wave 1 `DeadLetterConfig==nil` — AWS SDK Go v2 — lambda/types.FunctionConfiguration § `DeadLetterConfig` and lambda/types.DeadLetterConfig § `TargetArn`.
+- Wave 2 `DeadLetterConfig==nil` and no on-failure destination — AWS SDK Go v2 — lambda/types.FunctionConfiguration § `DeadLetterConfig`, lambda/types.FunctionEventInvokeConfig § `DestinationConfig` and lambda/types.OnFailure § `Destination`.
 - The wave-2 resource-policy and function-URL findings — `docs/attention-signals.md § Signals § COMPUTE` row `lambda`.
 - Wave 3 OUT OF SCOPE items — `docs/attention-signals.md § Not yet implemented`.
 - Read-only invariant — `docs/architecture.md` § "What is a9s?" (a9s makes no AWS write calls).
@@ -403,7 +404,7 @@ lambda — COMPUTE. Status key: `state` — the key the status cell reads, and t
 | lambda.state.active-non-invocable | active but not invocable | broken | wave2 | The function exists and is configured, but Lambda reports it cannot be invoked, so every event sent to it fails. Read its state reason for the cause, fix what it names, and update the function. |
 | lambda.state.deleting | deleting | warn | wave2 | The function is being deleted, so its event sources and callers start failing once it is gone. If this was not intended, redeploy it from its source before anything depends on the gap. |
 | lambda.state.unrecognised | <state> (unrecognised) | warn | wave2 | Lambda reports a function state a9s does not recognise, so a9s cannot tell whether the function can be invoked. Check the function in the AWS console before relying on it. |
-| lambda.dlq.missing | no dead-letter queue configured | warn | wave1 | Asynchronous invocations that exhaust their retries are dropped silently, so a bad deployment or a downstream outage loses events with no record of what was lost. Set a dead-letter queue or an on-failure destination so failed events can be inspected and replayed. |
+| lambda.dlq.missing | no dead-letter queue configured | warn | wave2 | Neither a dead-letter queue nor an on-failure destination is set, so asynchronous invocations that exhaust their retries are dropped silently and a bad deployment or a downstream outage loses events with no record of what was lost. Set a dead-letter queue or an on-failure destination so failed events can be inspected and replayed. |
 | lambda.env-secret | credential in environment variables | broken | wave1 | A credential is stored as a plaintext environment variable on this function, readable by anyone who can call lambda:GetFunctionConfiguration. Move the value to Secrets Manager or Systems Manager Parameter Store, read it at cold start, and rotate the exposed one. |
 | lambda.function-url-public | function endpoint open without authentication | broken | wave2 | The function has a web endpoint that requires no authentication, so anyone on the internet who learns the address can invoke it without credentials. Set the endpoint to require signed requests, or put an authorizing layer in front of it. |
 | lambda.public-policy | resource policy open to anyone | broken | wave2 | The resource policy allows any principal, so anyone can use this function, depending on the actions allowed. Replace the wildcard principal with the accounts or roles that need it, or add a condition that requires the caller's account or ARN to equal one you expect; a condition that only says whether a key is set scopes nothing. |

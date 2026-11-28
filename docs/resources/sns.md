@@ -189,6 +189,6 @@ sns — MESSAGING. Status key: `state` — the column naming it is the status co
 | alarm | CloudWatch Alarms | yes |
 | sns-sub | Subscriptions | yes |
 | kms | KMS Key | no |
-| role | IAM Role | no |
+| role | IAM Role | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

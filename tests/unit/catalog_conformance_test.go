@@ -35,6 +35,7 @@ import (
 	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/demo"
 	"github.com/k2m30/a9s/v3/core/resource"
+	unit "github.com/k2m30/a9s/v3/tests/unit"
 )
 
 // conformanceRepoRoot is the repository root, found from this file's path so
@@ -99,6 +100,21 @@ func demoWrittenKeys(t *testing.T) (fetched, enriched map[string]map[string]bool
 	return fetched, enriched
 }
 
+// degradedRowsOffTheDemo are fetches over constructed fakes for the types whose
+// degraded row the demo Region does not hold: a row there whose details read
+// fails would leave other rows' reverse-join findings undecided.
+func degradedRowsOffTheDemo(t *testing.T) map[string][]resource.Resource {
+	t.Helper()
+	lt, err := unit.BindPage("lt")(awsclient.FetchLaunchTemplatesPage(context.Background(), unit.NewLTDeniedTemplateEC2(), ""))
+	if err == nil {
+		t.Fatal("lt fetch with a denied template returned no error")
+	}
+	return map[string][]resource.Resource{
+		"lt":  lt.Resources,
+		"sqs": unit.SQSDegradedPage(t),
+	}
+}
+
 func conformanceKeySet(lists ...[]string) map[string]bool {
 	out := make(map[string]bool)
 	for _, l := range lists {
@@ -141,6 +157,16 @@ func conformanceUnion(a, b map[string]bool) map[string]bool {
 // the loader accepts and that renders blank.
 func TestCatalogFieldKeysEqualWhatTheDemoFetchWrites(t *testing.T) {
 	fetched, enriched := demoWrittenKeys(t)
+	for shortName, rows := range degradedRowsOffTheDemo(t) {
+		for _, r := range rows {
+			if r.Fields[awsclient.DegradedFindingField] == "" {
+				continue
+			}
+			for k := range r.Fields {
+				fetched[shortName][k] = true
+			}
+		}
+	}
 
 	for _, td := range allCatalogTypes(t) {
 		if len(td.FieldKeys) == 0 && len(td.IssueEnricherFieldKeys) == 0 && fetched[td.ShortName] == nil {

@@ -465,7 +465,7 @@ func TestEnrichLogsMetricFilters_DescribeMetricFiltersErrorMarksRowNotBadge(t *t
 	clients := &awsclient.ServiceClients{CloudWatchLogs: fake}
 	resources := []resource.Resource{logsGroupResource(auditGroup)}
 
-	result, err := awsclient.EnrichLogsMetricFilters(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichLogsMetricFilters(context.Background(), clients, resources, logsTrailCache(auditGroup))
 	if err == nil {
 		t.Fatal("enricher must surface a composite error when DescribeMetricFilters fails")
 	}

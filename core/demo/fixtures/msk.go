@@ -31,6 +31,9 @@ type MSKFixtures struct {
 	// ScramSecretsByCluster maps cluster ARN to its SCRAM secret ARNs — backs
 	// kafka:ListScramSecrets for the msk:secrets related-panel pivot.
 	ScramSecretsByCluster map[string][]string
+	// KafkaVersions is what kafka:ListKafkaVersions reports: the Apache
+	// Kafka versions MSK supports, with their status.
+	KafkaVersions []kafkatypes.KafkaVersion
 }
 
 func mustParseMSKTime(s string) time.Time {
@@ -321,6 +324,13 @@ var sharedMSKFixtures = shared(func() *MSKFixtures {
 			"arn:aws:kafka:us-east-1:123456789012:cluster/acme-events-prod/a1b2c3d4": {
 				"arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/database/primary-AbCdEf",
 			},
+		},
+		KafkaVersions: []kafkatypes.KafkaVersion{
+			{Version: aws.String("2.6.2"), Status: kafkatypes.KafkaVersionStatusDeprecated},
+			{Version: aws.String("2.8.1"), Status: kafkatypes.KafkaVersionStatusDeprecated},
+			{Version: aws.String("3.6.0"), Status: kafkatypes.KafkaVersionStatusActive},
+			{Version: aws.String("3.8.x"), Status: kafkatypes.KafkaVersionStatusActive},
+			{Version: aws.String("3.9.x"), Status: kafkatypes.KafkaVersionStatusActive},
 		},
 	}
 })

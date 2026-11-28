@@ -101,7 +101,7 @@ One bullet per distinct signal.
 
 - **Signal**: an audit log group with no metric filter over it.
   - **State bucket**: Warning.
-  - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
+  - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type. An audit log group is one a trail of the already-loaded `trail` list delivers to: the group its `CloudWatchLogsLogGroupArn` names, whatever the group is called — the relation the `trail` → `logs` pivot reads. With the `trail` list not loaded in full, a group no read trail names is not inspected. A trail of another Region or account delivers to a group of that Region or account, which is another group.
 
 ### 3.3 Wave 3 — OUT OF SCOPE
 

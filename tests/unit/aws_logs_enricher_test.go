@@ -2,9 +2,11 @@ package unit
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	cloudtrailtypes "github.com/aws/aws-sdk-go-v2/service/cloudtrail/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	cwlogstypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 
@@ -60,6 +62,31 @@ func logsGroupResource(logGroupName string) resource.Resource {
 	}
 }
 
+// logsTrailCache is a complete trail list in which one trail delivers to each
+// named group through CloudWatchLogsLogGroupArn, the field that makes a log
+// group a trail's audit log group.
+func logsTrailCache(groups ...string) resource.ResourceCache {
+	rows := make([]resource.Resource, 0, len(groups))
+	for i, g := range groups {
+		name := fmt.Sprintf("acme-trail-%d", i+1)
+		rows = append(rows, resource.Resource{
+			ID: name, Name: name, Type: "trail",
+			Fields: map[string]string{"trail_name": name, "trail_arn": "arn:aws:cloudtrail:us-east-1:123456789012:trail/" + name},
+			RawStruct: cloudtrailtypes.Trail{
+				Name:                      aws.String(name),
+				TrailARN:                  aws.String("arn:aws:cloudtrail:us-east-1:123456789012:trail/" + name),
+				HomeRegion:                aws.String("us-east-1"),
+				S3BucketName:              aws.String("acme-cloudtrail-logs"),
+				CloudWatchLogsLogGroupArn: aws.String("arn:aws:logs:us-east-1:123456789012:log-group:" + g + ":*"),
+				CloudWatchLogsRoleArn:     aws.String("arn:aws:iam::123456789012:role/acme-cloudtrail-to-logs"),
+			},
+		})
+	}
+	return resource.ResourceCache{"trail": resource.ResourceCacheEntry{Resources: rows}}
+}
+
+var LogsTrailCache = logsTrailCache
+
 // cwMetricFilter builds a minimal MetricFilter for the given log group.
 func cwMetricFilter(logGroupName, filterName string) cwlogstypes.MetricFilter {
 	return cwlogstypes.MetricFilter{
@@ -69,8 +96,9 @@ func cwMetricFilter(logGroupName, filterName string) cwlogstypes.MetricFilter {
 	}
 }
 
-// TestEnrichLogsMetricFilters_AuditWithFiltersProducesNoFindings verifies that an
-// audit log group with at least one metric filter produces no findings.
+// TestEnrichLogsMetricFilters_AuditWithFiltersProducesNoFindings verifies that a
+// log group a trail delivers to, with at least one metric filter, produces no
+// findings.
 func TestEnrichLogsMetricFilters_AuditWithFiltersProducesNoFindings(t *testing.T) {
 	auditGroup := "/aws/cloudtrail/audit"
 	lambdaGroup := "/aws/lambda/my-function"
@@ -85,7 +113,7 @@ func TestEnrichLogsMetricFilters_AuditWithFiltersProducesNoFindings(t *testing.T
 		logsGroupResource(lambdaGroup),
 	}
 
-	result, err := awsclient.EnrichLogsMetricFilters(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichLogsMetricFilters(context.Background(), clients, resources, logsTrailCache(auditGroup))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -98,7 +126,8 @@ func TestEnrichLogsMetricFilters_AuditWithFiltersProducesNoFindings(t *testing.T
 }
 
 // TestEnrichLogsMetricFilters_AuditNoFiltersProducesFindingSevTilde verifies that
-// an audit log group with no metric filters produces a finding with severity "~".
+// a log group a trail delivers to, with no metric filters, produces a finding
+// with severity "~".
 func TestEnrichLogsMetricFilters_AuditNoFiltersProducesFindingSevTilde(t *testing.T) {
 	auditGroup := "/aws/cloudtrail/audit"
 	lambdaGroup := "/aws/lambda/my-function"
@@ -113,7 +142,7 @@ func TestEnrichLogsMetricFilters_AuditNoFiltersProducesFindingSevTilde(t *testin
 		logsGroupResource(lambdaGroup),
 	}
 
-	result, err := awsclient.EnrichLogsMetricFilters(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichLogsMetricFilters(context.Background(), clients, resources, logsTrailCache(auditGroup))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -126,12 +155,12 @@ func TestEnrichLogsMetricFilters_AuditNoFiltersProducesFindingSevTilde(t *testin
 		t.Errorf("severity = %v, want %v", f.Severity, "~")
 	}
 	if _, ok := result.Findings[lambdaGroup]; ok {
-		t.Error("lambda group must NOT appear in Findings — non-audit groups are skipped")
+		t.Error("lambda group must NOT appear in Findings — no trail delivers to it")
 	}
 }
 
-// TestEnrichLogsMetricFilters_NonAuditGroupSkipped verifies that a non-audit log
-// group (e.g. /aws/lambda/foo) produces no finding regardless of metric filter state.
+// TestEnrichLogsMetricFilters_NonAuditGroupSkipped verifies that a log group no
+// trail delivers to produces no finding regardless of metric filter state.
 func TestEnrichLogsMetricFilters_NonAuditGroupSkipped(t *testing.T) {
 	lambdaGroup := "/aws/lambda/my-function"
 	fake := &cwLogsMetricFilterFake{

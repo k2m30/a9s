@@ -416,22 +416,14 @@ func (f *EC2Fake) DescribeLaunchTemplates(_ context.Context, _ *ec2.DescribeLaun
 }
 
 // DescribeLaunchTemplateVersions returns the "$Default" version fixture for
-// the requested LaunchTemplateId (lt.go's DefaultVersions map), or denies the
-// call with AccessDeniedException for lt.go's DeniedIDs (the warn-lt-denied
-// fixture). Unknown ids return an empty result, matching
-// DescribeImages's not-found-is-empty convention.
+// the requested LaunchTemplateId (lt.go's DefaultVersions map). Unknown ids
+// return an empty result, matching DescribeImages's not-found-is-empty
+// convention.
 func (f *EC2Fake) DescribeLaunchTemplateVersions(_ context.Context, input *ec2.DescribeLaunchTemplateVersionsInput, _ ...func(*ec2.Options)) (*ec2.DescribeLaunchTemplateVersionsOutput, error) {
 	if input == nil || input.LaunchTemplateId == nil {
 		return &ec2.DescribeLaunchTemplateVersionsOutput{}, nil
 	}
-	id := *input.LaunchTemplateId
-	if slices.Contains(f.lt.DeniedIDs, id) {
-		return nil, &smithy.GenericAPIError{
-			Code:    "AccessDenied",
-			Message: "User is not authorized to perform: ec2:DescribeLaunchTemplateVersions",
-		}
-	}
-	version, ok := f.lt.DefaultVersions[id]
+	version, ok := f.lt.DefaultVersions[*input.LaunchTemplateId]
 	if !ok {
 		return &ec2.DescribeLaunchTemplateVersionsOutput{}, nil
 	}

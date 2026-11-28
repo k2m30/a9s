@@ -26,11 +26,12 @@ import (
 
 // t561LambdaFake holds each function's full configuration and answers the way
 // Lambda does: ListFunctions without the lifecycle fields, GetFunction with
-// them.
+// them, and an on-failure destination for each function named in onFailure.
 type t561LambdaFake struct {
 	awsclient.LambdaAPI
-	fns    []lambdatypes.FunctionConfiguration
-	getErr map[string]error
+	fns       []lambdatypes.FunctionConfiguration
+	getErr    map[string]error
+	onFailure map[string]string
 
 	mu    sync.Mutex
 	reads map[string]int
@@ -72,6 +73,17 @@ func (f *t561LambdaFake) GetFunction(_ context.Context, in *lambda.GetFunctionIn
 
 func (f *t561LambdaFake) GetPolicy(_ context.Context, in *lambda.GetPolicyInput, _ ...func(*lambda.Options)) (*lambda.GetPolicyOutput, error) {
 	return nil, &lambdatypes.ResourceNotFoundException{Message: aws.String("The resource you requested does not exist.")}
+}
+
+func (f *t561LambdaFake) ListFunctionEventInvokeConfigs(_ context.Context, in *lambda.ListFunctionEventInvokeConfigsInput, _ ...func(*lambda.Options)) (*lambda.ListFunctionEventInvokeConfigsOutput, error) {
+	dest, ok := f.onFailure[aws.ToString(in.FunctionName)]
+	if !ok {
+		return &lambda.ListFunctionEventInvokeConfigsOutput{}, nil
+	}
+	return &lambda.ListFunctionEventInvokeConfigsOutput{FunctionEventInvokeConfigs: []lambdatypes.FunctionEventInvokeConfig{{
+		FunctionArn:       aws.String("arn:aws:lambda:us-east-1:123456789012:function:" + aws.ToString(in.FunctionName) + ":$LATEST"),
+		DestinationConfig: &lambdatypes.DestinationConfig{OnFailure: &lambdatypes.OnFailure{Destination: aws.String(dest)}},
+	}}}, nil
 }
 
 func (f *t561LambdaFake) ListFunctionUrlConfigs(_ context.Context, _ *lambda.ListFunctionUrlConfigsInput, _ ...func(*lambda.Options)) (*lambda.ListFunctionUrlConfigsOutput, error) {
@@ -283,27 +295,36 @@ func TestT561_LambdaEndOfLifeRuntimeByDeprecationDate(t *testing.T) {
 }
 
 // The end-of-life runtime and the missing dead-letter queue are independent
-// facts about a function; one never hides the other.
+// facts about a function; one never hides the other. A function whose failed
+// asynchronous events go to an on-failure destination has a dead-letter path
+// without a DeadLetterConfig.
 func TestT561_LambdaEndOfLifeAndNoDLQAreBothReported(t *testing.T) {
 	both := t561Fn("acme-legacy-webhook", lambdatypes.Runtime("python3.8"))
 	both.DeadLetterConfig = nil
 	noDLQ := t561Fn("acme-current-webhook", lambdatypes.Runtime("python3.13"))
 	noDLQ.DeadLetterConfig = nil
+	destination := t561Fn("acme-routed-webhook", lambdatypes.Runtime("python3.13"))
+	destination.DeadLetterConfig = nil
 
-	page, err := awsclient.FetchLambdaFunctionsPage(context.Background(), &t561LambdaFake{fns: []lambdatypes.FunctionConfiguration{both, noDLQ}}, "")
-	if err != nil {
-		t.Fatalf("FetchLambdaFunctionsPage: %v", err)
-	}
+	rows, _ := t561LambdaRows(t, &t561LambdaFake{
+		fns:       []lambdatypes.FunctionConfiguration{both, noDLQ, destination},
+		onFailure: map[string]string{"acme-routed-webhook": "arn:aws:sns:us-east-1:123456789012:acme-webhook-failures"},
+	})
 
-	r := t561Row(t, page.Resources, "acme-legacy-webhook")
+	r := t561Row(t, rows, "acme-legacy-webhook")
 	for _, code := range []domain.FindingCode{awsclient.CodeLambdaDeprecatedRuntime, awsclient.CodeLambdaNoDLQ} {
 		if !t561Has(r.Findings, code) {
 			t.Errorf("acme-legacy-webhook (python3.8, no DLQ): findings = %v, missing %s", t561Codes(r.Findings), code)
 		}
 	}
 
-	r = t561Row(t, page.Resources, "acme-current-webhook")
+	r = t561Row(t, rows, "acme-current-webhook")
 	if got := t561Codes(r.Findings); len(got) != 1 || got[0] != awsclient.CodeLambdaNoDLQ {
 		t.Errorf("acme-current-webhook (python3.13, no DLQ): findings = %v, want [%s]", got, awsclient.CodeLambdaNoDLQ)
+	}
+
+	r = t561Row(t, rows, "acme-routed-webhook")
+	if got := t561Codes(r.Findings); len(got) != 0 {
+		t.Errorf("acme-routed-webhook (on-failure destination): findings = %v, want none", got)
 	}
 }

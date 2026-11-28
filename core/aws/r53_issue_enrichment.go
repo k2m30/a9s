@@ -87,11 +87,11 @@ func R53AddressOwnership(addr string, cache resource.ResourceCache) string {
 func heldPublicAddresses(cache resource.ResourceCache) map[string]string {
 	held := make(map[string]string)
 	for _, name := range []string{"eip", "ec2"} {
-		entry, ok := cache[name]
-		if !ok || entry.IsTruncated {
+		rows, check := completeList(cache, name)
+		if check != "" {
 			return nil
 		}
-		for _, r := range entry.Resources {
+		for _, r := range rows {
 			ip := r.Fields["public_ip"]
 			if ip == "" {
 				continue

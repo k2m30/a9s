@@ -145,7 +145,7 @@ func checkLambdaSQS(ctx context.Context, clients any, res resource.Resource, cac
 // service: DeadLetterConfig.TargetArn names "an Amazon SQS queue or Amazon SNS
 // topic" (https://docs.aws.amazon.com/lambda/latest/api/API_DeadLetterConfig.html).
 func lambdaDLQ(res resource.Resource, service string) []string {
-	arn := res.Fields["dlq_target_arn"]
+	arn := lambdaDeadLetterTarget(res)
 	if _, ok := ARNForService(arn, service); !ok {
 		return nil
 	}
@@ -161,7 +161,7 @@ func lambdaDLQUsers(ctx context.Context, clients any, cache resource.ResourceCac
 	}
 	read := relatedRead{partial: truncated, failure: err}
 	for _, fn := range fns {
-		if fn.Fields["dlq_target_arn"] == arn {
+		if lambdaDeadLetterTarget(fn) == arn {
 			read.ids = append(read.ids, fn.ID)
 		}
 	}

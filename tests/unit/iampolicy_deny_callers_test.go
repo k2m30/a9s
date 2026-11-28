@@ -75,8 +75,9 @@ func policyCallers() []policyCaller {
 			run: func(t *testing.T, doc string) ([]domain.Finding, bool) {
 				f := newW5SQSFake()
 				f.attrs[w5QueueURL("acme-orders")] = map[string]string{"QueueArn": w5QueueARN("acme-orders"), "Policy": doc}
+				queues := []resource.Resource{w5QueueRes("acme-orders")}
 				res, _ := awsclient.EnrichSQSAttributes(context.Background(), &awsclient.ServiceClients{SQS: f},
-					[]resource.Resource{w5QueueRes("acme-orders")}, nil)
+					queues, t8SQSJudged(queues))
 				_, unknown := res.TruncatedIDs["acme-orders"]
 				return res.Findings["acme-orders"], unknown
 			},

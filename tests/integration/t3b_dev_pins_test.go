@@ -38,7 +38,7 @@ func TestT3BDev_PolicyWitnessesAfterTheSweep(t *testing.T) {
 	scenario := &fullIntegrationScenario{t: t, model: m}
 	counts := renderedMenuCounts(t, scenario.currentView())
 	for short, want := range map[string]struct{ rows, issues int }{
-		"sqs":          {12, 3},
+		"sqs":          {10, 1},
 		"sns":          {13, 1},
 		"ecr":          {14, 3},
 		"codeartifact": {5, 1},

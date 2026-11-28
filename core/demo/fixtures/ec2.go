@@ -181,6 +181,16 @@ const (
 	// EBSNoSnapshot is the only attached demo volume the snapshot list holds
 	// no snapshot of. It is covered by a plan, so it carries that one finding.
 	EBSNoSnapshot = "vol-0unenc00000000c3"
+	// EBSSnapAgedAutomated is the only demo snapshot a lifecycle policy took
+	// more than a year ago that carries no other finding.
+	EBSSnapAgedAutomated = "snap-completed-old00a"
+	// EBSSnapUnencryptedAgedAutomated is the only demo snapshot that is both
+	// unencrypted and a lifecycle-policy snapshot over a year old.
+	EBSSnapUnencryptedAgedAutomated = "snap-0dlmunenc0000e1"
+	// EBSSnapBacksAMI is the only demo snapshot a registered AMI is created
+	// from whose source volume is gone: the build volume of an instance
+	// terminated after CreateImage. It is neither an orphan nor aged.
+	EBSSnapBacksAMI = "snap-0amibuild0000f2"
 	// AMIPublic is the only demo image whose launch permission includes every
 	// AWS account; every other image sets Public=false.
 	AMIPublic = "ami-0public00000000001"
@@ -212,8 +222,13 @@ const (
 	// egress AWS creates in a dual-stack VPC, to 0.0.0.0/0 and ::/0: the
 	// healthy counterpart of sg.default-with-rules.
 	SGDefaultUntouched = "sg-0default000000002"
-	// SGUnused is the only demo group no network interface references.
+	// SGUnused is the only demo group no network interface, launch template
+	// or other group's rule names.
 	SGUnused = "sg-0unused0000000001"
+	// SGLaunchTemplateOnly is the only demo group no network interface
+	// references and a launch template names: the template's next launch
+	// attaches it, so it is not unused.
+	SGLaunchTemplateOnly = "sg-0ltonly0000000001"
 	// SubnetAutoPublicIP is the only demo subnet that auto-assigns public IPs.
 	SubnetAutoPublicIP = fixtProdPublicSubnetA
 	// TGWMixedSeverity is the only demo row of the five networking types
@@ -1685,6 +1700,32 @@ func buildSecurityGroups() []ec2types.SecurityGroup {
 		},
 	})
 
+	// Named only by warn-lt-deprecated-ami's default version (lt.go): no
+	// instance runs from that template now.
+	sgs = append(sgs, ec2types.SecurityGroup{
+		GroupId:          aws.String(SGLaunchTemplateOnly),
+		GroupName:        aws.String("acme-reporting-workers-sg"),
+		VpcId:            aws.String(fixtProdVPCID),
+		Description:      aws.String("Reporting workers launched on demand from a template"),
+		OwnerId:          aws.String("123456789012"),
+		SecurityGroupArn: aws.String("arn:aws:ec2:us-east-1:123456789012:security-group/" + SGLaunchTemplateOnly),
+		IpPermissions: []ec2types.IpPermission{
+			{
+				IpProtocol: aws.String("tcp"),
+				FromPort:   aws.Int32(9100),
+				ToPort:     aws.Int32(9100),
+				IpRanges:   []ec2types.IpRange{{CidrIp: aws.String("10.0.0.0/16"), Description: aws.String("Metrics scrape from VPC")}},
+			},
+		},
+		IpPermissionsEgress: []ec2types.IpPermission{
+			{IpProtocol: aws.String("-1"), IpRanges: []ec2types.IpRange{{CidrIp: aws.String("0.0.0.0/0")}}},
+		},
+		Tags: []ec2types.Tag{
+			{Key: aws.String("Name"), Value: aws.String("acme-reporting-workers-sg")},
+			{Key: aws.String("Environment"), Value: aws.String("staging")},
+		},
+	})
+
 	// The groups the web ASG's launch config, the EKS cluster and node group,
 	// and the API Gateway VPC link's NLB (asg.go, eks.go, apigw.go) attach.
 	for _, g := range []struct{ id, name, desc string }{
@@ -3056,6 +3097,7 @@ func buildVpcEndpoints() []ec2types.VpcEndpoint {
 // attachment per security group that none of them already reference, so the
 // sg.unused signal has exactly one carrier (SGUnused) instead of firing on
 // every group whose owning service the fixtures model without its ENIs.
+// SGLaunchTemplateOnly gets none either: a launch template names it.
 // Default groups are skipped: AWS creates one per VPC and it is exempt from
 // the check. Every interface an endpoint names and no hand-written one is gets
 // the endpoint-owned interface AWS creates for it, so the endpoint's
@@ -3096,7 +3138,7 @@ func buildNetworkInterfaces(sgs []ec2types.SecurityGroup, vpces []ec2types.VpcEn
 	}
 	for i, sg := range sgs {
 		groupID := aws.ToString(sg.GroupId)
-		if groupID == "" || groupID == SGUnused || referenced[groupID] || aws.ToString(sg.GroupName) == "default" {
+		if groupID == "" || groupID == SGUnused || groupID == SGLaunchTemplateOnly || referenced[groupID] || aws.ToString(sg.GroupName) == "default" {
 			continue
 		}
 		referenced[groupID] = true
@@ -3793,13 +3835,36 @@ func buildSnapshots() []ec2types.Snapshot {
 		// Fixed 2025-01-01 anchor keeps the age deterministically past the
 		// 365-day threshold regardless of when the test suite runs.
 		{
-			SnapshotId: aws.String("snap-completed-old00a"), State: ec2types.SnapshotStateCompleted,
+			SnapshotId: aws.String(EBSSnapAgedAutomated), State: ec2types.SnapshotStateCompleted,
 			VolumeId: aws.String("vol-0a1b2c3d4e5f60001"), VolumeSize: aws.Int32(50),
-			Encrypted: aws.Bool(true), Description: aws.String("Automated snapshot created by data lifecycle manager"),
+			Encrypted: aws.Bool(true), Description: aws.String("Created for policy: policy-0a1b2c3d4e5f60aa1 schedule: Daily retained"),
 			StartTime: aws.Time(time.Date(2025, 1, 1, 3, 0, 0, 0, time.UTC)),
 			Progress:  aws.String("100%"), OwnerId: aws.String("123456789012"),
 			KmsKeyId: aws.String("a1b2c3d4-5678-90ab-cdef-111111111111"),
-			Tags:     []ec2types.Tag{{Key: aws.String("Name"), Value: aws.String("dlm-auto-old-snap")}},
+			Tags:     dlmSnapshotTags("dlm-auto-old-snap", "policy-0a1b2c3d4e5f60aa1", "Daily retained"),
+		},
+		// An unencrypted volume's lifecycle-policy snapshot past a year:
+		// encryption and age are two findings on the one row.
+		{
+			SnapshotId: aws.String(EBSSnapUnencryptedAgedAutomated), State: ec2types.SnapshotStateCompleted,
+			VolumeId: aws.String("vol-0a1b2c3d4e5f60001"), VolumeSize: aws.Int32(50),
+			Encrypted: aws.Bool(false), Description: aws.String("Created for policy: policy-0a1b2c3d4e5f60aa2 schedule: Weekly legacy"),
+			StartTime: aws.Time(time.Date(2025, 2, 2, 3, 0, 0, 0, time.UTC)),
+			Progress:  aws.String("100%"), OwnerId: aws.String("123456789012"),
+			Tags: dlmSnapshotTags("dlm-legacy-unencrypted-snap", "policy-0a1b2c3d4e5f60aa2", "Weekly legacy"),
+		},
+		// The root snapshot of fixtProdAMIID3: CreateImage named the build
+		// instance's volume, deleted with the instance, so the source volume
+		// is in no list while the AMI still holds the snapshot.
+		{
+			SnapshotId: aws.String(EBSSnapBacksAMI), State: ec2types.SnapshotStateCompleted,
+			VolumeId: aws.String("vol-0f9e8d7c6b5a40013"), VolumeSize: aws.Int32(20),
+			Encrypted:   aws.Bool(true),
+			Description: aws.String("Created by CreateImage(i-0f9e8d7c6b5a40013) for " + fixtProdAMIID3),
+			StartTime:   aws.Time(time.Date(2025, 9, 10, 8, 0, 0, 0, time.UTC)),
+			Progress:    aws.String("100%"), OwnerId: aws.String("123456789012"),
+			KmsKeyId: aws.String("a1b2c3d4-5678-90ab-cdef-111111111111"),
+			Tags:     []ec2types.Tag{{Key: aws.String("Name"), Value: aws.String("acme-worker-x86-v1.8.0-root")}},
 		},
 		// Error state + unencrypted → CIS EC2.1 violation
 		{
@@ -3834,6 +3899,16 @@ func buildSnapshots() []ec2types.Snapshot {
 			Progress:  aws.String("100%"), OwnerId: aws.String("123456789012"),
 			Tags: []ec2types.Tag{{Key: aws.String("Name"), Value: aws.String("legacy-worker-unencrypted-snap")}},
 		},
+	}
+}
+
+// dlmSnapshotTags is the Name tag beside the two tags Amazon Data Lifecycle
+// Manager puts on every snapshot a lifecycle policy creates.
+func dlmSnapshotTags(name, policyID, schedule string) []ec2types.Tag {
+	return []ec2types.Tag{
+		{Key: aws.String("Name"), Value: aws.String(name)},
+		{Key: aws.String("aws:dlm:lifecycle-policy-id"), Value: aws.String(policyID)},
+		{Key: aws.String("aws:dlm:lifecycle-schedule-name"), Value: aws.String(schedule)},
 	}
 }
 
@@ -3890,6 +3965,12 @@ func buildImages() []ec2types.Image {
 			CreationDate: aws.String("2025-09-10T08:00:00.000Z"), Public: aws.Bool(false),
 			OwnerId: aws.String("123456789012"), Description: aws.String("Batch worker image x86_64 v1.8.0"),
 			EnaSupport: aws.Bool(true),
+			BlockDeviceMappings: []ec2types.BlockDeviceMapping{
+				{DeviceName: aws.String("/dev/xvda"), Ebs: &ec2types.EbsBlockDevice{
+					VolumeSize: aws.Int32(20), VolumeType: ec2types.VolumeTypeGp3, DeleteOnTermination: aws.Bool(true),
+					Encrypted: aws.Bool(true), SnapshotId: aws.String(EBSSnapBacksAMI),
+				}},
+			},
 			Tags: []ec2types.Tag{
 				{Key: aws.String("Name"), Value: aws.String("acme-worker-x86-v1.8.0")},
 				{Key: aws.String("Environment"), Value: aws.String("prod")},
@@ -4001,14 +4082,14 @@ func buildImages() []ec2types.Image {
 func init() {
 	Register(Pin{ShortName: "ec2", Rows: 41, Issues: 16})
 	Register(Pin{ShortName: "ebs", Rows: 11, Issues: 6})
-	Register(Pin{ShortName: "ebs-snap", Rows: 13, Issues: 5, CoverageGaps: []string{"dim"}})
+	Register(Pin{ShortName: "ebs-snap", Rows: 15, Issues: 5, CoverageGaps: []string{"dim"}})
 	Register(Pin{ShortName: "ami", Rows: 9, Issues: 4})
 	Register(Pin{ShortName: "eip", Rows: 10, Issues: 4, CoverageGaps: []string{"broken", "dim"}})
 	Register(Pin{ShortName: "eni", Rows: 57, Issues: 3, CoverageGaps: []string{"broken", "dim"}})
 	Register(Pin{ShortName: "igw", Rows: 5, Issues: 3, CoverageGaps: []string{"broken", "dim"}})
 	Register(Pin{ShortName: "nat", Rows: 6, Issues: 3})
 	Register(Pin{ShortName: "rtb", Rows: 6, Issues: 3, CoverageGaps: []string{"dim"}})
-	Register(Pin{ShortName: "sg", Rows: 46, Issues: 6, CoverageGaps: []string{"dim"}})
+	Register(Pin{ShortName: "sg", Rows: 47, Issues: 6, CoverageGaps: []string{"dim"}})
 	Register(Pin{ShortName: "subnet", Rows: 38, Issues: 5, CoverageGaps: []string{"dim"}})
 	Register(Pin{ShortName: "tgw", Rows: 8, Issues: 5})
 	Register(Pin{ShortName: "vpc", Rows: 9, Issues: 2, CoverageGaps: []string{"broken", "dim"}})

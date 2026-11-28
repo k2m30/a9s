@@ -27,7 +27,7 @@ const (
 // "no local route to peer"; a route referencing it with State blackhole
 // fires "route to peer blackholed" (blackhole takes precedence when a
 // connection has both a blackholed route and no other route). Zero AWS API
-// calls. Guards: the rtb cache must be present AND not truncated — otherwise
+// calls. The rtb list is read through completeList: when it is not whole,
 // every active connection is marked not inspected, never guessed.
 func EnrichVpcPeerRoutes(_ context.Context, _ *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
 	result := IssueEnricherResult{
@@ -36,13 +36,17 @@ func EnrichVpcPeerRoutes(_ context.Context, _ *ServiceClients, resources []resou
 		TruncatedIDs:     make(map[string]string),
 	}
 
-	rtbList, truncated, ok := cachedTypedRows[ec2types.RouteTable](cache, "rtb")
-	complete := ok && !truncated
+	tables, check := completeList(cache, "rtb")
 
 	blackholed := make(map[string]bool)
 	routed := make(map[string]bool)
-	for _, row := range rtbList {
-		for _, route := range row.Raw.Routes {
+	for _, row := range tables {
+		table, ok := assertStruct[ec2types.RouteTable](row.RawStruct)
+		if !ok {
+			check = checkListIncomplete("rtb")
+			continue
+		}
+		for _, route := range table.Routes {
 			pcxID := aws.ToString(route.VpcPeeringConnectionId)
 			if pcxID == "" {
 				continue
@@ -60,8 +64,8 @@ func EnrichVpcPeerRoutes(_ context.Context, _ *ServiceClients, resources []resou
 			continue
 		}
 		switch {
-		case !complete:
-			markUninspected(&result, res.ID, checkListIncomplete("rtb"))
+		case check != "":
+			markUninspected(&result, res.ID, check)
 		case blackholed[res.ID]:
 			setWave2Finding(&result, res.ID, vpcPeerCodeRouteBlackholed, nil)
 		case routed[res.ID]:

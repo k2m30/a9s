@@ -91,6 +91,16 @@ var t576DocumentVerdicts = map[string]struct {
 	},
 }
 
+// t576DependentReads are, per type, reads made only to decide a row a
+// prerequisite read already answered for: sqs asks whether a lambda, an SNS
+// subscription or an EventBridge target names a queue as its dead-letter
+// queue only for a queue whose attributes were read and that no queue
+// targets. With the prerequisite refused, such a read has nothing to decide
+// once every row its own refusal would mark is marked.
+var t576DependentReads = map[string]map[string][]string{
+	"sqs": {"SQS.GetQueueAttributes": {"EventBridge.ListTargetsByRule", "SNS.GetSubscriptionAttributes"}},
+}
+
 // A failed read is one of two things on a row: data the row still gets from
 // another read, or a row marked not inspected. Never a silent blank, and never
 // the end of signals that come from reads that did not fail. Each registered
@@ -316,7 +326,8 @@ func TestT576_FailedEnricherReadIsMarkedAndHidesNoOtherSignal(t *testing.T) {
 				// row needs it. The rows that need it are the rows its own
 				// refusal marks; when this refusal already marked all of
 				// them, no row was left to need it.
-				if len(t576Leaves(c.In)) == 0 && !slices.ContainsFunc(needs(c.Service, c.Op), func(id string) bool { return !marked(id) }) {
+				dependent := slices.Contains(t576DependentReads[w.ShortName][o.service+"."+o.name], c.Service+"."+c.Op)
+				if (dependent || len(t576Leaves(c.In)) == 0) && !slices.ContainsFunc(needs(c.Service, c.Op), func(id string) bool { return !marked(id) }) {
 					continue
 				}
 				if key := t576CallKey(c); !made[key] {

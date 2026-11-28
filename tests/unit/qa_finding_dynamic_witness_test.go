@@ -53,6 +53,15 @@ var knownUnwitnessedFindings = map[string]bool{
 	"ecs:ecs.warn.details_denied":           true,
 	"ecs-svc:ecs-svc.warn.details_denied":   true,
 	"ecs-task:ecs-task.warn.details_denied": true,
+	// A launch template or queue whose details read fails may name any group
+	// or target any queue, so one in the demo Region leaves sg.unused and
+	// sqs.missing-dlq undecided on every row. Witnessed on constructed fakes:
+	// TestFetchLaunchTemplatesPage_PartialDescribe, TestFetchLaunchTemplatesPage_DetailsDeniedRich
+	// and TestFetchSQSQueues_UnreadAttributesKeepANameOnlyRow.
+	"lt:lt.warn.details_denied":        true,
+	"lt:lt.warn.details_unavailable":   true,
+	"sqs:sqs.warn.details_denied":      true,
+	"sqs:sqs.warn.details_unavailable": true,
 }
 
 // w6aCodesUnderTheNameKeyedGate are codes checked by

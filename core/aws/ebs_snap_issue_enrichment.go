@@ -1,29 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later OR LicenseRef-Commercial
 
-// ebs_snap_issue_enrichment.go — Wave 1 cross-ref enricher for ebs-snap.
+// ebs_snap_issue_enrichment.go — Wave 2 enricher for ebs-snap.
 //
-// Thin wrapper around EnrichSnapshotCrossRef (snapshot_cross_ref.go) configured
-// with the ebs-snap parent (ec2 Volume) extractors. The enricher detects one
-// signal from docs/attention-signals.md's ebs-snap row:
+// The orphan and aged-automated signals scan the cached ebs and ami lists:
 //
-//   - orphan: source VolumeId NOT found in the loaded ebs cache.
-//     Phrase: "orphan: source volume deleted"
+//   - orphan: source VolumeId NOT found in the loaded ebs cache, and no
+//     registered AMI is created from the snapshot.
+//   - aged-automated: a lifecycle policy took the snapshot over a year ago,
+//     and no registered AMI is created from it.
 //
 // ec2.Volume carries no retention-period concept, so RetentionEnabled is
-// false — only the orphan rule fires; GetCreatedAt/GetSnapshotType/
-// GetParentRetention are left nil per SnapshotCrossRefConfig's contract.
-//
-// Wave classification: zero AWS API calls. The enricher scans the in-memory
-// ebs ResourceCache only.
+// false — only the orphan rule of EnrichSnapshotCrossRef fires.
 package aws
 
 import (
 	"context"
+	"strconv"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ec2svc "github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -43,6 +42,7 @@ func enrichEBSSnapCrossRef(ctx context.Context, clients *ServiceClients, resourc
 	if result.TruncatedIDs == nil {
 		result.TruncatedIDs = make(map[string]string)
 	}
+	ebsSnapAgedAutomated(resources, cache, &result)
 	publicErr := ebsSnapPublicShares(ctx, clients, resources, &result)
 	if err != nil {
 		return result, err
@@ -110,6 +110,57 @@ func ebsSnapPublicShares(ctx context.Context, clients *ServiceClients, resources
 	return AggregateFailures(op, failures, len(resources))
 }
 
+// ebsSnapImageBacked is the snapshots a registered AMI of the complete ami
+// list is created from (amiSnapshotIDs), and the list's check when it is not
+// complete. AWS refuses to delete such a snapshot until the AMI is
+// deregistered, so neither finding that advises deleting one is raised on it.
+func ebsSnapImageBacked(cache resource.ResourceCache) (map[string]bool, string) {
+	images, check := completeList(cache, "ami")
+	backed := make(map[string]bool)
+	for _, r := range images {
+		if img, ok := assertStruct[ec2types.Image](r.RawStruct); ok {
+			for _, id := range amiSnapshotIDs(img) {
+				backed[id] = true
+			}
+		}
+	}
+	return backed, check
+}
+
+// ebsSnapLifecyclePolicy is the Data Lifecycle Manager policy that took the
+// snapshot, from the aws:dlm:lifecycle-policy-id tag DLM puts on every
+// snapshot it creates; "" for a snapshot no lifecycle policy took.
+func ebsSnapLifecyclePolicy(snap ec2types.Snapshot) string {
+	return tagValue(snap.Tags, "aws:dlm:lifecycle-policy-id")
+}
+
+// ebsSnapAgedAutomated raises CodeEBSSnapAgedAutomated on every snapshot a
+// lifecycle policy took more than ebsSnapAgedAfterDays ago that no registered
+// AMI is created from. Encryption is judged apart, so an unencrypted aged
+// snapshot carries both findings.
+func ebsSnapAgedAutomated(resources []resource.Resource, cache resource.ResourceCache, result *IssueEnricherResult) {
+	backed, check := ebsSnapImageBacked(cache)
+	for _, r := range resources {
+		snap, ok := assertStruct[ec2types.Snapshot](r.RawStruct)
+		policy := ebsSnapLifecyclePolicy(snap)
+		if !ok || policy == "" || snap.StartTime == nil || backed[r.ID] || !catalog.AppliesToRow("ebs-snap", CodeEBSSnapAgedAutomated, r) {
+			continue
+		}
+		age := time.Since(*snap.StartTime)
+		if age <= days(ebsSnapAgedAfterDays) {
+			continue
+		}
+		if check != "" {
+			markUninspected(result, r.ID, check)
+			continue
+		}
+		setWave2Finding(result, r.ID, CodeEBSSnapAgedAutomated, []domain.DetailRow{
+			{Label: "Lifecycle policy", Value: policy, Tier: tierOf(CodeEBSSnapAgedAutomated)},
+			{Label: "Started", Value: snap.StartTime.Format("2006-01-02"), Tier: tierOf(CodeEBSSnapAgedAutomated)},
+		}, strconv.Itoa(int(age.Hours()/24)))
+	}
+}
+
 // ebsSnapOrphanCrossRef is the SnapshotCrossRef helper instantiated with
 // ec2types.Snapshot / ec2types.Volume extractors.
 var ebsSnapOrphanCrossRef = EnrichSnapshotCrossRef(SnapshotCrossRefConfig{
@@ -123,6 +174,7 @@ var ebsSnapOrphanCrossRef = EnrichSnapshotCrossRef(SnapshotCrossRefConfig{
 		return *snap.VolumeId, true
 	},
 	ParentIsLocal:    ebsSnapParentIsLocal,
+	Held:             ebsSnapImageBacked,
 	ParentRowLabel:   "Source Volume",
 	RetentionEnabled: false,
 	OrphanCode:       CodeEBSSnapOrphan,

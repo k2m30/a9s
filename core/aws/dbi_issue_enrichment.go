@@ -6,6 +6,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -47,7 +48,7 @@ func EnrichDBIMaintenance(ctx context.Context, clients *ServiceClients, resource
 		}
 	}
 	targetOf, tagErr := backupTagsAccessor(ctx, cache, resources, dbiBackupTarget, tagRead, &result, "ListTagsForResource")
-	addBackupCoverage(cache, CodeDBINotInBackupPlan, resources, targetOf, &result)
+	addBackupCoverage(cache, CodeDBINotInBackupPlan, resources, oneBackupTarget(targetOf), &result)
 
 	if clients == nil || clients.RDS == nil {
 		return result, tagErr
@@ -129,7 +130,8 @@ func EnrichDBIMaintenance(ctx context.Context, clients *ServiceClients, resource
 // (engine, version) pair across the instances — the pairs repeat heavily in
 // a real fleet, so the per-run cache turns an N-instance walk into a handful
 // of calls — and emits the deprecated-engine finding for every instance on a
-// version AWS does not list as available.
+// version AWS lists with a status other than available. An instance on a
+// version AWS does not list is not inspected (versionSupportIn).
 func enrichDBIEngineVersions(ctx context.Context, clients *ServiceClients, resources []resource.Resource, result *IssueEnricherResult) error {
 	resources = capAtEnrichmentCap(result, resources, func(r resource.Resource) bool {
 		_, ok := assertStruct[rdstypes.DBInstance](r.RawStruct)
@@ -137,7 +139,7 @@ func enrichDBIEngineVersions(ctx context.Context, clients *ServiceClients, resou
 	}, resourceIDsOf)
 
 	type enginePair struct{ engine, version string }
-	deprecatedByPair := map[enginePair]bool{}
+	supportByPair := map[enginePair]versionSupport{}
 	var failures []Failure
 
 	// Sequential: the per-pair cache that keeps the walk to a handful of calls
@@ -149,7 +151,7 @@ func enrichDBIEngineVersions(ctx context.Context, clients *ServiceClients, resou
 		if pair.engine == "" || pair.version == "" {
 			return
 		}
-		deprecated, known := deprecatedByPair[pair]
+		support, known := supportByPair[pair]
 		if !known {
 			out, err := firstPage(func() (*rds.DescribeDBEngineVersionsOutput, error) {
 				return clients.RDS.DescribeDBEngineVersions(ctx, &rds.DescribeDBEngineVersionsInput{
@@ -165,32 +167,31 @@ func enrichDBIEngineVersions(ctx context.Context, clients *ServiceClients, resou
 				MarkSkipped(result, r.ID, &failures, err)
 				return
 			}
-			deprecated = isDeprecatedEngineVersion(out.DBEngineVersions)
-			deprecatedByPair[pair] = deprecated
+			support = dbiEngineVersionSupport(out.DBEngineVersions, pair.version)
+			supportByPair[pair] = support
 		}
-		if !deprecated {
-			return
+		switch support {
+		case versionUnlisted:
+			markUninspected(result, r.ID, checkVersionUnlisted)
+		case versionEnded:
+			setWave2Finding(result, r.ID, dbiCodeEngineDeprecated, []domain.DetailRow{{Label: "Engine", Value: pair.engine + " " + pair.version, Tier: tierOf(dbiCodeEngineDeprecated)}})
 		}
-		setWave2Finding(result, r.ID, dbiCodeEngineDeprecated, []domain.DetailRow{{Label: "Engine", Value: pair.engine + " " + pair.version, Tier: tierOf(dbiCodeEngineDeprecated)}})
 	})
 
 	return errors.Join(loopErr, AggregateFailures("DescribeDBEngineVersions", failures, len(resources)))
 }
 
-// isDeprecatedEngineVersion reads the DescribeDBEngineVersions answer for one
-// (engine, version) pair. An empty answer means AWS does not list the version
-// at all, which for a version an instance is demonstrably running means it
-// has been retired.
-func isDeprecatedEngineVersion(versions []rdstypes.DBEngineVersion) bool {
-	if len(versions) == 0 {
-		return true
+// dbiEngineVersionSupport reads the DescribeDBEngineVersions answer for one
+// (engine, version) pair through versionSupportIn: ended when no row AWS
+// returned for the version says "available".
+func dbiEngineVersionSupport(versions []rdstypes.DBEngineVersion, version string) versionSupport {
+	listed := map[string][]rdstypes.DBEngineVersion{}
+	if len(versions) > 0 {
+		listed[version] = versions
 	}
-	for _, v := range versions {
-		if strings.EqualFold(aws.ToString(v.Status), "available") {
-			return false
-		}
-	}
-	return true
+	return versionSupportIn(listed, nil, version, func(rows []rdstypes.DBEngineVersion) bool {
+		return !slices.ContainsFunc(rows, func(v rdstypes.DBEngineVersion) bool { return strings.EqualFold(aws.ToString(v.Status), "available") })
+	})
 }
 
 // rdsTagsForARN reads one RDS resource's tags. The call answers for instances

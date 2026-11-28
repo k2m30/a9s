@@ -12,7 +12,9 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	cloudtrailtypes "github.com/aws/aws-sdk-go-v2/service/cloudtrail/types"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	eventbridgetypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -333,4 +335,117 @@ func ngOwnsInstance(tags []ec2types.Tag, nodegroupName, clusterName string) bool
 		return false
 	}
 	return clusterName == "" || tagValue(tags, "eks:cluster-name") == clusterName
+}
+
+// amiSnapshotIDs is the snapshots the AMI's EBS block devices are created
+// from, Image.BlockDeviceMappings[].Ebs.SnapshotId
+// (https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_EbsBlockDevice.html).
+// AWS refuses to delete a snapshot a registered AMI is created from, so the
+// ebs-snap findings that advise deleting one read the same relation.
+func amiSnapshotIDs(img ec2types.Image) []string {
+	var ids []string
+	for _, bdm := range img.BlockDeviceMappings {
+		if bdm.Ebs != nil && aws.ToString(bdm.Ebs.SnapshotId) != "" {
+			ids = append(ids, *bdm.Ebs.SnapshotId)
+		}
+	}
+	return ids
+}
+
+// snapshotsOfVolume is the rows of snaps taken from the volume volumeID: the
+// snapshots whose VolumeId names it. A copied snapshot names a placeholder
+// volume rather than its source (ebsSnapParentIsLocal), so it is none of them.
+func snapshotsOfVolume(snaps []resource.Resource, volumeID string) []resource.Resource {
+	var out []resource.Resource
+	for _, s := range snaps {
+		if volumeID != "" && s.Fields["volume_id"] == volumeID && ebsSnapParentIsLocal(s.RawStruct) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// trailLogGroup is the log group the trail delivers its events to, as an id
+// of rc's logs list: the group its CloudWatchLogsLogGroupArn names, whatever
+// the group is called. ok is false when the trail names none, or names a group
+// of another account or Region.
+func trailLogGroup(trail cloudtrailtypes.Trail, rc domain.RefContext) (string, bool) {
+	arn := aws.ToString(trail.CloudWatchLogsLogGroupArn)
+	if arn == "" {
+		return "", false
+	}
+	return resource.ResolveRef("logs", arn, rc)
+}
+
+// sqsDeadLetterSources is the ids of the queues whose redrive policy makes
+// the queue with arn / name their dead-letter queue (deadLetterTargetArn).
+func sqsDeadLetterSources(queues []resource.Resource, arn, name string) []string {
+	var ids []string
+	for _, q := range queues {
+		raw, ok := assertStruct[SQSQueueAttributesRow](q.RawStruct)
+		if !ok || q.ID == name {
+			continue
+		}
+		if refNamesResource(sqsRedriveTarget(raw.Attributes["RedrivePolicy"]), arn, name) {
+			ids = append(ids, q.ID)
+		}
+	}
+	return ids
+}
+
+// lambdaDeadLetterTarget is the queue or topic ARN a function's
+// DeadLetterConfig.TargetArn names, which ListFunctions returns and the
+// lambda fetcher keeps in Fields["dlq_target_arn"].
+func lambdaDeadLetterTarget(fn resource.Resource) string { return fn.Fields["dlq_target_arn"] }
+
+// ebTargetDeadLetterQueue is the queue ARN an EventBridge target's
+// DeadLetterConfig.Arn names: "the ARN of the SQS queue specified as the
+// target for the dead-letter queue"
+// (https://docs.aws.amazon.com/eventbridge/latest/APIReference/API_DeadLetterConfig.html).
+func ebTargetDeadLetterQueue(t eventbridgetypes.Target) string {
+	if t.DeadLetterConfig == nil {
+		return ""
+	}
+	return aws.ToString(t.DeadLetterConfig.Arn)
+}
+
+// snsSubDeadLetterQueue is the queue ARN an SNS subscription's RedrivePolicy
+// attribute names (deadLetterTargetArn), the queue SNS moves undeliverable
+// messages to (https://docs.aws.amazon.com/sns/latest/dg/sns-configure-dead-letter-queue.html).
+func snsSubDeadLetterQueue(attrs map[string]string) string {
+	return sqsRedriveTarget(attrs["RedrivePolicy"])
+}
+
+// ltSecurityGroupIDs is the security groups a launch template version
+// launches with: SecurityGroupIds and NetworkInterfaces[].Groups, which the
+// API keeps mutually exclusive. SecurityGroups holds EC2-Classic names.
+func ltSecurityGroupIDs(data *ec2types.ResponseLaunchTemplateData) []string {
+	if data == nil {
+		return nil
+	}
+	ids := slices.Clone(data.SecurityGroupIds)
+	for _, ni := range data.NetworkInterfaces {
+		ids = append(ids, ni.Groups...)
+	}
+	return ids
+}
+
+// sgRuleGroupIDs is the other groups the group's own rules name: the
+// UserIdGroupPairs[].GroupId of its IpPermissions and IpPermissionsEgress
+// (https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_UserIdGroupPair.html).
+// foreign is set when a pair names a group of another account, which no row
+// of this account's list is.
+func sgRuleGroupIDs(sg ec2types.SecurityGroup) (refs []string, foreign bool) {
+	self := aws.ToString(sg.GroupId)
+	for _, p := range append(slices.Clone(sg.IpPermissions), sg.IpPermissionsEgress...) {
+		for _, pair := range p.UserIdGroupPairs {
+			switch id := aws.ToString(pair.GroupId); {
+			case pair.UserId != nil && sg.OwnerId != nil && *pair.UserId != *sg.OwnerId:
+				foreign = true
+			case id != self:
+				refs = append(refs, id)
+			}
+		}
+	}
+	return refs, foreign
 }

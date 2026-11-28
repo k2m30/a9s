@@ -386,13 +386,6 @@ func buildEKSNodegroups() map[string][]ekstypes.Nodegroup {
 					MaxSize:     aws.Int32(4),
 					DesiredSize: aws.Int32(2),
 				},
-				// Names the staging template whose DescribeLaunchTemplateVersions
-				// the EC2 fake refuses (WarnLTDeniedID): the node group stays,
-				// its image unread, and the ng list reports that call.
-				LaunchTemplate: &ekstypes.LaunchTemplateSpecification{
-					Id:      aws.String(WarnLTDeniedID),
-					Version: aws.String("2"),
-				},
 				CreatedAt:      aws.Time(mustTime("2025-06-20T10:00:00Z")),
 				ReleaseVersion: aws.String("1.29.3-20240322"),
 				Version:        aws.String("1.29"),

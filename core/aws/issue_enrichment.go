@@ -11,6 +11,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -342,6 +343,73 @@ const CheckDeadline = "stopped at the Wave 2 deadline"
 // list its rule joins against is not loaded, or not loaded in full: the rule
 // cannot tell "absent" from "on a page nobody read", so it did not run.
 func checkListIncomplete(shortName string) string { return shortName + " list incomplete" }
+
+// completeList is the one reader of another type's cached list for a finding
+// and for a pivot that matches on what a row's details say. It returns the
+// rows the session holds of shortName, and check empty only when they are the
+// whole list (CachedList, not truncated) and every row's details were read
+// (anyDegraded): a row whose describe failed may be the one that refers to
+// this row. With check set the rows still say what they hold, but nothing
+// absent from them is known to be absent: a finding that needs "none of
+// shortName refers to this row" marks the row not inspected under check
+// instead.
+func completeList(cache resource.ResourceCache, shortName string) (rows []resource.Resource, check string) {
+	rows, check = completeIDList(cache, shortName)
+	if check == "" && anyDegraded(rows) {
+		check = checkListIncomplete(shortName)
+	}
+	return rows, check
+}
+
+// completeIDList is completeList for a finding that matches a row of
+// shortName by its ID or name, which a row whose details could not be read
+// still carries: the rows are whole when the list is.
+func completeIDList(cache resource.ResourceCache, shortName string) (rows []resource.Resource, check string) {
+	rows, truncated, ok := cachedRelatedList(cache, shortName)
+	if !ok || truncated {
+		return rows, checkListIncomplete(shortName)
+	}
+	return rows, ""
+}
+
+// fanOutRefs calls read once per item, up to relatedFanOutCap, and gathers
+// the references the answers name, for a finding that needs "nothing refers
+// to this row" from a relation AWS offers no reverse read of. check is op
+// when the session has no client for it (connected false) or a read failed,
+// and CheckCap when the cap or a page cap left items unread; the failures
+// come back under op, each named by idOf.
+func fanOutRefs[T any](ctx context.Context, items []T, op string, connected bool, idOf func(T) string, read func(context.Context, T) ([]string, error)) (refs []string, check string, err error) {
+	if len(items) == 0 {
+		return nil, "", nil
+	}
+	if !connected {
+		return nil, op, nil
+	}
+	items, capped := fanOut(items)
+	if capped {
+		check = CheckCap
+	}
+	var mu sync.Mutex
+	var failures []Failure
+	loopErr := ForEachParallel(ctx, len(items), EnrichmentParallelism, func(i int) {
+		found, err := read(ctx, items[i])
+		mu.Lock()
+		defer mu.Unlock()
+		refs = append(refs, found...)
+		switch {
+		case err == nil || IsNotFoundErr(err):
+		case errors.Is(err, errPageCap):
+			check = cmp.Or(check, CheckCap)
+		default:
+			check = op
+			failures = append(failures, FailedCall(idOf(items[i]), err))
+		}
+	})
+	if loopErr != nil {
+		check = cmp.Or(check, CheckDeadline)
+	}
+	return refs, check, errors.Join(loopErr, AggregateFailures(op, failures, len(items)))
+}
 
 // CheckOwnAccountUnknown is what a row records when its policy names an
 // account-shaped principal and neither the session nor the resource's ARN

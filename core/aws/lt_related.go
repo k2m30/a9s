@@ -68,21 +68,12 @@ func checkLTKMS(ctx context.Context, clients any, res resource.Resource, cache r
 	return kmsRelated(ctx, clients, cache, ids)
 }
 
-// checkLTSG unions SecurityGroupIds and NetworkInterfaces[].Groups —
-// mutually exclusive by API design (docs/resources/lt.md); SecurityGroups
-// (EC2-Classic names) are detail-only.
 func checkLTSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[LTRaw](res.RawStruct)
 	if !ok || raw.DefaultVersion.LaunchTemplateData == nil {
 		return NotRead("sg")
 	}
-	data := raw.DefaultVersion.LaunchTemplateData
-	ids := make([]string, 0, len(data.SecurityGroupIds))
-	ids = append(ids, data.SecurityGroupIds...)
-	for _, ni := range data.NetworkInterfaces {
-		ids = append(ids, ni.Groups...)
-	}
-	return relatedResultTrunc("sg", ids, false)
+	return relatedResultTrunc("sg", ltSecurityGroupIDs(raw.DefaultVersion.LaunchTemplateData), false)
 }
 
 // checkLTSubnet reads DefaultVersion.LaunchTemplateData.NetworkInterfaces[].SubnetId

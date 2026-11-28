@@ -7,7 +7,6 @@ import (
 	"context"
 	"slices"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
@@ -138,20 +137,7 @@ func checkSGSG(_ context.Context, clients any, res resource.Resource, cache reso
 	if !ok {
 		return NotRead("sg")
 	}
-	// A pair whose UserId is another account's names a group of that
-	// account, which no row of this list is.
-	var refs []string
-	foreign := false
-	for _, p := range append(slices.Clone(sg.IpPermissions), sg.IpPermissionsEgress...) {
-		for _, pair := range p.UserIdGroupPairs {
-			switch id := aws.ToString(pair.GroupId); {
-			case pair.UserId != nil && sg.OwnerId != nil && *pair.UserId != *sg.OwnerId:
-				foreign = true
-			case id != res.ID:
-				refs = append(refs, id)
-			}
-		}
-	}
+	refs, foreign := sgRuleGroupIDs(sg)
 	return alsoPartial(relatedRefs("sg", refs, refContext(clients, cache, "sg")), foreign)
 }
 

@@ -80,11 +80,10 @@ func EnrichLTDeprecatedAMI(ctx context.Context, clients *ServiceClients, resourc
 
 	// An AMI absent from an unloaded or truncated ami list may be a deprecated
 	// one on a page nobody read, so the template reads not inspected.
-	amiEntry, amiLoaded := cache["ami"]
-	complete := amiLoaded && !amiEntry.IsTruncated
-	listed := make(map[string]bool, len(amiEntry.Resources))
-	deprecatedByID := make(map[string]bool, len(amiEntry.Resources))
-	for _, amiRes := range amiEntry.Resources {
+	images, amiCheck := completeList(cache, "ami")
+	listed := make(map[string]bool, len(images))
+	deprecatedByID := make(map[string]bool, len(images))
+	for _, amiRes := range images {
 		listed[amiRes.ID] = true
 		img, ok := assertStruct[ec2types.Image](amiRes.RawStruct)
 		if !ok || img.DeprecationTime == nil || *img.DeprecationTime == "" {
@@ -109,8 +108,8 @@ func EnrichLTDeprecatedAMI(ctx context.Context, clients *ServiceClients, resourc
 		case !strings.HasPrefix(imageID, "ami-"):
 		case deprecatedByID[imageID]:
 			setWave2Finding(&result, res.ID, ltCodeDeprecatedAMI, []domain.DetailRow{{Label: "AMI", Value: imageID, Tier: tierOf(ltCodeDeprecatedAMI)}})
-		case !listed[imageID] && !complete:
-			markUninspected(&result, res.ID, checkListIncomplete("ami"))
+		case !listed[imageID] && amiCheck != "":
+			markUninspected(&result, res.ID, amiCheck)
 		}
 	}
 

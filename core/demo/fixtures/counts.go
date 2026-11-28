@@ -83,7 +83,7 @@ func ExpectedTopLevelCountsForTest() map[string]int {
 		"logs":       min(len(NewCWLogsFixtures().LogGroups), LogGroupsPageSize),
 		"trail":      len(NewCloudTrailFixtures().Trails),
 		"ct-events":  len(NewCloudTrailFixtures().Events),
-		"sqs":        len(sqsFix.Queues) + len(sqsFix.DeniedQueueURLs) + len(sqsFix.UnavailableQueueURLs),
+		"sqs":        len(sqsFix.Queues),
 		"sns":        len(NewSNSFixtures().Topics),
 		"sns-sub":    len(NewSNSFixtures().Subscriptions),
 		"eb-rule":    len(NewEventBridgeFixtures().Rules),
@@ -149,19 +149,13 @@ func countCustomerManagedKMSKeys(f *KMSFixtures) int {
 	return total
 }
 
-// countRedisEngineReplicationGroups mirrors the redis fetcher's engine filter
-// (core/aws/redis.go uses strings.EqualFold): RGs with Engine != "redis"
-// (e.g. valkey, memcached fixtures) are excluded from the top-level list. The
-// oracle must apply the same case-insensitive filter so the main-menu count
-// matches what the fetcher renders regardless of casing in fixture or live
-// data.
+// countRedisEngineReplicationGroups is the oracle's own reading of which
+// engines the redis list holds, kept apart from the fetcher's so a change
+// there shows up as a count mismatch.
 func countRedisEngineReplicationGroups(f *RedisFixtures) int {
 	total := 0
 	for _, rg := range f.ReplicationGroups {
-		if rg.Engine == nil {
-			continue
-		}
-		if strings.EqualFold(*rg.Engine, "redis") {
+		if e := aws.ToString(rg.Engine); strings.EqualFold(e, "redis") || strings.EqualFold(e, "valkey") {
 			total++
 		}
 	}

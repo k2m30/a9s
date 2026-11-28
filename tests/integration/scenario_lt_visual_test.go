@@ -43,7 +43,6 @@ const (
 	ltNameIMDSv1Default = "warn-lt-imdsv1-def"
 	ltNameUnencrypted   = "warn-lt-unencrypted"
 	ltNameMulti         = "warn-lt-multi"
-	ltNameDenied        = "warn-lt-denied"
 	ltNameDeprecatedAMI = "warn-lt-deprecated-ami"
 )
 
@@ -55,11 +54,9 @@ func TestScenario_LTVisual(t *testing.T) {
 	// Menu badge — rows whose Wave-1-only colour IsIssue, plus Healthy
 	// rows carrying a Wave-2 `!`. IMDSv1, EBS encryption and the deprecated
 	// AMI are Wave-2 `~` findings: they colour their rows and never bump the
-	// badge. Over the 11 lt fixtures:
-	//   Wave-1 Warning (2): the details-denied and details-unavailable rows
-	//   Healthy + Wave-2 `!` (1): lt-0warnuserdata111a (lt.user-data-secret)
-	// 2 + 1 = 3.
-	scenario.ExpectMenuIssueCount("lt", 3)
+	// badge. Over the 9 lt fixtures no row is a Wave-1 issue, and one Healthy
+	// row carries a Wave-2 `!`: lt-0warnuserdata111a (lt.user-data-secret).
+	scenario.ExpectMenuIssueCount("lt", 1)
 
 	scenario.OpenList("lt")
 
@@ -83,10 +80,6 @@ func TestScenario_LTVisual(t *testing.T) {
 	// class only keeps it out of the menu badge.
 	scenario.ExpectRowStatusEquals(ltNameDeprecatedAMI, ltPhraseDeprecatedAMI)
 
-	// Listed-but-denied template: rich degraded row — list fields kept,
-	// details-denied is the only phrase.
-	scenario.ExpectRowStatusEquals(ltNameDenied, ltPhraseDetailsDenied)
-
 	scenario.ExpectRowStatusEquals(ltNameMulti, ltPhraseMultiP1)
 
 	// Glyph rules: every finding is color-bearing — no row wears a glyph
@@ -100,7 +93,6 @@ func TestScenario_LTVisual(t *testing.T) {
 		ltNameUnencrypted,
 		ltNameDeprecatedAMI,
 		ltNameMulti,
-		ltNameDenied,
 	} {
 		scenario.ExpectRowNoGlyphPrefix(name)
 	}

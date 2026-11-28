@@ -381,11 +381,15 @@ func w3ENIRes(id string, sgIDs ...string) resource.Resource {
 	}
 }
 
+// w3ENICache is the interface list, complete or cut short, beside a complete
+// launch-template list and a complete group list that name no group, so the
+// interface list alone decides.
 func w3ENICache(truncated bool, enis ...resource.Resource) resource.ResourceCache {
-	return resource.ResourceCache{"eni": resource.ResourceCacheEntry{
-		Resources:   enis,
-		IsTruncated: truncated,
-	}}
+	return resource.ResourceCache{
+		"eni": resource.ResourceCacheEntry{Resources: enis, IsTruncated: truncated},
+		"lt":  resource.ResourceCacheEntry{Resources: []resource.Resource{}},
+		"sg":  resource.ResourceCacheEntry{Resources: []resource.Resource{}},
+	}
 }
 
 func TestW3EnrichSGUsage_UnreferencedGroupFlagged(t *testing.T) {

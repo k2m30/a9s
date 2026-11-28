@@ -97,14 +97,16 @@ type typedRow[T any] struct {
 // cachedTypedRows reads the shortName entry directly from cache — it never
 // fetches. Tri-state contract: no list (CachedList) →
 // (nil, false, false) = unknown; a list none of whose rows asserts to T →
-// (nil, false, false) = unknown; a typed list → the asserting rows only. A row that carries no T — a row of
-// another type, a row whose details could not be read — may be the one that
-// matches, so dropping it makes the rows a subset and truncated true.
+// (nil, false, false) = unknown; a typed list → the asserting rows only,
+// truncated unless completeList finds the list whole. A row that carries no T
+// — a row of another type, a row whose details could not be read — may be the
+// one that matches, so dropping it makes the rows a subset and truncated true.
 func cachedTypedRows[T any](cache resource.ResourceCache, shortName string) (rows []typedRow[T], truncated bool, ok bool) {
-	list, truncated, present := cachedRelatedList(cache, shortName)
-	if !present {
+	if _, present := CachedList(cache, shortName); !present {
 		return nil, false, false
 	}
+	list, check := completeList(cache, shortName)
+	truncated = check != ""
 	if len(list) == 0 {
 		return nil, truncated, true
 	}

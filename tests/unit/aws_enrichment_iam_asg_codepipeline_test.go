@@ -777,82 +777,66 @@ func TestEnrichCodePipelineStatus_ActionNilExecutionSkipped(t *testing.T) {
 	}
 }
 
-// isMSKVersionOutdated and parseVersionPart are unexported. They are exercised
-// indirectly via EnrichMSKCluster, which calls isMSKVersionOutdated for each
-// provisioned cluster's KafkaVersion string. A finding with Summary
-// "broker software outdated" is produced only when the version is outdated.
-
 const (
 	mskARNForVersionTests  = "arn:aws:kafka:us-east-1:123456789012:cluster/msk-vtest/vvvvvvvv"
 	mskNameForVersionTests = "msk-vvvvvvvv" // bare cluster name = r.ID = "msk-" + arn[len-8:]
 )
 
-// TestEnrichMSKCluster_VersionBoundaries exercises all branches of the internal
-// isMSKVersionOutdated and parseVersionPart helpers via EnrichMSKCluster with
-// different KafkaVersion strings.
-//
-// Cutoff contract: major < 2 OR (major == 2 AND minor < 8) → outdated.
-// Malformed or single-part versions are treated as up-to-date (return false).
-func TestEnrichMSKCluster_VersionBoundaries(t *testing.T) {
+// TestEnrichMSKCluster_VersionStatusFromListKafkaVersions: the broker version
+// is outdated exactly when ListKafkaVersions reports it DEPRECATED, whatever
+// its number. A version the call does not list says nothing either way, so
+// the cluster is not inspected for it rather than called current.
+func TestEnrichMSKCluster_VersionStatusFromListKafkaVersions(t *testing.T) {
+	listed := map[string]kafkatypes.KafkaVersionStatus{
+		"1.1.1":       kafkatypes.KafkaVersionStatusDeprecated,
+		"2.6.2":       kafkatypes.KafkaVersionStatusActive,
+		"2.8.1":       kafkatypes.KafkaVersionStatusDeprecated,
+		"3.1.1":       kafkatypes.KafkaVersionStatusDeprecated,
+		"3.6.0":       kafkatypes.KafkaVersionStatusActive,
+		"3.8.x":       kafkatypes.KafkaVersionStatusActive,
+		"3.9.x":       kafkatypes.KafkaVersionStatusActive,
+		"4.0.x.kraft": kafkatypes.KafkaVersionStatusActive,
+	}
 	cases := []struct {
-		name         string
 		version      string
 		wantOutdated bool
+		wantUnknown  bool
 	}{
-		// modern — no outdated finding
-		{"modern_3_5_1", "3.5.1", false},
-		{"cutoff_2_8_0", "2.8.0", false},
-		{"above_cutoff_2_8_1", "2.8.1", false},
-		{"minor_above_cutoff_2_9_0", "2.9.0", false},
-		// outdated — finding expected
-		{"just_below_cutoff_2_7_1", "2.7.1", true},
-		{"old_2_0_0", "2.0.0", true},
-		{"major_1", "1.11.13", true},
-		{"major_0", "0.11.0", true},
-		// malformed — parseVersionPart error → treated as modern
-		{"malformed_alpha_major", "not.a.version", false},
-		{"malformed_alpha_minor", "2.x.0", false},
-		// too few parts (len(parts) < 2) → return false
-		{"single_part", "2", false},
-		{"empty_string", "", false},
+		{"1.1.1", true, false},
+		{"2.8.1", true, false},
+		{"3.1.1", true, false},
+		{"2.6.2", false, false},
+		{"3.6.0", false, false},
+		{"3.9.x", false, false},
+		{"4.0.x.kraft", false, false},
+		{"3.7.x", false, true},
+		{"2.4.1.1", false, true},
 	}
 
 	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.version, func(t *testing.T) {
 			arn := mskARNForVersionTests
-			// Use TLS so no encryption finding masks the version result.
 			fake := &fakeMSKDescribeClusterV2{
 				Results: map[string]*kafkatypes.Cluster{
 					arn: provisionedCluster(arn, tc.version, kafkatypes.ClientBrokerTls),
 				},
+				Versions: listed,
 			}
-			clients := &awsclient.ServiceClients{MSK: fake}
-			resources := mskClusterResources(arn)
-
-			result, err := awsclient.EnrichMSKCluster(context.Background(), clients, resources, nil)
+			result, err := awsclient.EnrichMSKCluster(context.Background(), &awsclient.ServiceClients{MSK: fake}, mskClusterResources(arn), nil)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-
-			// Findings are keyed by r.ID = bare cluster name, not the ARN.
-			fs, hasFinding := result.Findings[mskNameForVersionTests]
-			var f domain.Finding
-			if hasFinding {
-				f = fs[0]
-			}
-			isOutdatedFinding := hasFinding && f.Phrase == "broker software outdated"
-
-			if tc.wantOutdated && !isOutdatedFinding {
-				summary := ""
-				if hasFinding {
-					summary = f.Phrase
+			outdated := false
+			for _, f := range result.Findings[mskNameForVersionTests] {
+				if f.Code == "msk.broker-outdated" {
+					outdated = true
 				}
-				t.Errorf("version %q: expected 'broker software outdated' finding, got hasFinding=%v summary=%q",
-					tc.version, hasFinding, summary)
 			}
-			if !tc.wantOutdated && isOutdatedFinding {
-				t.Errorf("version %q: expected no outdated finding, got one with summary %q",
-					tc.version, f.Phrase)
+			if outdated != tc.wantOutdated {
+				t.Errorf("version %q: broker-outdated = %v, want %v; findings %+v", tc.version, outdated, tc.wantOutdated, result.Findings[mskNameForVersionTests])
+			}
+			if _, marked := result.TruncatedIDs[mskNameForVersionTests]; marked != tc.wantUnknown {
+				t.Errorf("version %q: not inspected = %v, want %v (TruncatedIDs %v)", tc.version, marked, tc.wantUnknown, result.TruncatedIDs)
 			}
 		})
 	}

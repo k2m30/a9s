@@ -37,6 +37,10 @@ type LambdaFixtures struct {
 	// FunctionURLConfigs maps function name -> the configs
 	// ListFunctionUrlConfigs returns. Absent means the function has no URL.
 	FunctionURLConfigs map[string][]lambdatypes.FunctionUrlConfig
+	// EventInvokeConfigs maps function name -> the asynchronous invocation
+	// configs ListFunctionEventInvokeConfigs returns. Absent means the
+	// function has none, the default.
+	EventInvokeConfigs map[string][]lambdatypes.FunctionEventInvokeConfig
 }
 
 const (
@@ -64,6 +68,9 @@ const (
 	// LambdaJSONLogFormat is the only function writing the JSON log format;
 	// its invocations are platform.report records (cwlogs.go).
 	LambdaJSONLogFormat = "data-pipeline-transform"
+	// LambdaOnFailureDestination is the only function with no dead-letter
+	// queue whose failed asynchronous events go to an on-failure destination.
+	LambdaOnFailureDestination = S3NotifierLambdaName
 )
 
 // NewLambdaFixtures builds and returns a fully-populated LambdaFixtures struct.
@@ -115,6 +122,16 @@ var sharedLambdaFixtures = shared(func() *LambdaFixtures {
 				FunctionArn:  aws.String("arn:aws:lambda:us-east-1:123456789012:function:api-gateway-authorizer"),
 				AuthType:     lambdatypes.FunctionUrlAuthTypeAwsIam,
 				CreationTime: aws.String("2026-02-01T09:05:00.000000Z"),
+			}},
+		},
+		EventInvokeConfigs: map[string][]lambdatypes.FunctionEventInvokeConfig{
+			LambdaOnFailureDestination: {{
+				FunctionArn:              aws.String("arn:aws:lambda:us-east-1:123456789012:function:" + LambdaOnFailureDestination + ":$LATEST"),
+				MaximumRetryAttempts:     aws.Int32(2),
+				MaximumEventAgeInSeconds: aws.Int32(21600),
+				DestinationConfig: &lambdatypes.DestinationConfig{
+					OnFailure: &lambdatypes.OnFailure{Destination: aws.String("arn:aws:sqs:us-east-1:123456789012:dead-letter-queue")},
+				},
 			}},
 		},
 	}
@@ -837,5 +854,5 @@ func buildLambdaEventSourceMappings(fns []lambdatypes.FunctionConfiguration) []l
 }
 
 func init() {
-	Register(Pin{ShortName: "lambda", Rows: 44, Issues: 13})
+	Register(Pin{ShortName: "lambda", Rows: 44, Issues: 6})
 }

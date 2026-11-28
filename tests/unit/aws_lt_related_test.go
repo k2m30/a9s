@@ -23,15 +23,17 @@ import (
 	"github.com/k2m30/a9s/v3/core/demo/fixtures"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
+	unit "github.com/k2m30/a9s/v3/tests/unit"
 )
 
 // ltResourceByID fetches the real demo page via FetchLaunchTemplatesPage and
 // returns the Resource with the given id, failing the test if absent. The
-// demo set includes the details-denied fixture (WarnLTDeniedID), so the fetch
-// legitimately returns rows + a composite error.
+// one template whose versions read is denied (WarnLTDeniedID) is listed by
+// unit.NewLTDeniedTemplateEC2, so the fetch legitimately returns rows + a
+// composite error naming it.
 func ltResourceByID(t *testing.T, id string) resource.Resource {
 	t.Helper()
-	result, err := awsclient.FetchLaunchTemplatesPage(context.Background(), fakes.NewEC2(), "")
+	result, err := awsclient.FetchLaunchTemplatesPage(context.Background(), unit.NewLTDeniedTemplateEC2(), "")
 	if err != nil && !strings.Contains(err.Error(), fixtures.WarnLTDeniedID) {
 		t.Fatalf("FetchLaunchTemplatesPage returned error: %v", err)
 	}

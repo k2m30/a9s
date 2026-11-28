@@ -269,12 +269,12 @@ func cfStandardLoggingARNs(ctx context.Context, api CWLogsDeliveriesAPI) (map[st
 // cachedBucketNames returns the set of bucket names the s3 cache holds, or nil
 // when the cache is absent or truncated and therefore not evidence of absence.
 func cachedBucketNames(cache resource.ResourceCache) map[string]bool {
-	entry, ok := cache["s3"]
-	if !ok || entry.IsTruncated {
+	buckets, check := completeIDList(cache, "s3")
+	if check != "" {
 		return nil
 	}
-	names := make(map[string]bool, len(entry.Resources))
-	for _, b := range entry.Resources {
+	names := make(map[string]bool, len(buckets))
+	for _, b := range buckets {
 		names[b.ID] = true
 	}
 	return names

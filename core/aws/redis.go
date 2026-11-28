@@ -45,6 +45,13 @@ func computeShardIssues(nodeGroups []elasticachetypes.NodeGroup) []shardIssue {
 	return out
 }
 
+// RedisListsEngine reports whether a replication group of engine belongs in
+// the redis list: Valkey groups carry the same encryption, authentication and
+// backup fields as Redis OSS ones.
+func RedisListsEngine(engine string) bool {
+	return strings.EqualFold(engine, "redis") || strings.EqualFold(engine, "valkey")
+}
+
 // FetchRedisPage fetches a single page of ElastiCache ReplicationGroups and maps
 // each to a resource.Resource. RawStruct is set to the full ReplicationGroup struct.
 func FetchRedisPage(ctx context.Context, api ElastiCacheDescribeReplicationGroupsAPI, continuationToken string) (resource.FetchResult, error) {
@@ -63,7 +70,7 @@ func FetchRedisPage(ctx context.Context, api ElastiCacheDescribeReplicationGroup
 	var resources []resource.Resource
 
 	for _, rg := range output.ReplicationGroups {
-		if rg.Engine == nil || !strings.EqualFold(aws.ToString(rg.Engine), "redis") {
+		if !RedisListsEngine(aws.ToString(rg.Engine)) {
 			continue
 		}
 

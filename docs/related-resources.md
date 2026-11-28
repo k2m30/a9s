@@ -511,7 +511,7 @@ AWS API: <https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_Reposito
 - **`kms`** — EncryptionConfiguration.KmsKey.
 - **`lambda`** — Container-packaged functions whose image belongs to this repository, read per function through `lambda:GetFunction` (`Code.ImageUri`).
 - **`pipeline`** — Pipelines pushing to this repo.
-- **`role`** — Pull/push IAM roles.
+- **`role`** — Pull/push IAM roles: the role ARNs the repository policy (`GetRepositoryPolicy`) names as `Principal.AWS`. A policy can name a role of another account ([Principal element](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html)), which the local role list never holds, so the count is a lower bound `(N+)` when it does.
 
 ### `ecs`
 
@@ -1045,7 +1045,7 @@ AWS API: <https://docs.aws.amazon.com/sns/latest/api/API_Topic.html>
 - **`alarm`** — Topic delivery/failure alarms.
 - **`ct-events`** — Audit trail for topic changes.
 - **`kms`** — KmsMasterKeyId (SSE-KMS).
-- **`role`** — Mentioned by 1/6 independent DevOps audits as an AWS-API or operational pivot.
+- **`role`** — The role ARNs the topic's access policy (`GetTopicAttributes` `Policy`) names as `Principal.AWS`. A policy can name a role of another account ([Principal element](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_elements_principal.html)), which the local role list never holds, so the count is a lower bound `(N+)` when it does.
 - **`sns-sub`** — Subscriptions on this topic.
 
 ### `sns-sub`

@@ -50,6 +50,9 @@ type pw1LambdaPostureFake struct {
 	policyErr  map[string]error                           // function name → GetPolicy error
 	urlConfigs map[string][]lambdatypes.FunctionUrlConfig // function name → URL configs
 	urlErr     map[string]error
+	// invokeConfigs is each function's asynchronous invocation configuration;
+	// a function absent from it has none, which is the default.
+	invokeConfigs map[string]lambdatypes.FunctionEventInvokeConfig
 
 	// EnrichLambdaPosture fans this fake out through ForEachParallel.
 	mu        sync.Mutex
@@ -79,6 +82,32 @@ func (f *pw1LambdaPostureFake) ListFunctionUrlConfigs(_ context.Context, in *lam
 		return nil, err
 	}
 	return &lambda.ListFunctionUrlConfigsOutput{FunctionUrlConfigs: f.urlConfigs[name]}, nil
+}
+
+func (f *pw1LambdaPostureFake) ListFunctionEventInvokeConfigs(_ context.Context, in *lambda.ListFunctionEventInvokeConfigsInput, _ ...func(*lambda.Options)) (*lambda.ListFunctionEventInvokeConfigsOutput, error) {
+	out := &lambda.ListFunctionEventInvokeConfigsOutput{}
+	if cfg, ok := f.invokeConfigs[aws.ToString(in.FunctionName)]; ok {
+		out.FunctionEventInvokeConfigs = []lambdatypes.FunctionEventInvokeConfig{cfg}
+	}
+	return out, nil
+}
+
+// GetFunctionEventInvokeConfig answers a function with no configuration the
+// way Lambda does: ResourceNotFoundException.
+func (f *pw1LambdaPostureFake) GetFunctionEventInvokeConfig(_ context.Context, in *lambda.GetFunctionEventInvokeConfigInput, _ ...func(*lambda.Options)) (*lambda.GetFunctionEventInvokeConfigOutput, error) {
+	cfg, ok := f.invokeConfigs[aws.ToString(in.FunctionName)]
+	if !ok {
+		return nil, &lambdatypes.ResourceNotFoundException{
+			Message: aws.String("The function " + aws.ToString(in.FunctionName) + " doesn't have an EventInvokeConfig"),
+		}
+	}
+	return &lambda.GetFunctionEventInvokeConfigOutput{
+		FunctionArn:              cfg.FunctionArn,
+		DestinationConfig:        cfg.DestinationConfig,
+		MaximumRetryAttempts:     cfg.MaximumRetryAttempts,
+		MaximumEventAgeInSeconds: cfg.MaximumEventAgeInSeconds,
+		LastModified:             cfg.LastModified,
+	}, nil
 }
 
 // GetFunction lets the enricher tell a function with no resource policy from a
@@ -493,8 +522,11 @@ func TestLambda_EnvSecret_CoexistsWithLifecycleFinding(t *testing.T) {
 	const name = "acme-nodlq-leaky"
 	fn := pw1LambdaFn(name, map[string]string{"DB_PASSWORD": "hunter2hunter2"})
 	fn.DeadLetterConfig = nil
-	rs := pw1FetchLambdas(t, fn)
-	r := pw1ResourceByID(t, rs, name)
+	page, err := BindPage("lambda")(awsclient.FetchLambdaFunctionsPage(context.Background(), &pw1LambdaListFake{functions: []lambdatypes.FunctionConfiguration{fn}}, ""))
+	if err != nil {
+		t.Fatalf("FetchLambdaFunctionsPage: %v", err)
+	}
+	r := t8Fold(t, "lambda", page.Resources, t8Enrich(t, "lambda", &awsclient.ServiceClients{Lambda: &pw1LambdaPostureFake{}}, page.Resources, nil))[name]
 
 	pw1RequireFinding(t, r.Findings, pw1LambdaCodeEnvSecret,
 		"credential in environment variables", domain.SevBroken, "wave1")

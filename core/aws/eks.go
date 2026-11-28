@@ -180,11 +180,50 @@ func eksVersionCatalogue(ctx context.Context, api EKSAPI) map[string]ekstypes.Cl
 	}
 	catalogue := make(map[string]ekstypes.ClusterVersionInformation, len(versions))
 	for _, v := range versions {
-		if key := aws.ToString(v.ClusterVersion); key != "" {
+		if key := aws.ToString(v.ClusterVersion); key != "" && v.VersionStatus != "" {
 			catalogue[key] = v
 		}
 	}
 	return catalogue
+}
+
+// EnrichEKSVersionSupport marks not inspected each cluster whose support
+// state the fetcher left unknown, the mark dbi and msk set for the same
+// answer, with the cause versionSupportIn gives: a version DescribeClusterVersions
+// does not list reads checkVersionUnlisted, a read that gave no answer names
+// the call. It reads the catalogue once, and only when a cluster is unknown;
+// it never decides a support state the row does not show.
+func EnrichEKSVersionSupport(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
+	result := IssueEnricherResult{
+		Findings:     make(map[string][]domain.Finding),
+		TruncatedIDs: make(map[string]string),
+	}
+	var unknown []resource.Resource
+	for _, r := range resources {
+		if r.Fields["version_support"] == eksSupportUnknown {
+			unknown = append(unknown, r)
+		}
+	}
+	if len(unknown) == 0 {
+		return result, nil
+	}
+	var api EKSAPI
+	if clients != nil {
+		api = clients.EKS
+	}
+	versions := eksVersionCatalogue(ctx, api)
+	for _, r := range unknown {
+		check := "DescribeClusterVersions"
+		if versionSupportIn(versions, nil, r.Fields["version"], eksVersionEnded) == versionUnlisted {
+			check = checkVersionUnlisted
+		}
+		markUninspected(&result, r.ID, check)
+	}
+	return result, nil
+}
+
+func eksVersionEnded(info ekstypes.ClusterVersionInformation) bool {
+	return info.VersionStatus != ekstypes.VersionStatusStandardSupport
 }
 
 // eksSupportWords renders a version status as the words AWS uses in its own
@@ -269,11 +308,11 @@ func eksPostureOf(cluster *ekstypes.Cluster, versions map[string]ekstypes.Cluste
 	// from the catalogue, an entry AWS gave no status, or a catalogue that
 	// could not be read at all leaves it unknown — "standard" is a claim about
 	// what AWS says and needs an answer AWS gave.
-	if info, known := versions[aws.ToString(cluster.Version)]; known && info.VersionStatus != "" {
+	switch versionSupportIn(versions, nil, aws.ToString(cluster.Version), eksVersionEnded) {
+	case versionSupported:
 		p.VersionSupport = eksSupportStandard
-		if info.VersionStatus != ekstypes.VersionStatusStandardSupport {
-			p.VersionSupport = eksSupportEnded
-		}
+	case versionEnded:
+		p.VersionSupport = eksSupportEnded
 	}
 	return p
 }

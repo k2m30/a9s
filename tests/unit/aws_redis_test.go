@@ -3,6 +3,7 @@ package unit
 import (
 	"context"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -357,7 +358,9 @@ func rgOutputMulti(rgs ...elasticachetypes.ReplicationGroup) *elasticache.Descri
 	}
 }
 
-func TestRedis_Fetch_SkipsNonRedisEngines(t *testing.T) {
+// DescribeReplicationGroups returns Redis OSS and Valkey groups alike, and
+// both are listed.
+func TestRedis_Fetch_ListsRedisAndValkeyEngines(t *testing.T) {
 	mock := &mockRedisRGClient{
 		output: rgOutputMulti(
 			elasticachetypes.ReplicationGroup{
@@ -376,12 +379,8 @@ func TestRedis_Fetch_SkipsNonRedisEngines(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchRedisPage error: %v", err)
 	}
-	if len(result.Resources) != 1 {
-		t.Fatalf("expected 1 resource (redis only), got %d: %v",
-			len(result.Resources), resourceIDs(result.Resources))
-	}
-	if result.Resources[0].ID != "prod-redis" {
-		t.Errorf("ID = %q, want %q", result.Resources[0].ID, "prod-redis")
+	if got := resourceIDs(result.Resources); !slices.Equal(got, []string{"prod-redis", "prod-valkey"}) {
+		t.Errorf("IDs = %v, want [prod-redis prod-valkey]", got)
 	}
 }
 

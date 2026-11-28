@@ -123,6 +123,13 @@ func (f *LambdaFake) ListFunctionUrlConfigs(_ context.Context, input *lambda.Lis
 	return &lambda.ListFunctionUrlConfigsOutput{FunctionUrlConfigs: f.fix.FunctionURLConfigs[name]}, nil
 }
 
+// ListFunctionEventInvokeConfigs returns the fixture-registered asynchronous
+// invocation configs; a function with none answers an empty list.
+func (f *LambdaFake) ListFunctionEventInvokeConfigs(_ context.Context, input *lambda.ListFunctionEventInvokeConfigsInput, _ ...func(*lambda.Options)) (*lambda.ListFunctionEventInvokeConfigsOutput, error) {
+	name := aws.ToString(input.FunctionName)
+	return &lambda.ListFunctionEventInvokeConfigsOutput{FunctionEventInvokeConfigs: f.fix.EventInvokeConfigs[name]}, nil
+}
+
 func (f *LambdaFake) ListTags(_ context.Context, input *lambda.ListTagsInput, _ ...func(*lambda.Options)) (*lambda.ListTagsOutput, error) {
 	if input == nil || input.Resource == nil {
 		// No specific ARN requested — surface any fixture-registered tag set

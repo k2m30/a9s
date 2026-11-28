@@ -82,13 +82,11 @@ func TestFetchLambdaFunctions_ParsesMultipleFunctions(t *testing.T) {
 	if r0.Name != "my-go-function" {
 		t.Errorf("resource[0].Name: expected %q, got %q", "my-go-function", r0.Name)
 	}
-	// go1.x is a deprecated Lambda runtime and the function has no
-	// DeadLetterConfig; the two checks are independent, so both are reported.
 	has := func(code domain.FindingCode) bool {
 		return slices.ContainsFunc(r0.Findings, func(f domain.Finding) bool { return f.Code == code })
 	}
-	if len(r0.Findings) != 2 || !has(awsclient.CodeLambdaDeprecatedRuntime) || !has(awsclient.CodeLambdaNoDLQ) {
-		t.Errorf("resource[0].Findings: expected the deprecated-runtime and no-DLQ findings, got %v", r0.Findings)
+	if len(r0.Findings) != 1 || !has(awsclient.CodeLambdaDeprecatedRuntime) {
+		t.Errorf("resource[0].Findings: expected only the deprecated-runtime finding, got %v", r0.Findings)
 	}
 	if r0.Fields["function_name"] != "my-go-function" {
 		t.Errorf("resource[0].Fields[\"function_name\"]: expected %q, got %q", "my-go-function", r0.Fields["function_name"])

@@ -132,7 +132,7 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCloudWatchLogGroupsPage(ctx, c.CloudWatchLogs, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichLogsMetricFilters, Priority: 100},
+		Wave2:                  IssueEnricher{Fn: EnrichLogsMetricFilters, Priority: 100, Reads: []string{"trail"}},
 		FieldKeys:              []string{"log_group_name", "stored_bytes", "stored_bytes_raw", "retention", "creation_time", "kms_key_id", "encryption", "log_group_class"},
 		IssueEnricherFieldKeys: []string{"last_event_at"},
 		Related: []domain.RelatedDef{

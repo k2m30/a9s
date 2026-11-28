@@ -216,10 +216,10 @@ func ec2InstanceStatusFindings(ctx context.Context, clients *ServiceClients, res
 // when one was found, since the unread part could widen it.
 func ec2InternetExposure(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, resources []resource.Resource, cache resource.ResourceCache) error {
 	var failures []Failure
-	sgEntry, sgLoaded := cache["sg"]
-	rtbEntry, rtbLoaded := cache["rtb"]
-	groups := make(map[string]ec2types.SecurityGroup, len(sgEntry.Resources))
-	for _, sg := range sgEntry.Resources {
+	sgRows, sgCheck := completeList(cache, "sg")
+	tables, rtbCheck := completeList(cache, "rtb")
+	groups := make(map[string]ec2types.SecurityGroup, len(sgRows))
+	for _, sg := range sgRows {
 		if raw, ok := assertStruct[ec2types.SecurityGroup](sg.RawStruct); ok {
 			groups[sg.ID] = raw
 		}
@@ -237,8 +237,8 @@ func ec2InternetExposure(ctx context.Context, clients *ServiceClients, result *I
 		if !slices.ContainsFunc(ifaces, ec2Interface.public) {
 			continue
 		}
-		if !sgLoaded {
-			markUninspected(result, r.ID, checkListIncomplete("sg"))
+		if len(sgRows) == 0 && sgCheck != "" {
+			markUninspected(result, r.ID, sgCheck)
 			continue
 		}
 		var all ec2Exposure
@@ -273,7 +273,7 @@ func ec2InternetExposure(ctx context.Context, clients *ServiceClients, result *I
 				if !e.exposed() {
 					continue
 				}
-				routed, unread := ec2RoutedToInternet(aws.ToString(inst.VpcId), ifc.subnet, fam.dest, rtbEntry, rtbLoaded)
+				routed, unread := ec2RoutedToInternet(aws.ToString(inst.VpcId), ifc.subnet, fam.dest, tables, rtbCheck == "")
 				if routeUnread == "" || unread == checkInspectionEndpointRoute {
 					routeUnread = unread
 				}
@@ -441,13 +441,10 @@ const checkInspectionEndpointRoute = "default route through an inspection endpoi
 // check the route could not decide: the rtb list, or a default route to an
 // inspection endpoint. subnetRouteTableIDs owns which table serves the
 // subnet, falling back to the VPC's main table only on a complete list.
-func ec2RoutedToInternet(vpc, subnet, dest string, rtb resource.ResourceCacheEntry, loaded bool) (routed bool, unread string) {
+func ec2RoutedToInternet(vpc, subnet, dest string, tables []resource.Resource, complete bool) (routed bool, unread string) {
 	unread = checkListIncomplete("rtb")
-	if !loaded {
-		return false, unread
-	}
-	ids := subnetRouteTableIDs(subnet, vpc, rtb.Resources, !rtb.IsTruncated)
-	for _, row := range rtb.Resources {
+	ids := subnetRouteTableIDs(subnet, vpc, tables, complete)
+	for _, row := range tables {
 		if !slices.Contains(ids, row.ID) {
 			continue
 		}

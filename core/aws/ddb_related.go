@@ -46,7 +46,8 @@ func checkDdbBackup(ctx context.Context, clients any, res resource.Resource, cac
 	if backupList == nil {
 		return NotRead("backup")
 	}
-	target := backupTarget{arn: tableARN, unread: "ListTagsOfResource"}
+	target := ddbBackupTarget(res)
+	target.unread = "ListTagsOfResource"
 	if c, ok := clients.(*ServiceClients); ok && c != nil {
 		if api, ok := c.DynamoDB.(DynamoDBListTagsOfResourceAPI); ok {
 			target = target.withTags(dynamoDBTagsForARN(ctx, api, tableARN))
