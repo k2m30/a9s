@@ -63,8 +63,8 @@ func resolveCachedPagePagination(entry resource.ResourceCacheEntry) *resource.Pa
 		}
 		return nil
 	}
-	truncated := entry.IsTruncated || entry.Pagination.IsTruncated
-	if entry.Pagination.IsTruncated == truncated {
+	truncated := entry.IsTruncated || entry.Pagination.LowerBound()
+	if entry.Pagination.LowerBound() == truncated {
 		return entry.Pagination
 	}
 	meta := *entry.Pagination

@@ -184,6 +184,8 @@ One bullet per distinct signal. Keep AWS field names verbatim.
 
 One bullet per distinct signal.
 
+Each read is a signal, answered and marked on its own: `DescribeInstanceStatus` (one account-wide walk), `DescribeInstanceAttribute(userData)` (one call per instance, capped) and the internet-exposure join. An instance past the cap names the cap for its user data and the refused status walk when there is one; opening its detail reads its user data alone and does not walk the account again.
+
 - **Signal**: `SystemStatus.Status == impaired` or `InstanceStatus.Status == impaired` → Broken.
   - **State bucket**: Broken.
   - **API call**: `DescribeInstanceStatus(IncludeAllInstances=true)` — one account-wide call.

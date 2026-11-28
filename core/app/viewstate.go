@@ -400,6 +400,19 @@ func (b IssueBadge) Text() string {
 	return ""
 }
 
+// CountText is the entry's row count as both hosts render it after the name:
+// "" when no count is known, "(N)", or "(N+)" for a lower bound, through the
+// formatter the issue badge uses.
+func (e MenuEntry) CountText() string {
+	switch {
+	case !e.AvailKnown:
+		return ""
+	case e.AvailTruncated:
+		return "(" + resource.FormatTruncated(e.Availability) + ")"
+	}
+	return "(" + strconv.Itoa(e.Availability) + ")"
+}
+
 // MenuEntry is one entry in the main-menu body.
 type MenuEntry struct {
 	ShortName    string     `json:"short_name"`

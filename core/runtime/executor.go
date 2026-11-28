@@ -173,6 +173,7 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 			HasResources: r.HasResources,
 			Count:        r.Count,
 			Truncated:    r.Truncated,
+			RowsMissing:  r.RowsMissing,
 			Resources:    r.Resources,
 			Err:          r.Err,
 			Gen:          gen,
@@ -197,6 +198,8 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 			AttentionDetails: r.AttentionDetails,
 			FieldUpdates:     r.FieldUpdates,
 			TruncatedIDs:     r.TruncatedIDs,
+			Marks:            r.Marks,
+			Answered:         r.Answered,
 			Gen:              gen,
 			TypeGen:          typeGen,
 			Err:              r.Err,
@@ -366,10 +369,11 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 			msg.Uninspected, msg.Check = true, awsclient.CheckCap
 			return msg, nil
 		}
-		r := c.probeEnrichmentRows(ctx, p.Op.Clients, p.Op.ResourceType, []resource.Resource{row})
+		r := c.probeEnrichmentRows(ctx, p.Op.Clients, p.Op.ResourceType, []resource.Resource{row}, true, p.Marks)
 		// An account-wide enricher answers for rows it was not asked about;
 		// this task answers for one row and carries nothing else.
 		msg.Check, msg.Uninspected = r.TruncatedIDs[id]
+		msg.Marks, msg.Answered = r.Marks[id], r.Answered[id]
 		msg.Err = r.Err
 		if fs := r.Findings[id]; len(fs) > 0 {
 			msg.Findings = map[string][]domain.Finding{id: fs}
@@ -682,7 +686,7 @@ func (c *Core) availabilityFromResourceCache() (
 		// promotes an unobserved page-1-shaped count to Exact (a false
 		// Exact=true would downgrade a real exact 55 to a false exact 50 and
 		// drop the stored Rows).
-		isTrunc := tr.Pagination == nil || tr.Pagination.IsTruncated
+		isTrunc := tr.Pagination == nil || tr.Pagination.LowerBound()
 		if isTrunc {
 			truncated[rt] = true
 		}

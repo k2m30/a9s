@@ -10,14 +10,16 @@ import (
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 )
 
-// ExpectedTopLevelTruncationForTest reports which demo types answer their first
-// page with more behind it, so a caller comparing a rendered count against
-// ExpectedTopLevelCountsForTest knows which ones carry the "+" marker. Derived
-// from the same two numbers as the count itself. Test-only: no production
-// caller.
+// ExpectedTopLevelTruncationForTest reports which demo types answer with a
+// lower-bound count, so a caller comparing a rendered count against
+// ExpectedTopLevelCountsForTest knows which ones carry the "+" marker: a first
+// page with more behind it, or a walk a parent's refused list left short.
+// Derived from the same fixtures as the count itself. Test-only: no
+// production caller.
 func ExpectedTopLevelTruncationForTest() map[string]bool {
 	return map[string]bool{
 		"logs": len(NewCWLogsFixtures().LogGroups) > LogGroupsPageSize,
+		"ng":   len(NewEKSFixtures().DeniedNodegroupListClusters) > 0,
 	}
 }
 

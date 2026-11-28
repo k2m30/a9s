@@ -217,6 +217,8 @@ The lifecycle rows map every status in the DB instance status tables of the Amaz
 
 One bullet per distinct signal.
 
+Each read is a signal, answered and marked on its own: `backup coverage`, `DescribePendingMaintenanceActions` (one account-wide walk) and `DescribeDBEngineVersions` (one read per distinct engine and version, so a refused pair is one refused call and every instance on it is marked with it). A refused read leaves the other signals' findings and their clearing as they answer.
+
 - **Signal**: A `PendingMaintenanceAction` for this instance has `ForcedApplyDate` or `AutoAppliedAfterDate` in the past, or is otherwise actionable — scheduled maintenance overdue.
   - **State bucket**: Warning.
   - **API call**: `DescribePendingMaintenanceActions` — one account-wide call.

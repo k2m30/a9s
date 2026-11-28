@@ -6,9 +6,7 @@ package aws
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ec2svc "github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -23,82 +21,83 @@ const (
 	vpcCodeNoFlowLogs domain.FindingCode = "vpc.no-flow-logs"
 )
 
-// EnrichVPCFlowLogs calls DescribeFlowLogs per VPC (capped at EnrichmentCap) and
-// raises a finding when the VPC's traffic is not all logged (vpcFlowLogCoverage).
-//
-// Skip when clients.EC2 == nil.
-func EnrichVPCFlowLogs(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.EC2 == nil {
-		return result, nil
-	}
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	ownAccount := accountIDFromClients(ctx, clients, clients.IdentityStore())
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		vpcID := r.ID
-		if vpcID == "" {
-			return
-		}
-		// A flow log attaches to a VPC, a subnet or a network interface, and
-		// all three write the same records, so asking only about the VPC's own
-		// id reports a VPC whose subnets are fully covered as capturing
-		// nothing. The subnet ids come off the row the fetcher built; a row
-		// whose subnets were not read is asked about the VPC alone, which can
-		// prove a flow log but never its absence.
-		subnetsUnread := r.Fields["subnet_ids_unread"] == "true"
-		scopes := []string{vpcID}
-		if !subnetsUnread {
-			scopes = append(scopes, splitCSV(r.Fields["subnet_ids"])...)
-		}
+// EnrichVPCFlowLogs runs vpcSignals: DescribeFlowLogs per VPC, raising a
+// finding when the VPC's traffic is not all logged (vpcFlowLogCoverage).
+func EnrichVPCFlowLogs(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, vpcSignals...)
+}
 
-		allFlowLogs, complete, flErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.FlowLog, *string, error) {
-			out, err := clients.EC2.DescribeFlowLogs(ctx, &ec2svc.DescribeFlowLogsInput{
-				Filter: []ec2types.Filter{
-					{Name: aws.String("resource-id"), Values: scopes},
-				},
-				NextToken: token,
-			})
-			if err != nil {
-				return nil, nil, err
+var vpcSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[vpcFlowLogAnswer]{
+		Name:   "DescribeFlowLogs",
+		Codes:  []domain.FindingCode{vpcCodeNoFlowLogs},
+		Fields: []string{"flow_logs"},
+		Read:   vpcFlowLogs,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a vpcFlowLogAnswer) error {
+			if !a.read {
+				return nil
 			}
-			return out.FlowLogs, out.NextToken, nil
+			covered, rows := vpcFlowLogCoverage(r.ID, splitCSV(r.Fields["subnet_ids"]), a.logs)
+			if !covered && vpcSubnetsUnread(r) {
+				return notInspected(checkListIncomplete("subnet"))
+			}
+			flowLogsVal := "yes"
+			if !covered {
+				flowLogsVal = "no"
+				if !vpcSharedFromAnotherAccount(r, a.ownAccount) {
+					setWave2Finding(out, r.ID, vpcCodeNoFlowLogs, rows)
+				}
+			}
+			out.FieldUpdates[r.ID] = map[string]string{"flow_logs": flowLogsVal}
+			return nil
+		},
+	},
+}
+
+// vpcFlowLogAnswer is the flow logs one VPC's read returned; read is false
+// when the session has no EC2 client.
+type vpcFlowLogAnswer struct {
+	read       bool
+	ownAccount string
+	logs       []ec2types.FlowLog
+}
+
+func vpcSubnetsUnread(r resource.Resource) bool { return r.Fields["subnet_ids_unread"] == "true" }
+
+// vpcFlowLogs reads the flow logs on the VPC and its subnets. A flow log
+// attaches to a VPC, a subnet or a network interface, and all three write the
+// same records, so asking only about the VPC's own id reports a VPC whose
+// subnets are fully covered as capturing nothing. The subnet ids come off the
+// row the fetcher built; a row whose subnets were not read is asked about the
+// VPC alone, which can prove a flow log but never its absence.
+func vpcFlowLogs(ctx context.Context, p SignalPass, r resource.Resource) (vpcFlowLogAnswer, error) {
+	api, ok := p.Clients.EC2.(EC2DescribeFlowLogsAPI)
+	if !ok {
+		return vpcFlowLogAnswer{}, nil
+	}
+	scopes := []string{r.ID}
+	if !vpcSubnetsUnread(r) {
+		scopes = append(scopes, splitCSV(r.Fields["subnet_ids"])...)
+	}
+	logs, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.FlowLog, *string, error) {
+		out, err := api.DescribeFlowLogs(ctx, &ec2svc.DescribeFlowLogsInput{
+			Filter: []ec2types.Filter{
+				{Name: aws.String("resource-id"), Values: scopes},
+			},
+			NextToken: token,
 		})
-
-		mu.Lock()
-		defer mu.Unlock()
-		switch {
-		case flErr != nil:
-			MarkSkipped(&result, r.ID, &failures, flErr)
-			return
-		case !complete:
-			markUninspected(&result, r.ID, CheckCap)
-			return
+		if err != nil {
+			return nil, nil, err
 		}
-		covered, rows := vpcFlowLogCoverage(vpcID, splitCSV(r.Fields["subnet_ids"]), allFlowLogs)
-		if !covered && subnetsUnread {
-			markUninspected(&result, r.ID, checkListIncomplete("subnet"))
-			return
-		}
-		flowLogsVal := "yes"
-		if !covered {
-			flowLogsVal = "no"
-			if !vpcSharedFromAnotherAccount(r, ownAccount) {
-				setWave2Finding(&result, vpcID, vpcCodeNoFlowLogs, rows)
-			}
-		}
-		result.FieldUpdates[vpcID] = map[string]string{
-			"flow_logs": flowLogsVal,
-		}
+		return out.FlowLogs, out.NextToken, nil
 	})
-	return result, errors.Join(loopErr, AggregateFailures("DescribeFlowLogs", failures, n))
+	switch {
+	case err != nil:
+		return vpcFlowLogAnswer{}, err
+	case !complete:
+		return vpcFlowLogAnswer{}, errPageCap
+	}
+	return vpcFlowLogAnswer{read: true, ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore()), logs: logs}, nil
 }
 
 // vpcSharedFromAnotherAccount reports whether the VPC is owned by another

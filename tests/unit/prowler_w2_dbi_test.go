@@ -13,6 +13,7 @@ package unit
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -272,16 +273,19 @@ type w2RDSEngineVersionsFake struct {
 	awsclient.RDSAPI
 
 	status map[string]string // "engine|version" → Status
+	mu     sync.Mutex
 	calls  map[string]int
 	errs   map[string]error
 }
 
 func (f *w2RDSEngineVersionsFake) DescribeDBEngineVersions(_ context.Context, in *rds.DescribeDBEngineVersionsInput, _ ...func(*rds.Options)) (*rds.DescribeDBEngineVersionsOutput, error) {
 	key := aws.ToString(in.Engine) + "|" + aws.ToString(in.EngineVersion)
+	f.mu.Lock()
 	if f.calls == nil {
 		f.calls = map[string]int{}
 	}
 	f.calls[key]++
+	f.mu.Unlock()
 	if err := f.errs[key]; err != nil {
 		return nil, err
 	}

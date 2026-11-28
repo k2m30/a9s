@@ -83,8 +83,8 @@ func TestT577Dev_DBCGlobalMembersPastPageCap_LowerBound(t *testing.T) {
 	if t564HasCode(rows["acme-late-primary"].Findings, awsclient.CodeDBCNoWriter) {
 		t.Errorf("member past the cap: findings %v, want no verdict", rows["acme-late-primary"].Findings)
 	}
-	if err == nil || !strings.Contains(err.Error(), awsclient.CheckCap) || strings.Contains(err.Error(), "more than") {
-		t.Errorf("error = %v, want the unread verdict to name %q, not a failed call", err, awsclient.CheckCap)
+	if err == nil || !strings.Contains(err.Error(), awsclient.CheckPageCap) || strings.Contains(err.Error(), "more than") {
+		t.Errorf("error = %v, want the unread verdict to name %q, not a failed call", err, awsclient.CheckPageCap)
 	}
 }
 

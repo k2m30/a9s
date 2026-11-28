@@ -5,7 +5,6 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
@@ -23,54 +22,132 @@ const (
 	dbiCodeEngineDeprecated   domain.FindingCode = "dbi.engine-deprecated"
 )
 
-// EnrichDBIMaintenance calls DescribePendingMaintenanceActions (account-wide, paginated)
-// and emits one Finding per dbi instance with pending maintenance. Severity "~"
-// (Wave 2 ~ does not bump the main-menu badge). The merged
-// status phrase (e.g. "maintenance scheduled" alone, or "stopped (+1)" stacked
-// over a Wave-1 finding) is computed at render time from r.Findings via
-// domain.StatusPhrase; this enricher only emits Findings.
+// EnrichDBIMaintenance runs dbiSignals: whether a backup plan covers each
+// instance, DescribePendingMaintenanceActions (account-wide, paginated) for
+// the instances with pending maintenance, and DescribeDBEngineVersions once
+// per distinct (engine, version) pair for an engine version AWS no longer
+// supports. The merged status phrase (e.g. "maintenance scheduled" alone, or
+// "stopped (+1)" stacked over a Wave-1 finding) is computed at render time
+// from r.Findings via domain.StatusPhrase.
 func EnrichDBIMaintenance(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
+	return runSignals(ctx, clients, resources, cache, dbiSignals...)
+}
 
-	// Backup coverage runs before the client guard below: a type whose own API
-	// client is missing is still either selected by a plan or not, and the tag
-	// read it may need is skipped along with everything else in that case.
+var dbiSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	// Coverage is decided against the cached backup list, reading an
+	// instance's tags only where a plan's tag clause can change the answer. A
+	// type whose own API client is missing is still either selected by a plan
+	// or not; the tag read it may need is skipped then.
+	&Signal[backupVerdict]{
+		Name:    "backup coverage",
+		Codes:   []domain.FindingCode{CodeDBINotInBackupPlan},
+		Account: dbiBackupCoverage,
+		Judge:   judgeBackupVerdict,
+	},
+	&Signal[[]domain.DetailRow]{
+		Name:    "DescribePendingMaintenanceActions",
+		Codes:   []domain.FindingCode{dbiCodePendingMaintenance},
+		Account: dbiPendingMaintenance,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, rows []domain.DetailRow) error {
+			if rows != nil {
+				setWave2Finding(out, r.ID, dbiCodePendingMaintenance, rows)
+			}
+			return nil
+		},
+	},
+	// The (engine, version) pairs repeat heavily in a real fleet, so the
+	// pair is the read's key: an N-instance fleet makes a handful of calls,
+	// and a refused pair is one refused call.
+	&Signal[versionSupport]{
+		Name:  "DescribeDBEngineVersions",
+		Codes: []domain.FindingCode{dbiCodeEngineDeprecated},
+		Applies: func(r resource.Resource) bool {
+			engine, version := dbiEngineOf(r)
+			return engine != "" && version != ""
+		},
+		Key: func(r resource.Resource) string {
+			engine, version := dbiEngineOf(r)
+			return engine + " " + version
+		},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (versionSupport, error) {
+			if p.Clients == nil || p.Clients.RDS == nil {
+				return versionSupported, nil
+			}
+			engine, version := dbiEngineOf(r)
+			out, err := firstPage(func() (*rds.DescribeDBEngineVersionsOutput, error) {
+				return p.Clients.RDS.DescribeDBEngineVersions(ctx, &rds.DescribeDBEngineVersionsInput{
+					Engine:        aws.String(engine),
+					EngineVersion: aws.String(version),
+					// Without IncludeAll a deprecated version is simply absent
+					// from the response, which reads the same as a typo. With
+					// it, AWS returns the row and its Status says which it is.
+					IncludeAll: aws.Bool(true),
+				})
+			})
+			if err != nil {
+				return versionUnread, err
+			}
+			return dbiEngineVersionSupport(out.DBEngineVersions, version), nil
+		},
+		// An instance on a version AWS does not list is not inspected
+		// (versionSupportIn).
+		Judge: func(out *IssueEnricherResult, r resource.Resource, support versionSupport) error {
+			switch support {
+			case versionUnlisted:
+				return notInspected(checkVersionUnlisted)
+			case versionEnded:
+				engine, version := dbiEngineOf(r)
+				setWave2Finding(out, r.ID, dbiCodeEngineDeprecated, []domain.DetailRow{{Label: "Engine", Value: engine + " " + version, Tier: tierOf(dbiCodeEngineDeprecated)}})
+			}
+			return nil
+		},
+	},
+}
+
+func dbiEngineOf(r resource.Resource) (engine, version string) {
+	db, ok := assertStruct[rdstypes.DBInstance](r.RawStruct)
+	if !ok {
+		return "", ""
+	}
+	return aws.ToString(db.Engine), aws.ToString(db.EngineVersion)
+}
+
+func dbiBackupCoverage(ctx context.Context, p SignalPass) (map[string]backupVerdict, error) {
 	var tagRead backupTagReader
-	if clients != nil && clients.RDS != nil {
-		if api, ok := clients.RDS.(RDSListTagsForResourceAPI); ok {
+	if p.Clients != nil && p.Clients.RDS != nil {
+		if api, ok := p.Clients.RDS.(RDSListTagsForResourceAPI); ok {
 			tagRead = func(ctx context.Context, arn string) (map[string]string, error) {
 				return rdsTagsForARN(ctx, api, arn)
 			}
 		}
 	}
-	targetOf, tagErr := backupTagsAccessor(ctx, cache, resources, dbiBackupTarget, tagRead, &result, "ListTagsForResource")
-	addBackupCoverage(cache, CodeDBINotInBackupPlan, resources, oneBackupTarget(targetOf), &result)
+	return backupVerdicts(p.Rows, func(result *IssueEnricherResult) error {
+		targetOf, err := backupTagsAccessor(ctx, p.Cache, p.Rows, dbiBackupTarget, tagRead, result, "ListTagsForResource")
+		addBackupCoverage(p.Cache, CodeDBINotInBackupPlan, p.Rows, oneBackupTarget(targetOf), result)
+		return err
+	})
+}
 
-	if clients == nil || clients.RDS == nil {
-		return result, tagErr
+// dbiPendingMaintenance walks DescribePendingMaintenanceActions and answers
+// each instance one of its entries names with that entry's rows. A page that
+// fails ends the walk but keeps the pages already read: the instances they
+// name have real pending maintenance whatever happened afterwards. An
+// on-demand check asks about its instance alone.
+func dbiPendingMaintenance(ctx context.Context, p SignalPass) (map[string][]domain.DetailRow, error) {
+	if p.Clients == nil || p.Clients.RDS == nil {
+		return nil, nil
 	}
-
-	// Deterministic ARN-suffix matching via ordered probeIDs.
-	probeIDs := make([]string, 0, len(resources))
-	for _, r := range resources {
-		if r.ID != "" {
-			probeIDs = append(probeIDs, r.ID)
-		}
+	probeIDs := make([]string, 0, len(p.Rows))
+	for _, r := range p.Rows {
+		probeIDs = append(probeIDs, r.ID)
 	}
-
 	// instanceKeyOf names the row one pending-maintenance entry answers for,
 	// or "" for a cluster, another RDS resource, or an instance this list does
-	// not show. The page walk and the finding loop below must agree on that,
-	// so they read the same function.
+	// not show: the longest matching ID, so specificity wins over a prefix.
 	instanceKeyOf := func(action rdstypes.ResourcePendingMaintenanceActions) string {
 		if action.ResourceIdentifier == nil || !isInstanceARN(*action.ResourceIdentifier) {
 			return ""
 		}
-		// Find the longest matching probeID (specificity wins over prefix).
 		key := ""
 		for _, id := range probeIDs {
 			if strings.HasSuffix(*action.ResourceIdentifier, ":"+id) && len(id) > len(key) {
@@ -79,29 +156,34 @@ func EnrichDBIMaintenance(ctx context.Context, clients *ServiceClients, resource
 		}
 		return key
 	}
-
-	// A page that fails ends the walk but keeps the pages already read: the
-	// instances they name have real pending maintenance whatever happened
-	// afterwards.
-	allActions, _, walkErr := walkAccountPages(ctx, &result, resources, oneItemPerRow, instanceKeyOf,
-		func(token *string) ([]rdstypes.ResourcePendingMaintenanceActions, *string, error) {
-			out, err := clients.RDS.DescribePendingMaintenanceActions(ctx, &rds.DescribePendingMaintenanceActionsInput{Marker: token})
-			if err != nil {
-				return nil, nil, err
-			}
-			return out.PendingMaintenanceActions, out.Marker, nil
-		})
-
-	for _, action := range allActions {
+	var only *string
+	if p.OnDemand && len(p.Rows) == 1 {
+		db, _ := assertStruct[rdstypes.DBInstance](p.Rows[0].RawStruct)
+		only = db.DBInstanceArn
+	}
+	actions, complete, err := PageAll(ctx, EnrichmentCap, func(ctx context.Context, token *string) ([]rdstypes.ResourcePendingMaintenanceActions, *string, error) {
+		out, err := p.Clients.RDS.DescribePendingMaintenanceActions(ctx, &rds.DescribePendingMaintenanceActionsInput{Marker: token, ResourceIdentifier: only})
+		if err != nil {
+			return nil, nil, err
+		}
+		return out.PendingMaintenanceActions, out.Marker, nil
+	})
+	if err == nil && !complete {
+		err = errWalkCap
+	}
+	answers := make(map[string][]domain.DetailRow)
+	for _, action := range actions {
 		key := instanceKeyOf(action)
 		if key == "" {
 			continue
 		}
-
-		// Summary is the short operator phrase; every concrete fact (Action,
-		// Description, Earliest Target, Apply Method) lives only in Rows so
-		// the Attention section does not render duplicated content.
-		var rows []domain.DetailRow
+		// Every concrete fact (Action, Description, Earliest Target, Apply
+		// Method) lives only in Rows so the Attention section does not render
+		// duplicated content.
+		rows := answers[key]
+		if rows == nil {
+			rows = []domain.DetailRow{}
+		}
 		for _, pa := range action.PendingMaintenanceActionDetails {
 			if pa.Action != nil && *pa.Action != "" {
 				rows = append(rows, domain.DetailRow{Label: "Action", Value: *pa.Action, Tier: "~"})
@@ -118,67 +200,9 @@ func EnrichDBIMaintenance(ctx context.Context, clients *ServiceClients, resource
 				rows = append(rows, domain.DetailRow{Label: "Description", Value: *pa.Description})
 			}
 		}
-
-		setWave2Finding(&result, key, dbiCodePendingMaintenance, rows)
+		answers[key] = rows
 	}
-
-	engineErr := enrichDBIEngineVersions(ctx, clients, resources, &result)
-	return result, errors.Join(tagErr, walkErr, engineErr)
-}
-
-// enrichDBIEngineVersions calls DescribeDBEngineVersions once per distinct
-// (engine, version) pair across the instances — the pairs repeat heavily in
-// a real fleet, so the per-run cache turns an N-instance walk into a handful
-// of calls — and emits the deprecated-engine finding for every instance on a
-// version AWS lists with a status other than available. An instance on a
-// version AWS does not list is not inspected (versionSupportIn).
-func enrichDBIEngineVersions(ctx context.Context, clients *ServiceClients, resources []resource.Resource, result *IssueEnricherResult) error {
-	resources = capAtEnrichmentCap(result, resources, func(r resource.Resource) bool {
-		_, ok := assertStruct[rdstypes.DBInstance](r.RawStruct)
-		return ok
-	}, resourceIDsOf)
-
-	type enginePair struct{ engine, version string }
-	supportByPair := map[enginePair]versionSupport{}
-	var failures []Failure
-
-	// Sequential: the per-pair cache that keeps the walk to a handful of calls
-	// is read and written without a lock.
-	loopErr := ForEachRow(ctx, result, resourceIDs(resources), 1, func(i int) {
-		r := resources[i]
-		db, _ := assertStruct[rdstypes.DBInstance](r.RawStruct)
-		pair := enginePair{engine: aws.ToString(db.Engine), version: aws.ToString(db.EngineVersion)}
-		if pair.engine == "" || pair.version == "" {
-			return
-		}
-		support, known := supportByPair[pair]
-		if !known {
-			out, err := firstPage(func() (*rds.DescribeDBEngineVersionsOutput, error) {
-				return clients.RDS.DescribeDBEngineVersions(ctx, &rds.DescribeDBEngineVersionsInput{
-					Engine:        aws.String(pair.engine),
-					EngineVersion: aws.String(pair.version),
-					// Without IncludeAll a deprecated version is simply absent
-					// from the response, which reads the same as a typo. With
-					// it, AWS returns the row and its Status says which it is.
-					IncludeAll: aws.Bool(true),
-				})
-			})
-			if err != nil {
-				MarkSkipped(result, r.ID, &failures, err)
-				return
-			}
-			support = dbiEngineVersionSupport(out.DBEngineVersions, pair.version)
-			supportByPair[pair] = support
-		}
-		switch support {
-		case versionUnlisted:
-			markUninspected(result, r.ID, checkVersionUnlisted)
-		case versionEnded:
-			setWave2Finding(result, r.ID, dbiCodeEngineDeprecated, []domain.DetailRow{{Label: "Engine", Value: pair.engine + " " + pair.version, Tier: tierOf(dbiCodeEngineDeprecated)}})
-		}
-	})
-
-	return errors.Join(loopErr, AggregateFailures("DescribeDBEngineVersions", failures, len(resources)))
+	return answers, err
 }
 
 // dbiEngineVersionSupport reads the DescribeDBEngineVersions answer for one

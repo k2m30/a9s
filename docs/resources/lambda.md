@@ -202,6 +202,14 @@ renders green and blank.
 capped at the enrichment cap. A function past the cap, or whose `GetFunction`
 read failed, is not inspected: its Status cell stays empty, never `Active`.
 
+The reads are three signals, each answered and marked on its own:
+`GetFunction` (the state and last-update findings, the `state` and
+`last_update_status` columns), `GetPolicy and ListFunctionUrlConfigs` (the
+public, cross-account and open-endpoint findings, one join), and
+`ListFunctionEventInvokeConfigs` (the dead-letter finding). A refused URL read
+marks the function not inspected for its exposure alone, with that call as the
+cause; a `Pending` finding still clears when `GetFunction` answers `Active`.
+
 - **Signal**: `State` in `Pending`.
   - **State bucket**: Warning.
   - **API call**: `GetFunction` response field `Configuration.State`.

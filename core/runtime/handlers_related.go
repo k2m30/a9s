@@ -308,8 +308,10 @@ func relatedFetchTasks(s *session.Session, targetType string, relatedIDs []strin
 	// so the adapter is a pure pass-through. A Partial (lazy-only) entry
 	// never carries a continuation token of its own (ObservePartial leaves
 	// Pagination untouched), so this branch only fires for a full entry's
-	// own pagination state.
-	if tr.Gen != 0 && !tr.Partial && tr.Pagination != nil && tr.Pagination.IsTruncated {
+	// own pagination state. A truncated entry with no token (a count read
+	// from disk, a walk that could not list some rows) has no next page to
+	// ask for, so it is fetched whole.
+	if tr.Gen != 0 && !tr.Partial && tr.Pagination != nil && tr.Pagination.IsTruncated && tr.Pagination.NextToken != "" {
 		return []TaskRequest{{
 			Key:   TaskKey{Kind: KindFetchMore, Scope: targetType},
 			Cache: CacheNone,

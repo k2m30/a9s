@@ -20,9 +20,9 @@ type Pin struct {
 	// Issues is the Wave-1 issue badge on the main menu — lower than the
 	// settled badge for a type whose findings arrive in Wave 2.
 	Issues int
-	// Truncated is true when the page cap cuts this type's demo list, so the
-	// menu renders both numbers with a "+" and Rows and Issues are lower
-	// bounds rather than totals.
+	// Truncated is true when the page cap cuts this type's demo list, or a
+	// parent's refused list leaves it short, so the menu renders both numbers
+	// with a "+" and Rows and Issues are lower bounds rather than totals.
 	Truncated bool
 	// CoverageGaps are the "<bucket>" or "<finding code>" keys this type may
 	// still lack a fixture for. The ratchet only ever shrinks it: a

@@ -124,6 +124,11 @@ func TopFinding(findings []Finding) (Finding, bool) {
 // failed check renders exactly like a passed one.
 const NotInspectedPhrase = "not inspected"
 
+// NotInspectedSeverity is the severity of a posture nobody could read: a
+// Wave 1 finding for a document that does not parse, and the colour of a row
+// a Wave-2 enricher could not inspect, so the two look the same.
+const NotInspectedSeverity = SevWarn
+
 // StatusPhrase is the list Status cell for a resource's findings: the phrase
 // of the finding TopFinding selects, suffixed "(+N)" for the other
 // issue-severity findings stacked behind it. Dim findings never count — a

@@ -7,11 +7,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -55,149 +55,177 @@ func classifyEC2Status(status ec2types.SummaryStatus) (domain.FindingCode, bool)
 	}
 }
 
-// EnrichEC2InstanceStatus calls DescribeInstanceStatus(IncludeAllInstances=true) (account-wide,
-// paginated) and returns a Finding for every instance whose system or instance status is not "ok".
-// Scheduled events with NotBeforeDeadline within the next 7 days also produce a Finding.
-// Each condition (impaired / initializing / insufficient-data / scheduled-event) appends its
-// OWN Finding under its own FindingCode — an instance with both an impaired status check and a
-// scheduled event gets two Findings, not one merged Finding.
-// Pagination uses NextToken; walks up to EnrichmentCap pages.
+// EnrichEC2InstanceStatus runs ec2Signals: DescribeInstanceStatus
+// (IncludeAllInstances=true, account-wide, paginated) for every instance whose
+// system or instance status is not "ok" or that has a scheduled event within
+// the next 7 days, each instance's user data for a plaintext credential, and
+// the cross-reference of its addresses, security groups and route tables for
+// a path from the internet.
 func EnrichEC2InstanceStatus(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:         make(map[string][]domain.Finding),
-		AttentionDetails: make(map[string]map[domain.FindingCode]domain.AttentionDetail),
-		TruncatedIDs:     make(map[string]string),
-	}
-	if clients.EC2 == nil {
-		return result, nil
-	}
-	// The cache cross-ref must survive a DescribeInstanceStatus outage, so it
-	// runs before the status pass.
-	exposureErr := ec2InternetExposure(ctx, clients, &result, resources, cache)
-	userDataErr := ec2UserDataSecrets(ctx, clients, resources, &result)
-	statusResult, statusErr := ec2InstanceStatusFindings(ctx, clients, resources, &result)
-	return statusResult, errors.Join(statusErr, exposureErr, userDataErr)
+	return runSignals(ctx, clients, resources, cache, ec2Signals...)
 }
 
-// ec2InstanceStatusFindings is the DescribeInstanceStatus pass: status checks
-// and imminent scheduled events, merged into the caller's result.
-func ec2InstanceStatusFindings(ctx context.Context, clients *ServiceClients, resources []resource.Resource, resultp *IssueEnricherResult) (IssueEnricherResult, error) {
-	result := *resultp
-	// Build a set of known resource IDs so we can detect unmatched API returns.
-	knownIDs := make(map[string]bool, len(resources))
-	for _, r := range resources {
-		if r.ID != "" {
-			knownIDs[r.ID] = true
-		}
-	}
-	// One account-wide call answers for every row on screen, so a walk that
-	// stops early leaves the rows it never named uninspected — the list then
-	// renders "?" rather than inspected-and-healthy, the same contract as the
-	// ebs-snap public-share query. The findings the cache-only and user-data
-	// passes already produced survive.
-	allInstanceStatuses, _, walkErr := walkAccountPages(ctx, &result, resources, oneItemPerRow,
-		func(is ec2types.InstanceStatus) string { return aws.ToString(is.InstanceId) },
-		func(token *string) ([]ec2types.InstanceStatus, *string, error) {
-			out, err := clients.EC2.DescribeInstanceStatus(ctx, &ec2svc.DescribeInstanceStatusInput{
-				IncludeAllInstances: aws.Bool(true),
-				NextToken:           token,
+var ec2Signals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[[]ec2types.InstanceStatus]{
+		Name: "DescribeInstanceStatus",
+		Codes: []domain.FindingCode{
+			ec2CodeInstanceStatusImpaired, ec2CodeInstanceStatusInitializing,
+			ec2CodeInstanceStatusInsufficient, ec2CodeScheduledEvent,
+		},
+		Account: ec2InstanceStatuses,
+		Judge:   judgeEC2InstanceStatus,
+	},
+	&Signal[string]{
+		Name:  "DescribeInstanceAttribute(userData)",
+		Codes: []domain.FindingCode{ec2CodeUserDataSecret},
+		// The call is not part of the EC2API aggregate (see
+		// ec2_interfaces.go), so a client that cannot serve it — every narrow
+		// test double — reads as a script with nothing in it.
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (string, error) {
+			api, ok := p.Clients.EC2.(EC2DescribeInstanceAttributeAPI)
+			if !ok {
+				return "", nil
+			}
+			out, err := api.DescribeInstanceAttribute(ctx, &ec2svc.DescribeInstanceAttributeInput{
+				InstanceId: aws.String(r.ID),
+				Attribute:  ec2types.InstanceAttributeNameUserData,
 			})
 			if err != nil {
-				return nil, nil, err
+				return "", err
 			}
-			return out.InstanceStatuses, out.NextToken, nil
-		})
-
-	now := time.Now()
-	cutoff := now.Add(7 * 24 * time.Hour)
-
-	for _, is := range allInstanceStatuses {
-		if is.InstanceId == nil {
-			continue
-		}
-		id := *is.InstanceId
-		// Track unmatched: API returned an instance not in the input resources slice.
-		if len(knownIDs) > 0 && !knownIDs[id] {
-			continue
-		}
-
-		// Group rows by FindingCode so each distinct condition on this
-		// instance (impaired / initializing / insufficient-data /
-		// scheduled-event) becomes its own Finding, even when InstanceStatus
-		// and SystemStatus both classify to the same code.
-		type condition struct {
-			tier string
-			rows []domain.DetailRow
-		}
-		conditions := make(map[domain.FindingCode]*condition)
-		addRow := func(code domain.FindingCode, tier string, row domain.DetailRow) {
-			c, ok := conditions[code]
-			if !ok {
-				c = &condition{tier: tier}
-				conditions[code] = c
+			var raw string
+			if out != nil && out.UserData != nil {
+				raw = aws.ToString(out.UserData.Value)
 			}
-			c.rows = append(c.rows, row)
-		}
-
-		if is.InstanceStatus != nil {
-			if code, ok := classifyEC2Status(is.InstanceStatus.Status); ok {
-				statusStr := domain.HumanizeStatusPhrase(string(is.InstanceStatus.Status))
-				addRow(code, tierOf(code), domain.DetailRow{Label: "Instance Status", Value: statusStr, Tier: tierOf(code)})
+			return raw, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, raw string) error {
+			if rows := secretScanTextRows(decodeUserData(raw)); len(rows) > 0 {
+				setWave2Finding(out, r.ID, ec2CodeUserDataSecret, rows)
 			}
-		}
-
-		if is.SystemStatus != nil {
-			if code, ok := classifyEC2Status(is.SystemStatus.Status); ok {
-				statusStr := domain.HumanizeStatusPhrase(string(is.SystemStatus.Status))
-				addRow(code, tierOf(code), domain.DetailRow{Label: "System Status", Value: statusStr, Tier: tierOf(code)})
+			return nil
+		},
+	},
+	&Signal[ec2ExposureVerdict]{
+		Name:  "VPC block public access",
+		Codes: []domain.FindingCode{ec2CodeInternetExposed, ec2CodeInternetExposedAll},
+		Applies: func(r resource.Resource) bool {
+			if !appliesAny("ec2", r.Fields["state"], ec2CodeInternetExposed, ec2CodeInternetExposedAll) {
+				return false
 			}
-		}
-
-		// NotBeforeDeadline is the hard deadline (forced retirement/reboot).
-		// NotBefore is the earliest scheduled start — also within 7d is actionable.
-		for _, ev := range is.Events {
-			// AWS keeps a finished event describable for a week and marks it
-			// by prefixing the description with "[Completed]"; there is
-			// nothing left for the operator to plan around.
-			if strings.HasPrefix(aws.ToString(ev.Description), "[Completed]") {
-				continue
+			inst, ok := assertStruct[ec2types.Instance](r.RawStruct)
+			return ok && slices.ContainsFunc(ec2Interfaces(inst), ec2Interface.public)
+		},
+		Account: ec2InternetExposure,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, v ec2ExposureVerdict) error {
+			if v.code != "" {
+				setWave2Finding(out, r.ID, v.code, v.rows, v.values...)
 			}
-			var eventDate *time.Time
-			if ev.NotBeforeDeadline != nil && ev.NotBeforeDeadline.Before(cutoff) {
-				eventDate = ev.NotBeforeDeadline
-			} else if ev.NotBefore != nil && ev.NotBefore.Before(cutoff) {
-				eventDate = ev.NotBefore
-			}
-			if eventDate == nil {
-				continue
-			}
-			code := string(ev.Code)
-			dateStr := eventDate.Format("2006-01-02")
-			value := fmt.Sprintf("%s at %s", code, dateStr)
-			addRow(ec2CodeScheduledEvent, "~", domain.DetailRow{
-				Label: "Scheduled Event",
-				Value: value,
-				Tier:  "~",
-			})
-		}
+			return v.unread
+		},
+	},
+}
 
-		if len(conditions) == 0 {
-			continue
-		}
-
-		// Emit findings in a stable order so output is deterministic across runs.
-		codes := make([]domain.FindingCode, 0, len(conditions))
-		for code := range conditions {
-			codes = append(codes, code)
-		}
-		slices.Sort(codes)
-		for _, code := range codes {
-			c := conditions[code]
-			setWave2Finding(&result, id, code, c.rows)
+// ec2InstanceStatuses walks DescribeInstanceStatus and answers each instance
+// the walk names. One account-wide call answers for every row on screen, so a
+// walk that stops early leaves the rows it never named uninspected, the same
+// contract as the ebs-snap public-share query. An on-demand check asks about
+// its instances alone.
+func ec2InstanceStatuses(ctx context.Context, p SignalPass) (map[string][]ec2types.InstanceStatus, error) {
+	if p.Clients == nil || p.Clients.EC2 == nil {
+		return nil, nil
+	}
+	var only []string
+	if p.OnDemand {
+		for _, r := range p.Rows {
+			only = append(only, r.ID)
 		}
 	}
+	statuses, complete, err := PageAll(ctx, EnrichmentCap, func(ctx context.Context, token *string) ([]ec2types.InstanceStatus, *string, error) {
+		out, err := p.Clients.EC2.DescribeInstanceStatus(ctx, &ec2svc.DescribeInstanceStatusInput{
+			IncludeAllInstances: aws.Bool(true),
+			InstanceIds:         only,
+			NextToken:           token,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return out.InstanceStatuses, out.NextToken, nil
+	})
+	if err == nil && !complete {
+		err = errWalkCap
+	}
+	answers := make(map[string][]ec2types.InstanceStatus, len(statuses))
+	for _, is := range statuses {
+		if id := aws.ToString(is.InstanceId); id != "" {
+			answers[id] = append(answers[id], is)
+		}
+	}
+	return answers, err
+}
 
-	return result, walkErr
+// judgeEC2InstanceStatus raises one finding per condition on the instance
+// (impaired / initializing / insufficient-data / scheduled-event), each under
+// its own code, even when InstanceStatus and SystemStatus both classify to
+// the same code. An instance the walk named more than once states each
+// condition once, with every entry's rows.
+func judgeEC2InstanceStatus(out *IssueEnricherResult, r resource.Resource, statuses []ec2types.InstanceStatus) error {
+	for _, is := range statuses {
+		judgeEC2StatusEntry(out, r.ID, is)
+	}
+	return nil
+}
+
+func judgeEC2StatusEntry(out *IssueEnricherResult, id string, is ec2types.InstanceStatus) {
+	conditions := make(map[domain.FindingCode][]domain.DetailRow)
+	if is.InstanceStatus != nil {
+		if code, ok := classifyEC2Status(is.InstanceStatus.Status); ok {
+			conditions[code] = append(conditions[code], domain.DetailRow{Label: "Instance Status", Value: domain.HumanizeStatusPhrase(string(is.InstanceStatus.Status)), Tier: tierOf(code)})
+		}
+	}
+	if is.SystemStatus != nil {
+		if code, ok := classifyEC2Status(is.SystemStatus.Status); ok {
+			conditions[code] = append(conditions[code], domain.DetailRow{Label: "System Status", Value: domain.HumanizeStatusPhrase(string(is.SystemStatus.Status)), Tier: tierOf(code)})
+		}
+	}
+	// NotBeforeDeadline is the hard deadline (forced retirement/reboot).
+	// NotBefore is the earliest scheduled start — also within 7d is actionable.
+	cutoff := time.Now().Add(7 * 24 * time.Hour)
+	for _, ev := range is.Events {
+		// AWS keeps a finished event describable for a week and marks it by
+		// prefixing the description with "[Completed]"; there is nothing left
+		// for the operator to plan around.
+		if strings.HasPrefix(aws.ToString(ev.Description), "[Completed]") {
+			continue
+		}
+		var eventDate *time.Time
+		if ev.NotBeforeDeadline != nil && ev.NotBeforeDeadline.Before(cutoff) {
+			eventDate = ev.NotBeforeDeadline
+		} else if ev.NotBefore != nil && ev.NotBefore.Before(cutoff) {
+			eventDate = ev.NotBefore
+		}
+		if eventDate == nil {
+			continue
+		}
+		conditions[ec2CodeScheduledEvent] = append(conditions[ec2CodeScheduledEvent], domain.DetailRow{
+			Label: "Scheduled Event",
+			Value: fmt.Sprintf("%s at %s", ev.Code, eventDate.Format("2006-01-02")),
+			Tier:  "~",
+		})
+	}
+	// A stable order so output is deterministic across runs.
+	for _, code := range slices.Sorted(maps.Keys(conditions)) {
+		setWave2Finding(out, id, code, conditions[code])
+	}
+}
+
+// ec2ExposureVerdict is one instance's internet-exposure answer: the finding
+// to raise (code empty for none), and what left the answer undecided.
+type ec2ExposureVerdict struct {
+	code   domain.FindingCode
+	rows   []domain.DetailRow
+	values []string
+	unread error
 }
 
 // ec2InternetExposure is the ec2 ↔ sg ↔ rtb cross-reference: a public
@@ -212,123 +240,122 @@ func ec2InstanceStatusFindings(ctx context.Context, clients *ServiceClients, res
 //
 // A NAT gateway or an egress-only gateway admits nothing inbound, so an
 // address behind one is not exposed. A group or a route table the loaded
-// lists cannot answer for marks the row not inspected — beside the finding
+// lists cannot answer for leaves the row not inspected — beside the finding
 // when one was found, since the unread part could widen it.
-func ec2InternetExposure(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, resources []resource.Resource, cache resource.ResourceCache) error {
-	var failures []Failure
-	sgRows, sgCheck := completeList(cache, "sg")
-	tables, rtbCheck := completeList(cache, "rtb")
+func ec2InternetExposure(ctx context.Context, p SignalPass) (map[string]ec2ExposureVerdict, error) {
+	sgRows, sgCheck := completeList(p.Cache, "sg")
+	tables, rtbCheck := completeList(p.Cache, "rtb")
 	groups := make(map[string]ec2types.SecurityGroup, len(sgRows))
 	for _, sg := range sgRows {
 		if raw, ok := assertStruct[ec2types.SecurityGroup](sg.RawStruct); ok {
 			groups[sg.ID] = raw
 		}
 	}
-
-	for _, r := range resources {
-		if !appliesAny("ec2", r.Fields["state"], ec2CodeInternetExposed, ec2CodeInternetExposedAll) {
-			continue
-		}
-		inst, ok := assertStruct[ec2types.Instance](r.RawStruct)
-		if !ok {
-			continue
-		}
-		ifaces := ec2Interfaces(inst)
-		if !slices.ContainsFunc(ifaces, ec2Interface.public) {
-			continue
-		}
+	verdicts := make(map[string]ec2ExposureVerdict, len(p.Rows))
+	for _, r := range p.Rows {
 		if len(sgRows) == 0 && sgCheck != "" {
-			markUninspected(result, r.ID, sgCheck)
+			verdicts[r.ID] = ec2ExposureVerdict{unread: notInspected(sgCheck)}
 			continue
 		}
-		var all ec2Exposure
-		var addresses, groupIDs []string
-		groupUnread, routeUnread := false, ""
-		var blockErr error
-		for _, ifc := range ifaces {
-			for _, fam := range []struct {
-				ipv6  bool
-				addrs []string
-				dest  string
-			}{{false, ifc.ipv4, "0.0.0.0/0"}, {true, ifc.ipv6, "::/0"}} {
-				if len(fam.addrs) == 0 {
-					continue
-				}
-				var e ec2Exposure
-				for _, g := range ifc.groups {
-					id := aws.ToString(g.GroupId)
-					sg, known := groups[id]
-					// A live instance's group cannot be absent from the
-					// account's groups; missing from any list, the list is
-					// short or stale, and says nothing about its rules.
-					if !known {
-						groupUnread = true
-						continue
-					}
-					if !slices.Contains(groupIDs, id) {
-						groupIDs = append(groupIDs, id)
-					}
-					e.add(sgFamilyExposure(sg, fam.ipv6))
-				}
-				if !e.exposed() {
-					continue
-				}
-				routed, unread := ec2RoutedToInternet(aws.ToString(inst.VpcId), ifc.subnet, fam.dest, tables, rtbCheck == "")
-				if routeUnread == "" || unread == checkInspectionEndpointRoute {
-					routeUnread = unread
-				}
-				if !routed || blockErr != nil {
-					continue
-				}
-				allowed, err := vpcIngressAllowed(ctx, clients, aws.ToString(inst.VpcId), ifc.subnet)
-				if err != nil {
-					blockErr = err
-					continue
-				}
-				if !allowed {
-					continue
-				}
-				all.add(e.wideOpen, strings.Join(e.ports, ", "))
-				addresses = append(addresses, fam.addrs...)
-			}
-		}
-		switch {
-		case groupUnread:
-			markUninspected(result, r.ID, checkListIncomplete("sg"))
-		case routeUnread != "":
-			markUninspected(result, r.ID, routeUnread)
-		}
-		if blockErr != nil {
-			MarkSkipped(result, r.ID, &failures, blockErr)
-		}
-		if !all.exposed() {
-			continue
-		}
-		portList := "all"
-		if !all.wideOpen {
-			sort.Slice(all.ports, func(i, j int) bool {
-				a, _ := strconv.Atoi(all.ports[i])
-				b, _ := strconv.Atoi(all.ports[j])
-				return a < b
-			})
-			portList = strings.Join(all.ports, ", ")
-		}
-		sort.Strings(groupIDs)
-		rows := []domain.DetailRow{
-			{Label: "Public address", Value: strings.Join(addresses, ", "), Tier: "!"},
-			{Label: "Security groups", Value: strings.Join(groupIDs, ", "), Tier: "!"},
-			{Label: "Ports", Value: portList, Tier: "!"},
-		}
-		// A group admitting every protocol is a different statement from a
-		// list of ports, so it carries its own code and its own sentence
-		// rather than a list whose only member is the word "all".
-		if all.wideOpen {
-			setWave2Finding(result, r.ID, ec2CodeInternetExposedAll, rows)
-			continue
-		}
-		setWave2Finding(result, r.ID, ec2CodeInternetExposed, rows, portList)
+		verdicts[r.ID] = ec2ExposureOf(ctx, p.Clients, r, groups, tables, rtbCheck == "")
 	}
-	return AggregateFailures("VPC block public access", failures, len(resources))
+	return verdicts, nil
+}
+
+// ec2ExposureOf judges one instance against the loaded groups and route
+// tables; tablesComplete says whether the route table list is whole.
+func ec2ExposureOf(ctx context.Context, clients *ServiceClients, r resource.Resource, groups map[string]ec2types.SecurityGroup, tables []resource.Resource, tablesComplete bool) ec2ExposureVerdict {
+	inst, _ := assertStruct[ec2types.Instance](r.RawStruct)
+	var all ec2Exposure
+	var addresses, groupIDs []string
+	groupUnread, routeUnread := false, ""
+	var blockErr error
+	for _, ifc := range ec2Interfaces(inst) {
+		for _, fam := range []struct {
+			ipv6  bool
+			addrs []string
+			dest  string
+		}{{false, ifc.ipv4, "0.0.0.0/0"}, {true, ifc.ipv6, "::/0"}} {
+			if len(fam.addrs) == 0 {
+				continue
+			}
+			var e ec2Exposure
+			for _, g := range ifc.groups {
+				id := aws.ToString(g.GroupId)
+				sg, known := groups[id]
+				// A live instance's group cannot be absent from the account's
+				// groups; missing from any list, the list is short or stale,
+				// and says nothing about its rules.
+				if !known {
+					groupUnread = true
+					continue
+				}
+				if !slices.Contains(groupIDs, id) {
+					groupIDs = append(groupIDs, id)
+				}
+				e.add(sgFamilyExposure(sg, fam.ipv6))
+			}
+			if !e.exposed() {
+				continue
+			}
+			routed, unread := ec2RoutedToInternet(aws.ToString(inst.VpcId), ifc.subnet, fam.dest, tables, tablesComplete)
+			if routeUnread == "" || unread == checkInspectionEndpointRoute {
+				routeUnread = unread
+			}
+			if !routed || blockErr != nil {
+				continue
+			}
+			allowed, err := vpcIngressAllowed(ctx, clients, aws.ToString(inst.VpcId), ifc.subnet)
+			if err != nil {
+				blockErr = err
+				continue
+			}
+			if !allowed {
+				continue
+			}
+			all.add(e.wideOpen, strings.Join(e.ports, ", "))
+			addresses = append(addresses, fam.addrs...)
+		}
+	}
+	var v ec2ExposureVerdict
+	var unread []error
+	switch {
+	case groupUnread:
+		unread = append(unread, notInspected(checkListIncomplete("sg")))
+	case routeUnread != "":
+		unread = append(unread, notInspected(routeUnread))
+	}
+	if blockErr != nil {
+		unread = append(unread, blockErr)
+	}
+	v.unread = errors.Join(unread...)
+	if !all.exposed() {
+		return v
+	}
+	portList := "all"
+	if !all.wideOpen {
+		sort.Slice(all.ports, func(i, j int) bool {
+			a, _ := strconv.Atoi(all.ports[i])
+			b, _ := strconv.Atoi(all.ports[j])
+			return a < b
+		})
+		portList = strings.Join(all.ports, ", ")
+	}
+	sort.Strings(groupIDs)
+	v.rows = []domain.DetailRow{
+		{Label: "Public address", Value: strings.Join(addresses, ", "), Tier: "!"},
+		{Label: "Security groups", Value: strings.Join(groupIDs, ", "), Tier: "!"},
+		{Label: "Ports", Value: portList, Tier: "!"},
+	}
+	// A group admitting every protocol is a different statement from a list
+	// of ports, so it carries its own code and its own sentence rather than a
+	// list whose only member is the word "all".
+	if all.wideOpen {
+		v.code = ec2CodeInternetExposedAll
+		return v
+	}
+	v.code, v.values = ec2CodeInternetExposed, []string{portList}
+	return v
 }
 
 // ec2Exposure accumulates sgFamilyExposure verdicts across groups and
@@ -468,48 +495,4 @@ func ec2RoutedToInternet(vpc, subnet, dest string, tables []resource.Resource, c
 		}
 	}
 	return false, unread
-}
-
-// ec2UserDataSecrets reads each instance's user-data script via
-// DescribeInstanceAttribute and reports plaintext credentials found in it.
-// The call is not part of the EC2API aggregate (see ec2_interfaces.go), so a
-// client that cannot serve it — every narrow test double — yields no findings
-// rather than an error.
-func ec2UserDataSecrets(ctx context.Context, clients *ServiceClients, resources []resource.Resource, result *IssueEnricherResult) error {
-	api, ok := clients.EC2.(EC2DescribeInstanceAttributeAPI)
-	if !ok {
-		return nil
-	}
-	targets := capAtEnrichmentCap(result, resources, func(r resource.Resource) bool {
-		return r.ID != ""
-	}, resourceIDsOf)
-
-	const op = "DescribeInstanceAttribute(userData)"
-	var mu sync.Mutex
-	var failures []Failure
-	loopErr := ForEachRow(ctx, result, resourceIDs(targets), EnrichmentParallelism, func(i int) {
-		r := targets[i]
-		out, err := api.DescribeInstanceAttribute(ctx, &ec2svc.DescribeInstanceAttributeInput{
-			InstanceId: aws.String(r.ID),
-			Attribute:  ec2types.InstanceAttributeNameUserData,
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(result, r.ID, &failures, err)
-			return
-		}
-		var raw string
-		if out != nil && out.UserData != nil {
-			raw = aws.ToString(out.UserData.Value)
-		}
-		rows := secretScanTextRows(decodeUserData(raw))
-		if len(rows) == 0 {
-			return
-		}
-		setWave2Finding(result, r.ID, ec2CodeUserDataSecret, rows)
-
-	})
-
-	return errors.Join(loopErr, AggregateFailures(op, failures, len(targets)))
 }

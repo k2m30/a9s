@@ -102,6 +102,8 @@ Transcribed from `docs/attention-signals.md § Signals § DATA & ANALYTICS` row 
 
 One bullet per distinct signal.
 
+The two reads are signals, each answered and marked on its own: `GetJobRuns` (the latest-run finding and the `last_run` column) and `GetSecurityConfiguration` (one read per configuration name). A job whose run history now holds no run has its `last_run` cleared and its failed-run finding removed, also when its security configuration read is refused.
+
 - **Signal**: latest `JobRunState` in `FAILED` / `TIMEOUT` / `ERROR` / `EXPIRED` → Broken (excluding user-initiated `STOPPED`).
   - **State bucket**: Broken.
   - **API call**: `GetJobRuns(JobName, MaxResults=1)` — one call per Glue job. Runs are returned in descending `StartedOn` order so `MaxResults=1` is always the latest run.

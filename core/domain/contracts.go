@@ -136,6 +136,17 @@ type PaginationMeta struct {
 	// downgrades to exact. Leave false for every ordinary paginated result;
 	// only a one-shot, never-resumed probe sets it true.
 	LowerBoundOnly bool
+	// RowsMissing marks a page that lacks rows the walk should hold: a parent
+	// whose children could not be listed. No page follows for them, so it
+	// says nothing about IsTruncated; the page's count is a lower bound.
+	RowsMissing bool
+}
+
+// LowerBound reports whether a count of the page's rows is a lower bound:
+// more pages follow, or the walk could not list some of its rows. A nil meta
+// is an exact count.
+func (p *PaginationMeta) LowerBound() bool {
+	return p != nil && (p.IsTruncated || p.RowsMissing)
 }
 
 // FetchResult wraps a resource page with pagination state.

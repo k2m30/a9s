@@ -287,7 +287,7 @@ func (s *RowStore) Observe(canon string, rows []resource.Resource, pagination *r
 	// identically to the append path, where newRows is already the
 	// accumulated (deduped) slice.
 	totalCount := len(newRows)
-	if pagination == nil || pagination.IsTruncated {
+	if pagination == nil || pagination.LowerBound() {
 		if existing.TotalCount > totalCount {
 			totalCount = existing.TotalCount
 		}

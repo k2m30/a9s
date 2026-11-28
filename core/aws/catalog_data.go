@@ -64,7 +64,7 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchGlueJobsPage(ctx, c.Glue, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichGlueJobStatus, Priority: 10},
+		Wave2:     IssueEnricher{Fn: EnrichGlueJobStatus, Priority: 10, Signals: glueSignals},
 		FieldKeys: []string{"job_name", "glue_version", "worker_type", "num_workers", "last_modified", "command", "created_on", "max_retries", "role"},
 		Related: []domain.RelatedDef{
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkGlueRole, Mirror: true},
@@ -79,7 +79,7 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Navigable: []domain.NavigableField{
 			{FieldPath: "Role", TargetType: "role"},
 		},
-		IssueEnricherFieldKeys: []string{"last_run"},
+		IssueEnricherFieldKeys: signalFields(glueSignals...),
 		Findings: []catalog.FindingDef{
 			{Code: glueCodeLatestRunFailed, Phrase: "latest run <status>", Severity: domain.SevBroken, Source: "wave2", Detail: "The job's most recent run did not finish, so whatever it feeds has been stale since then. Check the run's error message and CloudWatch logs for the cause, then rerun the job."},
 			{Code: CodeGlueNoSecurityConfiguration, Phrase: "no security configuration", Severity: domain.SevWarn, Source: "wave1", NotKinds: []string{glueKindRay}, Detail: "This job names no security configuration, so its S3 output and its CloudWatch log stream are not encrypted with a key you control — they get only the storage defaults AWS applies. Create a security configuration with a KMS key and attach it to the job."},

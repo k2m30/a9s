@@ -211,7 +211,7 @@ func (c *Controller) applyIntentsLocked(intents []runtime.UIIntent) {
 				// TruncatedIDs is the runtime's own decision about which rows
 				// this result speaks for; the controller folds the same rows
 				// the runtime did.
-				c.applyRowFindings(v.ResourceType, v.Enrichment.Findings, v.Enrichment.AttentionDetails, v.Enrichment.TruncatedIDs)
+				c.applyRowFindings(v.ResourceType, v.Enrichment.Findings, v.Enrichment.AttentionDetails, v.Enrichment.TruncatedIDs, v.Enrichment.Answered)
 			}
 
 		case runtime.SetIdentityIntent:

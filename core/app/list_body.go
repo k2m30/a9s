@@ -191,7 +191,7 @@ func (c *Controller) applyResourcesLoaded(ls *ListState, typeName string, resour
 		// than the seed knew has verified only part of the list and cannot
 		// downgrade the total to its own row depth, which would render an "N+"
 		// frame whose N shrinks back to the last-known page.
-		if pagination == nil || !pagination.IsTruncated || len(ls.Rows) >= ls.TotalCount {
+		if !pagination.LowerBound() || len(ls.Rows) >= ls.TotalCount {
 			ls.TotalCount = 0
 		}
 		// A successful fetch result clears any outstanding error
@@ -224,10 +224,11 @@ func (c *Controller) applyResourcesLoaded(ls *ListState, typeName string, resour
 			ls.HasPagination = false
 			ls.PaginationCursor = ""
 		}
+		ls.RowsMissing = (appendPage && ls.RowsMissing) || (pagination != nil && pagination.RowsMissing)
 		// The incompleteness is sticky across one list's pages; the pagination
 		// answer is this page's alone.
 		ls.FetchIncomplete = (appendPage && ls.FetchIncomplete) || fetchErr != nil
-		ls.PopulationUnconfirmed = ls.HasPagination || ls.FetchIncomplete
+		ls.PopulationUnconfirmed = ls.HasPagination || ls.FetchIncomplete || ls.RowsMissing
 	}
 
 	// Fresh rows arrive without Wave-2 findings; re-apply the latest known
@@ -244,7 +245,7 @@ func (c *Controller) applyResourcesLoaded(ls *ListState, typeName string, resour
 		// pass could not inspect keeps whatever the silent-swap carry just
 		// re-attached, instead of being folded clean by a map that never had
 		// an answer for it.
-		c.applyRowFindings(typeName, known, c.listEnrichmentDetails(typeName), c.listUninspectedIDs(typeName))
+		c.applyRowFindings(typeName, known, c.listEnrichmentDetails(typeName), c.listUninspectedIDs(typeName), nil)
 	}
 }
 
@@ -648,11 +649,17 @@ func (b listBodyBuild) run() listBodyMemo {
 		}
 		// A row the enricher could not inspect says so, in the one cell an
 		// operator reads for the check's answer. A phrase wins: a row that
-		// already reports something concrete is not "unknown". The colour is
-		// deliberately left alone — an uninspected row is not an issue, so it
-		// must neither tint the row nor bump a badge.
-		if _, skipped := b.uninspected[r.ID]; statusCol >= 0 && statusCol < len(cells) && !phrased && skipped {
-			cells[statusCol] = domain.NotInspectedPhrase
+		// already reports something concrete is not "unknown". A row that
+		// would read healthy takes the colour of a posture nobody could read,
+		// the one a Wave 1 unreadable document carries; it stays out of the
+		// issue severity, so it bumps no badge.
+		if _, skipped := b.uninspected[r.ID]; skipped && !phrased {
+			if statusCol >= 0 && statusCol < len(cells) {
+				cells[statusCol] = domain.NotInspectedPhrase
+			}
+			if colorTag == colorToTag(domain.ColorHealthy) {
+				colorTag = colorToTag(domain.NotInspectedSeverity.Color())
+			}
 		}
 		rows = append(rows, ListRow{
 			Cells:      cells,
@@ -773,11 +780,11 @@ func (c *Controller) buildListFrameTitle(ctx runtime.ScreenContext, ls *ListStat
 		total = max(total, ls.TotalCount)
 	}
 	filtered := len(c.listVisibleLocked(ls, typeName))
-	truncated := ls.HasPagination
+	truncated := ls.HasPagination || ls.RowsMissing
 
 	totalStr := strconv.Itoa(total)
 	if truncated {
-		totalStr = strconv.Itoa(total) + "+"
+		totalStr = resource.FormatTruncated(total)
 	}
 
 	// Loading-more indicator goes inside the count parentheses, mirroring the
@@ -1074,8 +1081,11 @@ func (c *Controller) clearRowFindings(typeName string) {
 // fold (runtime.FoldWave2Rows) unexamined: the fold is the one place that
 // decides which rows the result speaks for, so the screen and the file it
 // is saved to cannot disagree about a timed-out probe's rows.
-func (c *Controller) applyRowFindings(typeName string, findings map[string][]domain.Finding, details map[string]map[domain.FindingCode]domain.AttentionDetail, uninspected map[string]string) {
-	c.foldRowFindings(typeName, findings, details, func([]resource.Resource) map[string]string { return uninspected })
+//
+// answered is the result's per-signal answer for the rows it speaks for in
+// part (runtime.FoldWave2Answer).
+func (c *Controller) applyRowFindings(typeName string, findings map[string][]domain.Finding, details map[string]map[domain.FindingCode]domain.AttentionDetail, uninspected map[string]string, answered map[string][]domain.FindingCode) {
+	c.foldRowFindings(typeName, findings, details, func([]resource.Resource) map[string]string { return uninspected }, answered)
 }
 
 // applyRowFindingsFor folds a result that answers for ids alone: every other
@@ -1094,13 +1104,13 @@ func (c *Controller) applyRowFindingsFor(typeName string, findings map[string][]
 			}
 		}
 		return skip
-	})
+	}, nil)
 }
 
 // foldRowFindings is the one walk over every place the controller keeps a
 // type's rows; skipFor names, per row set, the rows the result is no answer
 // for (runtime.FoldWave2Rows' rule).
-func (c *Controller) foldRowFindings(typeName string, findings map[string][]domain.Finding, details map[string]map[domain.FindingCode]domain.AttentionDetail, skipFor func([]resource.Resource) map[string]string) {
+func (c *Controller) foldRowFindings(typeName string, findings map[string][]domain.Finding, details map[string]map[domain.FindingCode]domain.AttentionDetail, skipFor func([]resource.Resource) map[string]string, answered map[string][]domain.FindingCode) {
 	canon := resource.CanonicalShortName(typeName)
 	td := resource.ResourceTypeDef{ShortName: canon}
 	if t := c.typeDefForLocked(typeName); t != nil {
@@ -1108,7 +1118,7 @@ func (c *Controller) foldRowFindings(typeName string, findings map[string][]doma
 	}
 
 	applySlice := func(rows []resource.Resource) {
-		runtime.FoldWave2Rows(rows, td, findings, details, skipFor(rows))
+		runtime.FoldWave2Answer(rows, td, findings, details, skipFor(rows), answered)
 	}
 
 	for i := range c.stack {

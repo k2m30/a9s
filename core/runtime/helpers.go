@@ -39,6 +39,7 @@ func (c *Core) applyEnrichment(
 	findings map[string][]domain.Finding,
 	attentionDetails map[string]map[domain.FindingCode]domain.AttentionDetail,
 	uninspected map[string]string,
+	answered map[string][]domain.FindingCode,
 ) {
 	canon := resourceType
 	var td resource.ResourceTypeDef
@@ -55,7 +56,7 @@ func (c *Core) applyEnrichment(
 		}
 		out := make([]resource.Resource, len(rows))
 		copy(out, rows)
-		FoldWave2Rows(out, td, findings, attentionDetails, uninspected)
+		FoldWave2Answer(out, td, findings, attentionDetails, uninspected, answered)
 		return out
 	})
 }
@@ -85,12 +86,31 @@ func FoldWave2Rows(
 	attentionDetails map[string]map[domain.FindingCode]domain.AttentionDetail,
 	uninspected map[string]string,
 ) {
+	FoldWave2Answer(rows, td, findings, attentionDetails, uninspected, nil)
+}
+
+// FoldWave2Answer is FoldWave2Rows for a result that names, per row it
+// answered in part, the codes its answering signals own (answered,
+// IssueEnricherResult.Answered). Such a row is folded per signal: every one
+// of those codes is replaced by the answer, so a finding a read that answered
+// no longer raises clears even while another read of the row failed, and
+// every other code is kept as it was.
+func FoldWave2Answer(
+	rows []resource.Resource,
+	td resource.ResourceTypeDef,
+	findings map[string][]domain.Finding,
+	attentionDetails map[string]map[domain.FindingCode]domain.AttentionDetail,
+	uninspected map[string]string,
+	answered map[string][]domain.FindingCode,
+) {
 	for i := range rows {
-		_, partial := uninspected[rows[i].ID]
-		if partial && len(findings[rows[i].ID]) == 0 {
+		codes, perSignal := answered[rows[i].ID]
+		_, marked := uninspected[rows[i].ID]
+		partial := marked || perSignal
+		if partial && len(findings[rows[i].ID]) == 0 && len(codes) == 0 {
 			continue
 		}
-		foldWave2(&rows[i], td, findings, attentionDetails, partial)
+		foldWave2(&rows[i], td, findings, attentionDetails, partial, codes)
 	}
 }
 
@@ -107,17 +127,19 @@ func ApplyWave2ToRow(
 	findings map[string][]domain.Finding,
 	attentionDetails map[string]map[domain.FindingCode]domain.AttentionDetail,
 ) {
-	foldWave2(r, td, findings, attentionDetails, false)
+	foldWave2(r, td, findings, attentionDetails, false, nil)
 }
 
 // foldWave2 is ApplyWave2ToRow with one switch: partial strips only the
-// Wave-2 codes the result carries for the row, keeping the rest.
+// Wave-2 codes the result carries for the row and the answered codes,
+// keeping the rest.
 func foldWave2(
 	r *domain.Resource,
 	td resource.ResourceTypeDef,
 	findings map[string][]domain.Finding,
 	attentionDetails map[string]map[domain.FindingCode]domain.AttentionDetail,
 	partial bool,
+	answered []domain.FindingCode,
 ) {
 	if r == nil {
 		return
@@ -131,7 +153,7 @@ func foldWave2(
 	out := make([]domain.Finding, 0, len(r.Findings))
 	stale := make(map[domain.FindingCode]bool, len(r.Findings))
 	for _, f := range r.Findings {
-		if f.IsWave2Sourced() && (!partial || slices.ContainsFunc(fs, func(g domain.Finding) bool { return g.Code == f.Code })) {
+		if f.IsWave2Sourced() && (!partial || slices.Contains(answered, f.Code) || slices.ContainsFunc(fs, func(g domain.Finding) bool { return g.Code == f.Code })) {
 			stale[f.Code] = true
 			continue
 		}

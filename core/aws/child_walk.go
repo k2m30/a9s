@@ -204,6 +204,7 @@ func (w parentChildWalk) page(ctx context.Context, continuationToken string) (re
 			NextToken:   outerToken,
 			PageSize:    len(rows),
 			TotalHint:   -1,
+			RowsMissing: len(listFailures) > 0,
 		},
 	}, listErr()
 }

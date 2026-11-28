@@ -44,7 +44,68 @@ type IssueEnricher struct {
 	// ended or pending deletion in the rows the runner hands this enricher,
 	// for a pass whose answer exists only once a resource has stopped.
 	ReadsNonLive bool
+	// Signals are the type's independent Wave 2 reads. A type that declares
+	// them is run by runSignals, which answers and marks each (row, signal)
+	// on its own, and its Fn runs the same signals. A type without them runs
+	// Fn through legacyRun.
+	Signals []signal
 }
+
+// Signal is one independent Wave 2 read and the verdict it gives a row. The
+// framework (runSignals) runs it: it filters the rows through Applies before
+// the cap, reads once per row, once per Key or once for the account, keeps a
+// failing shared read's error for the whole pass, records each failure once,
+// marks every (row, signal) it could not answer with the cause, writes every
+// declared field of a judged row (empty when the judge gave no value), and
+// tells the fold which codes the answer replaces.
+//
+// Exactly one of Read and Account is set. Codes lists every code the signal
+// can raise and Fields every Fields key it can write; a judge that raises or
+// writes anything else is a declaration error and panics.
+type Signal[T any] struct {
+	Name   string
+	Codes  []domain.FindingCode
+	Fields []string
+	// Applies keeps the rows the signal can answer for; nil keeps every row.
+	// A row it drops is judged answered with nothing, so the signal's codes
+	// clear and its fields are written empty.
+	Applies func(r resource.Resource) bool
+	// Key names the shared read a row needs, for a read many rows answer
+	// from: Read runs once per key, with the first row that names it. Nil
+	// reads once per row.
+	Key func(r resource.Resource) string
+	// Account is the one read that answers every row of the pass. A row its
+	// answer does not name is judged on the zero answer when the read
+	// returned no error, and is marked with the error's cause when it did.
+	Account func(ctx context.Context, p SignalPass) (map[string]T, error)
+	Read    func(ctx context.Context, p SignalPass, r resource.Resource) (T, error)
+	// Judge states the row's verdict into out under r.ID, through
+	// setWave2Finding and out.FieldUpdates. A non-nil return marks the row
+	// not inspected for this signal with the error's cause (notInspected for
+	// a cause that is no failing call); what it raised still lands.
+	Judge func(out *IssueEnricherResult, r resource.Resource, answer T) error
+}
+
+// SignalPass is what a signal's read is handed: the session's clients, the
+// sibling lists the enricher declares in Reads, and the rows of the pass.
+// OnDemand is set for the one-row check a detail open runs, where an account
+// read asks about those rows alone.
+type SignalPass struct {
+	Clients  *ServiceClients
+	Cache    resource.ResourceCache
+	Rows     []resource.Resource
+	OnDemand bool
+}
+
+// notInspected is what a read or a judge returns when a row could not be
+// judged for a reason that is no failing call: an incomplete sibling list, a
+// version AWS does not list. The cause is what the row records; nothing is
+// recorded as a failure.
+func notInspected(cause string) error { return checkErr(cause) }
+
+type checkErr string
+
+func (e checkErr) Error() string { return string(e) }
 
 // InFetcherWave2Sentinel returns zero findings, zero issues, not truncated,
 // and never fails.
@@ -222,29 +283,46 @@ func wave2Finding(code domain.FindingCode, values ...string) domain.Finding {
 // enricher's aggregate honest without each of them remembering the rule.
 //
 // Two more errors name no refused call, and are decided here for the same
-// reason. errPageCap is a9s's own bound: the row reads CheckCap and nothing
-// failed. An UnusableAnswerErr is an answer that came back short, recorded
+// reason. errPageCap is a9s's own bound: the row reads CheckPageCap and
+// nothing failed. An UnusableAnswerErr is an answer that came back short, recorded
 // through MarkUnusable so the row names the call and the missing field.
 func MarkSkipped(result *IssueEnricherResult, id string, failures *[]Failure, err error) {
-	if errors.Is(err, errPageCap) {
-		markUninspected(result, id, CheckCap)
-		return
+	cause, failure, failed := skipCause(id, err)
+	markUninspected(result, id, cause)
+	if failed {
+		*failures = append(*failures, failure)
+	}
+}
+
+// skipCause is the one classification of an error a row could not be
+// inspected through: the cause the row records, and the failure to aggregate
+// when the error is one (failed false for a9s's own bounds, a notInspected
+// cause and a resource that went away).
+func skipCause(id string, err error) (cause string, failure Failure, failed bool) {
+	if c, ok := errors.AsType[checkErr](err); ok {
+		return string(c), Failure{}, false
 	}
 	if unusable, ok := errors.AsType[UnusableAnswerErr](err); ok {
-		MarkUnusable(result, id, failures, unusable.Error())
-		return
+		return unusable.Error(), UnusableAnswer(id, unusable.Error()), true
 	}
-	markUninspected(result, id, checkOf(err))
+	if fault, ok := errors.AsType[signalFault](err); ok {
+		return fault.Error(), UnusableAnswer(id, fault.Error()), true
+	}
 	if IsNotFoundErr(err) {
-		return
+		return checkOf(err), Failure{}, false
 	}
-	*failures = append(*failures, FailedCall(id, err))
+	return checkOf(err), FailedCall(id, err), true
 }
 
 // errPageCap is what a per-row walk returns when it stopped at
 // PerParentPageCap before the page that decides its check: a9s's own bound,
-// which MarkSkipped records as CheckCap and never as a failed call.
-var errPageCap = errors.New(CheckCap)
+// which MarkSkipped records as CheckPageCap and never as a failed call.
+var errPageCap = notInspected(CheckPageCap)
+
+// errWalkCap is what an account walk returns when it stopped at
+// EnrichmentCap pages: the rows it never named read CheckCap, and the
+// on-demand check asks about each of them alone.
+var errWalkCap = notInspected(CheckCap)
 
 // mergeRowResult folds one row's result and its failures into the shared ones
 // under mu. A parallel enricher evaluates each row into a result of its own
@@ -334,6 +412,12 @@ func checkOf(err error) string {
 // opening such a row's detail runs its checks on demand (KindEnrichRow),
 // since nothing but a9s's own bound stood between the row and an answer.
 const CheckCap = "stopped at the inspection cap"
+
+// CheckPageCap is what a row records when its own walk stopped at
+// PerParentPageCap pages before the page that decides the check. Nothing
+// refused, and the on-demand check would walk the same pages again, so it is
+// not run for it.
+const CheckPageCap = "stopped at the page limit for one resource"
 
 // CheckDeadline is what a row records when the Wave 2 deadline stopped the
 // loop before the row's check was sent: nothing refused, and nothing looked.
@@ -434,11 +518,15 @@ func markUninspected(result *IssueEnricherResult, id, check string) {
 		return
 	}
 	markUnreached(result, id)
-	if prev, ok := result.TruncatedIDs[id]; ok && prev != "" && !strings.HasSuffix(prev, checkListIncomplete("")) {
+	if prev, ok := result.TruncatedIDs[id]; ok && prev != "" && !isListIncomplete(prev) {
 		return
 	}
 	result.TruncatedIDs[id] = check
 }
+
+// isListIncomplete reports whether cause is a checkListIncomplete cause: it
+// names no call, so a cause that does is the one the operator acts on.
+func isListIncomplete(cause string) bool { return strings.HasSuffix(cause, checkListIncomplete("")) }
 
 // markUnreached is the one writer of result.Unreached: the enricher gave no
 // answer for this row. markUninspected calls it for every marked row; a pass
@@ -579,7 +667,16 @@ func fieldOnlyCap[T any](result *IssueEnricherResult, items []T, idsOf func(T) [
 type IssueEnricherResult struct {
 	TruncatedIDs map[string]string
 	Unreached    map[string]struct{}
-	Findings     map[string][]domain.Finding
+	// Marks is the per-(row, signal) record TruncatedIDs projects: row ID to
+	// signal name to the cause that signal could not answer through. Only a
+	// type that declares Signals has it.
+	Marks map[string]map[string]string
+	// Answered names, for a row the result speaks for only in part, the codes
+	// of every signal that did answer it. The fold replaces those codes and
+	// keeps the row's others. A row with no entry is folded whole, or, when
+	// it is in TruncatedIDs, by the codes the result carries for it.
+	Answered map[string][]domain.FindingCode
+	Findings map[string][]domain.Finding
 	// AttentionDetails carries per-resource, per-Code supporting rows for the
 	// Wave-2 Finding(s) emitted in Findings. Keyed by Resource.ID then by the
 	// owning Finding's Code — the target shape domain.Resource.AttentionDetails

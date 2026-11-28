@@ -49,6 +49,9 @@ type EnrichRowPayload struct {
 	// meantime makes the answer stale.
 	Gen     domain.Gen
 	TypeGen domain.Gen
+	// Marks is the row's per-signal marks at dispatch: the check runs the
+	// signals among them that the cap stopped.
+	Marks map[string]string
 }
 
 func (EnrichRowPayload) isTaskPayload() {}

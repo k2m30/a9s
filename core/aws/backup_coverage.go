@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"sync"
 
@@ -69,6 +70,41 @@ func addBackupCoverage(
 			markUninspected(result, r.ID, undecided)
 		}
 	}
+}
+
+// backupVerdict is one row's answer from the coverage join, for a type that
+// declares the join as a signal: the findings it raised, and the cause it
+// could not decide the row through when unread.
+type backupVerdict struct {
+	findings []domain.Finding
+	details  map[domain.FindingCode]domain.AttentionDetail
+	cause    string
+	unread   bool
+}
+
+func backupVerdicts(rows []resource.Resource, join func(*IssueEnricherResult) error) (map[string]backupVerdict, error) {
+	scratch := newRowResult()
+	err := join(&scratch)
+	verdicts := make(map[string]backupVerdict, len(rows))
+	for _, r := range rows {
+		cause, unread := scratch.TruncatedIDs[r.ID]
+		verdicts[r.ID] = backupVerdict{findings: scratch.Findings[r.ID], details: scratch.AttentionDetails[r.ID], cause: cause, unread: unread}
+	}
+	return verdicts, err
+}
+
+func judgeBackupVerdict(out *IssueEnricherResult, r resource.Resource, v backupVerdict) error {
+	out.Findings[r.ID] = append(out.Findings[r.ID], v.findings...)
+	if len(v.details) > 0 {
+		if out.AttentionDetails == nil {
+			out.AttentionDetails = make(map[string]map[domain.FindingCode]domain.AttentionDetail)
+		}
+		out.AttentionDetails[r.ID] = maps.Clone(v.details)
+	}
+	if v.unread {
+		return notInspected(v.cause)
+	}
+	return nil
 }
 
 // oneBackupTarget is targetsOf for a type a plan backs up through the

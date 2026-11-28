@@ -71,6 +71,10 @@ type ListState struct {
 	// on one field would title a fully-loaded list as "N+" and offer a load-more
 	// with no cursor to follow.
 	PopulationUnconfirmed bool `json:"population_unconfirmed,omitempty"`
+	// RowsMissing is true when the fetch could not list some of the rows it
+	// walks (PaginationMeta.RowsMissing): the count is a lower bound with no
+	// page to load, so it puts the "+" on the count and nothing else.
+	RowsMissing bool `json:"rows_missing,omitempty"`
 
 	// instance identifies THIS list screen for the length of its life on the
 	// stack. Two screens of one resource type are otherwise indistinguishable
