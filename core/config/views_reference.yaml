@@ -140,9 +140,11 @@ ec2:  # ec2/types.Instance
   - SecondaryInterfaces[].Attachment.AttachmentId
   - SecondaryInterfaces[].Attachment.DeleteOnTermination
   - SecondaryInterfaces[].Attachment.DeviceIndex
+  - SecondaryInterfaces[].Attachment.EnaQueueCount
   - SecondaryInterfaces[].Attachment.NetworkCardIndex
   - SecondaryInterfaces[].Attachment.Status
   - SecondaryInterfaces[].InterfaceType
+  - SecondaryInterfaces[].Ipv6Addresses[].Ipv6Address
   - SecondaryInterfaces[].MacAddress
   - SecondaryInterfaces[].OwnerId
   - SecondaryInterfaces[].PrivateIpAddresses[].PrivateIpAddress
@@ -151,6 +153,7 @@ ec2:  # ec2/types.Instance
   - SecondaryInterfaces[].SecondarySubnetId
   - SecondaryInterfaces[].SourceDestCheck
   - SecondaryInterfaces[].Status
+  - SecondaryInterfaces[].VlanMode
   - SecurityGroups[].GroupId
   - SecurityGroups[].GroupName
   - SourceDestCheck
@@ -965,11 +968,15 @@ lt:  # core/aws.LTRaw
   - DefaultVersion.LaunchTemplateData.RamDiskId
   - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].DeleteOnTermination
   - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].DeviceIndex
+  - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].EnaQueueCount
   - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].InterfaceType
+  - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].Ipv6AddressCount
+  - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].Ipv6Addresses[].Ipv6Address
   - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].NetworkCardIndex
   - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].PrivateIpAddressCount
   - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].PrivateIpAddresses[].PrivateIpAddress
   - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].SecondarySubnetId
+  - DefaultVersion.LaunchTemplateData.SecondaryInterfaces[].VlanMode
   - DefaultVersion.LaunchTemplateData.SecurityGroupIds[]
   - DefaultVersion.LaunchTemplateData.SecurityGroups[]
   - DefaultVersion.LaunchTemplateData.TagSpecifications[].ResourceType
@@ -2272,6 +2279,10 @@ redshift:  # redshift/types.Cluster
   - HsmStatus.Status
   - IamRoles[].ApplyStatus
   - IamRoles[].IamRoleArn
+  - IdentityConfiguration.IdentityFederation.Inherited
+  - IdentityConfiguration.IdentityFederation.Mode
+  - IdentityConfiguration.SystemRolesFederation.Inherited
+  - IdentityConfiguration.SystemRolesFederation.Roles[]
   - IpAddressType
   - KmsKeyId
   - LakehouseRegistrationStatus
