@@ -5,8 +5,6 @@ package aws
 
 import (
 	"context"
-	"errors"
-	"sync"
 
 	"net/netip"
 
@@ -106,13 +104,21 @@ func heldPublicAddresses(cache resource.ResourceCache) map[string]string {
 	return held
 }
 
+// r53Dangling keeps the address that dangles, which need not be the record's
+// first.
+type r53Dangling struct {
+	record r53types.ResourceRecordSet
+	target string
+}
+
 // r53DanglingRecords returns the records pointing at an elastic IP this
 // account holds with nothing behind it — the one unreachable target the
-// inventory proves. Only plain A records carry a comparable address: an alias
-// target names a resource rather than an address, AAAA and CNAME are outside
-// this check, and a private address cannot be claimed.
-func r53DanglingRecords(records []r53types.ResourceRecordSet, held map[string]string) []r53types.ResourceRecordSet {
-	var out []r53types.ResourceRecordSet
+// inventory proves — each with that address. Only plain A records carry a
+// comparable address: an alias target names a resource rather than an
+// address, AAAA and CNAME are outside this check, and a private address
+// cannot be claimed.
+func r53DanglingRecords(records []r53types.ResourceRecordSet, held map[string]string) []r53Dangling {
+	var out []r53Dangling
 	for _, rec := range records {
 		if rec.Type != r53types.RRTypeA || rec.AliasTarget != nil {
 			continue
@@ -123,7 +129,7 @@ func r53DanglingRecords(records []r53types.ResourceRecordSet, held map[string]st
 				continue
 			}
 			if held[ip.String()] == R53AddrUnattached {
-				out = append(out, rec)
+				out = append(out, r53Dangling{record: rec, target: aws.ToString(rr.Value)})
 				break
 			}
 		}
@@ -131,9 +137,10 @@ func r53DanglingRecords(records []r53types.ResourceRecordSet, held map[string]st
 	return out
 }
 
-// EnrichRoute53Zone calls GetHostedZone per zone the list row does not name
-// public (cap EnrichmentCap) and raises a finding for private zones that have
-// no VPC associations (orphaned private zone).
+// EnrichRoute53Zone runs r53Signals: GetHostedZone per zone the list row does
+// not name public, raising a finding for private zones that have no VPC
+// associations (orphaned private zone), and the query-logging and record
+// checks of a public zone.
 //
 // Findings:
 //   - HostedZone.Config.PrivateZone == true AND VPCs[] empty → "~" finding
@@ -141,140 +148,137 @@ func r53DanglingRecords(records []r53types.ResourceRecordSet, held map[string]st
 //
 // Per-zone errors → Truncated.
 func EnrichRoute53Zone(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.Route53 == nil {
-		return result, nil
-	}
-	held := heldPublicAddresses(cache)
-	var failures []Failure
-	total := 0
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		zoneID := r.Fields["zone_id"]
-		if zoneID == "" {
-			zoneID = r.ID
-		}
-		if zoneID == "" {
-			return
-		}
-		mu.Lock()
-		total++
-		mu.Unlock()
-		row, rowFailures := r53ZoneRow(ctx, clients, r, zoneID, held)
-		mergeRowResult(&mu, &result, &failures, row, rowFailures)
-	})
-
-	return result, errors.Join(loopErr, AggregateFailures("hosted zone posture and records", failures, total))
+	return runSignals(ctx, clients, resources, cache, r53Signals...)
 }
 
-// r53ZoneRow evaluates one hosted zone into a result of its own; the caller
-// holds its lock for the merge alone.
-func r53ZoneRow(ctx context.Context, clients *ServiceClients, r resource.Resource, zoneID string, held map[string]string) (IssueEnricherResult, []Failure) {
-	row := newRowResult()
-	var rowFailures []Failure
+func r53ZoneIDOf(r resource.Resource) string {
+	if id := r.Fields["zone_id"]; id != "" {
+		return id
+	}
+	return r.ID
+}
 
+// r53DanglingAnswer is what one public zone's record walk returned. The walk
+// stops at the page cap, so records are what the pages read held; err is the
+// walk's failure, and unread says the address inventory the verdict joins
+// against is absent or truncated, so no record was read.
+type r53DanglingAnswer struct {
+	read     bool
+	unread   bool
+	records  []r53types.ResourceRecordSet
+	held     map[string]string
+	complete bool
+	err      error
+}
+
+var r53Signals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
 	// GetHostedZone answers the private-zone orphan check alone. The list row
 	// already says whether the zone is public, so a public zone is not asked,
 	// and a refusal of that call cannot leave its public-zone checks unread.
-	if r.Fields["private_zone"] == "false" {
-		r53PublicZoneFindings(ctx, clients, &row, &rowFailures, r, zoneID, held)
-		return row, rowFailures
-	}
-	out, err := clients.Route53.GetHostedZone(ctx, &r53svc.GetHostedZoneInput{
-		Id: aws.String(zoneID),
-	})
-	if err != nil {
-		MarkSkipped(&row, r.ID, &rowFailures, err)
-		return row, rowFailures
-	}
-	if out.HostedZone == nil {
-		MarkSkipped(&row, r.ID, &rowFailures, UnusableAnswerErr{Call: "GetHostedZone", Field: "hosted zone"})
-		return row, rowFailures
-	}
-	// Only raise the orphan finding for private zones — public zones
-	// cannot have VPC associations. The public-zone rows are evaluated
-	// first, since they are the other half of this call's answer.
-	if out.HostedZone.Config == nil || !out.HostedZone.Config.PrivateZone {
-		r53PublicZoneFindings(ctx, clients, &row, &rowFailures, r, zoneID, held)
-		return row, rowFailures
-	}
-	if len(out.VPCs) > 0 {
-		return row, rowFailures
-	}
-	// The zone identifier is the row's whole job: the phrase already says
-	// what is wrong, so a second row repeating it prints one fact twice.
-	setWave2Finding(&row, r.ID, r53CodeOrphanPrivateZone, []domain.DetailRow{
-		{Label: "Zone ID", Value: zoneID, Tier: "~"},
-	})
-	return row, rowFailures
-}
-
-// r53PublicZoneFindings evaluates the two public-zone rows: query logging, and
-// records pointing at addresses the account has released.
-//
-// When held is nil the zone is marked not inspected for the dangling check:
-// an absent or truncated address cache cannot distinguish a released
-// address from an unloaded page, and calling that a takeover sends an
-// operator chasing a healthy record. A zone whose records cannot be
-// listed is marked the same way rather than reported clean.
-func r53PublicZoneFindings(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, failures *[]Failure, r resource.Resource, zoneID string, held map[string]string) {
-	r53QueryLoggingFinding(ctx, clients, result, failures, r, zoneID)
-
-	if held == nil {
-		markUninspected(result, r.ID, checkListIncomplete("address"))
-		return
-	}
-	// A dangling record found on the pages that were read is real; what a
-	// scan that did not read the whole zone cannot say is that the rest is
-	// clean.
-	records, complete, recordsErr := r53ZoneRecords(ctx, clients.Route53, zoneID)
-	switch {
-	case recordsErr != nil:
-		MarkSkipped(result, r.ID, failures, recordsErr)
-	case !complete:
-		markUninspected(result, r.ID, CheckCap)
-	}
-	for _, rec := range r53DanglingRecords(records, held) {
-		name := aws.ToString(rec.Name)
-		target := ""
-		if len(rec.ResourceRecords) > 0 {
-			target = aws.ToString(rec.ResourceRecords[0].Value)
-		}
-		setWave2Finding(result, r.ID, CodeR53DanglingRecord, []domain.DetailRow{
-			{Label: "Record", Value: name, Tier: "!"},
-			{Label: "Target", Value: target, Tier: "!"},
-		})
-	}
-}
-
-// r53QueryLoggingFinding evaluates the query-logging row for one public zone.
-// A zone with no config on any page has none at all.
-func r53QueryLoggingFinding(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, failures *[]Failure, r resource.Resource, zoneID string) {
-	// ListQueryLoggingConfigs pages by NextToken
-	// (https://docs.aws.amazon.com/Route53/latest/APIReference/API_ListQueryLoggingConfigs.html).
-	configs, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]r53types.QueryLoggingConfig, *string, error) {
-		out, err := clients.Route53.ListQueryLoggingConfigs(ctx, &r53svc.ListQueryLoggingConfigsInput{HostedZoneId: aws.String(zoneID), NextToken: token})
-		if err != nil {
-			return nil, nil, err
-		}
-		if len(out.QueryLoggingConfigs) > 0 {
-			// One config means query logging is on: the walk ends at the first.
-			return out.QueryLoggingConfigs, nil, nil
-		}
-		return out.QueryLoggingConfigs, out.NextToken, nil
-	})
-	if err == nil && len(configs) == 0 && !complete {
-		err = errPageCap
-	}
-	switch {
-	case err != nil:
-		MarkSkipped(result, r.ID, failures, err)
-	case len(configs) == 0:
-		setWave2Finding(result, r.ID, CodeR53QueryLoggingOff, []domain.DetailRow{{Label: "Zone type", Value: "public", Tier: tierOf(CodeR53QueryLoggingOff)}})
-	}
+	&Signal[*r53svc.GetHostedZoneOutput]{
+		Name:    "GetHostedZone",
+		Codes:   []domain.FindingCode{r53CodeOrphanPrivateZone},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["private_zone"] != "false" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*r53svc.GetHostedZoneOutput, error) {
+			if p.Clients.Route53 == nil {
+				return nil, nil
+			}
+			return p.Clients.Route53.GetHostedZone(ctx, &r53svc.GetHostedZoneInput{Id: aws.String(r53ZoneIDOf(r))})
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, zone *r53svc.GetHostedZoneOutput) error {
+			switch {
+			case zone == nil:
+				return nil
+			case zone.HostedZone == nil:
+				return UnusableAnswerErr{Call: "GetHostedZone", Field: "hosted zone"}
+			case zone.HostedZone.Config == nil || !zone.HostedZone.Config.PrivateZone || len(zone.VPCs) > 0:
+				return nil
+			}
+			// The zone identifier is the row's whole job: the phrase already says
+			// what is wrong, so a second row repeating it prints one fact twice.
+			setWave2Finding(out, r.ID, r53CodeOrphanPrivateZone, []domain.DetailRow{
+				{Label: "Zone ID", Value: r53ZoneIDOf(r), Tier: "~"},
+			})
+			return nil
+		},
+	},
+	// A zone with no config on any page has none at all.
+	&Signal[bool]{
+		Name:    "ListQueryLoggingConfigs",
+		Codes:   []domain.FindingCode{CodeR53QueryLoggingOff},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["private_zone"] == "false" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (bool, error) {
+			if p.Clients.Route53 == nil {
+				return false, nil
+			}
+			// ListQueryLoggingConfigs pages by NextToken
+			// (https://docs.aws.amazon.com/Route53/latest/APIReference/API_ListQueryLoggingConfigs.html).
+			configs, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]r53types.QueryLoggingConfig, *string, error) {
+				out, err := p.Clients.Route53.ListQueryLoggingConfigs(ctx, &r53svc.ListQueryLoggingConfigsInput{HostedZoneId: aws.String(r53ZoneIDOf(r)), NextToken: token})
+				if err != nil {
+					return nil, nil, err
+				}
+				if len(out.QueryLoggingConfigs) > 0 {
+					// One config means query logging is on: the walk ends at the first.
+					return out.QueryLoggingConfigs, nil, nil
+				}
+				return out.QueryLoggingConfigs, out.NextToken, nil
+			})
+			if err == nil && len(configs) == 0 && !complete {
+				err = errPageCap
+			}
+			return err == nil && len(configs) == 0, err
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, off bool) error {
+			if off {
+				setWave2Finding(out, r.ID, CodeR53QueryLoggingOff, []domain.DetailRow{{Label: "Zone type", Value: "public", Tier: tierOf(CodeR53QueryLoggingOff)}})
+			}
+			return nil
+		},
+	},
+	// When the address inventory is absent or truncated the zone is marked not
+	// inspected for this check: it cannot distinguish a released address from
+	// an unloaded page, and calling that a takeover sends an operator chasing
+	// a healthy record.
+	&Signal[r53DanglingAnswer]{
+		Name:    "ListResourceRecordSets",
+		Codes:   []domain.FindingCode{CodeR53DanglingRecord},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["private_zone"] == "false" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (r53DanglingAnswer, error) {
+			if p.Clients.Route53 == nil {
+				return r53DanglingAnswer{}, nil
+			}
+			held, _ := passOnce(p, "r53/held-addresses", func() (map[string]string, error) { return heldPublicAddresses(p.Cache), nil })
+			if held == nil {
+				return r53DanglingAnswer{read: true, unread: true}, nil
+			}
+			a := r53DanglingAnswer{read: true, held: held}
+			a.records, a.complete, a.err = r53ZoneRecords(ctx, p.Clients.Route53, r53ZoneIDOf(r))
+			return a, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a r53DanglingAnswer) error {
+			if !a.read {
+				return nil
+			}
+			if a.unread {
+				return notInspected(checkListIncomplete("address"))
+			}
+			// A dangling record found on the pages that were read is real; what a
+			// scan that did not read the whole zone cannot say is that the rest is
+			// clean.
+			for _, d := range r53DanglingRecords(a.records, a.held) {
+				setWave2Finding(out, r.ID, CodeR53DanglingRecord, []domain.DetailRow{
+					{Label: "Record", Value: aws.ToString(d.record.Name), Tier: "!"},
+					{Label: "Target", Value: d.target, Tier: "!"},
+				})
+			}
+			switch {
+			case a.err != nil:
+				return a.err
+			case !a.complete:
+				return errPageCap
+			}
+			return nil
+		},
+	},
 }

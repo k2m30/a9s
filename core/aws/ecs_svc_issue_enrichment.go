@@ -50,181 +50,152 @@ func ecsEventReason(message string) string {
 	return strings.TrimSpace(reason)
 }
 
-// EnrichECSServices is a Wave 2 enricher for ECS services.
-// It groups services by cluster name, batches DescribeServices calls (up to 10 per
-// cluster per call — the ECS API maximum), and raises findings for:
+// EnrichECSServices runs ecsSvcSignals: DescribeServices per service,
+// raising findings for:
 //   - Any deployment with RolloutState == FAILED → "!" finding
 //   - deployment circuit-breaker triggered → "!" finding
 //   - runningCount < desiredCount with no IN_PROGRESS deployment → "!" finding
 //   - Recent events (last 10m) containing "unable to place" or "ELB health checks failed" → "!" finding,
 //     each carrying AWS's own reason for the event as a row under a9s's phrase
-func EnrichECSServices(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.ECS == nil || len(resources) == 0 {
-		return result, nil
-	}
+func EnrichECSServices(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, ecsSvcSignals...)
+}
 
-	// Cap the work list BEFORE grouping: the cap is a limit on how many
-	// services a9s looked at, and capping the input keeps which services those
-	// are deterministic (grouping first would make it depend on map order) while
-	// recording every dropped row as uninspected.
-	resources = capAtEnrichmentCap(&result, resources, describedRow, resourceIDsOf)
-
-	// Group service names by cluster name. Both fields are populated by FetchECSServicesPage.
-	// A service name is unique inside its cluster only, so the row a name
-	// belongs to is looked up under the cluster it was grouped by.
-	clusterServices := make(map[string][]string)
-	resourceByService := make(map[string]resource.Resource)
-	for _, r := range resources {
-		cluster := r.Fields["cluster"]
-		svcName := r.Fields["service_name"]
-		if cluster == "" || svcName == "" {
-			continue
-		}
-		clusterServices[cluster] = append(clusterServices[cluster], svcName)
-		resourceByService[ecsSvcID(cluster, svcName)] = r
-	}
-
-	var failures []Failure
-	total := 0
-	const op = "DescribeServices"
-
-	for clusterName, svcNames := range clusterServices {
-		// ECS DescribeServices accepts up to 10 services per call.
-		const descBatch = 10
-		for i := 0; i < len(svcNames); i += descBatch {
-			end := min(i+descBatch, len(svcNames))
-			batch := svcNames[i:end]
-			total += len(batch)
-
-			out, err := clients.ECS.DescribeServices(ctx, &ecs.DescribeServicesInput{
-				Cluster:  aws.String(clusterName),
-				Services: batch,
+var ecsSvcSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[ecsAnswer[ecstypes.Service]]{
+		Name:  "DescribeServices",
+		Codes: []domain.FindingCode{ecsSvcCodeDeploymentFailed, ecsSvcCodePublicIP},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			return r.Fields["cluster"] != "" && r.Fields["service_name"] != "" && describedRow(r)
+		},
+		// DescribeServices names up to 10 services of one cluster per call.
+		Key:   func(r resource.Resource) string { return r.Fields["cluster"] },
+		Batch: 10,
+		Account: func(ctx context.Context, p SignalPass) (map[string]ecsAnswer[ecstypes.Service], error) {
+			if p.Clients.ECS == nil {
+				return nil, nil
+			}
+			names := make([]string, len(p.Rows))
+			for i, r := range p.Rows {
+				names[i] = r.Fields["service_name"]
+			}
+			out, err := p.Clients.ECS.DescribeServices(ctx, &ecs.DescribeServicesInput{
+				Cluster:  aws.String(p.Rows[0].Fields["cluster"]),
+				Services: names,
 			})
 			if err != nil {
-				for _, svcName := range batch {
-					if r, ok := resourceByService[ecsSvcID(clusterName, svcName)]; ok {
-						MarkSkipped(&result, r.ID, &failures, err)
-					} else {
-						failures = append(failures, FailedCall(svcName, err))
-					}
-				}
-				continue
+				return nil, err
 			}
-
-			returned := make(map[string]bool, len(out.Services))
-			for _, svc := range out.Services {
-				returned[aws.ToString(svc.ServiceName)] = true
+			answers := make(map[string]ecsAnswer[ecstypes.Service], len(p.Rows))
+			for _, r := range p.Rows {
+				a := ecsAnswer[ecstypes.Service]{read: true}
+				for _, svc := range out.Services {
+					if aws.ToString(svc.ServiceName) == r.Fields["service_name"] {
+						a.item = &svc
+					}
+				}
+				answers[r.ID] = a
 			}
-			// no finding: a service the answer left out went away after the
-			// list call (Failures "MISSING"); it was not inspected, and
-			// nothing failed.
-			for _, svcName := range batch {
-				if r, ok := resourceByService[ecsSvcID(clusterName, svcName)]; ok && !returned[svcName] {
-					markUninspected(&result, r.ID, op)
-				}
-			}
+			return answers, nil
+		},
+		Judge: judgeECSService,
+	},
+}
 
-			now := time.Now()
-			for _, svc := range out.Services {
-				row, known := resourceByService[ecsSvcID(clusterName, aws.ToString(svc.ServiceName))]
-				if !known {
-					continue
-				}
+func judgeECSService(out *IssueEnricherResult, row resource.Resource, a ecsAnswer[ecstypes.Service]) error {
+	if !a.read {
+		return nil
+	}
+	// A service the answer left out went away after the list call (Failures
+	// "MISSING"): not inspected, and nothing failed.
+	if a.item == nil {
+		return notInspected("DescribeServices")
+	}
+	svc := *a.item
+	now := time.Now()
 
-				// Same shape as the event scan below: a9s's words on one row,
-				// AWS's reason on the row under it, never behind a colon in the
-				// value, which would shape one fact two ways and put AWS's FAILED
-				// on the screen.
-				hasInProgress := false
-				var deploymentRows []domain.DetailRow
-				for _, dep := range svc.Deployments {
-					if dep.RolloutState == ecstypes.DeploymentRolloutStateInProgress {
-						hasInProgress = true
-					}
-					if dep.RolloutState != ecstypes.DeploymentRolloutStateFailed {
-						continue
-					}
-					reason := aws.ToString(dep.RolloutStateReason)
-					deploymentRows = append(deploymentRows, domain.DetailRow{Label: "Deployment", Value: "rollout failed", Tier: "!"})
-					if reason != "" {
-						deploymentRows = append(deploymentRows, domain.DetailRow{Label: "Reason", Value: reason, Tier: "!"})
-					}
-					// The circuit breaker is a second thing to say about the
-					// same deployment, and AWS only says it inside the reason.
-					if strings.Contains(strings.ToLower(reason), "circuit breaker") {
-						deploymentRows = append(deploymentRows, domain.DetailRow{Label: "Deployment", Value: "circuit breaker triggered", Tier: "!"})
-					}
-				}
-
-				serviceStuck := svc.DesiredCount > 0 &&
-					svc.RunningCount < svc.DesiredCount &&
-					!hasInProgress
-
-				var eventRows []domain.DetailRow
-				for _, ev := range svc.Events {
-					if ev.CreatedAt == nil || ev.Message == nil {
-						continue
-					}
-					// The service event list is capped at 100 entries and its
-					// order is not part of the API contract, so an old event
-					// ends this event, not the scan.
-					if now.Sub(*ev.CreatedAt) > 10*time.Minute {
-						continue
-					}
-					msg := strings.ToLower(*ev.Message)
-					phrase := ""
-					switch {
-					case strings.Contains(msg, "unable to place"):
-						phrase = "unable to place task"
-					case strings.Contains(msg, "elb health checks failed"), strings.Contains(msg, "health checks failed"):
-						phrase = "load balancer health checks failed"
-					default:
-						continue
-					}
-					// The phrase is a9s's, so it reads the same however AWS
-					// worded the event; the reason under it is AWS's, because
-					// only AWS knows whether it was memory, ports or capacity,
-					// and that is the difference between a scheduler problem
-					// and a code problem.
-					eventRows = append(eventRows, domain.DetailRow{Label: "Event", Value: phrase, Tier: "!"})
-					if reason := ecsEventReason(*ev.Message); reason != "" {
-						eventRows = append(eventRows, domain.DetailRow{Label: "Reason", Value: reason, Tier: "!"})
-					}
-				}
-
-				// Independent of the deployment health below: a service that
-				// hands its tasks public addresses is a posture signal even
-				// when every deployment is green.
-				if nc := svc.NetworkConfiguration; appliesAny("ecs-svc", aws.ToString(svc.Status), ecsSvcCodePublicIP) &&
-					nc != nil && nc.AwsvpcConfiguration != nil &&
-					nc.AwsvpcConfiguration.AssignPublicIp == ecstypes.AssignPublicIpEnabled {
-					setWave2Finding(&result, row.ID, ecsSvcCodePublicIP, []domain.DetailRow{{Label: "Public address assignment", Value: "enabled", Tier: tierOf(ecsSvcCodePublicIP)}})
-
-				}
-
-				if len(deploymentRows) == 0 && !serviceStuck && len(eventRows) == 0 {
-					continue
-				}
-
-				rows := deploymentRows
-				if serviceStuck {
-					rows = append(rows, domain.DetailRow{
-						Label: "Tasks",
-						Value: fmt.Sprintf("running %d / desired %d (stuck)", svc.RunningCount, svc.DesiredCount),
-						Tier:  "!",
-					})
-				}
-				rows = append(rows, eventRows...)
-
-				setWave2Finding(&result, row.ID, ecsSvcCodeDeploymentFailed, rows)
-			}
+	// Same shape as the event scan below: a9s's words on one row, AWS's
+	// reason on the row under it, never behind a colon in the value, which
+	// would shape one fact two ways and put AWS's FAILED on the screen.
+	hasInProgress := false
+	var deploymentRows []domain.DetailRow
+	for _, dep := range svc.Deployments {
+		if dep.RolloutState == ecstypes.DeploymentRolloutStateInProgress {
+			hasInProgress = true
+		}
+		if dep.RolloutState != ecstypes.DeploymentRolloutStateFailed {
+			continue
+		}
+		reason := aws.ToString(dep.RolloutStateReason)
+		deploymentRows = append(deploymentRows, domain.DetailRow{Label: "Deployment", Value: "rollout failed", Tier: "!"})
+		if reason != "" {
+			deploymentRows = append(deploymentRows, domain.DetailRow{Label: "Reason", Value: reason, Tier: "!"})
+		}
+		// The circuit breaker is a second thing to say about the same
+		// deployment, and AWS only says it inside the reason.
+		if strings.Contains(strings.ToLower(reason), "circuit breaker") {
+			deploymentRows = append(deploymentRows, domain.DetailRow{Label: "Deployment", Value: "circuit breaker triggered", Tier: "!"})
 		}
 	}
 
-	err := AggregateFailures(op, failures, total)
-	return result, err
+	serviceStuck := svc.DesiredCount > 0 &&
+		svc.RunningCount < svc.DesiredCount &&
+		!hasInProgress
+
+	var eventRows []domain.DetailRow
+	for _, ev := range svc.Events {
+		if ev.CreatedAt == nil || ev.Message == nil {
+			continue
+		}
+		// The service event list is capped at 100 entries and its order is
+		// not part of the API contract, so an old event ends this event, not
+		// the scan.
+		if now.Sub(*ev.CreatedAt) > 10*time.Minute {
+			continue
+		}
+		msg := strings.ToLower(*ev.Message)
+		phrase := ""
+		switch {
+		case strings.Contains(msg, "unable to place"):
+			phrase = "unable to place task"
+		case strings.Contains(msg, "elb health checks failed"), strings.Contains(msg, "health checks failed"):
+			phrase = "load balancer health checks failed"
+		default:
+			continue
+		}
+		// The phrase is a9s's, so it reads the same however AWS worded the
+		// event; the reason under it is AWS's, because only AWS knows
+		// whether it was memory, ports or capacity, and that is the
+		// difference between a scheduler problem and a code problem.
+		eventRows = append(eventRows, domain.DetailRow{Label: "Event", Value: phrase, Tier: "!"})
+		if reason := ecsEventReason(*ev.Message); reason != "" {
+			eventRows = append(eventRows, domain.DetailRow{Label: "Reason", Value: reason, Tier: "!"})
+		}
+	}
+
+	// Independent of the deployment health below: a service that hands its
+	// tasks public addresses is a posture signal even when every deployment
+	// is green.
+	if nc := svc.NetworkConfiguration; appliesAny("ecs-svc", aws.ToString(svc.Status), ecsSvcCodePublicIP) &&
+		nc != nil && nc.AwsvpcConfiguration != nil &&
+		nc.AwsvpcConfiguration.AssignPublicIp == ecstypes.AssignPublicIpEnabled {
+		setWave2Finding(out, row.ID, ecsSvcCodePublicIP, []domain.DetailRow{{Label: "Public address assignment", Value: "enabled", Tier: tierOf(ecsSvcCodePublicIP)}})
+	}
+
+	if len(deploymentRows) == 0 && !serviceStuck && len(eventRows) == 0 {
+		return nil
+	}
+
+	rows := deploymentRows
+	if serviceStuck {
+		rows = append(rows, domain.DetailRow{
+			Label: "Tasks",
+			Value: fmt.Sprintf("running %d / desired %d (stuck)", svc.RunningCount, svc.DesiredCount),
+			Tier:  "!",
+		})
+	}
+	rows = append(rows, eventRows...)
+
+	setWave2Finding(out, row.ID, ecsSvcCodeDeploymentFailed, rows)
+	return nil
 }

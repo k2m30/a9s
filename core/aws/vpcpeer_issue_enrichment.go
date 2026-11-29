@@ -29,14 +29,32 @@ const (
 // connection has both a blackholed route and no other route). Zero AWS API
 // calls. The rtb list is read through completeList: when it is not whole,
 // every active connection is marked not inspected, never guessed.
-func EnrichVpcPeerRoutes(_ context.Context, _ *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:         make(map[string][]domain.Finding),
-		AttentionDetails: make(map[string]map[domain.FindingCode]domain.AttentionDetail),
-		TruncatedIDs:     make(map[string]string),
-	}
+func EnrichVpcPeerRoutes(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, vpcPeerSignals...)
+}
 
-	tables, check := completeList(cache, "rtb")
+var vpcPeerSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[domain.FindingCode]{
+		Name:  "route tables",
+		Codes: []domain.FindingCode{vpcPeerCodeNoLocalRoute, vpcPeerCodeRouteBlackholed},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			status := r.Fields["status"]
+			return status != "" && appliesAny("vpc-peer", status, vpcPeerCodeNoLocalRoute, vpcPeerCodeRouteBlackholed)
+		},
+		Account: vpcPeerRouteVerdicts,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, code domain.FindingCode) error {
+			if code != "" {
+				setWave2Finding(out, r.ID, code, nil)
+			}
+			return nil
+		},
+	},
+}
+
+// vpcPeerRouteVerdicts answers each connection from the cached route tables,
+// or errs with the list check when they are not whole.
+func vpcPeerRouteVerdicts(_ context.Context, p SignalPass) (map[string]domain.FindingCode, error) {
+	tables, check := completeList(p.Cache, "rtb")
 
 	blackholed := make(map[string]bool)
 	routed := make(map[string]bool)
@@ -58,21 +76,19 @@ func EnrichVpcPeerRoutes(_ context.Context, _ *ServiceClients, resources []resou
 			routed[pcxID] = true
 		}
 	}
-
-	for _, res := range resources {
-		if status := res.Fields["status"]; status == "" || !appliesAny("vpc-peer", status, vpcPeerCodeNoLocalRoute, vpcPeerCodeRouteBlackholed) {
-			continue
-		}
+	if check != "" {
+		return nil, notInspected(check)
+	}
+	verdicts := make(map[string]domain.FindingCode, len(p.Rows))
+	for _, r := range p.Rows {
 		switch {
-		case check != "":
-			markUninspected(&result, res.ID, check)
-		case blackholed[res.ID]:
-			setWave2Finding(&result, res.ID, vpcPeerCodeRouteBlackholed, nil)
-		case routed[res.ID]:
+		case blackholed[r.ID]:
+			verdicts[r.ID] = vpcPeerCodeRouteBlackholed
+		case routed[r.ID]:
+			verdicts[r.ID] = ""
 		default:
-			setWave2Finding(&result, res.ID, vpcPeerCodeNoLocalRoute, nil)
+			verdicts[r.ID] = vpcPeerCodeNoLocalRoute
 		}
 	}
-
-	return result, nil
+	return verdicts, nil
 }

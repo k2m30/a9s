@@ -57,6 +57,10 @@ func (f *cfnDescribeStacksDriftFake) DescribeStacks(
 	return &cloudformation.DescribeStacksOutput{Stacks: stacks}, nil
 }
 
+func (f *cfnDescribeStacksDriftFake) DescribeStackEvents(context.Context, *cloudformation.DescribeStackEventsInput, ...func(*cloudformation.Options)) (*cloudformation.DescribeStackEventsOutput, error) {
+	return &cloudformation.DescribeStackEventsOutput{}, nil
+}
+
 var _ awsclient.CFNAPI = (*cfnDescribeStacksDriftFake)(nil)
 
 // cfnDriftStackResource builds a CFN Resource stub matching what
@@ -119,7 +123,7 @@ func TestEnrichCFNDrift_DriftedStackProducesFindingSevTilde(t *testing.T) {
 		cfnDriftStackResource(cfnDriftStack2, "UPDATE_COMPLETE"),
 	}
 
-	result, err := awsclient.EnrichCFNDrift(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichCFNCombined(context.Background(), clients, resources, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -154,7 +158,7 @@ func TestEnrichCFNDrift_InSyncStackProducesNoFinding(t *testing.T) {
 		cfnDriftStackResource(cfnDriftStack2, "CREATE_COMPLETE"),
 	}
 
-	result, err := awsclient.EnrichCFNDrift(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichCFNCombined(context.Background(), clients, resources, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -176,7 +180,7 @@ func TestEnrichCFNDrift_NilClientReturnsEmptyFindingsNoError(t *testing.T) {
 		cfnDriftStackResource(cfnDriftStack2, "UPDATE_COMPLETE"),
 	}
 
-	result, err := awsclient.EnrichCFNDrift(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichCFNCombined(context.Background(), clients, resources, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -208,7 +212,7 @@ func TestEnrichCFNDrift_APIErrorSetsTruncatedAndSurfacesError(t *testing.T) {
 		cfnDriftStackResource(cfnDriftStack2, "UPDATE_COMPLETE"),
 	}
 
-	result, err := awsclient.EnrichCFNDrift(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichCFNCombined(context.Background(), clients, resources, nil)
 	if err == nil {
 		t.Fatal("enricher must surface a composite error when at least one stack API call failed")
 	}

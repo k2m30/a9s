@@ -278,13 +278,11 @@ func TestEnrichWAFLogging_ListResourcesErrorMarksRowTruncatedIDNotBadge(t *testi
 	if err == nil {
 		t.Fatal("enricher must surface a composite error when ListResourcesForWebACL fails")
 	}
-	// A check that issues several calls per resource names the check, never
-	// one of its calls — here the association read is what was refused, and a
-	// label naming the logging read would point the operator at the call that
-	// answered. The type is not in the label either: it comes from the
-	// registry key at the surface, and a type here would render twice
-	// ("enrich waf: waf: ...").
-	const wafAggregateOp = "web ACL logging and associations"
+	// Each read of the web ACL pass is its own signal, and the failure is
+	// labelled with the call that was refused: here the association read. The
+	// type is not in the label — it comes from the registry key at the
+	// surface, and a type here would render twice ("enrich waf: waf: ...").
+	const wafAggregateOp = "ListResourcesForWebACL"
 	if errStr := err.Error(); !strings.Contains(errStr, wafAggregateOp) {
 		t.Errorf("composite error must name the check, %q, got: %q", wafAggregateOp, errStr)
 	}
@@ -411,17 +409,15 @@ func TestEnrichLogsMetricFilters_GroupWithoutStreamsHasNoLastEventAt(t *testing.
 	if len(result.Findings) != 0 {
 		t.Errorf("expected 0 findings, got %d", len(result.Findings))
 	}
-	if fu := result.FieldUpdates[auditGroup]; fu != nil {
-		if _, ok := fu["last_event_at"]; ok {
-			t.Errorf("last_event_at = %q for a group with no log streams, want none", fu["last_event_at"])
-		}
+	if v := result.FieldUpdates[auditGroup]["last_event_at"]; v != "" {
+		t.Errorf("last_event_at = %q for a group with no log streams, want empty", v)
 	}
 }
 
-// TestEnrichLogsMetricFilters_StreamsErrorNoLastEventAt verifies that when
-// DescribeLogStreams returns an error the enricher continues without setting
-// last_event_at, marks the group not inspected and records the failure. The
-// issue badge is not lowered: last_event_at decides no finding.
+// TestEnrichLogsMetricFilters_StreamsErrorNoLastEventAt: when
+// DescribeLogStreams returns an error the group's last_event_at is blank and
+// the failure is recorded, and the group is not marked not inspected:
+// last_event_at decides no finding, so none of its checks went unrun.
 func TestEnrichLogsMetricFilters_StreamsErrorNoLastEventAt(t *testing.T) {
 	auditGroup := "/aws/cloudtrail/streams-err"
 	fake := &cwLogsFullFake{
@@ -433,20 +429,20 @@ func TestEnrichLogsMetricFilters_StreamsErrorNoLastEventAt(t *testing.T) {
 	clients := &awsclient.ServiceClients{CloudWatchLogs: fake}
 	resources := []resource.Resource{logsGroupResource(auditGroup)}
 
-	result, err := awsclient.EnrichLogsMetricFilters(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichLogsMetricFilters(context.Background(), clients, resources, logsTrailCache(auditGroup))
 	if err == nil {
 		t.Error("a failed DescribeLogStreams must reach the operator through the composite error")
 	}
-	if _, ok := result.TruncatedIDs[auditGroup]; !ok {
-		t.Error("TruncatedIDs must contain the group whose last event could not be read")
+	if check, marked := result.TruncatedIDs[auditGroup]; marked {
+		t.Errorf("the group whose last event could not be read is marked not inspected (%q)", check)
 	}
 	if len(result.Findings) != 0 {
 		t.Errorf("expected 0 findings, got %d", len(result.Findings))
 	}
-	if fu := result.FieldUpdates[auditGroup]; fu != nil {
-		if _, ok := fu["last_event_at"]; ok {
-			t.Errorf("last_event_at must not be set when DescribeLogStreams errors, got %q", fu["last_event_at"])
-		}
+	v, written := result.FieldUpdates[auditGroup]["last_event_at"]
+	_, unreached := result.Unreached[auditGroup]
+	if v != "" || !written && unreached {
+		t.Errorf("last_event_at written %v as %q and unreached %v; want it blank", written, v, unreached)
 	}
 }
 
@@ -646,7 +642,7 @@ func TestEnrichEBSVolumeStatus_APIErrorReturnsError(t *testing.T) {
 	fake := &ebsStatusFake{volumeErr: apiErr}
 	clients := &awsclient.ServiceClients{EC2: fake}
 
-	_, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, nil, nil)
+	_, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, ebsVolumeResources("vol-0abc123"), nil)
 	if err == nil {
 		t.Fatal("expected error from DescribeVolumeStatus, got nil")
 	}
@@ -668,7 +664,7 @@ func TestEnrichEBSVolumeStatus_WarningStatusProducesFinding(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{EC2: &ebsStatusFake{volumeOutput: out}}
 
-	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, nil, nil)
+	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, ebsVolumeResources("vol-warn"), nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -715,7 +711,7 @@ func TestEnrichEBSVolumeStatus_EventAndActionRowsPopulated(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{EC2: &ebsStatusFake{volumeOutput: out}}
 
-	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, nil, nil)
+	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, ebsVolumeResources("vol-events"), nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -799,7 +795,7 @@ func TestEnrichEBSVolumeStatus_NilVolumeIdSkipped(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{EC2: &ebsStatusFake{volumeOutput: out}}
 
-	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, nil, nil)
+	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, ebsVolumeResources("vol-real"), nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

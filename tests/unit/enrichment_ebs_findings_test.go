@@ -59,7 +59,7 @@ func TestEnrichEBSVolumeStatus_FindingsKeyedByVolumeID(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{EC2: &ebsStatusFake{volumeOutput: out}}
 
-	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, nil, nil)
+	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, ebsVolumeResources("vol-0abc123"), nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestEnrichEBSVolumeStatus_SummaryVolumeIODegraded(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{EC2: &ebsStatusFake{volumeOutput: out}}
 
-	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, nil, nil)
+	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, ebsVolumeResources("vol-sum"), nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -107,7 +107,7 @@ func TestEnrichEBSVolumeStatus_OkVolumesExcluded(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{EC2: &ebsStatusFake{volumeOutput: out}}
 
-	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, nil, nil)
+	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, ebsVolumeResources("vol-ok", "vol-bad"), nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestEnrichEBSVolumeStatus_MultipleImpairedVolumes_AllKeyedInFindings(t *tes
 	}
 	clients := &awsclient.ServiceClients{EC2: &ebsStatusFake{volumeOutput: out}}
 
-	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, nil, nil)
+	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, ebsVolumeResources("vol-a", "vol-b", "vol-c"), nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

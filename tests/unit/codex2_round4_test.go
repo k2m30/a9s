@@ -1,6 +1,6 @@
 package unit
 
-// MarkSkipped owns the vanished-resource race for every wave-2 enricher.
+// A resource that went away between the list call and a Wave 2 read is a race, not a failure.
 
 import (
 	"context"
@@ -12,41 +12,8 @@ import (
 	"github.com/aws/smithy-go"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
-
-// TestMarkSkipped_AVanishedResourceIsUninspectedNotAFailure pins the rule for
-// all of MarkSkipped's call sites at once: the row is uninspected either way,
-// but a resource that went away between the list call and the per-item call
-// is the race IsNotFoundErr classifies and must not enter the aggregate.
-func TestMarkSkipped_AVanishedResourceIsUninspectedNotAFailure(t *testing.T) {
-	gone := &iamtypes.NoSuchEntityException{Message: aws.String("Role with name r cannot be found.")}
-	denied := &smithy.GenericAPIError{Code: "AccessDenied", Message: "not authorized"}
-
-	result := awsclient.IssueEnricherResult{
-		Findings:     map[string][]domain.Finding{},
-		TruncatedIDs: map[string]string{},
-	}
-	var failures []awsclient.Failure
-
-	awsclient.MarkSkipped(&result, "vanished", &failures, gone)
-	awsclient.MarkSkipped(&result, "refused", &failures, denied)
-
-	if _, marked := result.TruncatedIDs["vanished"]; !marked {
-		t.Error("a vanished row must still render uninspected")
-	}
-	if _, marked := result.TruncatedIDs["refused"]; !marked {
-		t.Error("a refused row must render uninspected")
-	}
-	if len(failures) != 1 {
-		t.Fatalf("failures = %+v, want only the refused call", failures)
-	}
-	if failures[0].ID != "refused" {
-		t.Errorf("failures[0].ID = %q, want %q — the race is not a recorded failure",
-			failures[0].ID, "refused")
-	}
-}
 
 // codex2VanishFake is w4RoleAdminFake's GetRole with one role deleted between
 // the list call and this one, and one refused.

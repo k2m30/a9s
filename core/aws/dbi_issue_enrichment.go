@@ -38,12 +38,18 @@ var dbiSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 	// instance's tags only where a plan's tag clause can change the answer. A
 	// type whose own API client is missing is still either selected by a plan
 	// or not; the tag read it may need is skipped then.
-	&Signal[backupVerdict]{
-		Name:    "backup coverage",
-		Codes:   []domain.FindingCode{CodeDBINotInBackupPlan},
-		Account: dbiBackupCoverage,
-		Judge:   judgeBackupVerdict,
-	},
+	backupCoverageSignal(CodeDBINotInBackupPlan, dbiBackupTarget, "ListTagsForResource", func(c *ServiceClients) backupTagReader {
+		if c.RDS == nil {
+			return nil
+		}
+		api, ok := c.RDS.(RDSListTagsForResourceAPI)
+		if !ok {
+			return nil
+		}
+		return func(ctx context.Context, arn string) (map[string]string, error) {
+			return rdsTagsForARN(ctx, api, arn)
+		}
+	}),
 	&Signal[[]domain.DetailRow]{
 		Name:    "DescribePendingMaintenanceActions",
 		Codes:   []domain.FindingCode{dbiCodePendingMaintenance},
@@ -61,7 +67,7 @@ var dbiSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 	&Signal[versionSupport]{
 		Name:  "DescribeDBEngineVersions",
 		Codes: []domain.FindingCode{dbiCodeEngineDeprecated},
-		Applies: func(r resource.Resource) bool {
+		Applies: func(_ SignalPass, r resource.Resource) bool {
 			engine, version := dbiEngineOf(r)
 			return engine != "" && version != ""
 		},
@@ -110,22 +116,6 @@ func dbiEngineOf(r resource.Resource) (engine, version string) {
 		return "", ""
 	}
 	return aws.ToString(db.Engine), aws.ToString(db.EngineVersion)
-}
-
-func dbiBackupCoverage(ctx context.Context, p SignalPass) (map[string]backupVerdict, error) {
-	var tagRead backupTagReader
-	if p.Clients != nil && p.Clients.RDS != nil {
-		if api, ok := p.Clients.RDS.(RDSListTagsForResourceAPI); ok {
-			tagRead = func(ctx context.Context, arn string) (map[string]string, error) {
-				return rdsTagsForARN(ctx, api, arn)
-			}
-		}
-	}
-	return backupVerdicts(p.Rows, func(result *IssueEnricherResult) error {
-		targetOf, err := backupTagsAccessor(ctx, p.Cache, p.Rows, dbiBackupTarget, tagRead, result, "ListTagsForResource")
-		addBackupCoverage(p.Cache, CodeDBINotInBackupPlan, p.Rows, oneBackupTarget(targetOf), result)
-		return err
-	})
 }
 
 // dbiPendingMaintenance walks DescribePendingMaintenanceActions and answers

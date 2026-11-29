@@ -141,8 +141,8 @@ func TestS3_Enrich_HealthyBucket_NoFinding(t *testing.T) {
 	if _, ok := result.Findings["healthy-bucket"]; ok {
 		t.Error("expected no finding for healthy bucket with all PAB flags true")
 	}
-	if _, ok := result.FieldUpdates["healthy-bucket"]; ok {
-		t.Error("expected no FieldUpdates for healthy bucket with all PAB flags true")
+	if got := result.FieldUpdates["healthy-bucket"]["status"]; got != "" {
+		t.Errorf("status = %q for healthy bucket with all PAB flags true, want blank", got)
 	}
 }
 
@@ -323,11 +323,11 @@ func TestS3_Enrich_UnknownAPIError_NoFinding(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected non-nil composite error when GetPublicAccessBlock returns generic error; got nil")
 	}
-	// The aggregate names the call, not the type: the type comes from the
-	// registry key at the surface, and a type in the label would render it
+	// The aggregate names the refused call, not the type: the type comes from
+	// the registry key at the surface, and a type in the label would render it
 	// twice ("enrich s3: s3-enrich: ...").
-	if !strings.Contains(err.Error(), "bucket posture") {
-		t.Errorf("err must name the pass, \"bucket posture\"; got %q", err.Error())
+	if !strings.Contains(err.Error(), "GetPublicAccessBlock") {
+		t.Errorf("err must name the refused call, \"GetPublicAccessBlock\"; got %q", err.Error())
 	}
 	if !strings.Contains(err.Error(), "error-bucket") {
 		t.Errorf("err must name the failing bucket \"error-bucket\"; got %q", err.Error())

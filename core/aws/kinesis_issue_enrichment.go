@@ -8,10 +8,10 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	kinesissvc "github.com/aws/aws-sdk-go-v2/service/kinesis"
@@ -31,71 +31,58 @@ const (
 // or below it, a day-long consumer outage is data loss.
 const kinesisDefaultRetentionHours int32 = 24
 
-// EnrichKinesisStreamSummary calls DescribeStreamSummary per stream (cap
-// EnrichmentCap) to surface encryption-at-rest and retention posture.
-func EnrichKinesisStreamSummary(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.Kinesis == nil {
-		return result, nil
-	}
-	api, ok := clients.Kinesis.(KinesisDescribeStreamSummaryAPI)
-	if !ok {
-		return result, nil
-	}
-	var failures []Failure
-	total := 0
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		name := r.Fields["stream_name"]
-		if name == "" {
-			name = r.ID
-		}
-		if name == "" {
-			return
-		}
-		mu.Lock()
-		total++
-		mu.Unlock()
-		out, err := api.DescribeStreamSummary(ctx, &kinesissvc.DescribeStreamSummaryInput{
-			StreamName: aws.String(name),
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			// A stream that vanished between the listing and this call is
-			// gone, not unreadable — unknown either way, but not a failure
-			// worth surfacing in the error log.
-			if !isKinesisStreamGone(err) {
-				MarkSkipped(&result, r.ID, &failures, err)
-				return
-			}
-			// The stream went away between the listing and this call: a race,
-			// not a failure to log.
-			markUninspected(&result, r.ID, checkOf(err))
-			return
-		}
-		sum := out.StreamDescriptionSummary
-		if sum == nil {
-			MarkUnusable(&result, r.ID, &failures, "no stream summary in response")
-			return
-		}
-		// AWS omits EncryptionType for an unencrypted stream and returns
-		// NONE for others; both are the same fact.
-		if sum.EncryptionType == "" || sum.EncryptionType == kinesistypes.EncryptionTypeNone {
-			setWave2Finding(&result, r.ID, kinesisCodeUnencrypted, []domain.DetailRow{{Label: "Encryption key", Value: "none", Tier: tierOf(kinesisCodeUnencrypted)}})
-		}
-		if h := sum.RetentionPeriodHours; h != nil && *h <= kinesisDefaultRetentionHours {
-			setWave2Finding(&result, r.ID, kinesisCodeMinRetention, []domain.DetailRow{{Label: "Records kept", Value: fmt.Sprintf("%dh", *h), Tier: tierOf(kinesisCodeMinRetention)}})
-		}
-	})
+// EnrichKinesisStreamSummary runs kinesisSignals: DescribeStreamSummary per
+// stream, for encryption-at-rest and retention posture.
+func EnrichKinesisStreamSummary(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, kinesisSignals...)
+}
 
-	return result, errors.Join(loopErr, AggregateFailures("DescribeStreamSummary", failures, total))
+var kinesisSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[*kinesistypes.StreamDescriptionSummary]{
+		Name:    "DescribeStreamSummary",
+		Codes:   []domain.FindingCode{kinesisCodeUnencrypted, kinesisCodeMinRetention},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return kinesisStreamName(r) != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*kinesistypes.StreamDescriptionSummary, error) {
+			if p.Clients.Kinesis == nil {
+				return nil, nil
+			}
+			api, ok := p.Clients.Kinesis.(KinesisDescribeStreamSummaryAPI)
+			if !ok {
+				return nil, nil
+			}
+			out, err := api.DescribeStreamSummary(ctx, &kinesissvc.DescribeStreamSummaryInput{StreamName: aws.String(kinesisStreamName(r))})
+			if err != nil {
+				// A stream that vanished between the listing and this call is
+				// a race, not a failure to log.
+				if isKinesisStreamGone(err) {
+					return nil, notInspected(checkOf(err))
+				}
+				return nil, err
+			}
+			if out.StreamDescriptionSummary == nil {
+				return nil, UnusableAnswerErr{Call: "DescribeStreamSummary", Field: "stream summary", Wording: "no stream summary in response"}
+			}
+			return out.StreamDescriptionSummary, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, sum *kinesistypes.StreamDescriptionSummary) error {
+			if sum == nil {
+				return nil
+			}
+			// AWS omits EncryptionType for an unencrypted stream and returns
+			// NONE for others; both are the same fact.
+			if sum.EncryptionType == "" || sum.EncryptionType == kinesistypes.EncryptionTypeNone {
+				setWave2Finding(out, r.ID, kinesisCodeUnencrypted, []domain.DetailRow{{Label: "Encryption key", Value: "none", Tier: tierOf(kinesisCodeUnencrypted)}})
+			}
+			if h := sum.RetentionPeriodHours; h != nil && *h <= kinesisDefaultRetentionHours {
+				setWave2Finding(out, r.ID, kinesisCodeMinRetention, []domain.DetailRow{{Label: "Records kept", Value: fmt.Sprintf("%dh", *h), Tier: tierOf(kinesisCodeMinRetention)}})
+			}
+			return nil
+		},
+	},
+}
+
+func kinesisStreamName(r resource.Resource) string {
+	return cmp.Or(r.Fields["stream_name"], r.ID)
 }
 
 // isKinesisStreamGone reports whether err is Kinesis saying the stream no

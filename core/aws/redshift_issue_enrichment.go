@@ -7,15 +7,12 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/redshift"
 	redshifttypes "github.com/aws/aws-sdk-go-v2/service/redshift/types"
-	"golang.org/x/sync/singleflight"
 
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -27,74 +24,93 @@ const (
 	redshiftCodeRequireSSLOff   domain.FindingCode = "redshift.require-ssl-off"
 )
 
-// EnrichRedshiftPosture reports the two cluster-security settings
-// DescribeClusters does not carry:
+// EnrichRedshiftPosture runs redshiftSignals, which report the two
+// cluster-security settings DescribeClusters does not carry:
 //
 //   - DescribeLoggingStatus per cluster → redshift.audit-logging-off
 //   - DescribeClusterParameters per distinct parameter group → redshift.require-ssl-off
 //
 // Parameter groups are shared across clusters in every fleet worth the name,
-// so the parameter walk is cached per run and costs one call per group rather
-// than one per cluster.
-func EnrichRedshiftPosture(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients == nil || clients.Redshift == nil {
-		return result, nil
-	}
+// so each group's walk is made once per pass, however many clusters use it.
+func EnrichRedshiftPosture(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, redshiftSignals...)
+}
 
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	var requireSSLByGroup redshiftParamGroupCache
+// redshiftRequireSSLAnswer is a cluster's effective require_ssl; known is
+// false when no parameter group could be read, in which case no finding is
+// emitted: an unread setting is unknown, not disabled. unread is the first
+// group read that failed: a group that did answer still decides the verdict
+// beside it.
+type redshiftRequireSSLAnswer struct {
+	value  string
+	known  bool
+	unread error
+}
 
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		if r.ID == "" {
-			return
-		}
-		logging, logErr := clients.Redshift.DescribeLoggingStatus(ctx, &redshift.DescribeLoggingStatusInput{
-			ClusterIdentifier: aws.String(r.ID),
-		})
-
-		sslValue, sslKnown, sslErr := redshiftRequireSSL(ctx, clients, r, &requireSSLByGroup)
-
-		mu.Lock()
-		defer mu.Unlock()
-		if sslErr != nil {
-			MarkSkipped(&result, r.ID, &failures, sslErr)
-		}
-		switch {
-		case logErr != nil:
-			MarkSkipped(&result, r.ID, &failures, logErr)
-		case !aws.ToBool(logging.LoggingEnabled):
+var redshiftSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[*redshift.DescribeLoggingStatusOutput]{
+		Name:  "DescribeLoggingStatus",
+		Codes: []domain.FindingCode{redshiftCodeAuditLoggingOff},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*redshift.DescribeLoggingStatusOutput, error) {
+			if p.Clients == nil || p.Clients.Redshift == nil {
+				return nil, nil
+			}
+			return p.Clients.Redshift.DescribeLoggingStatus(ctx, &redshift.DescribeLoggingStatusInput{ClusterIdentifier: aws.String(r.ID)})
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, logging *redshift.DescribeLoggingStatusOutput) error {
 			// No supporting row: "Audit logging: off" is the phrase split on a
 			// colon, and a row restating the phrase says one fact twice.
-			setWave2Finding(&result, r.ID, redshiftCodeAuditLoggingOff, nil)
-
-		}
-
-		if sslKnown && !strings.EqualFold(sslValue, "true") {
+			if logging != nil && !aws.ToBool(logging.LoggingEnabled) {
+				setWave2Finding(out, r.ID, redshiftCodeAuditLoggingOff, nil)
+			}
+			return nil
+		},
+	},
+	&Signal[redshiftRequireSSLAnswer]{
+		Name:    "DescribeClusterParameters",
+		Codes:   []domain.FindingCode{redshiftCodeRequireSSLOff},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return len(redshiftParamGroupNames(r)) > 0 },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (redshiftRequireSSLAnswer, error) {
+			if p.Clients == nil || p.Clients.Redshift == nil {
+				return redshiftRequireSSLAnswer{}, nil
+			}
+			a, err := redshiftRequireSSL(ctx, p, r)
+			a.unread = err
+			return a, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a redshiftRequireSSLAnswer) error {
+			if !a.known || strings.EqualFold(a.value, "true") {
+				return a.unread
+			}
 			// The parameter's stored value is the string "false"; the row says
 			// what that means for connections.
 			shown := "off"
-			if sslValue == "" {
+			if a.value == "" {
 				shown = "unset"
 			}
 			// The row exists to name the parameter an operator edits, so the
 			// identifier rides along as an aside beside the value.
 			shown += " (require_ssl)"
-			setWave2Finding(&result, r.ID, redshiftCodeRequireSSLOff, []domain.DetailRow{{Label: "Requires encrypted connections", Value: shown, Tier: tierOf(redshiftCodeRequireSSLOff)}})
+			setWave2Finding(out, r.ID, redshiftCodeRequireSSLOff, []domain.DetailRow{{Label: "Requires encrypted connections", Value: shown, Tier: tierOf(redshiftCodeRequireSSLOff)}})
+			return a.unread
+		},
+	},
+}
 
+// redshiftParamGroupNames are the names of the parameter groups a cluster
+// uses; none for a row that is not a cluster.
+func redshiftParamGroupNames(r resource.Resource) []string {
+	cluster, ok := assertStruct[redshifttypes.Cluster](r.RawStruct)
+	if !ok {
+		return nil
+	}
+	var names []string
+	for _, pg := range cluster.ClusterParameterGroups {
+		if name := aws.ToString(pg.ParameterGroupName); name != "" {
+			names = append(names, name)
 		}
-	})
-
-	err := errors.Join(loopErr, AggregateFailures("cluster posture", failures, n))
-	return result, err
+	}
+	return names
 }
 
 // errRedshiftParamsCutShort is the answer a parameter walk gives when it ran
@@ -102,103 +118,64 @@ func EnrichRedshiftPosture(ctx context.Context, clients *ServiceClients, resourc
 // caller marks as a coverage gap on the cluster rather than a value.
 var errRedshiftParamsCutShort = fmt.Errorf("%w: require_ssl not found within %d pages of parameters", errPageCap, PerParentPageCap)
 
-// redshiftParamGroupCache reads each parameter group at most once per run.
-// singleflight collapses the clusters that share a group into one call
-// without any of them waiting on a cluster that shares nothing with them,
-// which is what a mutex around the whole read would have cost.
-type redshiftParamGroupCache struct {
-	sf     singleflight.Group
-	values sync.Map // parameter-group name -> require_ssl value
-}
-
 // redshiftRequireSSL returns the effective require_ssl value for a cluster.
-// ok is false when no parameter group could be read, in which case no finding
-// is emitted: an unread setting is unknown, not disabled. err carries the
-// first read failure so the caller can mark the cluster under its own lock.
-func redshiftRequireSSL(
-	ctx context.Context,
-	clients *ServiceClients,
-	r resource.Resource,
-	groups *redshiftParamGroupCache,
-) (string, bool, error) {
-	cluster, isCluster := assertStruct[redshifttypes.Cluster](r.RawStruct)
-	if !isCluster {
-		return "", false, nil
-	}
-	found := false
-	value := ""
+// The first read failure is the read's error: the cluster is marked with it.
+func redshiftRequireSSL(ctx context.Context, p SignalPass, r resource.Resource) (redshiftRequireSSLAnswer, error) {
+	a := redshiftRequireSSLAnswer{}
 	var firstErr error
-	for _, pg := range cluster.ClusterParameterGroups {
-		name := aws.ToString(pg.ParameterGroupName)
-		if name == "" {
-			continue
-		}
-		v, err := groups.requireSSL(ctx, clients, name)
+	for _, name := range redshiftParamGroupNames(r) {
+		v, err := passOnce(p, "redshift/group/"+name, func() (string, error) {
+			return redshiftGroupRequireSSL(ctx, p.Clients, name)
+		})
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
 		}
-		found = true
+		a.known = true
 		// Any group that requires SSL settles the question for the cluster.
 		if strings.EqualFold(v, "true") {
-			return v, true, firstErr
+			return redshiftRequireSSLAnswer{value: v, known: true}, firstErr
 		}
-		value = v
+		a.value = v
 	}
-	return value, found, firstErr
+	return a, firstErr
 }
 
-// requireSSL reads one parameter group's require_ssl, once per run however
-// many clusters ask for it.
-func (g *redshiftParamGroupCache) requireSSL(ctx context.Context, clients *ServiceClients, name string) (string, error) {
+// redshiftGroupRequireSSL reads one parameter group's require_ssl.
+func redshiftGroupRequireSSL(ctx context.Context, clients *ServiceClients, name string) (string, error) {
 	if clients.Redshift == nil {
 		return "", errClientMissing
 	}
-	if cached, ok := g.values.Load(name); ok {
-		return cached.(string), nil
-	}
-	v, err, _ := g.sf.Do(name, func() (any, error) {
-		if cached, ok := g.values.Load(name); ok {
-			return cached, nil
-		}
-		// A parameter group holds dozens of parameters and AWS pages them, so
-		// require_ssl can land past the first page; the walk ends on the page
-		// that holds it.
-		values, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]string, *string, error) {
-			out, err := clients.Redshift.DescribeClusterParameters(ctx, &redshift.DescribeClusterParametersInput{
-				ParameterGroupName: aws.String(name),
-				Marker:             marker,
-			})
-			if err != nil {
-				return nil, nil, err
-			}
-			for _, param := range out.Parameters {
-				if strings.EqualFold(aws.ToString(param.ParameterName), "require_ssl") && aws.ToString(param.ParameterValue) != "" {
-					return []string{aws.ToString(param.ParameterValue)}, nil, nil
-				}
-			}
-			return nil, out.Marker, nil
+	// A parameter group holds dozens of parameters and AWS pages them, so
+	// require_ssl can land past the first page; the walk ends on the page
+	// that holds it.
+	values, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]string, *string, error) {
+		out, err := clients.Redshift.DescribeClusterParameters(ctx, &redshift.DescribeClusterParametersInput{
+			ParameterGroupName: aws.String(name),
+			Marker:             marker,
 		})
 		if err != nil {
-			return "", err
+			return nil, nil, err
 		}
-		if !complete {
-			// The cap is a limit on what a9s read, not evidence the parameter
-			// is unset. Failing here keeps the empty value out of the cache,
-			// so the next cluster sharing the group does not inherit it.
-			return "", errRedshiftParamsCutShort
+		for _, param := range out.Parameters {
+			if strings.EqualFold(aws.ToString(param.ParameterName), "require_ssl") && aws.ToString(param.ParameterValue) != "" {
+				return []string{aws.ToString(param.ParameterValue)}, nil, nil
+			}
 		}
-		value := ""
-		if len(values) > 0 {
-			value = values[0]
-		}
-		g.values.Store(name, value)
-		return value, nil
+		return nil, out.Marker, nil
 	})
 	if err != nil {
 		return "", err
 	}
-	return v.(string), nil
+	if !complete {
+		// The cap is a limit on what a9s read, not evidence the parameter is
+		// unset.
+		return "", errRedshiftParamsCutShort
+	}
+	if len(values) > 0 {
+		return values[0], nil
+	}
+	return "", nil
 }

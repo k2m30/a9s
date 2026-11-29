@@ -10,6 +10,7 @@ package runtime
 import (
 	"slices"
 
+	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -195,6 +196,11 @@ func foldWave2(
 			}
 			r.AttentionDetails[f.Code] = ad
 		}
+	}
+	// The findings the fold kept and the ones it appended interleave by the
+	// signal that raises each, as a whole answer would have stated them.
+	if e, ok := awsclient.Wave2EnricherFor(td.ShortName); ok {
+		e.OrderFindings(r.Findings)
 	}
 }
 

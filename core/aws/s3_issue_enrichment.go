@@ -6,9 +6,9 @@ package aws
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -30,9 +30,9 @@ const (
 	s3CodeNoObjectLock                domain.FindingCode = "s3.no-object-lock"
 )
 
-// EnrichS3Posture inspects each bucket's security posture (cap EnrichmentCap)
-// with a small set of read-only per-bucket calls and emits one independently
-// evaluated Finding per condition:
+// EnrichS3Posture runs s3Signals: each bucket's security posture, one signal
+// per read-only per-bucket call (the public access verdict joins three), each
+// evaluated independently into its own Findings:
 //
 //   - GetPublicAccessBlock     → s3.public-access-block-incomplete (with the
 //     account's block, S3 Control GetPublicAccessBlock, when the bucket's
@@ -54,108 +54,198 @@ const (
 //
 //	The bucket lives in a different region than the configured S3 client.
 //	ListBuckets returns ALL buckets globally regardless of region, but
-//	per-bucket calls require the bucket's regional endpoint. Mark
-//	TruncatedIDs[id]=true (data incomplete → row "?" marker), skip every
-//	remaining per-bucket call for that bucket, and do NOT add to the
-//	failure-aggregate error: cross-region buckets are operational, not
-//	bugs, and surfacing them in the `!` log produces noise on multi-region
-//	accounts.
+//	per-bucket calls require the bucket's regional endpoint. Mark the row
+//	not inspected (row "?" marker) and do NOT add to the failure-aggregate
+//	error: cross-region buckets are operational, not bugs, and surfacing
+//	them in the `!` log produces noise on multi-region accounts.
 //
 // On NoSuchBucket / bare "NotFound" (IsNotFoundErr):
 //
 //	The bucket was deleted between ListBuckets and this per-bucket call —
 //	an operational race, not a bug, for the same reason as the
-//	PermanentRedirect case above. Mark TruncatedIDs[id]=true (data
-//	incomplete → row "?" marker) but do NOT add to the failure-aggregate
-//	error, and do NOT emit a finding: a deleted bucket has no posture
-//	state to report.
+//	PermanentRedirect case above. Mark the row not inspected but do NOT add
+//	to the failure-aggregate error, and do NOT emit a finding: a deleted
+//	bucket has no posture state to report.
 //
-// On any other API error: no finding emitted for that call; TruncatedIDs[id]
-// = true and the failure aggregates into the returned composite error.
-func EnrichS3Posture(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.S3 == nil {
-		return result, nil
-	}
-	var failures []Failure
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	total := len(resources)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		bucketName := r.Name
-		if bucketName == "" {
-			bucketName = r.ID
-		}
-		if bucketName == "" {
-			return
-		}
-		p := scanS3BucketPosture(ctx, clients, clients.s3For(ctx, bucketName), bucketName)
+// On any other API error: no finding emitted for that call; the row is marked
+// and the failure aggregates into the returned composite error.
+func EnrichS3Posture(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, s3Signals...)
+}
 
-		mu.Lock()
-		defer mu.Unlock()
-		if p.unreachable != nil {
-			// Cross-region bucket or a bucket deleted between ListBuckets and
-			// this call: data incomplete, but neither is a failure to log.
-			markUninspected(&result, r.ID, checkOf(p.unreachable))
-			return
-		}
-		// One entry per distinct cause, not per failed call: the six calls
-		// usually refuse for one reason, and recording each would report six
-		// failures where the operator has one permission to grant. Two
-		// different refusals are two permissions, though, and the operator
-		// who grants only the one named would watch the bucket fail again.
-		seen := make(map[string]bool, len(p.failures))
-		for _, callErr := range p.failures {
-			cause := FailedCall(r.ID, callErr).Cause
-			if seen[cause] {
-				continue
-			}
-			seen[cause] = true
-			MarkSkipped(&result, r.ID, &failures, callErr)
-		}
-		for _, f := range p.findings {
-			setWave2Finding(&result, bucketName, f.code, f.rows)
-		}
-		if p.pabIncomplete {
-			result.FieldUpdates[bucketName] = map[string]string{"status": "public access block incomplete"}
-		}
+// s3Answer is one per-bucket call's answer; read is false when there is no
+// client to ask. out is nil for a call whose "absent configuration" error is
+// an answer.
+type s3Answer[T any] struct {
+	out  *T
+	read bool
+}
+
+// s3Unreachable is the one list of errors that say the bucket cannot be read
+// at all: gone, or in a Region this client does not serve.
+func s3Unreachable(err error) bool { return IsNotFoundErr(err) || isS3CrossRegionErr(err) }
+
+// s3Reachable is err as a bucket read reports it: an s3Unreachable error is
+// no failure to log, and leaves the bucket's other reads unmade.
+func s3Reachable(err error) error {
+	switch {
+	case isS3CrossRegionErr(err):
+		return unreachable(notInspected(checkOf(err)))
+	case s3Unreachable(err):
+		return unreachable(err)
+	}
+	return err
+}
+
+// bucketFor is the client of the Region bucket lives in, looked up once per
+// pass for every signal that reads the bucket.
+func bucketFor(ctx context.Context, p SignalPass, bucket string) S3API {
+	api, _ := passOnce(p, "s3/bucket/"+bucket, func() (S3API, error) {
+		return p.Clients.s3For(ctx, bucket), nil
 	})
-
-	return result, errors.Join(loopErr, AggregateFailures("bucket posture", failures, total))
+	return api
 }
 
-// s3PostureFinding is one emitted condition, held until the shared result
-// maps can be written under the mutex.
-type s3PostureFinding struct {
-	code domain.FindingCode
-	rows []domain.DetailRow
+// s3Signal declares the signal of one per-bucket call. read is the call, for
+// the bucket named and the client region that holds it, which serves it
+// through A.
+func s3Signal[A, T any](name string, codes []domain.FindingCode, read func(ctx context.Context, api A, bucket string) (*T, error), judge func(out *IssueEnricherResult, r resource.Resource, a s3Answer[T])) signal {
+	return &Signal[s3Answer[T]]{
+		Name:  name,
+		Codes: codes,
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (s3Answer[T], error) {
+			if p.Clients.S3 == nil {
+				return s3Answer[T]{}, nil
+			}
+			api, ok := bucketFor(ctx, p, r.ID).(A)
+			if !ok {
+				return s3Answer[T]{}, nil
+			}
+			out, err := read(ctx, api, r.ID)
+			if err != nil {
+				return s3Answer[T]{}, s3Reachable(err)
+			}
+			return s3Answer[T]{out: out, read: true}, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a s3Answer[T]) error {
+			if a.read {
+				judge(out, r, a)
+			}
+			return nil
+		},
+	}
 }
 
-// s3BucketPosture is the outcome of scanning one bucket: the conditions that
-// fired, the per-call errors worth logging, and whether the bucket was
-// reachable from this client's region at all.
-type s3BucketPosture struct {
-	findings []s3PostureFinding
-	failures []error
-	// unreachable holds the error that made the bucket unreachable, so the row
-	// can name the call that refused rather than only that something did.
-	unreachable   error
-	pabIncomplete bool
+var s3Signals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	// The public verdict is one join of the bucket's public access block, its
+	// policy status and its ACL, with the account's block, so the reads are
+	// one signal. A failed read decides what it can: the findings the reads
+	// that did answer support still land.
+	&Signal[s3PublicRead]{
+		Name:   "GetPublicAccessBlock",
+		Codes:  []domain.FindingCode{s3CodePublicAccessBlockIncomplete, s3CodePublic},
+		Fields: []string{"status"},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (s3PublicRead, error) {
+			if p.Clients.S3 == nil {
+				return s3PublicRead{}, nil
+			}
+			v := s3PublicVerdict(ctx, p.Clients, bucketFor(ctx, p, r.ID), r.ID)
+			if v.unreachable != nil {
+				return v, s3Reachable(v.unreachable)
+			}
+			return v, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, v s3PublicRead) error {
+			if v.pabRead {
+				if rows := s3PABRows(v.bucketPAB, v.accountPAB); rows != nil {
+					out.FieldUpdates[r.ID] = map[string]string{"status": "public access block incomplete"}
+					setWave2Finding(out, r.ID, s3CodePublicAccessBlockIncomplete, rows)
+				}
+			}
+			if v.rows != nil {
+				setWave2Finding(out, r.ID, s3CodePublic, v.rows)
+			}
+			return distinctFailures(r.ID, v.failures)
+		},
+	},
+	s3Signal("GetBucketVersioning", []domain.FindingCode{s3CodeVersioningOff, s3CodeMFADeleteOff},
+		func(ctx context.Context, api S3GetBucketVersioningAPI, bucket string) (*s3.GetBucketVersioningOutput, error) {
+			return api.GetBucketVersioning(ctx, &s3.GetBucketVersioningInput{Bucket: aws.String(bucket)})
+		},
+		func(out *IssueEnricherResult, r resource.Resource, a s3Answer[s3.GetBucketVersioningOutput]) {
+			switch {
+			case a.out.Status != s3types.BucketVersioningStatusEnabled:
+				state := "never enabled"
+				if a.out.Status != "" {
+					state = strings.ToLower(string(a.out.Status))
+				}
+				setWave2Finding(out, r.ID, s3CodeVersioningOff, []domain.DetailRow{{Label: "Versioning", Value: state, Tier: "~"}})
+			case a.out.MFADelete != s3types.MFADeleteStatusEnabled:
+				setWave2Finding(out, r.ID, s3CodeMFADeleteOff, nil)
+			}
+		}),
+	s3Signal("GetBucketLogging", []domain.FindingCode{s3CodeAccessLoggingOff},
+		func(ctx context.Context, api S3GetBucketLoggingAPI, bucket string) (*s3.GetBucketLoggingOutput, error) {
+			return api.GetBucketLogging(ctx, &s3.GetBucketLoggingInput{Bucket: aws.String(bucket)})
+		},
+		func(out *IssueEnricherResult, r resource.Resource, a s3Answer[s3.GetBucketLoggingOutput]) {
+			if a.out.LoggingEnabled == nil {
+				setWave2Finding(out, r.ID, s3CodeAccessLoggingOff, nil)
+			}
+		}),
+	s3Signal("GetBucketLifecycleConfiguration", []domain.FindingCode{s3CodeNoLifecycle},
+		func(ctx context.Context, api S3GetBucketLifecycleAPI, bucket string) (*s3.GetBucketLifecycleConfigurationOutput, error) {
+			out, err := api.GetBucketLifecycleConfiguration(ctx, &s3.GetBucketLifecycleConfigurationInput{Bucket: aws.String(bucket)})
+			if isS3APIErrCode(err, "NoSuchLifecycleConfiguration") {
+				return nil, nil
+			}
+			return out, err
+		},
+		func(out *IssueEnricherResult, r resource.Resource, a s3Answer[s3.GetBucketLifecycleConfigurationOutput]) {
+			enabled := 0
+			if a.out != nil {
+				for _, rule := range a.out.Rules {
+					if rule.Status == s3types.ExpirationStatusEnabled {
+						enabled++
+					}
+				}
+			}
+			if enabled == 0 {
+				setWave2Finding(out, r.ID, s3CodeNoLifecycle, []domain.DetailRow{{Label: "Lifecycle rules", Value: strconv.Itoa(enabled), Tier: "~"}})
+			}
+		}),
+	s3Signal("GetObjectLockConfiguration", []domain.FindingCode{s3CodeNoObjectLock},
+		func(ctx context.Context, api S3GetObjectLockConfigurationAPI, bucket string) (*s3.GetObjectLockConfigurationOutput, error) {
+			out, err := api.GetObjectLockConfiguration(ctx, &s3.GetObjectLockConfigurationInput{Bucket: aws.String(bucket)})
+			if isS3APIErrCode(err, "ObjectLockConfigurationNotFoundError") {
+				return nil, nil
+			}
+			return out, err
+		},
+		func(out *IssueEnricherResult, r resource.Resource, a s3Answer[s3.GetObjectLockConfigurationOutput]) {
+			locked := a.out != nil && a.out.ObjectLockConfiguration != nil &&
+				a.out.ObjectLockConfiguration.ObjectLockEnabled == s3types.ObjectLockEnabledEnabled
+			if !locked {
+				setWave2Finding(out, r.ID, s3CodeNoObjectLock, nil)
+			}
+		}),
 }
 
-// s3PostureAPI is the set of read-only per-bucket calls scanS3BucketPosture
-// makes. *s3.Client and the demo S3 fake both satisfy it.
-type s3PostureAPI interface {
-	s3PublicAPI
-	S3GetBucketVersioningAPI
-	S3GetBucketLoggingAPI
-	S3GetBucketLifecycleAPI
-	S3GetObjectLockConfigurationAPI
+// distinctFailures is one entry per distinct cause, not per failed call: the
+// calls usually refuse for one reason, and recording each would report
+// several failures where the operator has one permission to grant. Two
+// different refusals are two permissions, though, and the operator who grants
+// only the one named would watch the bucket fail again.
+func distinctFailures(id string, errs []error) error {
+	var distinct []error
+	var causes []string
+	for _, err := range errs {
+		if cause := FailedCall(id, err).Cause; !slices.Contains(causes, cause) {
+			causes = append(causes, cause)
+			distinct = append(distinct, err)
+		}
+	}
+	return errors.Join(distinct...)
 }
 
 // s3PublicAPI is the set of reads s3PublicVerdict judges a bucket by.
@@ -213,7 +303,7 @@ func s3PublicVerdict(ctx context.Context, clients *ServiceClients, api s3PublicA
 		if err == nil && pabOut != nil {
 			v.bucketPAB = pabOut.PublicAccessBlockConfiguration
 		}
-	case IsNotFoundErr(err), isS3CrossRegionErr(err):
+	case s3Unreachable(err):
 		v.unreachable = err
 		return v
 	default:
@@ -238,7 +328,7 @@ func s3PublicVerdict(ctx context.Context, clients *ServiceClients, api s3PublicA
 		policyPublic = statusOut.PolicyStatus != nil && aws.ToBool(statusOut.PolicyStatus.IsPublic)
 	// A bucket with no policy at all cannot be public by policy.
 	case isS3APIErrCode(err, "NoSuchBucketPolicy"):
-	case IsNotFoundErr(err), isS3CrossRegionErr(err):
+	case s3Unreachable(err):
 		v.unreachable = err
 		return v
 	default:
@@ -248,7 +338,7 @@ func s3PublicVerdict(ctx context.Context, clients *ServiceClients, api s3PublicA
 	aclOut, err := api.GetBucketAcl(ctx, &s3.GetBucketAclInput{Bucket: aws.String(bucket)})
 	switch {
 	case err == nil:
-	case IsNotFoundErr(err), isS3CrossRegionErr(err):
+	case s3Unreachable(err):
 		v.unreachable = err
 		return v
 	default:
@@ -294,106 +384,6 @@ func s3EffectiveBlock(bucket *s3types.PublicAccessBlockConfiguration, account *s
 		b.restrictPublicBuckets = b.restrictPublicBuckets || aws.ToBool(account.RestrictPublicBuckets)
 	}
 	return b
-}
-
-// scanS3BucketPosture runs the per-bucket posture calls in order and collects
-// what fired. The first call decides reachability: a cross-region or
-// already-deleted bucket short-circuits the rest, since every remaining call
-// would fail the same way.
-func scanS3BucketPosture(ctx context.Context, clients *ServiceClients, api s3PostureAPI, bucket string) s3BucketPosture {
-	var p s3BucketPosture
-	add := func(code domain.FindingCode, rows []domain.DetailRow) {
-		p.findings = append(p.findings, s3PostureFinding{code: code, rows: rows})
-	}
-
-	pub := s3PublicVerdict(ctx, clients, api, bucket)
-	p.failures = pub.failures
-	if pub.unreachable != nil {
-		p.unreachable = pub.unreachable
-		return p
-	}
-	if pub.pabRead {
-		if rows := s3PABRows(pub.bucketPAB, pub.accountPAB); rows != nil {
-			p.pabIncomplete = true
-			add(s3CodePublicAccessBlockIncomplete, rows)
-		}
-	}
-	if pub.rows != nil {
-		add(s3CodePublic, pub.rows)
-	}
-
-	versioningOut, err := api.GetBucketVersioning(ctx, &s3.GetBucketVersioningInput{Bucket: aws.String(bucket)})
-	switch {
-	case err == nil:
-		switch {
-		case versioningOut.Status != s3types.BucketVersioningStatusEnabled:
-			state := "never enabled"
-			if versioningOut.Status != "" {
-				state = strings.ToLower(string(versioningOut.Status))
-			}
-			add(s3CodeVersioningOff,
-				[]domain.DetailRow{{Label: "Versioning", Value: state, Tier: "~"}})
-		case versioningOut.MFADelete != s3types.MFADeleteStatusEnabled:
-			add(s3CodeMFADeleteOff, nil)
-		}
-	case IsNotFoundErr(err), isS3CrossRegionErr(err):
-		p.unreachable = err
-		return p
-	default:
-		p.failures = append(p.failures, err)
-	}
-
-	loggingOut, err := api.GetBucketLogging(ctx, &s3.GetBucketLoggingInput{Bucket: aws.String(bucket)})
-	switch {
-	case err == nil:
-		if loggingOut.LoggingEnabled == nil {
-			add(s3CodeAccessLoggingOff, nil)
-		}
-	case IsNotFoundErr(err), isS3CrossRegionErr(err):
-		p.unreachable = err
-		return p
-	default:
-		p.failures = append(p.failures, err)
-	}
-
-	lifecycleOut, err := api.GetBucketLifecycleConfiguration(ctx, &s3.GetBucketLifecycleConfigurationInput{Bucket: aws.String(bucket)})
-	switch {
-	case err == nil, isS3APIErrCode(err, "NoSuchLifecycleConfiguration"):
-		enabled := 0
-		if lifecycleOut != nil {
-			for _, rule := range lifecycleOut.Rules {
-				if rule.Status == s3types.ExpirationStatusEnabled {
-					enabled++
-				}
-			}
-		}
-		if enabled == 0 {
-			add(s3CodeNoLifecycle,
-				[]domain.DetailRow{{Label: "Lifecycle rules", Value: strconv.Itoa(enabled), Tier: "~"}})
-		}
-	case IsNotFoundErr(err), isS3CrossRegionErr(err):
-		p.unreachable = err
-		return p
-	default:
-		p.failures = append(p.failures, err)
-	}
-
-	lockOut, err := api.GetObjectLockConfiguration(ctx, &s3.GetObjectLockConfigurationInput{Bucket: aws.String(bucket)})
-	switch {
-	case err == nil, isS3APIErrCode(err, "ObjectLockConfigurationNotFoundError"):
-		locked := lockOut != nil && lockOut.ObjectLockConfiguration != nil &&
-			lockOut.ObjectLockConfiguration.ObjectLockEnabled == s3types.ObjectLockEnabledEnabled
-		if !locked {
-			add(s3CodeNoObjectLock, nil)
-		}
-	case IsNotFoundErr(err), isS3CrossRegionErr(err):
-		p.unreachable = err
-		return p
-	default:
-		p.failures = append(p.failures, err)
-	}
-
-	return p
 }
 
 // s3PABRows returns the AttentionDetail rows for a bucket whose effective

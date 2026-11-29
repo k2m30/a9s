@@ -24,12 +24,9 @@ var t6DevCutRecorders = map[string]bool{
 // file, function and the walk's first result, each with the fact that makes
 // it so.
 var t6DevUnmarkedCuts = map[string]string{
-	"apigw_issue_enrichment.go:apigwHTTPRow:stages":                      "stages_count reads N+; the stages decide only \"~\" findings",
-	"codeartifact_issue_enrichment.go:EnrichCodeArtifactRepository:pkgs": "package_count reads N+ and decides no finding",
-	"sns_issue_enrichment.go:snsTopicRow:subs":                           "subs_count reads N+; the subscriptions decide only \"~\" findings",
-	"elb_issue_enrichment.go:allELBListeners:listeners":                  "elb declares only \"~\" Wave-2 findings",
-	"eb_rule_issue_enrichment.go:EnrichEventBridgeRuleTargets:targets":   "target_count reads N+; the targets decide only \"~\" findings",
-	"iam_user_issue_enrichment.go:EnrichIAMUserMFA:devices":              "a walk that reached its cap read a device, which is the whole MFA verdict",
+	"apigw_issue_enrichment.go:apigwReadHTTP:stages":    "stages_count reads N+; the stages decide only \"~\" findings",
+	"elb_issue_enrichment.go:allELBListeners:listeners": "elb declares only \"~\" Wave-2 findings",
+	"iam_user_issue_enrichment.go:readIAMUser:devices":  "a walk that reached its cap read a device, which is the whole MFA verdict",
 }
 
 func t6DevMentions(n ast.Node, names map[string]bool) bool {

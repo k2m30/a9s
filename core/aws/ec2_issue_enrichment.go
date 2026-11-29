@@ -66,14 +66,23 @@ func EnrichEC2InstanceStatus(ctx context.Context, clients *ServiceClients, resou
 }
 
 var ec2Signals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
-	&Signal[[]ec2types.InstanceStatus]{
-		Name: "DescribeInstanceStatus",
-		Codes: []domain.FindingCode{
-			ec2CodeInstanceStatusImpaired, ec2CodeInstanceStatusInitializing,
-			ec2CodeInstanceStatusInsufficient, ec2CodeScheduledEvent,
+	&Signal[ec2ExposureVerdict]{
+		Name:  "VPC block public access",
+		Codes: []domain.FindingCode{ec2CodeInternetExposed, ec2CodeInternetExposedAll},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			if !appliesAny("ec2", r.Fields["state"], ec2CodeInternetExposed, ec2CodeInternetExposedAll) {
+				return false
+			}
+			inst, ok := assertStruct[ec2types.Instance](r.RawStruct)
+			return ok && slices.ContainsFunc(ec2Interfaces(inst), ec2Interface.public)
 		},
-		Account: ec2InstanceStatuses,
-		Judge:   judgeEC2InstanceStatus,
+		Account: ec2InternetExposure,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, v ec2ExposureVerdict) error {
+			if v.code != "" {
+				setWave2Finding(out, r.ID, v.code, v.rows, v.values...)
+			}
+			return v.unread
+		},
 	},
 	&Signal[string]{
 		Name:  "DescribeInstanceAttribute(userData)",
@@ -106,23 +115,14 @@ var ec2Signals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			return nil
 		},
 	},
-	&Signal[ec2ExposureVerdict]{
-		Name:  "VPC block public access",
-		Codes: []domain.FindingCode{ec2CodeInternetExposed, ec2CodeInternetExposedAll},
-		Applies: func(r resource.Resource) bool {
-			if !appliesAny("ec2", r.Fields["state"], ec2CodeInternetExposed, ec2CodeInternetExposedAll) {
-				return false
-			}
-			inst, ok := assertStruct[ec2types.Instance](r.RawStruct)
-			return ok && slices.ContainsFunc(ec2Interfaces(inst), ec2Interface.public)
+	&Signal[[]ec2types.InstanceStatus]{
+		Name: "DescribeInstanceStatus",
+		Codes: []domain.FindingCode{
+			ec2CodeInstanceStatusImpaired, ec2CodeInstanceStatusInitializing,
+			ec2CodeInstanceStatusInsufficient, ec2CodeScheduledEvent,
 		},
-		Account: ec2InternetExposure,
-		Judge: func(out *IssueEnricherResult, r resource.Resource, v ec2ExposureVerdict) error {
-			if v.code != "" {
-				setWave2Finding(out, r.ID, v.code, v.rows, v.values...)
-			}
-			return v.unread
-		},
+		Account: ec2InstanceStatuses,
+		Judge:   judgeEC2InstanceStatus,
 	},
 }
 

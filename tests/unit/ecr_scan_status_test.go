@@ -130,7 +130,7 @@ func TestEnrichECRRepository_OnlyAFinishedScanIsCounted(t *testing.T) {
 		"acme/never-scanned":    "not scanned",
 	}
 	for repo, reason := range unread {
-		if fu, ok := result.FieldUpdates[repo]; ok {
+		if fu := result.FieldUpdates[repo]; fu["critical_vulns"] != "" || fu["high_vulns"] != "" || fu["images_scanned"] != "" {
 			t.Errorf("%s: counts written %v, want none for a scan with no findings to count", repo, fu)
 		}
 		if check, ok := result.TruncatedIDs[repo]; !ok || !strings.Contains(check, reason) {

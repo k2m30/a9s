@@ -5,8 +5,7 @@ package aws
 
 import (
 	"context"
-	"errors"
-	"sync"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	snssvc "github.com/aws/aws-sdk-go-v2/service/sns"
@@ -25,120 +24,112 @@ const (
 	snsCodeNoKMS              domain.FindingCode = "sns.no-kms"
 )
 
-// EnrichSNSSubscriptions calls ListSubscriptionsByTopic per topic (cap EnrichmentCap)
-// to surface orphan topics and topics with all-pending-confirmation subscribers.
-func EnrichSNSSubscriptions(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.SNS == nil {
-		return result, nil
-	}
-	ownAccount := accountIDFromClients(ctx, clients, clients.IdentityStore())
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		if r.ID == "" {
-			return
-		}
-		row, rowFailures := snsTopicRow(ctx, clients, r, ownAccount)
-		mergeRowResult(&mu, &result, &failures, row, rowFailures)
-	})
-	return result, errors.Join(loopErr, AggregateFailures("topic posture and subscriptions", failures, n))
+// EnrichSNSSubscriptions runs snsSignals: ListSubscriptionsByTopic per topic
+// for orphan topics and topics whose subscribers are all pending
+// confirmation, and GetTopicAttributes per topic for the access policy and
+// the encryption key.
+func EnrichSNSSubscriptions(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, snsSignals...)
 }
 
-// snsTopicRow evaluates one topic — its subscription walk and its posture —
-// into a result of its own; the caller holds its lock for the merge alone.
-func snsTopicRow(ctx context.Context, clients *ServiceClients, r resource.Resource, ownAccount string) (IssueEnricherResult, []Failure) {
-	topicARN := r.ID // fetcher emits ID=ARN
-	row := newRowResult()
-	var rowFailures []Failure
-	// Walk all pages so subs_count is exact for topics with >100 subscribers,
-	// up to PerParentPageCap: ListSubscriptionsByTopic has no MaxResults
-	// param (page size is a fixed 100), and SNS's own per-topic quota
-	// (12.5M subscriptions) is 125,000 pages — far beyond what a single
-	// enrichment pass can walk.
-	subs, complete, pagedErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]snstypes.Subscription, *string, error) {
-		out, err := clients.SNS.ListSubscriptionsByTopic(ctx, &snssvc.ListSubscriptionsByTopicInput{
-			TopicArn:  aws.String(topicARN),
-			NextToken: token,
-		})
-		if err != nil {
-			return nil, nil, err
-		}
-		return out.Subscriptions, out.NextToken, nil
-	})
-	pageCapped := !complete
-
-	// Posture is read for every topic, including one with no subscribers
-	// and one whose subscription walk was capped or refused: the access
-	// policy and the encryption key come from GetTopicAttributes, which the
-	// subscription walk has no bearing on.
-	if pagedErr != nil {
-		MarkSkipped(&row, r.ID, &rowFailures, pagedErr)
-		snsTopicPosture(ctx, clients, &row, &rowFailures, r.ID, ownAccount)
-		return row, rowFailures
-	}
-	count := resource.FormatExact(len(subs))
-	if pageCapped {
-		// A page cap, not a failed call: there is no error to record, and
-		// the row is not uninspected either — the "+" on the count is
-		// where the cap is reported.
-		count = resource.FormatTruncated(len(subs))
-	}
-	row.FieldUpdates[r.ID] = map[string]string{"subs_count": count}
-	snsTopicPosture(ctx, clients, &row, &rowFailures, r.ID, ownAccount)
-	if pageCapped {
-		// A capped walk can never rule out a confirmed subscriber sitting
-		// beyond the pages inspected — reporting allPending here would be
-		// a FALSE "!"-shaped finding (a real confirmed subscriber on page
-		// 11 misreported as "all pending"), unlike subs_count, which is
-		// an honest lower bound. no-subscribers cannot fire here: subs is
-		// always non-empty by the time the walk runs long enough to hit
-		// the cap.
-		return row, rowFailures
-	}
-	if len(subs) == 0 {
-		setWave2Finding(&row, r.ID, snsCodeNoSubscribers, nil)
-		return row, rowFailures
-	}
-	allPending := true
-	for _, sub := range subs {
-		arn := ""
-		if sub.SubscriptionArn != nil {
-			arn = *sub.SubscriptionArn
-		}
-		if arn != "PendingConfirmation" {
-			allPending = false
-			break
-		}
-	}
-	if allPending {
-		setWave2Finding(&row, r.ID, snsCodeAllPending, nil)
-	}
-	return row, rowFailures
+// snsSubscriptions is a topic's subscription walk: read is false when there
+// is no client to ask, complete when the walk reached the last page.
+type snsSubscriptions struct {
+	subs     []snstypes.Subscription
+	read     bool
+	complete bool
 }
 
-// snsTopicPosture reads the topic's own attributes — the access policy and
-// the encryption key — and records what they expose, into the calling
-// worker's own result.
-func snsTopicPosture(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, failures *[]Failure, topicARN, ownAccount string) {
-	out, err := clients.SNS.GetTopicAttributes(ctx, &snssvc.GetTopicAttributesInput{
-		TopicArn: aws.String(topicARN),
-	})
-	if err != nil {
-		MarkSkipped(result, topicARN, failures, err)
-		return
-	}
-	readPolicy("sns", out.Attributes["Policy"], ownAccount, topicARN).raise(result, topicARN)
-	// AWS omits the attribute entirely for an unencrypted topic and returns
-	// it empty in some responses; both are the same fact.
-	if out.Attributes["KmsMasterKeyId"] == "" {
-		setWave2Finding(result, topicARN, snsCodeNoKMS, []domain.DetailRow{{Label: "Encryption key", Value: "none", Tier: tierOf(snsCodeNoKMS)}})
-	}
+// snsTopicAttributes is a topic's attributes and the account that owns the
+// topic's policy readings.
+type snsTopicAttributes struct {
+	attrs      map[string]string
+	ownAccount string
+	read       bool
+}
+
+var snsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[snsSubscriptions]{
+		Name:   "ListSubscriptionsByTopic",
+		Codes:  []domain.FindingCode{snsCodeNoSubscribers, snsCodeAllPending},
+		Fields: []string{"subs_count"},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (snsSubscriptions, error) {
+			if p.Clients.SNS == nil {
+				return snsSubscriptions{}, nil
+			}
+			// Walk all pages so subs_count is exact for topics with >100 subscribers,
+			// up to PerParentPageCap: ListSubscriptionsByTopic has no MaxResults
+			// param (page size is a fixed 100), and SNS's own per-topic quota
+			// (12.5M subscriptions) is 125,000 pages — far beyond what a single
+			// enrichment pass can walk.
+			topicARN := r.ID // fetcher emits ID=ARN
+			subs, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]snstypes.Subscription, *string, error) {
+				out, err := p.Clients.SNS.ListSubscriptionsByTopic(ctx, &snssvc.ListSubscriptionsByTopicInput{
+					TopicArn:  aws.String(topicARN),
+					NextToken: token,
+				})
+				if err != nil {
+					return nil, nil, err
+				}
+				return out.Subscriptions, out.NextToken, nil
+			})
+			return snsSubscriptions{subs: subs, read: true, complete: complete}, goneIfNotFound(err)
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a snsSubscriptions) error {
+			if !a.read {
+				return nil
+			}
+			if !a.complete {
+				// A page cap, not a failed call: the row is not uninspected,
+				// the "+" on the count is where the cap is reported. A capped
+				// walk can never rule out a confirmed subscriber beyond the
+				// pages inspected, so no finding is drawn from it.
+				out.FieldUpdates[r.ID] = map[string]string{"subs_count": resource.FormatTruncated(len(a.subs))}
+				return nil
+			}
+			out.FieldUpdates[r.ID] = map[string]string{"subs_count": resource.FormatExact(len(a.subs))}
+			if len(a.subs) == 0 {
+				setWave2Finding(out, r.ID, snsCodeNoSubscribers, nil)
+				return nil
+			}
+			allPending := !slices.ContainsFunc(a.subs, func(sub snstypes.Subscription) bool {
+				return aws.ToString(sub.SubscriptionArn) != "PendingConfirmation"
+			})
+			if allPending {
+				setWave2Finding(out, r.ID, snsCodeAllPending, nil)
+			}
+			return nil
+		},
+	},
+	// Posture is read for every topic, including one with no subscribers and
+	// one whose subscription walk was capped or refused: the access policy and
+	// the encryption key come from GetTopicAttributes, which the subscription
+	// walk has no bearing on.
+	&Signal[snsTopicAttributes]{
+		Name:  "GetTopicAttributes",
+		Codes: []domain.FindingCode{snsCodePublicPolicy, snsCodeCrossAccountPolicy, snsCodeNoKMS},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (snsTopicAttributes, error) {
+			if p.Clients.SNS == nil {
+				return snsTopicAttributes{}, nil
+			}
+			topicARN := r.ID // fetcher emits ID=ARN
+			out, err := p.Clients.SNS.GetTopicAttributes(ctx, &snssvc.GetTopicAttributesInput{TopicArn: aws.String(topicARN)})
+			if err != nil {
+				return snsTopicAttributes{}, err
+			}
+			return snsTopicAttributes{attrs: out.Attributes, ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore()), read: true}, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a snsTopicAttributes) error {
+			if !a.read {
+				return nil
+			}
+			readPolicy("sns", a.attrs["Policy"], a.ownAccount, r.ID).raise(out, r.ID)
+			// AWS omits the attribute entirely for an unencrypted topic and returns
+			// it empty in some responses; both are the same fact.
+			if a.attrs["KmsMasterKeyId"] == "" {
+				setWave2Finding(out, r.ID, snsCodeNoKMS, []domain.DetailRow{{Label: "Encryption key", Value: "none", Tier: tierOf(snsCodeNoKMS)}})
+			}
+			return nil
+		},
+	},
 }

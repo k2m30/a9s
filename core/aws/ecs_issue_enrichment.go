@@ -21,105 +21,90 @@ const (
 	ecsCodeClusterIssue domain.FindingCode = "ecs.cluster-issue"
 )
 
-// EnrichECSClusters is a Wave 2 enricher for ECS clusters.
-// It calls DescribeClusters with Include=STATISTICS and raises findings for:
+// ecsAnswer is one describe call's answer: item is nil when the call named
+// nothing for the row, read is false when the session has no ECS client.
+type ecsAnswer[T any] struct {
+	item *T
+	read bool
+}
+
+// EnrichECSClusters runs ecsClusterSignals: DescribeClusters with
+// Include=STATISTICS, raising findings for:
 //   - pendingTasksCount > 0 → "~" finding (pending tasks indicate scheduling pressure)
 //   - runningTasksCount == 0 && registeredContainerInstancesCount > 0 → "~" finding
 //     (instances registered but nothing running — likely stuck deployment or misconfiguration)
-func EnrichECSClusters(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.ECS == nil || len(resources) == 0 {
-		return result, nil
-	}
+func EnrichECSClusters(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, ecsClusterSignals...)
+}
 
-	clusterNames := make([]string, 0, len(resources))
-	for _, r := range resources {
-		if name := r.Fields["cluster_name"]; name != "" && describedRow(r) {
-			clusterNames = append(clusterNames, name)
-		}
-	}
-
-	clusterNames = capAtEnrichmentCap(&result, clusterNames, nil, func(n string) []string { return []string{n} })
-
-	// DescribeClusters accepts up to 100 cluster names per call.
-	const descBatch = 100
-	var failures []Failure
-	for i := 0; i < len(clusterNames); i += descBatch {
-		end := min(i+descBatch, len(clusterNames))
-		batch := clusterNames[i:end]
-
-		out, err := clients.ECS.DescribeClusters(ctx, &ecs.DescribeClustersInput{
-			Clusters: batch,
-			Include:  []ecstypes.ClusterField{ecstypes.ClusterFieldStatistics},
-		})
-		if err != nil {
-			// The whole batch was skipped — mark each cluster so its row shows a
-			// "?" coverage gap. A "~"-only enricher never truncates the issue
-			// badge, but a failed batch must not vanish silently (no finding, no
-			// badge, no "?").
-			for _, name := range batch {
-				MarkSkipped(&result, name, &failures, err)
+var ecsClusterSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[ecsAnswer[ecstypes.Cluster]]{
+		Name:  "DescribeClusters",
+		Codes: []domain.FindingCode{ecsCodeClusterIssue},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			return r.Fields["cluster_name"] != "" && describedRow(r)
+		},
+		// DescribeClusters accepts up to 100 cluster names per call.
+		Batch: 100,
+		Account: func(ctx context.Context, p SignalPass) (map[string]ecsAnswer[ecstypes.Cluster], error) {
+			if p.Clients.ECS == nil {
+				return nil, nil
 			}
-			continue
-		}
-
-		returned := make(map[string]bool, len(out.Clusters))
-		for _, cluster := range out.Clusters {
-			returned[aws.ToString(cluster.ClusterName)] = true
-		}
-		// no finding: a cluster the answer left out went away after the list
-		// call (Failures "MISSING"); it was not inspected, and nothing failed.
-		for _, name := range batch {
-			if !returned[name] {
-				markUninspected(&result, name, "DescribeClusters")
+			names := make([]string, len(p.Rows))
+			for i, r := range p.Rows {
+				names[i] = r.Fields["cluster_name"]
 			}
-		}
-
-		for _, cluster := range out.Clusters {
-			name := ""
-			if cluster.ClusterName != nil {
-				name = *cluster.ClusterName
+			out, err := p.Clients.ECS.DescribeClusters(ctx, &ecs.DescribeClustersInput{
+				Clusters: names,
+				Include:  []ecstypes.ClusterField{ecstypes.ClusterFieldStatistics},
+			})
+			if err != nil {
+				return nil, err
 			}
-			if name == "" {
-				continue
+			answers := make(map[string]ecsAnswer[ecstypes.Cluster], len(p.Rows))
+			for _, r := range p.Rows {
+				a := ecsAnswer[ecstypes.Cluster]{read: true}
+				for _, c := range out.Clusters {
+					if aws.ToString(c.ClusterName) == r.Fields["cluster_name"] {
+						a.item = &c
+					}
+				}
+				answers[r.ID] = a
 			}
-			status := aws.ToString(cluster.Status)
+			return answers, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a ecsAnswer[ecstypes.Cluster]) error {
+			if !a.read {
+				return nil
+			}
+			// A cluster the answer left out went away after the list call
+			// (Failures "MISSING"): not inspected, and nothing failed.
+			if a.item == nil {
+				return notInspected("DescribeClusters")
+			}
+			status := aws.ToString(a.item.Status)
 			if !catalog.Applies("ecs", ecsCodeClusterIssue, LifecycleClassOf("ecs", status), status, "") {
-				continue
+				return nil
 			}
-
-			pending := cluster.PendingTasksCount
-			running := cluster.RunningTasksCount
-			registered := cluster.RegisteredContainerInstancesCount
-
 			var rows []domain.DetailRow
-
-			if pending > 0 {
+			if pending := a.item.PendingTasksCount; pending > 0 {
 				rows = append(rows, domain.DetailRow{
 					Label: "Pending Tasks",
 					Value: fmt.Sprintf("%d tasks pending", pending),
 					Tier:  "~",
 				})
 			}
-
-			if running == 0 && registered > 0 {
+			if running, registered := a.item.RunningTasksCount, a.item.RegisteredContainerInstancesCount; running == 0 && registered > 0 {
 				rows = append(rows, domain.DetailRow{
 					Label: "Tasks",
 					Value: fmt.Sprintf("no running tasks (%d container instances registered)", registered),
 					Tier:  "~",
 				})
 			}
-
-			if len(rows) == 0 {
-				continue
+			if len(rows) > 0 {
+				setWave2Finding(out, r.ID, ecsCodeClusterIssue, rows)
 			}
-
-			setWave2Finding(&result, name, ecsCodeClusterIssue, rows)
-		}
-	}
-
-	return result, AggregateFailures("DescribeClusters", failures, len(clusterNames))
+			return nil
+		},
+	},
 }

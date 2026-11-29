@@ -5,8 +5,6 @@ package aws
 
 import (
 	"context"
-	"errors"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
@@ -25,70 +23,83 @@ const (
 	sfnCodeDefinitionSecret domain.FindingCode = "sfn.definition-secret"
 )
 
-// EnrichStepFunctionsStatus calls ListExecutions(max:1) for each state
-// machine (1 per SFN, cap ~50); AWS lists the most recent execution first.
-func EnrichStepFunctionsStatus(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.SFN == nil {
-		return result, nil
-	}
-	var failures []Failure
-	total := 0
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		if r.ID == "" {
-			return
-		}
-		// ListExecutions requires the state-machine ARN. The sfn fetcher
-		// (sfn.go) sets ID = bare name and stores the ARN in Fields["arn"].
-		// Passing r.ID errors with "Invalid ARN prefix" against real AWS.
-		smARN := r.Fields["arn"]
-		if smARN == "" {
-			return
-		}
-		mu.Lock()
-		total++
-		mu.Unlock()
-		// The configuration checks read DescribeStateMachine, which every
-		// state machine answers. They run before the execution listing and
-		// are not subject to its EXPRESS skip.
-		sfnConfigurationPosture(ctx, clients, &result, &mu, &failures, r.ID, smARN)
+// EnrichStepFunctionsStatus runs sfnSignals: DescribeStateMachine per state
+// machine for its configuration posture, and ListExecutions(max:1) for its
+// latest execution; AWS lists the most recent execution first.
+func EnrichStepFunctionsStatus(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, sfnSignals...)
+}
 
-		// EXPRESS state machines reject ListExecutions outright
-		// (StateMachineTypeNotSupported) — skip THAT CALL rather than the
-		// whole item, which would exempt an EXPRESS workflow from every
-		// configuration check above.
-		if r.Fields["type"] == "EXPRESS" {
-			return
-		}
-		out, err := firstPage(func() (*sfn.ListExecutionsOutput, error) {
-			return clients.SFN.ListExecutions(ctx, &sfn.ListExecutionsInput{
-				StateMachineArn: aws.String(smARN),
-				MaxResults:      1,
-			})
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			// Defense in depth: if an EXPRESS machine still reaches here
-			// (e.g. Fields["type"] was unset/stale), AWS rejects the call with
-			// StateMachineTypeNotSupported — that is a benign, expected skip,
-			// not a real failure.
-			if ErrCodeIs(err, "StateMachineTypeNotSupported") {
-				return
+// sfnARN is the state machine's ARN: ListExecutions and DescribeStateMachine
+// require it, and the sfn fetcher sets ID to the bare name and keeps the ARN
+// in Fields["arn"]. Passing the ID errors with "Invalid ARN prefix" against
+// real AWS.
+func sfnARN(r resource.Resource) string { return r.Fields["arn"] }
+
+var sfnSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	// The configuration checks read DescribeStateMachine, which every state
+	// machine answers, EXPRESS ones included.
+	&Signal[*sfn.DescribeStateMachineOutput]{
+		Name:    "DescribeStateMachine",
+		Codes:   []domain.FindingCode{sfnCodeLoggingOff, sfnCodeNoCMK, sfnCodeDefinitionSecret},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return sfnARN(r) != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*sfn.DescribeStateMachineOutput, error) {
+			if p.Clients.SFN == nil {
+				return nil, nil
 			}
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		if len(out.Executions) > 0 {
-			exec := out.Executions[0]
-			setLatestItem(&result, r.ID, "last_run", "sfn_executions", string(exec.Status), sfnCodeLatestExecutionFailed, func(phrase string) []domain.DetailRow {
+			return p.Clients.SFN.DescribeStateMachine(ctx, &sfn.DescribeStateMachineInput{StateMachineArn: aws.String(sfnARN(r))})
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, sm *sfn.DescribeStateMachineOutput) error {
+			if sm == nil {
+				return nil
+			}
+			// Absent configuration and an explicit OFF are the same fact: nothing is
+			// being recorded.
+			if sm.LoggingConfiguration == nil || sm.LoggingConfiguration.Level == "" || sm.LoggingConfiguration.Level == sfntypes.LogLevelOff {
+				setWave2Finding(out, r.ID, sfnCodeLoggingOff, []domain.DetailRow{{Label: "Logging level", Value: "off", Tier: tierOf(sfnCodeLoggingOff)}})
+			}
+			if sm.EncryptionConfiguration == nil || sm.EncryptionConfiguration.Type != sfntypes.EncryptionTypeCustomerManagedKmsKey {
+				setWave2Finding(out, r.ID, sfnCodeNoCMK, []domain.DetailRow{{Label: "Key owner", Value: "amazon", Tier: tierOf(sfnCodeNoCMK)}})
+			}
+			if rows := secretScanTextRows(aws.ToString(sm.Definition)); len(rows) > 0 {
+				setWave2Finding(out, r.ID, sfnCodeDefinitionSecret, rows)
+			}
+			return nil
+		},
+	},
+	// EXPRESS state machines reject ListExecutions outright
+	// (StateMachineTypeNotSupported), so they are not asked.
+	&Signal[[]sfntypes.ExecutionListItem]{
+		Name:    "ListExecutions",
+		Codes:   []domain.FindingCode{sfnCodeLatestExecutionFailed},
+		Fields:  []string{"last_run"},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return sfnARN(r) != "" && r.Fields["type"] != "EXPRESS" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]sfntypes.ExecutionListItem, error) {
+			if p.Clients.SFN == nil {
+				return nil, nil
+			}
+			out, err := firstPage(func() (*sfn.ListExecutionsOutput, error) {
+				return p.Clients.SFN.ListExecutions(ctx, &sfn.ListExecutionsInput{
+					StateMachineArn: aws.String(sfnARN(r)),
+					MaxResults:      1,
+				})
+			})
+			// If an EXPRESS machine still reaches here (Fields["type"] unset or
+			// stale), AWS rejects the call: a benign, expected skip, not a failure.
+			if ErrCodeIs(err, "StateMachineTypeNotSupported") {
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			return out.Executions, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, execs []sfntypes.ExecutionListItem) error {
+			if len(execs) == 0 {
+				return nil
+			}
+			exec := execs[0]
+			setLatestItem(out, r.ID, "last_run", "sfn_executions", string(exec.Status), sfnCodeLatestExecutionFailed, func(phrase string) []domain.DetailRow {
 				rows := []domain.DetailRow{
 					{Label: "Latest Status", Value: phrase, Tier: "!"},
 				}
@@ -100,35 +111,7 @@ func EnrichStepFunctionsStatus(ctx context.Context, clients *ServiceClients, res
 				}
 				return rows
 			})
-		}
-	})
-
-	return result, errors.Join(loopErr, AggregateFailures("state machine executions and configuration", failures, total))
-}
-
-// sfnConfigurationPosture reads DescribeStateMachine and records the three
-// configuration signals it carries: execution logging, the encryption key,
-// and whether a credential is pasted into the definition. Takes the
-// enricher's mutex itself, so it can be called from the parallel body.
-func sfnConfigurationPosture(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, mu *sync.Mutex, failures *[]Failure, id, smARN string) {
-	out, err := clients.SFN.DescribeStateMachine(ctx, &sfn.DescribeStateMachineInput{
-		StateMachineArn: aws.String(smARN),
-	})
-	mu.Lock()
-	defer mu.Unlock()
-	if err != nil {
-		MarkSkipped(result, id, failures, err)
-		return
-	}
-	// Absent configuration and an explicit OFF are the same fact: nothing is
-	// being recorded.
-	if out.LoggingConfiguration == nil || out.LoggingConfiguration.Level == "" || out.LoggingConfiguration.Level == sfntypes.LogLevelOff {
-		setWave2Finding(result, id, sfnCodeLoggingOff, []domain.DetailRow{{Label: "Logging level", Value: "off", Tier: tierOf(sfnCodeLoggingOff)}})
-	}
-	if out.EncryptionConfiguration == nil || out.EncryptionConfiguration.Type != sfntypes.EncryptionTypeCustomerManagedKmsKey {
-		setWave2Finding(result, id, sfnCodeNoCMK, []domain.DetailRow{{Label: "Key owner", Value: "amazon", Tier: tierOf(sfnCodeNoCMK)}})
-	}
-	if rows := secretScanTextRows(aws.ToString(out.Definition)); len(rows) > 0 {
-		setWave2Finding(result, id, sfnCodeDefinitionSecret, rows)
-	}
+			return nil
+		},
+	},
 }

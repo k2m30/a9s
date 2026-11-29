@@ -7,10 +7,8 @@ package aws
 import (
 	"cmp"
 	"context"
-	"errors"
 	"maps"
 	"slices"
-	"sync"
 
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -72,28 +70,97 @@ func addBackupCoverage(
 	}
 }
 
-// backupVerdict is one row's answer from the coverage join, for a type that
-// declares the join as a signal: the findings it raised, and the cause it
-// could not decide the row through when unread.
-type backupVerdict struct {
+// scratchVerdict is one row's answer from a join that writes a result of its
+// own (the backup coverage join, the snapshot cross-reference), for a signal
+// that declares it: the findings it raised, and the cause it could not
+// decide the row through when unread.
+type scratchVerdict struct {
 	findings []domain.Finding
 	details  map[domain.FindingCode]domain.AttentionDetail
 	cause    string
 	unread   bool
 }
 
-func backupVerdicts(rows []resource.Resource, join func(*IssueEnricherResult) error) (map[string]backupVerdict, error) {
+func scratchVerdicts(rows []resource.Resource, join func(*IssueEnricherResult) error) (map[string]scratchVerdict, error) {
 	scratch := newRowResult()
 	err := join(&scratch)
-	verdicts := make(map[string]backupVerdict, len(rows))
+	verdicts := make(map[string]scratchVerdict, len(rows))
 	for _, r := range rows {
 		cause, unread := scratch.TruncatedIDs[r.ID]
-		verdicts[r.ID] = backupVerdict{findings: scratch.Findings[r.ID], details: scratch.AttentionDetails[r.ID], cause: cause, unread: unread}
+		verdicts[r.ID] = scratchVerdict{findings: scratch.Findings[r.ID], details: scratch.AttentionDetails[r.ID], cause: cause, unread: unread}
 	}
 	return verdicts, err
 }
 
-func judgeBackupVerdict(out *IssueEnricherResult, r resource.Resource, v backupVerdict) error {
+// backupCoverageSignal is the backup coverage signal of a type whose rows
+// carry an ARN but no tags: the join over the cached backup list, row by row,
+// reading a row's tags through tagReader (nil when the type's own client
+// cannot read them) only where a plan's tag clause can change the answer.
+// The rows that need no tag read are Free, so the cap is spent on tag reads
+// alone; a row whose tags were not read names op as its unread check. The tag
+// read names the row's own ARN, so its not-found answer is the row gone.
+func backupCoverageSignal(code domain.FindingCode, targetOf func(resource.Resource) backupTarget, op string, tagReader func(*ServiceClients) backupTagReader) signal {
+	untagged := func(r resource.Resource) backupTarget {
+		t := targetOf(r)
+		if t.arn != "" {
+			t.unread = op
+		}
+		return t
+	}
+	readTags := func(p SignalPass, r resource.Resource) backupTagReader {
+		if p.Clients == nil || r.ID == "" || untagged(r).arn == "" {
+			return nil
+		}
+		plans := backupPlansOf(p)
+		if plans.check != "" || plans.incomplete {
+			return nil
+		}
+		if ids, undecided := backupPlansCovering(plans.rows, untagged(r)); len(ids) > 0 || undecided == "" {
+			return nil
+		}
+		return tagReader(p.Clients)
+	}
+	return &Signal[scratchVerdict]{
+		Name:  "backup coverage",
+		Codes: []domain.FindingCode{code},
+		Free:  func(p SignalPass, r resource.Resource) bool { return readTags(p, r) == nil },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (scratchVerdict, error) {
+			t := untagged(r)
+			if read := readTags(p, r); read != nil {
+				tags, err := read(ctx, t.arn)
+				if err != nil {
+					return scratchVerdict{}, goneIfNotFound(err)
+				}
+				t.tags, t.unread = tags, ""
+			}
+			rows := []resource.Resource{r}
+			verdicts, err := scratchVerdicts(rows, func(result *IssueEnricherResult) error {
+				addBackupCoverage(p.Cache, code, rows, func(resource.Resource) []backupTarget { return []backupTarget{t} }, result)
+				return nil
+			})
+			return verdicts[r.ID], err
+		},
+		Judge: judgeScratchVerdict,
+	}
+}
+
+// backupPlans is read once per pass: every row's coverage joins the same
+// list.
+type backupPlans struct {
+	rows       []resource.Resource
+	check      string
+	incomplete bool
+}
+
+func backupPlansOf(p SignalPass) backupPlans {
+	plans, _ := passOnce(p, "backup/plans", func() (backupPlans, error) {
+		rows, check := completeList(p.Cache, "backup")
+		return backupPlans{rows: rows, check: check, incomplete: backupPlansIncomplete(rows)}, nil
+	})
+	return plans
+}
+
+func judgeScratchVerdict(out *IssueEnricherResult, r resource.Resource, v scratchVerdict) error {
 	out.Findings[r.ID] = append(out.Findings[r.ID], v.findings...)
 	if len(v.details) > 0 {
 		if out.AttentionDetails == nil {
@@ -107,83 +174,9 @@ func judgeBackupVerdict(out *IssueEnricherResult, r resource.Resource, v backupV
 	return nil
 }
 
-// oneBackupTarget is targetsOf for a type a plan backs up through the
-// resource alone.
-func oneBackupTarget(targetOf func(resource.Resource) backupTarget) func(resource.Resource) []backupTarget {
-	return func(r resource.Resource) []backupTarget { return []backupTarget{targetOf(r)} }
-}
-
 // backupTagReader answers one resource's tags from its own service, for the
 // types whose list call does not return them.
 type backupTagReader func(ctx context.Context, arn string) (map[string]string, error)
-
-// backupTagsAccessor builds the coverage join's targetOf for a type whose rows
-// carry an ARN but no tags; op is the call read performs.
-//
-// It reads tags only where they can change the answer: when a plan's own
-// selection list could not be read to the end (no tag read can then prove a
-// resource uncovered), and for every resource whose verdict no selection's tag
-// clause decides, the read is skipped. The rest are read one call each, in
-// parallel, up to EnrichmentCap. A resource whose tags were not read names op
-// as its unread check.
-func backupTagsAccessor(
-	ctx context.Context,
-	cache resource.ResourceCache,
-	resources []resource.Resource,
-	targetOf func(resource.Resource) backupTarget,
-	read backupTagReader,
-	result *IssueEnricherResult,
-	op string,
-) (func(resource.Resource) backupTarget, error) {
-	untagged := func(r resource.Resource) backupTarget {
-		t := targetOf(r)
-		if t.arn != "" {
-			t.unread = op
-		}
-		return t
-	}
-	plans, check := completeList(cache, "backup")
-	if check != "" || read == nil || backupPlansIncomplete(plans) {
-		return untagged, nil
-	}
-
-	tags := make(map[string]map[string]string, len(resources))
-	var pending []resource.Resource
-	for _, r := range resources {
-		t := untagged(r)
-		if r.ID == "" || t.arn == "" {
-			continue
-		}
-		if ids, undecided := backupPlansCovering(plans, t); len(ids) > 0 || undecided == "" {
-			continue
-		}
-		pending = append(pending, r)
-	}
-	pending = capAtEnrichmentCap(result, pending, nil, resourceIDsOf)
-	n := len(pending)
-
-	var mu sync.Mutex
-	var failures []Failure
-	walkErr := ForEachRow(ctx, result, resourceIDs(pending), EnrichmentParallelism, func(i int) {
-		r := pending[i]
-		t, err := read(ctx, targetOf(r).arn)
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(result, r.ID, &failures, err)
-			return
-		}
-		tags[r.ID] = t
-	})
-
-	return func(r resource.Resource) backupTarget {
-		t := untagged(r)
-		if read, ok := tags[r.ID]; ok {
-			t.tags, t.unread = read, ""
-		}
-		return t
-	}, errors.Join(walkErr, AggregateFailures(op, failures, n))
-}
 
 // backupPlansIncomplete reports whether any plan's selections were not all
 // read. Such a plan may select anything, so it cannot support "not covered".

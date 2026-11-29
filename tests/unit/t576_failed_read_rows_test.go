@@ -112,9 +112,11 @@ func TestT576_CodeArtifactDeniedListPackagesMarksTheRepository(t *testing.T) {
 	}
 }
 
-// A log group whose newest stream could not be read has an unknown last
-// event — whether the read was refused or throttled past every retry.
-func TestT576_LogsFailedLastEventReadMarksTheGroup(t *testing.T) {
+// A log group whose newest stream could not be read — refused, or throttled
+// past every retry — has a blank Last Event and no mark: the read fills a
+// column and decides no finding, so none of the group's checks went unrun.
+// The failure is still reported.
+func TestT576_LogsFailedLastEventReadBlanksTheColumn(t *testing.T) {
 	_, rows, cache := t576Bench(t, "logs")
 	clean := t576EnrichType(t, "logs", rows, cache, nil)
 	var read []string
@@ -140,8 +142,13 @@ func TestT576_LogsFailedLastEventReadMarksTheGroup(t *testing.T) {
 				t.Error("DescribeLogStreams failed for every group, enricher returned no error")
 			}
 			for _, id := range read {
-				if check := got.res.TruncatedIDs[id]; check != "DescribeLogStreams" {
-					t.Errorf("%s: last event unread, not-inspected check = %q, want %q", id, check, "DescribeLogStreams")
+				if check, marked := got.res.TruncatedIDs[id]; marked {
+					t.Errorf("%s: last event unread, marked not inspected (%q)", id, check)
+				}
+				v, written := got.res.FieldUpdates[id]["last_event_at"]
+				_, unreached := got.res.Unreached[id]
+				if v != "" || !written && unreached {
+					t.Errorf("%s: last event unread, last_event_at written %v as %q and unreached %v; want it blank", id, written, v, unreached)
 				}
 			}
 		})

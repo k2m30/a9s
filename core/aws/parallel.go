@@ -64,31 +64,18 @@ func ForEachParallel(ctx context.Context, n, limit int, fn func(i int)) error {
 	}
 }
 
-// ForEachRow is ForEachParallel over one row per index: ids[i] is the row
-// fn(i) answers for. A row whose fn never started — the loop stopped at the
-// Wave 2 deadline first — is marked CheckDeadline, since it has no answer and
-// without the mark renders as inspected-and-healthy. It returns the context
-// error, which the caller hands back with its own.
-func ForEachRow(ctx context.Context, result *IssueEnricherResult, ids []string, limit int, fn func(i int)) error {
-	return forEachRowLeaving(ctx, ids, limit, fn, func(id string) { markUninspected(result, id, CheckDeadline) })
-}
-
-// forEachFieldRow is ForEachRow for a pass that fills a list column and
-// decides no finding: a row the deadline stopped is recorded unreached, not
-// marked, so its column keeps what an earlier answer wrote.
-func forEachFieldRow(ctx context.Context, result *IssueEnricherResult, ids []string, limit int, fn func(i int)) error {
-	return forEachRowLeaving(ctx, ids, limit, fn, func(id string) { markUnreached(result, id) })
-}
-
-func forEachRowLeaving(ctx context.Context, ids []string, limit int, fn func(i int), leave func(id string)) error {
-	started := make([]bool, len(ids))
-	err := ForEachParallel(ctx, len(ids), limit, func(i int) {
+// forEachLeaving is ForEachParallel that calls leave(i) for every i the
+// deadline stopped before its fn started: an item with no answer, which must
+// not render as inspected-and-healthy.
+func forEachLeaving(ctx context.Context, n, limit int, fn func(i int), leave func(i int)) error {
+	started := make([]bool, n)
+	err := ForEachParallel(ctx, n, limit, func(i int) {
 		started[i] = true
 		fn(i)
 	})
-	for i, id := range ids {
+	for i := range n {
 		if !started[i] {
-			leave(id)
+			leave(i)
 		}
 	}
 	return err

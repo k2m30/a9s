@@ -4,10 +4,9 @@
 package aws
 
 import (
+	"cmp"
 	"context"
-	"errors"
 	"slices"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
@@ -23,91 +22,101 @@ const (
 	cfnCodeStackDrifted          domain.FindingCode = "cfn.stack-drifted"
 )
 
-// EnrichCFNStackEvents calls DescribeStackEvents for each stack (first page only,
-// up to EnrichmentCap stacks). It scans the events of the stack's latest
-// operation for any resource event the cfn_events table calls failed; the
-// stack's own events are what the stack row's status already says. A failed
+// cfnStackName is the name the stack is read by: its own, or the row's ID
+// for a row that carries none.
+func cfnStackName(r resource.Resource) string { return cmp.Or(r.Fields["stack_name"], r.ID) }
+
+// cfnSignals are cfn's Wave 2 reads, each one call per stack: the events of
+// the stack's latest operation, and the stack's drift status. A failed
 // resource event produces a "!" finding: "recent resource failure:
-// <ResourceType>/<LogicalResourceId>". This surfaces hidden failures that are
-// not reflected in the top-level StackStatus.
-func EnrichCFNStackEvents(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.CloudFormation == nil {
-		return result, nil
-	}
-	var failures []Failure
-	total := 0
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		stackName := r.Fields["stack_name"]
-		if stackName == "" {
-			stackName = r.ID
-		}
-		if stackName == "" {
-			return
-		}
-		mu.Lock()
-		total++
-		mu.Unlock()
-		out, err := firstPage(func() (*cloudformation.DescribeStackEventsOutput, error) {
-			return clients.CloudFormation.DescribeStackEvents(ctx, &cloudformation.DescribeStackEventsInput{
-				StackName: aws.String(stackName),
+// <ResourceType>/<LogicalResourceId>", which surfaces failures the top-level
+// StackStatus does not show; a status of DRIFTED produces a "~" finding
+// "stack drifted from template", and IN_SYNC and NOT_CHECKED produce none.
+var cfnSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[[]cfntypes.StackEvent]{
+		Name:    "DescribeStackEvents",
+		Codes:   []domain.FindingCode{cfnCodeRecentResourceFailure},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return cfnStackName(r) != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]cfntypes.StackEvent, error) {
+			if p.Clients.CloudFormation == nil {
+				return nil, nil
+			}
+			out, err := firstPage(func() (*cloudformation.DescribeStackEventsOutput, error) {
+				return p.Clients.CloudFormation.DescribeStackEvents(ctx, &cloudformation.DescribeStackEventsInput{
+					StackName: aws.String(cfnStackName(r)),
+				})
 			})
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		var failedRows []domain.DetailRow
-		for _, ev := range cfnLatestOperation(out.StackEvents) {
-			status := string(ev.ResourceStatus)
-			if _, failed := latestItemState("cfn_events", status); !failed || cfnStackOwnEvent(ev) {
-				continue
+			if err != nil {
+				return nil, err
 			}
-			logicalID := ""
-			if ev.LogicalResourceId != nil {
-				logicalID = *ev.LogicalResourceId
+			return out.StackEvents, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, events []cfntypes.StackEvent) error {
+			var failedRows []domain.DetailRow
+			for _, ev := range cfnLatestOperation(events) {
+				status := string(ev.ResourceStatus)
+				if _, failed := latestItemState("cfn_events", status); !failed || cfnStackOwnEvent(ev) {
+					continue
+				}
+				logicalID := aws.ToString(ev.LogicalResourceId)
+				resourceType := aws.ToString(ev.ResourceType)
+				name := resourceType
+				if name == "" {
+					name = logicalID
+				} else if logicalID != "" {
+					name = resourceType + "/" + logicalID
+				}
+				failedRows = append(failedRows,
+					domain.DetailRow{Label: "Failed resource", Value: name, Tier: "!"},
+					domain.DetailRow{Label: "Status", Value: domain.HumanizeStatusPhrase(status), Tier: "!"})
+				if reason := aws.ToString(ev.ResourceStatusReason); reason != "" {
+					failedRows = append(failedRows, domain.DetailRow{Label: "Reason", Value: reason, Tier: "~"})
+				}
 			}
-			resourceType := ""
-			if ev.ResourceType != nil {
-				resourceType = *ev.ResourceType
+			if len(failedRows) > 0 {
+				setWave2Finding(out, r.ID, cfnCodeRecentResourceFailure, failedRows)
 			}
-			reason := ""
-			if ev.ResourceStatusReason != nil {
-				reason = *ev.ResourceStatusReason
+			return nil
+		},
+	},
+	&Signal[*cfntypes.Stack]{
+		Name:    "DescribeStacks",
+		Codes:   []domain.FindingCode{cfnCodeStackDrifted},
+		Fields:  []string{"drift_status"},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return cfnStackName(r) != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*cfntypes.Stack, error) {
+			if p.Clients.CloudFormation == nil {
+				return nil, nil
 			}
-			name := resourceType
-			if name == "" {
-				name = logicalID
-			} else if logicalID != "" {
-				name = resourceType + "/" + logicalID
+			out, err := firstPage(func() (*cloudformation.DescribeStacksOutput, error) {
+				return p.Clients.CloudFormation.DescribeStacks(ctx, &cloudformation.DescribeStacksInput{
+					StackName: aws.String(cfnStackName(r)),
+				})
+			})
+			if err != nil {
+				return nil, err
 			}
-			failedRows = append(failedRows,
-				domain.DetailRow{Label: "Failed resource", Value: name, Tier: "!"},
-				domain.DetailRow{Label: "Status", Value: domain.HumanizeStatusPhrase(status), Tier: "!"})
-			if reason != "" {
-				failedRows = append(failedRows, domain.DetailRow{Label: "Reason", Value: reason, Tier: "~"})
+			// no finding: a stack the answer left out was deleted after the list
+			// call; it has no drift to report, and nothing failed.
+			if len(out.Stacks) == 0 {
+				return nil, nil
 			}
-		}
-		if len(failedRows) == 0 {
-			return
-		}
-		key := r.ID
-		if key == "" {
-			key = stackName
-		}
-		setWave2Finding(&result, key, cfnCodeRecentResourceFailure, failedRows)
-
-	})
-
-	return result, errors.Join(loopErr, AggregateFailures("DescribeStackEvents", failures, total))
+			return &out.Stacks[0], nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, stack *cfntypes.Stack) error {
+			if stack == nil || stack.DriftInformation == nil {
+				return nil
+			}
+			driftStatus := string(stack.DriftInformation.StackDriftStatus)
+			out.FieldUpdates[r.ID] = map[string]string{"drift_status": domain.HumanizeStatusPhrase(driftStatus)}
+			if driftStatus == "DRIFTED" {
+				setWave2Finding(out, r.ID, cfnCodeStackDrifted, []domain.DetailRow{
+					{Label: "Drift Status", Value: domain.HumanizeStatusPhrase(driftStatus), Tier: "~"},
+				})
+			}
+			return nil
+		},
+	},
 }
 
 // cfnOperationStarts are the statuses the stack's own event reports when a
@@ -140,84 +149,8 @@ func cfnStackOwnEvent(ev cfntypes.StackEvent) bool {
 	return id != "" && aws.ToString(ev.PhysicalResourceId) == id
 }
 
-// EnrichCFNCombined merges findings from EnrichCFNStackEvents and EnrichCFNDrift.
-// CFNStackEvents provides "!" findings for recent resource failures; EnrichCFNDrift
-// adds "~" findings for stacks that have drifted from their template. Both
-// fold through mergeRowResult, so a stack that failed and drifted keeps both
-// findings, events first.
-// Partial findings from each sub-enricher are preserved even when they return an error.
-func EnrichCFNCombined(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	eventsResult, eventsErr := EnrichCFNStackEvents(ctx, clients, resources, nil)
-	driftResult, driftErr := EnrichCFNDrift(ctx, clients, resources, nil)
-
-	merged := newRowResult()
-	var mu sync.Mutex
-	var failures []Failure
-	mergeRowResult(&mu, &merged, &failures, eventsResult, nil)
-	mergeRowResult(&mu, &merged, &failures, driftResult, nil)
-	return merged, errors.Join(eventsErr, driftErr)
-}
-
-// EnrichCFNDrift calls DescribeStacks per stack (up to EnrichmentCap stacks) to
-// read DriftInformation.StackDriftStatus. A status of DRIFTED produces a "~" finding
-// "stack drifted from template". IN_SYNC and NOT_CHECKED stacks produce no finding.
-func EnrichCFNDrift(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.CloudFormation == nil {
-		return result, nil
-	}
-	var failures []Failure
-	total := 0
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		stackName := r.Fields["stack_name"]
-		if stackName == "" {
-			stackName = r.ID
-		}
-		if stackName == "" {
-			return
-		}
-		mu.Lock()
-		total++
-		mu.Unlock()
-		out, err := firstPage(func() (*cloudformation.DescribeStacksOutput, error) {
-			return clients.CloudFormation.DescribeStacks(ctx, &cloudformation.DescribeStacksInput{
-				StackName: aws.String(stackName),
-			})
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		if len(out.Stacks) == 0 {
-			return
-		}
-		stack := out.Stacks[0]
-		key := r.ID
-		if key == "" {
-			key = stackName
-		}
-		if stack.DriftInformation != nil {
-			driftStatus := string(stack.DriftInformation.StackDriftStatus)
-			result.FieldUpdates[key] = map[string]string{
-				"drift_status": domain.HumanizeStatusPhrase(driftStatus),
-			}
-			if driftStatus == "DRIFTED" {
-				setWave2Finding(&result, key, cfnCodeStackDrifted, []domain.DetailRow{
-					{Label: "Drift Status", Value: domain.HumanizeStatusPhrase(driftStatus), Tier: "~"},
-				})
-
-			}
-		}
-	})
-
-	return result, errors.Join(loopErr, AggregateFailures("DescribeStacks", failures, total))
+// EnrichCFNCombined runs cfnSignals: a stack that failed and drifted keeps
+// both findings.
+func EnrichCFNCombined(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, cfnSignals...)
 }

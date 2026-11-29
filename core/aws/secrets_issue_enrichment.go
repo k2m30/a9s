@@ -4,9 +4,8 @@
 package aws
 
 import (
+	"cmp"
 	"context"
-	"errors"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
@@ -21,50 +20,46 @@ const (
 	secretsCodeCrossAccountPolicy domain.FindingCode = "secrets.cross-account-policy"
 )
 
-// EnrichSecretsPolicy raises nothing for a secret with no resource policy
-// attached (ResourcePolicy nil), which is the normal case.
-func EnrichSecretsPolicy(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.SecretsManager == nil {
-		return result, nil
-	}
-	policyAPI, ok := clients.SecretsManager.(SecretsManagerGetResourcePolicyAPI)
-	if !ok {
-		return result, nil
-	}
-	ownAccount := accountIDFromClients(ctx, clients, clients.IdentityStore())
+// EnrichSecretsPolicy runs secretsSignals. It raises nothing for a secret
+// with no resource policy attached (ResourcePolicy nil), which is the normal
+// case.
+func EnrichSecretsPolicy(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, secretsSignals...)
+}
 
-	var failures []Failure
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		secretID := r.Fields["arn"]
-		if secretID == "" {
-			secretID = r.ID
-		}
-		if secretID == "" {
-			return
-		}
-		out, err := policyAPI.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{
-			SecretId: aws.String(secretID),
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		if out == nil {
-			return
-		}
-		readPolicy("secrets", aws.ToString(out.ResourcePolicy), ownAccount, r.Fields["arn"]).raise(&result, r.ID)
-	})
-	err := errors.Join(loopErr, AggregateFailures("secrets-policy", failures, n))
-	return result, err
+// secretsPolicyAnswer is the resource policy one secret's read returned;
+// read is false when the session has no client that serves it.
+type secretsPolicyAnswer struct {
+	read       bool
+	ownAccount string
+	policy     string
+}
+
+var secretsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[secretsPolicyAnswer]{
+		Name:  "GetResourcePolicy",
+		Codes: []domain.FindingCode{secretsCodePublicPolicy, secretsCodeCrossAccountPolicy},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (secretsPolicyAnswer, error) {
+			api, ok := p.Clients.SecretsManager.(SecretsManagerGetResourcePolicyAPI)
+			if !ok {
+				return secretsPolicyAnswer{}, nil
+			}
+			out, err := api.GetResourcePolicy(ctx, &secretsmanager.GetResourcePolicyInput{
+				SecretId: aws.String(cmp.Or(r.Fields["arn"], r.ID)),
+			})
+			if err != nil {
+				return secretsPolicyAnswer{}, err
+			}
+			if out == nil {
+				return secretsPolicyAnswer{}, nil
+			}
+			return secretsPolicyAnswer{read: true, ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore()), policy: aws.ToString(out.ResourcePolicy)}, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a secretsPolicyAnswer) error {
+			if a.read {
+				readPolicy("secrets", a.policy, a.ownAccount, r.Fields["arn"]).raise(out, r.ID)
+			}
+			return nil
+		},
+	},
 }

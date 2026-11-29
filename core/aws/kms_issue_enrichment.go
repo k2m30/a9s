@@ -5,8 +5,6 @@ package aws
 
 import (
 	"context"
-	"errors"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
@@ -23,76 +21,88 @@ const (
 	kmsCodeCrossAccountPolicy domain.FindingCode = "kms.cross-account-policy"
 )
 
-// EnrichKMSRotation calls GetKeyRotationStatus for each customer-managed key (cap EnrichmentCap)
-// and returns a Finding when key rotation is not enabled.
+// EnrichKMSRotation runs kmsSignals: GetKeyPolicy and GetKeyRotationStatus
+// for each customer-managed key, returning a Finding when key rotation is not
+// enabled.
 // Severity is "~" (informational) — rotation-disabled is an informational
 // finding, not a "!" issue.
 // A key of a kind the findings do not apply to is not read. A per-key error
 // marks the key not inspected.
-func EnrichKMSRotation(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.KMS == nil {
-		return result, nil
-	}
-	keyPolicyAPI, _ := clients.KMS.(KMSGetKeyPolicyAPI)
-	ownAccount := accountIDFromClients(ctx, clients, clients.IdentityStore())
-	resources = capAtEnrichmentCap(&result, resources, func(r resource.Resource) bool {
-		return rowAppliesAny("kms", r, kmsCodeRotationDisabled, kmsCodePublicPolicy, kmsCodeCrossAccountPolicy)
-	}, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		keyID := r.ID
-		if keyID == "" {
-			return
-		}
-		if keyPolicyAPI != nil && rowAppliesAny("kms", r, kmsCodePublicPolicy, kmsCodeCrossAccountPolicy) {
-			policy, policyErr := kmsKeyPolicy(ctx, keyPolicyAPI, keyID)
-			mu.Lock()
-			if policyErr != nil {
-				MarkSkipped(&result, keyID, &failures, policyErr)
-			} else {
-				readPolicy("kms", policy, ownAccount, r.Fields["arn"]).raise(&result, keyID)
+func EnrichKMSRotation(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, kmsSignals...)
+}
+
+// kmsPolicyAnswer is the key policy one key's read returned; read is false
+// when the session has no client that serves it.
+type kmsPolicyAnswer struct {
+	read       bool
+	ownAccount string
+	policy     string
+}
+
+// kmsRotationAnswer is whether rotation is on for one key; read is false when
+// the session has no KMS client.
+type kmsRotationAnswer struct {
+	read    bool
+	enabled bool
+}
+
+var kmsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[kmsPolicyAnswer]{
+		Name:  "GetKeyPolicy",
+		Codes: []domain.FindingCode{kmsCodePublicPolicy, kmsCodeCrossAccountPolicy},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			return rowAppliesAny("kms", r, kmsCodePublicPolicy, kmsCodeCrossAccountPolicy)
+		},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (kmsPolicyAnswer, error) {
+			api, ok := p.Clients.KMS.(KMSGetKeyPolicyAPI)
+			if !ok {
+				return kmsPolicyAnswer{}, nil
 			}
-			mu.Unlock()
-		}
-		if !catalog.AppliesToRow("kms", kmsCodeRotationDisabled, r) {
-			return
-		}
-		if kmsKind(r) == kmsKindManualRotation {
-			mu.Lock()
-			defer mu.Unlock()
-			result.FieldUpdates[keyID] = map[string]string{"rotation_enabled": "false"}
-			setWave2Finding(&result, keyID, kmsCodeRotationDisabled, nil)
-			return
-		}
-		out, err := clients.KMS.GetKeyRotationStatus(ctx, &kms.GetKeyRotationStatusInput{
-			KeyId: aws.String(keyID),
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		rotationVal := "false"
-		if out.KeyRotationEnabled {
-			rotationVal = "true"
-		}
-		result.FieldUpdates[keyID] = map[string]string{
-			"rotation_enabled": rotationVal,
-		}
-		if !out.KeyRotationEnabled {
-			setWave2Finding(&result, keyID, kmsCodeRotationDisabled, nil)
-		}
-	})
-	return result, errors.Join(loopErr, AggregateFailures("key policy and rotation", failures, n))
+			policy, err := kmsKeyPolicy(ctx, api, r.ID)
+			return kmsPolicyAnswer{read: true, ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore()), policy: policy}, goneIfNotFound(err)
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a kmsPolicyAnswer) error {
+			if a.read {
+				readPolicy("kms", a.policy, a.ownAccount, r.Fields["arn"]).raise(out, r.ID)
+			}
+			return nil
+		},
+	},
+	&Signal[kmsRotationAnswer]{
+		Name:   "GetKeyRotationStatus",
+		Codes:  []domain.FindingCode{kmsCodeRotationDisabled},
+		Fields: []string{"rotation_enabled"},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			return catalog.AppliesToRow("kms", kmsCodeRotationDisabled, r)
+		},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (kmsRotationAnswer, error) {
+			if p.Clients.KMS == nil {
+				return kmsRotationAnswer{}, nil
+			}
+			if kmsKind(r) == kmsKindManualRotation {
+				return kmsRotationAnswer{read: true}, nil
+			}
+			out, err := p.Clients.KMS.GetKeyRotationStatus(ctx, &kms.GetKeyRotationStatusInput{KeyId: aws.String(r.ID)})
+			if err != nil {
+				return kmsRotationAnswer{}, err
+			}
+			return kmsRotationAnswer{read: true, enabled: out.KeyRotationEnabled}, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a kmsRotationAnswer) error {
+			if !a.read {
+				return nil
+			}
+			rotationVal := "false"
+			if a.enabled {
+				rotationVal = "true"
+			} else {
+				setWave2Finding(out, r.ID, kmsCodeRotationDisabled, nil)
+			}
+			out.FieldUpdates[r.ID] = map[string]string{"rotation_enabled": rotationVal}
+			return nil
+		},
+	},
 }
 
 func kmsKeyPolicy(ctx context.Context, api KMSGetKeyPolicyAPI, keyID string) (string, error) {

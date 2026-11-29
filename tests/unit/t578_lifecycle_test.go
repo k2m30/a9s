@@ -117,6 +117,10 @@ func (f *t578CFNEventsFake) DescribeStackEvents(_ context.Context, in *cloudform
 	return &cloudformation.DescribeStackEventsOutput{StackEvents: f.events[aws.ToString(in.StackName)]}, nil
 }
 
+func (f *t578CFNEventsFake) DescribeStacks(context.Context, *cloudformation.DescribeStacksInput, ...func(*cloudformation.Options)) (*cloudformation.DescribeStacksOutput, error) {
+	return &cloudformation.DescribeStacksOutput{}, nil
+}
+
 func t578StackArn(name string) string {
 	return "arn:aws:cloudformation:us-east-1:123456789012:stack/" + name + "/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"
 }
@@ -193,7 +197,7 @@ func TestT578CFN_RecentFailureOnlyFromLatestOperation(t *testing.T) {
 		w6bCFNStack(healed, "UPDATE_COMPLETE", aws.Bool(true)),
 		w6bCFNStack(failing, "UPDATE_ROLLBACK_COMPLETE", aws.Bool(true)),
 	)
-	res, err := awsclient.EnrichCFNStackEvents(context.Background(), &awsclient.ServiceClients{CloudFormation: fake}, rs, nil)
+	res, err := awsclient.EnrichCFNCombined(context.Background(), &awsclient.ServiceClients{CloudFormation: fake}, rs, nil)
 	if err != nil {
 		t.Fatalf("EnrichCFNStackEvents: %v", err)
 	}

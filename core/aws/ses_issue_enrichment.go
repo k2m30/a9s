@@ -5,9 +5,7 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"strconv"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sesv2"
@@ -24,69 +22,70 @@ const (
 	sesCodeDKIMOff   domain.FindingCode = "ses.dkim-off"
 )
 
-// EnrichSESAccount calls sesv2:GetAccount once (account-wide) and replicates
-// the single account-level finding onto every identity row in the input slice.
-func EnrichSESAccount(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-
-	if clients == nil || clients.SESv2 == nil {
-		return result, nil
-	}
-
-	out, err := clients.SESv2.GetAccount(ctx, &sesv2.GetAccountInput{})
-	// The account read is one answer every identity shares, so a refused one
-	// is one failure, and the account signal is unread on every identity.
-	code, rows, hasFinding := sesAccountFinding(out)
-	for _, res := range resources {
-		switch {
-		case err != nil:
-			markUninspected(&result, res.ID, checkOf(err))
-		case hasFinding:
-			setWave2Finding(&result, res.ID, code, rows)
-		}
-	}
-
-	// DKIM is per identity, not per account: one unsigned domain says
-	// nothing about the others, so this runs alongside the replication
-	// above rather than sharing its shape.
-	dkimErr := sesIdentityDKIM(ctx, clients, &result, resources)
-
-	return result, errors.Join(err, dkimErr)
+// EnrichSESAccount runs sesSignals: sesv2:GetAccount once (account-wide),
+// whose single account-level finding every identity row carries, and
+// GetEmailIdentity per identity for DKIM.
+func EnrichSESAccount(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, sesSignals...)
 }
 
-// sesIdentityDKIM calls GetEmailIdentity per identity (cap EnrichmentCap) and
-// reports a domain that does not sign its outbound mail.
-func sesIdentityDKIM(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, resources []resource.Resource) error {
-	resources = capAtEnrichmentCap(result, resources, func(r resource.Resource) bool {
-		return rowAppliesAny("ses", r, sesCodeDKIMOff)
-	}, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		if r.ID == "" {
-			return
-		}
-		out, err := clients.SESv2.GetEmailIdentity(ctx, &sesv2.GetEmailIdentityInput{
-			EmailIdentity: aws.String(r.ID),
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(result, r.ID, &failures, err)
-			return
-		}
-		if out.DkimAttributes != nil && out.DkimAttributes.SigningEnabled {
-			return
-		}
-		setWave2Finding(result, r.ID, sesCodeDKIMOff, []domain.DetailRow{{Label: "DKIM signing", Value: "disabled", Tier: tierOf(sesCodeDKIMOff)}})
-	})
-	return errors.Join(loopErr, AggregateFailures("GetEmailIdentity", failures, n))
+// sesAccountAnswer is GetAccount's one finding, replicated onto every identity.
+type sesAccountAnswer struct {
+	code domain.FindingCode
+	rows []domain.DetailRow
+}
+
+var sesSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[sesAccountAnswer]{
+		Name:  "GetAccount",
+		Codes: []domain.FindingCode{sesCodeShutdown, sesCodeProbation, sesCodeQuota},
+		Account: func(ctx context.Context, p SignalPass) (map[string]sesAccountAnswer, error) {
+			if p.Clients == nil || p.Clients.SESv2 == nil {
+				return nil, nil
+			}
+			out, err := p.Clients.SESv2.GetAccount(ctx, &sesv2.GetAccountInput{})
+			if err != nil {
+				return nil, err
+			}
+			code, rows, ok := sesAccountFinding(out)
+			if !ok {
+				return nil, nil
+			}
+			answers := make(map[string]sesAccountAnswer, len(p.Rows))
+			for _, r := range p.Rows {
+				answers[r.ID] = sesAccountAnswer{code, rows}
+			}
+			return answers, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a sesAccountAnswer) error {
+			if a.code != "" {
+				setWave2Finding(out, r.ID, a.code, a.rows)
+			}
+			return nil
+		},
+	},
+	// DKIM is per identity, not per account: one unsigned domain says nothing
+	// about the others.
+	&Signal[*sesv2.GetEmailIdentityOutput]{
+		Name:  "GetEmailIdentity",
+		Codes: []domain.FindingCode{sesCodeDKIMOff},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			return r.ID != "" && rowAppliesAny("ses", r, sesCodeDKIMOff)
+		},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*sesv2.GetEmailIdentityOutput, error) {
+			if p.Clients == nil || p.Clients.SESv2 == nil {
+				return nil, nil
+			}
+			return p.Clients.SESv2.GetEmailIdentity(ctx, &sesv2.GetEmailIdentityInput{EmailIdentity: aws.String(r.ID)})
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, id *sesv2.GetEmailIdentityOutput) error {
+			if id == nil || id.DkimAttributes != nil && id.DkimAttributes.SigningEnabled {
+				return nil
+			}
+			setWave2Finding(out, r.ID, sesCodeDKIMOff, []domain.DetailRow{{Label: "DKIM signing", Value: "disabled", Tier: tierOf(sesCodeDKIMOff)}})
+			return nil
+		},
+	},
 }
 
 // sesAccountFinding derives the single account-level finding from GetAccount output.

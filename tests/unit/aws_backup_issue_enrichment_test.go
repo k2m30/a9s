@@ -15,6 +15,7 @@ import (
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/domain"
+	"github.com/k2m30/a9s/v3/core/resource"
 )
 
 // backupJobsOnlyFake implements awsclient.BackupAPI.
@@ -118,7 +119,7 @@ func assertNoFinding(t *testing.T, fake *backupJobsOnlyFake, planID string) {
 	result, err := awsclient.EnrichBackupJobs(
 		context.Background(),
 		backupJobsFakeClients(fake),
-		nil,
+		[]resource.Resource{{ID: planID, Name: planID}},
 		nil,
 	)
 	if err != nil {
@@ -140,7 +141,7 @@ func TestBackup_Enricher_OneFailed_ShowsBrokenPhrase(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: planID, Name: planID}}, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}
@@ -212,7 +213,7 @@ func TestBackup_Enricher_TwoFailed_CountsCorrectly(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: planID, Name: planID}}, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}
@@ -273,7 +274,7 @@ func TestBackup_Enricher_OneAborted_IsAlsoBroken(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: planID, Name: planID}}, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}
@@ -317,7 +318,7 @@ func TestBackup_Enricher_PartialOnly_IsWarning(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: planID, Name: planID}}, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}
@@ -406,7 +407,7 @@ func TestBackup_Enricher_MixedFailedAndPartial_BrokenWins(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: planID, Name: planID}}, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}
@@ -489,14 +490,14 @@ func TestBackup_Enricher_JobOutsideWindow_IsIgnored(t *testing.T) {
 	}
 	assertNoFinding(t, fake, planID)
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: planID, Name: planID}}, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}
 
 	if updates, ok := result.FieldUpdates[planID]; ok {
-		if _, hasStatus := updates["status"]; hasStatus {
-			t.Fatal("FieldUpdates must not set 'status' for an out-of-window job")
+		if status := updates["status"]; status != "" {
+			t.Fatalf("FieldUpdates must leave 'status' empty for an out-of-window job, got %q", status)
 		}
 	}
 }
@@ -540,7 +541,7 @@ func TestBackup_Enricher_BannedWords_NeverAppear(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: planID, Name: planID}}, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}
@@ -604,7 +605,7 @@ func TestBackup_Enricher_CadenceComparison_IsSilent(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: planID, Name: planID}}, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}
@@ -614,8 +615,8 @@ func TestBackup_Enricher_CadenceComparison_IsSilent(t *testing.T) {
 	}
 
 	if updates, ok := result.FieldUpdates[planID]; ok {
-		if _, hasStatus := updates["status"]; hasStatus {
-			t.Fatal("out-of-scope cadence check must not write 'status' field update")
+		if status := updates["status"]; status != "" {
+			t.Fatalf("out-of-scope cadence check must leave 'status' empty, got %q", status)
 		}
 	}
 }
@@ -637,7 +638,7 @@ func TestBackup_Enricher_JobWithNilCreationDate_IsSkipped(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: planID, Name: planID}}, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}
@@ -679,7 +680,7 @@ func TestBackup_Enricher_ListBackupJobsError_IsReturned(t *testing.T) {
 		listErr: sentinelErr,
 	}
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: "acme-daily-plan", Name: "acme-daily-plan"}}, nil)
 	if err == nil {
 		t.Fatal("enricher must surface the ListBackupJobs error, not swallow it")
 	}
@@ -727,7 +728,7 @@ func TestBackup_Enricher_FailedBucket_AllStatesMapToBang(t *testing.T) {
 				},
 			}
 
-			result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+			result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: tc.planID, Name: tc.planID}}, nil)
 			if err != nil {
 				t.Fatalf("EnrichBackupJobs returned error: %v", err)
 			}
@@ -805,7 +806,11 @@ func TestBackup_Enricher_U11_SummaryNeverContainsRowValues(t *testing.T) {
 	}
 
 	fake := &backupJobsOnlyFake{jobs: allJobs}
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	var rows []resource.Resource
+	for _, p := range plans {
+		rows = append(rows, resource.Resource{ID: p.planID, Name: p.planID})
+	}
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), rows, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}
@@ -841,7 +846,7 @@ func TestBackup_Enricher_PartialOfOne_ReadsAsOneResource(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), nil, nil)
+	result, err := awsclient.EnrichBackupJobs(context.Background(), backupJobsFakeClients(fake), []resource.Resource{{ID: planID, Name: planID}}, nil)
 	if err != nil {
 		t.Fatalf("EnrichBackupJobs returned error: %v", err)
 	}

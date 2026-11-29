@@ -142,7 +142,7 @@ func TestT581Review_ELBPolicyFailureCountsOncePerBalancer(t *testing.T) {
 	if _, marked := res.TruncatedIDs[tls.ID]; !marked {
 		t.Errorf("%s: a refused policy list left its TLS listeners inspected", tls.ID)
 	}
-	if err == nil || !strings.Contains(err.Error(), "DescribeSSLPolicies (1, e.g. "+tls.ID+")") {
+	if err == nil || !strings.Contains(err.Error(), "DescribeSSLPolicies failed for 1 of 2 IDs") || !strings.Contains(err.Error(), "e.g. "+tls.ID) {
 		t.Errorf("aggregate = %v, want the policy failure counted once for %s", err, tls.ID)
 	}
 }

@@ -5,15 +5,12 @@ package aws
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
-
-	"github.com/k2m30/a9s/v3/core/domain"
 )
 
 // imdsLaunch is the instance metadata settings one launch spec states — a
@@ -26,8 +23,17 @@ type imdsLaunch struct {
 	Tokens   string
 }
 
-// raiseIMDSv1 is the one place a9s decides whether instances a launch spec
-// starts answer IMDSv1, and raises code on every row whose spec lets them.
+// imdsVerdict is one launch spec's answer: raise says the instances it starts
+// answer IMDSv1; unread is what left the spec undecided (a notInspected cause
+// or the failed read), alongside a raise when the unread part could widen it.
+type imdsVerdict struct {
+	raise  bool
+	unread error
+}
+
+// imdsVerdicts is the one place a9s decides whether instances a launch spec
+// starts answer IMDSv1, and answers for every launch whose spec lets them, or
+// leaves them undecided. A launch the settings close has no entry.
 // Each setting follows the order of precedence the EC2 User Guide states
 // ("Order of precedence for instance metadata options"): the value the spec
 // sets, then the account-level default for the Region
@@ -44,8 +50,7 @@ type imdsLaunch struct {
 // launch (a resolve:ssm: reference, or none), is not inspected. With no EC2
 // client every such row is not inspected; a client without
 // GetInstanceMetadataDefaults reads the account as stating no preference.
-// rows builds the finding's supporting rows.
-func raiseIMDSv1(ctx context.Context, api EC2DescribeImagesAPI, launches []imdsLaunch, result *IssueEnricherResult, code domain.FindingCode, rows func(imdsLaunch) []domain.DetailRow) error {
+func imdsVerdicts(ctx context.Context, api EC2DescribeImagesAPI, launches []imdsLaunch) map[string]imdsVerdict {
 	disabled := string(ec2types.InstanceMetadataEndpointStateDisabled)
 	var open []imdsLaunch
 	for _, l := range launches {
@@ -53,14 +58,15 @@ func raiseIMDSv1(ctx context.Context, api EC2DescribeImagesAPI, launches []imdsL
 			open = append(open, l)
 		}
 	}
+	verdicts := make(map[string]imdsVerdict, len(open))
 	if len(open) == 0 {
-		return nil
+		return verdicts
 	}
 	if api == nil {
 		for _, l := range open {
-			markUninspected(result, l.ID, imdsCheckNoClient)
+			verdicts[l.ID] = imdsVerdict{unread: notInspected(imdsCheckNoClient)}
 		}
-		return nil
+		return verdicts
 	}
 	account := readIMDSAccount(ctx, api)
 	var amis []string
@@ -72,29 +78,28 @@ func raiseIMDSv1(ctx context.Context, api EC2DescribeImagesAPI, launches []imdsL
 	slices.Sort(amis)
 	imds, unreadErr := imdsAMIDefaults(ctx, api, amis)
 
-	var accountFailures, amiFailures []Failure
 	for _, l := range open {
 		support, read := imds[l.ImageID]
 		switch {
 		case account.err != nil:
-			MarkSkipped(result, l.ID, &accountFailures, account.err)
+			verdicts[l.ID] = imdsVerdict{unread: account.err}
 		case account.defaults.HttpTokensEnforced == ec2types.HttpTokensEnforcedStateEnabled:
 		case cmp.Or(l.Endpoint, string(account.defaults.HttpEndpoint)) == disabled:
 		case l.Tokens != "", account.defaults.HttpTokens == ec2types.HttpTokensStateOptional:
-			setWave2Finding(result, l.ID, code, rows(l))
+			verdicts[l.ID] = imdsVerdict{raise: true}
 		case account.defaults.HttpTokens == ec2types.HttpTokensStateRequired:
 		case read && support == ec2types.ImdsSupportValuesV20:
 		case read:
-			setWave2Finding(result, l.ID, code, rows(l))
+			verdicts[l.ID] = imdsVerdict{raise: true}
 		case !strings.HasPrefix(l.ImageID, "ami-"):
-			markUninspected(result, l.ID, imdsCheckAMIAtLaunch)
+			verdicts[l.ID] = imdsVerdict{unread: notInspected(imdsCheckAMIAtLaunch)}
 		case unreadErr[l.ImageID] != nil:
-			MarkSkipped(result, l.ID, &amiFailures, unreadErr[l.ImageID])
+			verdicts[l.ID] = imdsVerdict{unread: unreadErr[l.ImageID]}
 		default:
-			markUninspected(result, l.ID, imdsCheckAMINotFound)
+			verdicts[l.ID] = imdsVerdict{unread: notInspected(imdsCheckAMINotFound)}
 		}
 	}
-	return errors.Join(AggregateFailures("GetInstanceMetadataDefaults", accountFailures, len(open)), AggregateFailures("DescribeImages", amiFailures, len(open)))
+	return verdicts
 }
 
 // imdsAccount is the Region's account-level instance metadata defaults, or
@@ -105,7 +110,7 @@ type imdsAccount struct {
 }
 
 // readIMDSAccount reads the Region's account-level instance metadata
-// defaults. raiseIMDSv1 reads them only when a launch spec leaves a setting
+// defaults. imdsVerdicts reads them only when a launch spec leaves a setting
 // they could decide. A client without the call reads no preference.
 func readIMDSAccount(ctx context.Context, api EC2DescribeImagesAPI) imdsAccount {
 	defaultsAPI, ok := api.(EC2GetInstanceMetadataDefaultsAPI)

@@ -280,18 +280,18 @@ func TestT4_S3_TrailLogBucketReadsTheAccountBlock(t *testing.T) {
 	}
 	bucket := &t562S3Fake{grants: t4AllUsersRead()}
 
-	closed, err := awsclient.EnrichTrailLogBucket(context.Background(),
+	closed, err := awsclient.EnrichTrail(context.Background(),
 		t4S3Clients(bucket, &t4S3Account{block: t4AccountBlock(false, true, false, false)}), trails, nil)
 	if err != nil {
-		t.Fatalf("EnrichTrailLogBucket: %v", err)
+		t.Fatalf("EnrichTrail: %v", err)
 	}
 	if hasCode(closed.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic) {
 		t.Errorf("trail findings = %v, want no %s: the account ignores public ACLs", closed.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic)
 	}
 
-	open, err := awsclient.EnrichTrailLogBucket(context.Background(), t4S3Clients(bucket, &t4S3Account{}), trails, nil)
+	open, err := awsclient.EnrichTrail(context.Background(), t4S3Clients(bucket, &t4S3Account{}), trails, nil)
 	if err != nil {
-		t.Fatalf("EnrichTrailLogBucket: %v", err)
+		t.Fatalf("EnrichTrail: %v", err)
 	}
 	if !hasCode(open.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic) {
 		t.Errorf("trail findings = %v, want %s", open.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic)

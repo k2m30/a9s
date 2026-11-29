@@ -132,9 +132,9 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCloudWatchLogGroupsPage(ctx, c.CloudWatchLogs, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichLogsMetricFilters, Priority: 100, Reads: []string{"trail"}},
+		Wave2:                  IssueEnricher{Fn: EnrichLogsMetricFilters, Priority: 100, Signals: logsSignals, Reads: []string{"trail"}},
 		FieldKeys:              []string{"log_group_name", "stored_bytes", "stored_bytes_raw", "retention", "creation_time", "kms_key_id", "encryption", "log_group_class"},
-		IssueEnricherFieldKeys: []string{"last_event_at"},
+		IssueEnricherFieldKeys: signalFields(logsSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "lambda", DisplayName: "Lambda Functions", Checker: checkLogsLambda, NeedsTargetCache: true, Truncated: true, Distinct: "the function this group's /aws/lambda/<name> name carries"},
 			{TargetType: "alarm", DisplayName: "CW Alarms", Checker: checkLogsAlarms, NeedsTargetCache: true, Truncated: true},
@@ -190,9 +190,9 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 				Pagination: &resource.PaginationMeta{IsTruncated: false, TotalHint: len(resources), PageSize: len(resources)},
 			}, nil
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichTrail, Priority: 200},
+		Wave2:                  IssueEnricher{Fn: EnrichTrail, Priority: 200, Signals: trailSignals},
 		FieldKeys:              []string{"trail_name", "s3_bucket", "home_region", "multi_region", "log_file_validation_enabled", "trail_arn", "org_trail"},
-		IssueEnricherFieldKeys: []string{"is_logging", "latest_delivery_error", "latest_delivery_time"},
+		IssueEnricherFieldKeys: signalFields(trailSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "s3", DisplayName: "S3 Bucket", Checker: checkTrailS3, NeedsTargetCache: true, Truncated: true, Mirror: true},
 			{TargetType: "logs", DisplayName: "Log Groups", Checker: checkTrailLogs, Truncated: true},

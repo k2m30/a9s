@@ -9,7 +9,7 @@ package unit_test
 // service returns for a request that was simply malformed.
 //
 // Classifying on the code alone therefore reads a caller's own bad request as a
-// resource that went away, and MarkSkipped then swallows it: the row is marked
+// resource that went away, and the Wave 2 runner then swallows it: the row is marked
 // uninspected and no failure is recorded, so the operator is told nothing went
 // wrong while nothing was in fact inspected. That is the one thing the partial
 // answer machinery exists to prevent.
@@ -80,50 +80,6 @@ func TestAmbiguousCodeNeedsTheNotFoundShape(t *testing.T) {
 				t.Errorf("%s: %s with a malformed-request message %q classifies as not-found; a request a9s "+
 					"built wrong then reads as a resource that went away, and the operator is told nothing "+
 					"failed while nothing was inspected", c.service, c.code, c.malformed)
-			}
-		})
-	}
-}
-
-// TestMarkSkippedReportsAMalformedRequest pins the consequence at the one site
-// that acts on the classification.
-//
-// Both answers leave the row uninspected — that is not in question. What
-// separates them is whether the operator is told: a race is silent, a request
-// a9s got wrong is a failure with the id on it.
-func TestMarkSkippedReportsAMalformedRequest(t *testing.T) {
-	for _, c := range ambiguousCodeCases {
-		t.Run(c.service, func(t *testing.T) {
-			const id = "acme-not-in-any-fixture"
-
-			raceResult := awsclient.IssueEnricherResult{TruncatedIDs: map[string]string{}}
-			var raceFailures []awsclient.Failure
-			awsclient.MarkSkipped(&raceResult, id,
-				&raceFailures, &smithy.GenericAPIError{Code: c.code, Message: c.notFoundMsg})
-
-			if _, marked := raceResult.TruncatedIDs[id]; !marked {
-				t.Errorf("%s: a skipped row must still be marked uninspected so it renders \"?\"", c.service)
-			}
-			if len(raceFailures) != 0 {
-				t.Errorf("%s: a resource that went away recorded %d failure(s) (%+v); the race is silent",
-					c.service, len(raceFailures), raceFailures)
-			}
-
-			badResult := awsclient.IssueEnricherResult{TruncatedIDs: map[string]string{}}
-			var badFailures []awsclient.Failure
-			awsclient.MarkSkipped(&badResult, id,
-				&badFailures, &smithy.GenericAPIError{Code: c.code, Message: c.malformed})
-
-			if _, marked := badResult.TruncatedIDs[id]; !marked {
-				t.Errorf("%s: a row whose call was malformed is uninspected too and still renders \"?\"", c.service)
-			}
-			if len(badFailures) != 1 {
-				t.Fatalf("%s: a malformed request recorded %d failure(s), want exactly 1 — %s with a "+
-					"non-not-found message is a failure the operator has to account for",
-					c.service, len(badFailures), c.code)
-			}
-			if badFailures[0].ID != id {
-				t.Errorf("%s: recorded failure names %q, want the id %q that failed", c.service, badFailures[0].ID, id)
 			}
 		})
 	}

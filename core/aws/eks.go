@@ -187,39 +187,39 @@ func eksVersionCatalogue(ctx context.Context, api EKSAPI) map[string]ekstypes.Cl
 	return catalogue
 }
 
-// EnrichEKSVersionSupport marks not inspected each cluster whose support
-// state the fetcher left unknown, the mark dbi and msk set for the same
-// answer, with the cause versionSupportIn gives: a version DescribeClusterVersions
-// does not list reads checkVersionUnlisted, a read that gave no answer names
-// the call. It reads the catalogue once, and only when a cluster is unknown;
-// it never decides a support state the row does not show.
-func EnrichEKSVersionSupport(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	var unknown []resource.Resource
-	for _, r := range resources {
-		if r.Fields["version_support"] == eksSupportUnknown {
-			unknown = append(unknown, r)
-		}
-	}
-	if len(unknown) == 0 {
-		return result, nil
-	}
-	var api EKSAPI
-	if clients != nil {
-		api = clients.EKS
-	}
-	versions := eksVersionCatalogue(ctx, api)
-	for _, r := range unknown {
-		check := "DescribeClusterVersions"
-		if versionSupportIn(versions, nil, r.Fields["version"], eksVersionEnded) == versionUnlisted {
-			check = checkVersionUnlisted
-		}
-		markUninspected(&result, r.ID, check)
-	}
-	return result, nil
+// EnrichEKSVersionSupport runs eksSignals: it marks not inspected each cluster
+// whose support state the fetcher left unknown, the mark dbi and msk set for
+// the same answer, with the cause versionSupportIn gives: a version
+// DescribeClusterVersions does not list reads checkVersionUnlisted, a read that
+// gave no answer names the call. It reads the catalogue once, and only when a
+// cluster is unknown; it never decides a support state the row does not show.
+func EnrichEKSVersionSupport(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, eksSignals...)
+}
+
+var eksSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[map[string]ekstypes.ClusterVersionInformation]{
+		Name:    "DescribeClusterVersions",
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["version_support"] == eksSupportUnknown },
+		Account: func(ctx context.Context, p SignalPass) (map[string]map[string]ekstypes.ClusterVersionInformation, error) {
+			var api EKSAPI
+			if p.Clients != nil {
+				api = p.Clients.EKS
+			}
+			versions := eksVersionCatalogue(ctx, api)
+			answers := make(map[string]map[string]ekstypes.ClusterVersionInformation, len(p.Rows))
+			for _, r := range p.Rows {
+				answers[r.ID] = versions
+			}
+			return answers, nil
+		},
+		Judge: func(_ *IssueEnricherResult, r resource.Resource, versions map[string]ekstypes.ClusterVersionInformation) error {
+			if versionSupportIn(versions, nil, r.Fields["version"], eksVersionEnded) == versionUnlisted {
+				return notInspected(checkVersionUnlisted)
+			}
+			return notInspected("DescribeClusterVersions")
+		},
+	},
 }
 
 func eksVersionEnded(info ekstypes.ClusterVersionInformation) bool {

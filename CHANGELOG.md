@@ -275,8 +275,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A read that answers now clears its own finding even when another read of
-  the same resource is refused. For Lambda, RDS instances, Glue jobs, EC2
-  instances and VPCs, each Wave 2 read is answered and marked on its own:
+  the same resource is refused. Every Wave 2 check reads, answers and marks
+  each of its reads on its own:
+  - An S3 bucket's versioning finding clears while its logging read is
+    refused; a KMS key's rotation finding while its policy read is refused;
+    an SNS topic's no-subscribers finding while its attributes read is
+    refused; a load balancer's desync finding while its listeners are
+    refused; a trail's not-logging finding while its log bucket read is
+    refused.
+  - A refused metadata-defaults or AMI read leaves an Auto Scaling group's
+    public-address and user-data findings answered; a refused policy read
+    leaves a role's dormant finding answered.
+  - A load balancer's security policies, a Transfer server's security
+    policy, a CloudFront account's log deliveries and the SQS dead-letter
+    sources are read once per sweep; when such a read is refused it is one
+    failure, and every resource that needed it names the call.
+  - A log group whose last-event read is refused shows an empty Last Event
+    cell and is not marked "not inspected": the column decides no finding.
+  - The flash for a refused check names the refused call, for example
+    "GetDistributionConfig failed for 9 of 9", where it named the whole
+    check before.
   - A Lambda function that was `Pending` and is now `Active` no longer keeps
     "pending" when `ListFunctionUrlConfigs` is refused; the function reads
     "not inspected: ListFunctionUrlConfigs" for its exposure only.
@@ -296,6 +314,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A sweep that finishes after an instance's detail check keeps that check's
     answer instead of marking the instance at the cap again, and an open
     detail keeps the findings the sweep did not re-read.
+  - A check that cannot answer a resource keeps that resource's columns at
+    their last value next to the "?" mark, for every type: an EventBridge
+    rule's target count and an SNS topic's subscription count are no longer
+    blanked when their read is refused.
+  - A resource whose own page walk stopped at the page limit reads "stopped
+    at the page limit for one resource" for every type that walks pages per
+    resource (Transit Gateway attachments, Auto Scaling launch configurations,
+    ECR images, IAM group members and policies, Route 53 record sets), where
+    some read "stopped at the inspection cap". Opening its detail does not
+    walk the same pages again.
+  - A load balancer whose listener read is refused keeps its "deletion
+    protection disabled" finding; only the access-log half is marked.
+  - Log groups no trail is known to deliver to, while the trail list is
+    incomplete, no longer use up the inspection cap, so the audit log groups
+    a read trail does deliver to are inspected.
+  - DynamoDB tables without an ARN and resources whose backup coverage needs
+    no tag read no longer use up the inspection cap.
+  - An ECS task's container posture is judged on the definition DescribeTasks
+    names and only while DescribeTasks reports the task live, so a task
+    listed running that has since stopped no longer shows posture findings.
+  - A Redshift parameter group shared by several clusters is read once per
+    sweep, and an S3 bucket's Region is looked up once per bucket.
+  - A resource one read finds deleted gets no further reads in that sweep,
+    and its "?" names that one read: S3 buckets (also one in another
+    Region), KMS keys, SNS topics, ECR repositories, DynamoDB tables, load
+    balancers and Lambda functions.
+  - A Kinesis stream whose summary came back empty reads "not inspected: no
+    stream summary in response" again.
+  - Findings of equal severity keep the order their checks are declared in
+    after a partial refresh, so the Status cell names the same finding a full
+    sweep would.
+  - Opening the detail of an EBS volume, an EBS snapshot or a DocumentDB
+    cluster at the cap asks about that resource alone instead of walking the
+    account again.
+- A DocumentDB cluster's "maintenance overdue" detail lists only the actions
+  past their date, not an upgrade still scheduled ahead.
+- A backup plan's partial-jobs finding shows its job total as a lower bound
+  ("1+") when the job walk was cut short.
+- A failed CodePipeline stage's Error row shows the first failed action that
+  has a message, where an action with an empty message hid the next one's.
+- A Route 53 dangling-record finding names the address that dangles, where it
+  named the record's first address.
+- For code that imports `core/aws`: `MarkSkipped`, `MarkUnusable`,
+  `ForEachRow`, `EnrichCFNStackEvents`, `EnrichCFNDrift` and
+  `EnrichTrailLogBucket` are removed (`EnrichCFNCombined` and `EnrichTrail`
+  run every check of their type), and `Signal.Applies` takes the pass:
+  `func(p SignalPass, r resource.Resource) bool`. An `IssueEnricher` with an
+  `Fn` and no signals is run through its `Fn`.
 - A list whose fetch could not read some rows ("(11+)") keeps that lower
   bound in the menu after a background refresh, and no longer reads as an
   exact population.

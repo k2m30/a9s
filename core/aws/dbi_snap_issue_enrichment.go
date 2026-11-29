@@ -57,10 +57,9 @@ func dbiSnapKind(r domain.Resource) string {
 	return r.Fields["snapshot_type"]
 }
 
-// enrichDBISnapCrossRef is the IssueEnricherFunc registered for dbi-snap.
-// It is the SnapshotCrossRef helper instantiated with rds.DBSnapshot /
-// rds.DBInstance extractors.
-var enrichDBISnapCrossRef = EnrichSnapshotCrossRef(SnapshotCrossRefConfig{
+// dbiSnapSignals are the signals of the SnapshotCrossRef helper instantiated
+// with rds.DBSnapshot / rds.DBInstance extractors.
+var dbiSnapSignals = snapshotCrossRefSignals(SnapshotCrossRefConfig{
 	ShortName:       "dbi-snap",
 	ParentShortName: "dbi",
 	GetParentID: func(raw any) (string, bool) {
@@ -100,6 +99,11 @@ var enrichDBISnapCrossRef = EnrichSnapshotCrossRef(SnapshotCrossRefConfig{
 	PublicAttr:        dbiSnapShareAttributes,
 	PublicCode:        dbiSnapPublicCode,
 })
+
+// enrichDBISnapCrossRef is the IssueEnricherFunc registered for dbi-snap.
+func enrichDBISnapCrossRef(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, dbiSnapSignals...)
+}
 
 // dbiSnapShareAttributes reads one DB snapshot's share attributes.
 func dbiSnapShareAttributes(ctx context.Context, clients *ServiceClients, snap resource.Resource) ([]snapshotAttribute, error) {

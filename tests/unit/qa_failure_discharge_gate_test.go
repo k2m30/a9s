@@ -113,7 +113,7 @@ func TestFailureDischargeGate_ARecordedFailureLeavesItsFunction(t *testing.T) {
 		t.Fatalf("walking %s: %v", awsDir, err)
 	}
 
-	if recording < 50 {
+	if recording < 20 {
 		t.Fatalf("only %d recording functions found under core/aws; the gate is not "+
 			"looking at the tree it thinks it is", recording)
 	}

@@ -89,7 +89,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCloudFormationStacksPage(ctx, c.CloudFormation, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichCFNCombined, Priority: 100},
+		Wave2:     IssueEnricher{Fn: EnrichCFNCombined, Priority: 100, Signals: cfnSignals},
 		FieldKeys: []string{"stack_name", "status", "creation_time", "last_updated", "description", "arn", "output_secret", "termination_protection"},
 		Related: []domain.RelatedDef{
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkCfnRole},
@@ -104,7 +104,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{FieldPath: "RoleARN", TargetType: "role"},
 			{FieldPath: "NotificationARNs", TargetType: "sns"},
 		},
-		IssueEnricherFieldKeys: []string{"drift_status"},
+		IssueEnricherFieldKeys: signalFields(cfnSignals...),
 		Findings: []catalog.FindingDef{
 			{Code: CodeCFNStackFailed, Phrase: "<failure status, in words>", Severity: domain.SevBroken, Source: "wave1", Detail: "The stack's last operation failed and the stack is now in a state that decides what you may do next. Read the exact status and the failure options the operation ran under, then choose between retrying, continuing the rollback, updating with a corrected template, or deleting; a stack left in a failed rollback needs the rollback continued before anything else is accepted.", States: []string{string(cfntypes.StackStatusCreateFailed), string(cfntypes.StackStatusUpdateFailed)}, Class: catalog.LifecycleFailedLive},
 			{Code: CodeCFNStackRollback, Phrase: "<rollback status, in words>", Severity: domain.SevBroken, Source: "wave1", Detail: "CloudFormation attempted to undo the last change. A completed rollback means the previous template is what is deployed and the update delivered nothing; a rollback that itself failed means the stack is stuck part-way and needs the rollback continued before it will accept another operation. Read the events for the resource that started it either way.", States: []string{string(cfntypes.StackStatusRollbackComplete), string(cfntypes.StackStatusRollbackFailed), string(cfntypes.StackStatusUpdateRollbackComplete), string(cfntypes.StackStatusUpdateRollbackFailed), string(cfntypes.StackStatusImportRollbackComplete), string(cfntypes.StackStatusImportRollbackFailed)}, Class: catalog.LifecycleFailedLive},
@@ -149,9 +149,9 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Color:                  colorPipeline,
 		FetcherClients:         clientsOf(func(c *ServiceClients) []any { return []any{c.CodePipeline} }),
 		Fetcher:                fetcherWithClients(FetchCodePipelinesPageWithClients),
-		Wave2:                  IssueEnricher{Fn: EnrichCodePipelineStatus, Priority: 10},
+		Wave2:                  IssueEnricher{Fn: EnrichCodePipelineStatus, Priority: 10, Signals: pipelineSignals},
 		FieldKeys:              []string{"name", "pipeline_type", "version", "created", "updated", "arn"},
-		IssueEnricherFieldKeys: []string{"last_status"},
+		IssueEnricherFieldKeys: signalFields(pipelineSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "cb", DisplayName: "CodeBuild Projects", Checker: checkPipelineCB, NeedsTargetCache: false, Mirror: true},
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkPipelineRole, NeedsTargetCache: false},
@@ -207,9 +207,9 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCodeBuildProjectsPage(ctx, c.CodeBuild, c.CodeBuild, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichCodeBuildStatus, Priority: 10},
+		Wave2:                  IssueEnricher{Fn: EnrichCodeBuildStatus, Priority: 10, Signals: cbSignals},
 		FieldKeys:              []string{"name", "source_type", "description", "last_modified", "arn", "degraded_finding"},
-		IssueEnricherFieldKeys: []string{"last_build"},
+		IssueEnricherFieldKeys: signalFields(cbSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "logs", DisplayName: "Log Groups", Checker: checkCbLogs, NeedsTargetCache: true, Truncated: true},
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkCbRole},
@@ -276,11 +276,11 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchECRRepositoriesPage(ctx, c.ECR, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichECRRepository, Priority: 100},
+		Wave2: IssueEnricher{Fn: EnrichECRRepository, Priority: 100, Signals: ecrSignals},
 		FieldKeys: []string{
 			"repository_name", "arn", "uri", "tag_mutability", "scan_on_push", "created_at",
 		},
-		IssueEnricherFieldKeys: []string{"critical_vulns", "high_vulns", "images_scanned", "scanning"},
+		IssueEnricherFieldKeys: signalFields(ecrSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "lambda", DisplayName: "Lambda Functions", Checker: checkECRLambda, NeedsTargetCache: true, Truncated: true, Mirror: true},
 			{TargetType: "cb", DisplayName: "CodeBuild Projects", Checker: checkECRCodeBuild, NeedsTargetCache: true, Truncated: true, Mirror: true},
@@ -357,9 +357,9 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCodeArtifactReposPage(ctx, c.CodeArtifact, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichCodeArtifactRepository, Priority: 100},
+		Wave2:                  IssueEnricher{Fn: EnrichCodeArtifactRepository, Priority: 100, Signals: codeartifactSignals},
 		FieldKeys:              []string{"repo_name", "domain_name", "description", "domain_owner", "arn", "admin_account", "created_time"},
-		IssueEnricherFieldKeys: []string{"package_count"},
+		IssueEnricherFieldKeys: signalFields(codeartifactSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "kms", DisplayName: "KMS Key", Checker: checkCodeartifactKMS, NeedsTargetCache: false},
 			{TargetType: "ct-events", DisplayName: "CloudTrail Events", Checker: ctEventsCheckerFor("codeartifact"), NeedsTargetCache: false},

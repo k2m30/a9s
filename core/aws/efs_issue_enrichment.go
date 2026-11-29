@@ -5,9 +5,7 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/efs"
@@ -26,161 +24,122 @@ const (
 	efsCodeNoBackupPolicy     domain.FindingCode = "efs.no-backup-policy"
 )
 
-// EnrichEFSMountTargets calls DescribeMountTargets per file system (cap EnrichmentCap, per-FS
-// pagination up to PerParentPageCap pages) and emits one EnrichmentFinding per file system
-// with any mount target whose LifeCycleState is not "available".
-func EnrichEFSMountTargets(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.EFS == nil {
-		return result, nil
-	}
-	ownAccount := accountIDFromClients(ctx, clients, clients.IdentityStore())
-	var failures []Failure
-	var policyFailures []Failure
-	total := 0
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		fsID := r.ID
-		if fsID == "" {
-			return
-		}
-		mu.Lock()
-		total++
-		mu.Unlock()
-
-		// The policy checks are independent of the mount-target walk below —
-		// they run first so a mount-target pagination failure cannot swallow
-		// them.
-		fs, _ := assertStruct[efstypes.FileSystemDescription](r.RawStruct)
-		enrichEFSPolicies(ctx, clients, fsID, ownAccount, aws.ToString(fs.FileSystemArn), &result, &policyFailures, &mu)
-
-		allMountTargets, complete, pageErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]efstypes.MountTargetDescription, *string, error) {
-			out, err := clients.EFS.DescribeMountTargets(ctx, &efs.DescribeMountTargetsInput{
-				FileSystemId: aws.String(fsID),
-				Marker:       marker,
-			})
-			if err != nil {
-				return nil, nil, err
-			}
-			return out.MountTargets, out.NextMarker, nil
-		})
-
-		if !complete {
-			// The mount-target check needs a complete walk and can raise "!",
-			// so a walk stopped at the page cap leaves the row marked; the
-			// policy checks above already answered from their own call.
-			if pageErr == nil {
-				pageErr = errPageCap
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			MarkSkipped(&result, r.ID, &failures, pageErr)
-			return
-		}
-
-		totalMT := len(allMountTargets)
-		var firstBad *efstypes.MountTargetDescription
-		unavailableCount := 0
-		for j := range allMountTargets {
-			mt := &allMountTargets[j]
-			if LifecycleClassOf("efs", string(mt.LifeCycleState)) != catalog.LifecycleNormal {
-				unavailableCount++
-				if firstBad == nil {
-					firstBad = mt
-				}
-			}
-		}
-
-		if firstBad == nil {
-			return
-		}
-
-		mtID := ""
-		if firstBad.MountTargetId != nil {
-			mtID = *firstBad.MountTargetId
-		}
-		az := ""
-		if firstBad.AvailabilityZoneName != nil {
-			az = *firstBad.AvailabilityZoneName
-		}
-		state := efsMountTargetState(firstBad.LifeCycleState)
-
-		mu.Lock()
-		defer mu.Unlock()
-		// The Summary never embeds a Row value.
-		setWave2Finding(&result, fsID, efsCodeMountTargetDown, []domain.DetailRow{
-			{Label: "Mount Target", Value: mtID, Tier: "!"},
-			{Label: "AZ", Value: az},
-			{Label: "State", Value: state, Tier: "!"},
-			{Label: "Degraded", Value: fmt.Sprintf("%d/%d", unavailableCount, totalMT)},
-		})
-
-	})
-
-	result.FieldUpdates = make(map[string]map[string]string)
-	// The two passes are counted separately: each names how many of the same
-	// N file systems it could not answer for, and folding them into one
-	// tally would report more failures than there were file systems.
-	return result, errors.Join(
-		loopErr,
-		AggregateFailures("DescribeMountTargets", failures, total),
-		AggregateFailures("file system and backup policy", policyFailures, total),
-	)
+// EnrichEFSMountTargets runs efsSignals: DescribeMountTargets per file system
+// (pagination up to PerParentPageCap pages), which emits one finding per file
+// system with any mount target whose LifeCycleState is not "available", and
+// the file system's resource policy and AWS Backup policy.
+func EnrichEFSMountTargets(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, efsSignals...)
 }
 
-// enrichEFSPolicies reads the file system's resource policy and its AWS
-// Backup policy. Both calls answer "not configured" with an error AWS treats
-// as normal (PolicyNotFound), which is a finding for the backup policy and a
-// clean bill of health for the resource policy.
-func enrichEFSPolicies(
-	ctx context.Context,
-	clients *ServiceClients,
-	fsID string,
-	ownAccount string,
-	fsARN string,
-	result *IssueEnricherResult,
-	failures *[]Failure,
-	mu *sync.Mutex,
-) {
-	policyOut, policyErr := clients.EFS.DescribeFileSystemPolicy(ctx, &efs.DescribeFileSystemPolicyInput{FileSystemId: aws.String(fsID)})
-	backupOut, backupErr := clients.EFS.DescribeBackupPolicy(ctx, &efs.DescribeBackupPolicyInput{FileSystemId: aws.String(fsID)})
+// efsPolicyAnswer is a file system's resource policy: read is false when
+// there is no client to ask, and policy is empty when none is set.
+type efsPolicyAnswer struct {
+	policy     string
+	ownAccount string
+	read       bool
+}
 
-	mu.Lock()
-	defer mu.Unlock()
-
-	switch {
-	case isEFSPolicyNotFound(policyErr):
-		// No file system policy at all: nothing grants public access.
-	case policyErr != nil:
-		MarkSkipped(result, fsID, failures, policyErr)
-	default:
-		var policy string
-		if policyOut != nil {
-			policy = aws.ToString(policyOut.Policy)
-		}
-		readPolicy("efs", policy, ownAccount, fsARN).raise(result, fsID)
-	}
-
+var efsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[efsPolicyAnswer]{
+		Name:  "DescribeFileSystemPolicy",
+		Codes: []domain.FindingCode{efsCodePublicPolicy, efsCodeCrossAccountPolicy},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (efsPolicyAnswer, error) {
+			if p.Clients.EFS == nil {
+				return efsPolicyAnswer{}, nil
+			}
+			out, err := p.Clients.EFS.DescribeFileSystemPolicy(ctx, &efs.DescribeFileSystemPolicyInput{FileSystemId: aws.String(r.ID)})
+			switch {
+			// No file system policy at all: nothing grants public access.
+			case isEFSPolicyNotFound(err):
+				return efsPolicyAnswer{}, nil
+			case err != nil:
+				return efsPolicyAnswer{}, err
+			}
+			return efsPolicyAnswer{policy: aws.ToString(out.Policy), ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore()), read: true}, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a efsPolicyAnswer) error {
+			if !a.read {
+				return nil
+			}
+			fs, _ := assertStruct[efstypes.FileSystemDescription](r.RawStruct)
+			readPolicy("efs", a.policy, a.ownAccount, aws.ToString(fs.FileSystemArn)).raise(out, r.ID)
+			return nil
+		},
+	},
 	// A file system with no backup policy at all is as unbacked-up as one
 	// whose policy is disabled, so both answer the same way.
-	backedUp := false
-	switch {
-	case isEFSPolicyNotFound(backupErr):
-	case backupErr != nil:
-		MarkSkipped(result, fsID, failures, backupErr)
-		return
-	case backupOut.BackupPolicy != nil:
-		backedUp = backupOut.BackupPolicy.Status == efstypes.StatusEnabled
-	}
-	if backedUp {
-		return
-	}
-	setWave2Finding(result, fsID, efsCodeNoBackupPolicy, nil)
+	&Signal[*efstypes.BackupPolicy]{
+		Name:  "DescribeBackupPolicy",
+		Codes: []domain.FindingCode{efsCodeNoBackupPolicy},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*efstypes.BackupPolicy, error) {
+			if p.Clients.EFS == nil {
+				return &efstypes.BackupPolicy{Status: efstypes.StatusEnabled}, nil
+			}
+			out, err := p.Clients.EFS.DescribeBackupPolicy(ctx, &efs.DescribeBackupPolicyInput{FileSystemId: aws.String(r.ID)})
+			switch {
+			case isEFSPolicyNotFound(err):
+				return nil, nil
+			case err != nil:
+				return nil, err
+			}
+			return out.BackupPolicy, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, bp *efstypes.BackupPolicy) error {
+			if bp == nil || bp.Status != efstypes.StatusEnabled {
+				setWave2Finding(out, r.ID, efsCodeNoBackupPolicy, nil)
+			}
+			return nil
+		},
+	},
+	// The mount-target check needs a complete walk and can raise "!", so a
+	// walk stopped at the page cap leaves the row marked.
+	&Signal[[]efstypes.MountTargetDescription]{
+		Name:  "DescribeMountTargets",
+		Codes: []domain.FindingCode{efsCodeMountTargetDown},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]efstypes.MountTargetDescription, error) {
+			if p.Clients.EFS == nil {
+				return nil, nil
+			}
+			mts, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]efstypes.MountTargetDescription, *string, error) {
+				out, err := p.Clients.EFS.DescribeMountTargets(ctx, &efs.DescribeMountTargetsInput{
+					FileSystemId: aws.String(r.ID),
+					Marker:       marker,
+				})
+				if err != nil {
+					return nil, nil, err
+				}
+				return out.MountTargets, out.NextMarker, nil
+			})
+			if err == nil && !complete {
+				err = errPageCap
+			}
+			return mts, err
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, mts []efstypes.MountTargetDescription) error {
+			var firstBad *efstypes.MountTargetDescription
+			unavailable := 0
+			for j := range mts {
+				if LifecycleClassOf("efs", string(mts[j].LifeCycleState)) != catalog.LifecycleNormal {
+					unavailable++
+					if firstBad == nil {
+						firstBad = &mts[j]
+					}
+				}
+			}
+			if firstBad == nil {
+				return nil
+			}
+			// The Summary never embeds a Row value.
+			setWave2Finding(out, r.ID, efsCodeMountTargetDown, []domain.DetailRow{
+				{Label: "Mount Target", Value: aws.ToString(firstBad.MountTargetId), Tier: "!"},
+				{Label: "AZ", Value: aws.ToString(firstBad.AvailabilityZoneName)},
+				{Label: "State", Value: efsMountTargetState(firstBad.LifeCycleState), Tier: "!"},
+				{Label: "Degraded", Value: fmt.Sprintf("%d/%d", unavailable, len(mts))},
+			})
+			return nil
+		},
+	},
 }
 
 // isEFSPolicyNotFound reports whether err is EFS's "no policy is set" answer

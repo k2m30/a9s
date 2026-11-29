@@ -29,6 +29,12 @@ const (
 	// account's — and present in CrossAccountBuckets, so HeadBucket confirms
 	// it exists: absence from the list is not deletion.
 	PartnerSharedBucketName = "partner-shared-assets"
+	// CFAssetsBucketName and CFLegacyAssetsBucketName are the asset buckets
+	// of distributions with no config fixture, kept in another account like
+	// PartnerSharedBucketName, so their origins exist whether a9s reads them
+	// from the config or from the list row.
+	CFAssetsBucketName       = "acme-webapp-assets-prod"
+	CFLegacyAssetsBucketName = "acme-legacy-assets"
 	// LogsBucketName is the access-log target bucket for the healthy bucket.
 	LogsBucketName = "a9s-demo-logs"
 	// S3NotifierLambdaName is the Lambda function notified by the healthy bucket.
@@ -171,7 +177,7 @@ var sharedS3Fixtures = shared(func() *S3Fixtures {
 		ObjectLockConfigs:        buildS3ObjectLockConfigs(),
 		Objects:                  buildS3Objects(),
 		CommonPrefixes:           buildS3CommonPrefixes(),
-		CrossAccountBuckets:      map[string]bool{PartnerSharedBucketName: true},
+		CrossAccountBuckets:      map[string]bool{PartnerSharedBucketName: true, CFAssetsBucketName: true, CFLegacyAssetsBucketName: true},
 	}
 	f.Buckets = buildS3Buckets()
 	// Access logging and lifecycle rules are healthy for every bucket except

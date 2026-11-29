@@ -6,12 +6,10 @@ package aws
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
@@ -161,157 +159,193 @@ func redirectsToHTTPS(listener elbtypes.Listener) bool {
 	return len(listener.DefaultActions) > 0
 }
 
-// EnrichELBAttributes calls DescribeLoadBalancerAttributes for each load
-// balancer (1 per LB, cap 50) and returns a "~" (SevWarn) finding for each LB
-// missing deletion protection or access logging — matching the single
-// elbCodeMisconfigured FindingDef declared at SevWarn in
-// catalog_networking.go. Both flags missing at once is the AWS
-// create-load-balancer default and must not escalate to SevBroken; doing so
-// would paint every freshly-created, unhardened LB red.
+// EnrichELBAttributes runs elbSignals over each load balancer: its
+// attributes, its listeners, and the security policies its TLS listeners
+// name. The misconfigured finding is "~" (SevWarn) for a balancer missing
+// deletion protection or access logging, as its FindingDef in
+// catalog_networking.go declares: both missing at once is the AWS
+// create-load-balancer default and must not escalate to SevBroken, which
+// would paint every freshly-created, unhardened balancer red.
 //
-// Per-LB API failures aggregate into a composite error returned alongside
-// the partial findings. LoadBalancerArn is read from
-// r.Fields["load_balancer_arn"] — the elb fetcher emits ID = bare LB name
-// and stores the ARN in Fields.
-func EnrichELBAttributes(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.ELBv2 == nil {
-		return result, nil
-	}
-	var failures []Failure
-	total := 0
-	resources = capAtEnrichmentCap(&result, resources, func(r resource.Resource) bool {
-		return r.Fields["load_balancer_arn"] != ""
-	}, resourceIDsOf)
-	ids := resourceIDs(resources)
-	policiesAPI, _ := clients.ELBv2.(ELBv2DescribeSSLPoliciesAPI)
-	// The policies are region-wide and matter only to a listener that
-	// terminates TLS, so they are read when the first such one is found.
-	policyProtocols := sync.OnceValues(func() (map[string][]string, error) {
-		return elbPolicyProtocols(ctx, policiesAPI)
-	})
-	// Access logs record what a listener of a logged protocol carries, so the
-	// access-log setting is judged once the listeners are read.
-	accessLogsOff := map[string]bool{}
-	var mu sync.Mutex
-	attrErr := ForEachRow(ctx, &result, ids, EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		if r.ID == "" {
-			return
+// The calls take the balancer's ARN, which the elb fetcher stores in
+// Fields["load_balancer_arn"]; its ID is the bare name, which the calls
+// refuse with ValidationError.
+func EnrichELBAttributes(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, elbSignals...)
+}
+
+func elbReadable(_ SignalPass, r resource.Resource) bool { return r.Fields["load_balancer_arn"] != "" }
+
+// elbAttributes is the balancer's attributes, read once for the signals
+// that judge them; nil without an ELB client.
+func elbAttributes(ctx context.Context, p SignalPass, r resource.Resource) (map[string]string, error) {
+	return passOnce(p, "elb/attributes/"+r.ID, func() (map[string]string, error) {
+		if p.Clients.ELBv2 == nil {
+			return nil, nil
 		}
-		// DescribeLoadBalancerAttributes requires the LB ARN. The elb fetcher
-		// (elb.go) sets ID = bare name and stores the ARN in
-		// Fields["load_balancer_arn"]. Passing r.ID errors with ValidationError.
-		lbARN := r.Fields["load_balancer_arn"]
-		if lbARN == "" {
-			return
-		}
-		mu.Lock()
-		total++
-		mu.Unlock()
-		out, err := clients.ELBv2.DescribeLoadBalancerAttributes(ctx, &elasticloadbalancingv2.DescribeLoadBalancerAttributesInput{
-			LoadBalancerArn: aws.String(lbARN),
+		out, err := p.Clients.ELBv2.DescribeLoadBalancerAttributes(ctx, &elasticloadbalancingv2.DescribeLoadBalancerAttributesInput{
+			LoadBalancerArn: aws.String(r.Fields["load_balancer_arn"]),
 		})
-		mu.Lock()
-		defer mu.Unlock()
 		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
+			return nil, goneIfNotFound(err)
 		}
-		var rows []domain.DetailRow
-		for _, attr := range out.Attributes {
-			if attr.Key == nil || attr.Value == nil {
-				continue
-			}
-			switch *attr.Key {
-			case "deletion_protection.enabled":
-				if *attr.Value == "false" {
-					rows = append(rows, domain.DetailRow{Label: "Deletion Protection", Value: "disabled", Tier: "~"})
-				}
-			case "access_logs.s3.enabled":
-				accessLogsOff[r.ID] = *attr.Value == "false"
-			case "routing.http.desync_mitigation_mode":
-				if *attr.Value == elbDesyncMonitorMode {
-					setWave2Finding(&result, r.ID, elbCodeDesyncMitigationOff, []domain.DetailRow{{Label: "Desync mitigation", Value: elbDesyncMonitorMode, Tier: tierOf(elbCodeDesyncMitigationOff)}})
-
-				}
-			case "routing.http.drop_invalid_header_fields.enabled":
-				if *attr.Value != "true" {
-					setWave2Finding(&result, r.ID, elbCodeInvalidHeadersKept, []domain.DetailRow{{Label: "Drop invalid headers", Value: "disabled", Tier: tierOf(elbCodeInvalidHeadersKept)}})
-
-				}
+		attrs := make(map[string]string, len(out.Attributes))
+		for _, a := range out.Attributes {
+			if a.Key != nil && a.Value != nil {
+				attrs[*a.Key] = *a.Value
 			}
 		}
-		if len(rows) > 0 {
-			setWave2Finding(&result, r.ID, elbCodeMisconfigured, rows)
-		}
+		return attrs, nil
 	})
-	// Listener posture needs a second read per load balancer, so it runs as
-	// its own pass rather than serialising behind the attributes call.
-	listenerErr := ForEachRow(ctx, &result, ids, EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		lbARN := r.Fields["load_balancer_arn"]
-		if r.ID == "" || lbARN == "" {
-			return
+}
+
+// elbListeners is the balancer's listeners, read once for the signals that
+// judge them; nil without an ELB client.
+func elbListeners(ctx context.Context, p SignalPass, r resource.Resource) ([]elbtypes.Listener, error) {
+	return passOnce(p, "elb/listeners/"+r.ID, func() ([]elbtypes.Listener, error) {
+		if p.Clients.ELBv2 == nil {
+			return nil, nil
 		}
-		listeners, err := allELBListeners(ctx, clients, lbARN)
-		var protocols map[string][]string
-		var policiesErr error
-		if policiesAPI != nil && slices.ContainsFunc(listeners, func(l elbtypes.Listener) bool { return elbListenerSecurityPolicy(l) != "" }) {
-			protocols, policiesErr = policyProtocols()
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		if policiesErr != nil {
-			MarkSkipped(&result, r.ID, &failures, policiesErr)
-		}
-		if accessLogsOff[r.ID] && slices.ContainsFunc(listeners, elbListenerLogged) {
-			setWave2Finding(&result, r.ID, elbCodeMisconfigured, []domain.DetailRow{{Label: "Access Logs", Value: "disabled", Tier: "~"}})
-		}
-		// Every offending port is a port to fix, so each finding names all of
-		// them rather than sending the operator back to the console for the
-		// rest of a list only the balancer knows. DescribeListeners does not
-		// promise an order, so the ports are sorted numerically and the rows
-		// follow them: an unchanged balancer must render the same cell twice.
-		offenders := map[domain.FindingCode][]elbOffendingListener{}
-		for _, listener := range listeners {
-			if policy := elbListenerSecurityPolicy(listener); policy != "" && policiesAPI != nil && policiesErr == nil {
+		return allELBListeners(ctx, p.Clients, r.Fields["load_balancer_arn"])
+	})
+}
+
+// elbWeakTLS is a balancer's security policy verdict: the offending
+// listeners, and what left a policy undecided.
+type elbWeakTLS struct {
+	offenders []elbOffendingListener
+	unread    error
+}
+
+// elbMisconfigured is what a balancer's attributes and listeners show of its
+// configuration: the rows of each setting that is off, and the listener read
+// that failed, leaving the access-log setting unjudged.
+type elbMisconfigured struct {
+	rows   []domain.DetailRow
+	unread error
+}
+
+var elbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[map[string]string]{
+		Name:    "DescribeLoadBalancerAttributes",
+		Codes:   []domain.FindingCode{elbCodeDesyncMitigationOff, elbCodeInvalidHeadersKept},
+		Applies: elbReadable,
+		Read:    elbAttributes,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, attrs map[string]string) error {
+			if v, ok := attrs["routing.http.desync_mitigation_mode"]; ok && v == elbDesyncMonitorMode {
+				setWave2Finding(out, r.ID, elbCodeDesyncMitigationOff, []domain.DetailRow{{Label: "Desync mitigation", Value: elbDesyncMonitorMode, Tier: tierOf(elbCodeDesyncMitigationOff)}})
+			}
+			if v, ok := attrs["routing.http.drop_invalid_header_fields.enabled"]; ok && v != "true" {
+				setWave2Finding(out, r.ID, elbCodeInvalidHeadersKept, []domain.DetailRow{{Label: "Drop invalid headers", Value: "disabled", Tier: tierOf(elbCodeInvalidHeadersKept)}})
+			}
+			return nil
+		},
+	},
+	// Access logs record what a listener of a logged protocol carries, so the
+	// access-log setting is judged with the listeners; a listener read that
+	// fails leaves only that half open, beside the deletion protection the
+	// attributes already decided.
+	&Signal[elbMisconfigured]{
+		Name:    "deletion protection and access logs",
+		Codes:   []domain.FindingCode{elbCodeMisconfigured},
+		Applies: elbReadable,
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (elbMisconfigured, error) {
+			attrs, err := elbAttributes(ctx, p, r)
+			if err != nil {
+				return elbMisconfigured{}, err
+			}
+			var a elbMisconfigured
+			if attrs["deletion_protection.enabled"] == "false" {
+				a.rows = append(a.rows, domain.DetailRow{Label: "Deletion Protection", Value: "disabled", Tier: "~"})
+			}
+			if attrs["access_logs.s3.enabled"] != "false" {
+				return a, nil
+			}
+			listeners, err := elbListeners(ctx, p, r)
+			switch {
+			case err != nil:
+				a.unread = err
+			case slices.ContainsFunc(listeners, elbListenerLogged):
+				a.rows = append(a.rows, domain.DetailRow{Label: "Access Logs", Value: "disabled", Tier: "~"})
+			}
+			return a, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a elbMisconfigured) error {
+			if len(a.rows) > 0 {
+				setWave2Finding(out, r.ID, elbCodeMisconfigured, a.rows)
+			}
+			return a.unread
+		},
+	},
+	// Every offending port is a port to fix, so each finding names all of
+	// them rather than sending the operator back to the console for the rest
+	// of a list only the balancer knows. DescribeListeners does not promise an
+	// order, so the ports are sorted numerically and the rows follow them: an
+	// unchanged balancer must render the same cell twice.
+	&Signal[[]elbtypes.Listener]{
+		Name:    "DescribeListeners",
+		Codes:   []domain.FindingCode{elbCodePlainHTTPListener},
+		Applies: elbReadable,
+		Read:    elbListeners,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, listeners []elbtypes.Listener) error {
+			var offenders []elbOffendingListener
+			for _, listener := range listeners {
+				if _, row, bad := elbListenerExposure(listener); bad {
+					offenders = append(offenders, elbOffendingListener{port: aws.ToInt32(listener.Port), row: row})
+				}
+			}
+			if ports, rows := elbOffendersInPortOrder(offenders); ports != "" {
+				setWave2Finding(out, r.ID, elbCodePlainHTTPListener, rows, ports)
+			}
+			return nil
+		},
+	},
+	// The policies are region-wide and matter only to a listener that
+	// terminates TLS, so they are read once, when the first such one is found.
+	&Signal[elbWeakTLS]{
+		Name:    "DescribeSSLPolicies",
+		Codes:   []domain.FindingCode{elbCodeWeakTLSPolicy},
+		Applies: elbReadable,
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (elbWeakTLS, error) {
+			listeners, err := elbListeners(ctx, p, r)
+			if err != nil {
+				return elbWeakTLS{}, err
+			}
+			api, _ := p.Clients.ELBv2.(ELBv2DescribeSSLPoliciesAPI)
+			if api == nil || !slices.ContainsFunc(listeners, func(l elbtypes.Listener) bool { return elbListenerSecurityPolicy(l) != "" }) {
+				return elbWeakTLS{}, nil
+			}
+			protocols, err := passOnce(p, "elb/ssl-policies", func() (map[string][]string, error) {
+				return elbPolicyProtocols(ctx, api)
+			})
+			if err != nil {
+				return elbWeakTLS{}, err
+			}
+			var v elbWeakTLS
+			for _, listener := range listeners {
+				policy := elbListenerSecurityPolicy(listener)
+				if policy == "" {
+					continue
+				}
 				stated, known := protocols[policy]
 				switch {
 				case !known:
-					markUninspected(&result, r.ID, elbCheckPolicyUnknown)
+					v.unread = notInspected(elbCheckPolicyUnknown)
 				case slices.ContainsFunc(stated, elbBelowTLS12):
 					port := aws.ToInt32(listener.Port)
-					offenders[elbCodeWeakTLSPolicy] = append(offenders[elbCodeWeakTLSPolicy], elbOffendingListener{port: port,
+					v.offenders = append(v.offenders, elbOffendingListener{port: port,
 						row: domain.DetailRow{Label: "Security policy", Value: fmt.Sprintf("%d: %s", port, policy), Tier: "~"}})
 				}
 			}
-			code, row, bad := elbListenerExposure(listener)
-			if !bad {
-				continue
+			return v, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, v elbWeakTLS) error {
+			if ports, rows := elbOffendersInPortOrder(v.offenders); ports != "" {
+				setWave2Finding(out, r.ID, elbCodeWeakTLSPolicy, rows, ports)
 			}
-			offenders[code] = append(offenders[code],
-				elbOffendingListener{port: aws.ToInt32(listener.Port), row: row})
-		}
-		if ports, rows := elbOffendersInPortOrder(offenders[elbCodePlainHTTPListener]); ports != "" {
-			setWave2Finding(&result, r.ID, elbCodePlainHTTPListener, rows, ports)
-
-		}
-		if ports, rows := elbOffendersInPortOrder(offenders[elbCodeWeakTLSPolicy]); ports != "" {
-			setWave2Finding(&result, r.ID, elbCodeWeakTLSPolicy, rows, ports)
-
-		}
-	})
-
-	return result, errors.Join(attrErr, listenerErr, AggregateFailures("load balancer attributes and listeners", failures, total))
+			return v.unread
+		},
+	},
 }
 
 // allELBListeners reads a balancer's listeners to the end. DescribeListeners

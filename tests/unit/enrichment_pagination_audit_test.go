@@ -206,7 +206,14 @@ func TestEnrichBackupJobs_PaginatesListBackupJobs(t *testing.T) {
 	)
 
 	clients := &awsclient.ServiceClients{Backup: fake}
-	result, err := awsclient.EnrichBackupJobs(context.Background(), clients, backupResources(), nil)
+	var plans []resource.Resource
+	for _, jobs := range [][]backuptypes.BackupJob{p1Jobs, p2Jobs} {
+		for _, j := range jobs {
+			id := aws.ToString(j.CreatedBy.BackupPlanId)
+			plans = append(plans, resource.Resource{ID: id, Name: id})
+		}
+	}
+	result, err := awsclient.EnrichBackupJobs(context.Background(), clients, plans, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

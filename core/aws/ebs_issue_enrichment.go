@@ -4,6 +4,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -21,94 +22,119 @@ const (
 	ebsCodeVolumeIODegraded domain.FindingCode = "ebs.volume-io-degraded"
 )
 
-// EnrichEBSVolumeStatus calls DescribeVolumeStatus (account-wide, paginated) and returns
-// a Finding for every volume with non-ok status.
+// EnrichEBSVolumeStatus runs ebsSignals: DescribeVolumeStatus (account-wide,
+// paginated) for a Finding on every volume with non-ok status, and the two
+// cache-only joins, backup plans and snapshots.
 // Severity is "!" (broken/degraded). Walks up to EnrichmentCap pages via NextToken.
 func EnrichEBSVolumeStatus(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
+	return runSignals(ctx, clients, resources, cache, ebsSignals...)
+}
 
-	// Both cache-only joins run before the client guard below: a session with
-	// no EC2 client still knows whether a plan selects the volume and whether a
-	// snapshot of it exists.
-	account := accountIDFromClients(ctx, clients, clients.IdentityStore())
-	region := sessionRegion(clients)
-	arnOf := func(kind, id string) string { return ec2ARN(region, account, kind, id) }
-	instances, _ := completeList(cache, "ec2")
-	addBackupCoverage(cache, CodeEBSNotInBackupPlan, resources, func(r resource.Resource) []backupTarget {
-		return ebsBackupTargets(arnOf, instances, r)
-	}, &result)
-	addEBSSnapshotCoverage(cache, resources, &result)
-
-	if clients.EC2 == nil {
-		return result, nil
-	}
-	// Build a set of known resource IDs so we can detect unmatched API returns.
-	knownIDs := make(map[string]bool, len(resources))
-	for _, r := range resources {
-		if r.ID != "" {
-			knownIDs[r.ID] = true
-		}
-	}
-	// The cache-only joins above already answered; only the status question is
-	// affected by a short walk, so their findings stay and the rows the walk
-	// did not reach are marked uninspected for this check alone.
-	allVolumeStatuses, _, walkErr := walkAccountPages(ctx, &result, resources, oneItemPerRow,
-		func(v ec2types.VolumeStatusItem) string { return aws.ToString(v.VolumeId) },
-		func(token *string) ([]ec2types.VolumeStatusItem, *string, error) {
-			out, err := clients.EC2.DescribeVolumeStatus(ctx, &ec2svc.DescribeVolumeStatusInput{
-				NextToken: token,
+var ebsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	// Both joins answer from the cache alone, so a session with no EC2 client
+	// still knows whether a plan selects the volume and whether a snapshot of
+	// it exists.
+	&Signal[scratchVerdict]{
+		Name:  "backup coverage",
+		Codes: []domain.FindingCode{CodeEBSNotInBackupPlan},
+		Account: func(ctx context.Context, p SignalPass) (map[string]scratchVerdict, error) {
+			account := accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore())
+			region := sessionRegion(p.Clients)
+			arnOf := func(kind, id string) string { return ec2ARN(region, account, kind, id) }
+			instances, _ := completeList(p.Cache, "ec2")
+			return scratchVerdicts(p.Rows, func(result *IssueEnricherResult) error {
+				addBackupCoverage(p.Cache, CodeEBSNotInBackupPlan, p.Rows, func(r resource.Resource) []backupTarget {
+					return ebsBackupTargets(arnOf, instances, r)
+				}, result)
+				return nil
 			})
-			if err != nil {
-				return nil, nil, err
+		},
+		Judge: judgeScratchVerdict,
+	},
+	&Signal[ebsSnapshotCoverage]{
+		Name:    "snapshot coverage",
+		Codes:   []domain.FindingCode{CodeEBSNoSnapshot},
+		Account: ebsSnapshotCoverages,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, c ebsSnapshotCoverage) error {
+			if c.missing {
+				setWave2Finding(out, r.ID, CodeEBSNoSnapshot, []domain.DetailRow{{Label: "Snapshots", Value: "0"}})
 			}
-			return out.VolumeStatuses, out.NextToken, nil
-		})
-	for _, v := range allVolumeStatuses {
-		if v.VolumeId == nil {
-			continue
-		}
-		volID := *v.VolumeId
-		// Track unmatched: API returned a volume not in the input resources slice.
-		if len(knownIDs) > 0 && !knownIDs[volID] {
-			continue
-		}
-		// impaired and warning are the two verdicts AWS reaches about the
-		// volume itself; insufficient-data means the checks have not finished
-		// yet and says nothing about its health.
-		if v.VolumeStatus == nil ||
-			(v.VolumeStatus.Status != ec2types.VolumeStatusInfoStatusImpaired &&
-				v.VolumeStatus.Status != ec2types.VolumeStatusInfoStatusWarning) {
-			continue
-		}
-		ioState := domain.HumanizeStatusPhrase(string(v.VolumeStatus.Status))
-		rows := []domain.DetailRow{
-			{Label: "I/O State", Value: ioState, Tier: "!"},
-		}
-		if len(v.Events) > 0 {
-			ev := v.Events[0]
-			eventVal := ""
-			if ev.EventType != nil {
-				eventVal = *ev.EventType
+			return c.unread
+		},
+	},
+	&Signal[[]ec2types.VolumeStatusItem]{
+		Name:    "DescribeVolumeStatus",
+		Codes:   []domain.FindingCode{ebsCodeVolumeIODegraded},
+		Account: ebsVolumeStatuses,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, statuses []ec2types.VolumeStatusItem) error {
+			for _, v := range statuses {
+				judgeEBSVolumeStatus(out, r.ID, v)
 			}
-			if ev.Description != nil && *ev.Description != "" {
-				eventVal = *ev.Description
-			}
-			if eventVal != "" {
-				rows = append(rows, domain.DetailRow{Label: "Event", Value: eventVal, Tier: "~"})
-			}
-		}
-		if len(v.Actions) > 0 {
-			ac := v.Actions[0]
-			if ac.Code != nil && *ac.Code != "" {
-				rows = append(rows, domain.DetailRow{Label: "Action Code", Value: *ac.Code})
-			}
-		}
-		setWave2Finding(&result, volID, ebsCodeVolumeIODegraded, rows)
+			return nil
+		},
+	},
+}
+
+// ebsVolumeStatuses walks DescribeVolumeStatus and answers each volume the
+// walk names. One account-wide call answers for every row on screen, so a
+// walk that stops early leaves the rows it never named uninspected.
+func ebsVolumeStatuses(ctx context.Context, p SignalPass) (map[string][]ec2types.VolumeStatusItem, error) {
+	if p.Clients.EC2 == nil {
+		return nil, nil
 	}
-	return result, walkErr
+	var only []string
+	if p.OnDemand {
+		for _, r := range p.Rows {
+			only = append(only, r.ID)
+		}
+	}
+	statuses, complete, err := PageAll(ctx, EnrichmentCap, func(ctx context.Context, token *string) ([]ec2types.VolumeStatusItem, *string, error) {
+		out, err := p.Clients.EC2.DescribeVolumeStatus(ctx, &ec2svc.DescribeVolumeStatusInput{VolumeIds: only, NextToken: token})
+		if err != nil {
+			return nil, nil, err
+		}
+		return out.VolumeStatuses, out.NextToken, nil
+	})
+	if err == nil && !complete {
+		err = errWalkCap
+	}
+	answers := make(map[string][]ec2types.VolumeStatusItem, len(statuses))
+	for _, v := range statuses {
+		if id := aws.ToString(v.VolumeId); id != "" {
+			answers[id] = append(answers[id], v)
+		}
+	}
+	return answers, err
+}
+
+func judgeEBSVolumeStatus(out *IssueEnricherResult, id string, v ec2types.VolumeStatusItem) {
+	// impaired and warning are the two verdicts AWS reaches about the volume
+	// itself; insufficient-data means the checks have not finished yet and
+	// says nothing about its health.
+	if v.VolumeStatus == nil ||
+		(v.VolumeStatus.Status != ec2types.VolumeStatusInfoStatusImpaired &&
+			v.VolumeStatus.Status != ec2types.VolumeStatusInfoStatusWarning) {
+		return
+	}
+	rows := []domain.DetailRow{
+		{Label: "I/O State", Value: domain.HumanizeStatusPhrase(string(v.VolumeStatus.Status)), Tier: "!"},
+	}
+	if len(v.Events) > 0 {
+		ev := v.Events[0]
+		eventVal := aws.ToString(ev.EventType)
+		if ev.Description != nil && *ev.Description != "" {
+			eventVal = *ev.Description
+		}
+		if eventVal != "" {
+			rows = append(rows, domain.DetailRow{Label: "Event", Value: eventVal, Tier: "~"})
+		}
+	}
+	if len(v.Actions) > 0 {
+		if ac := v.Actions[0]; ac.Code != nil && *ac.Code != "" {
+			rows = append(rows, domain.DetailRow{Label: "Action Code", Value: *ac.Code})
+		}
+	}
+	setWave2Finding(out, id, ebsCodeVolumeIODegraded, rows)
 }
 
 // ec2ARN builds an EC2 resource ARN from the session's region and caller
@@ -155,28 +181,33 @@ func ebsVolumeTags(r resource.Resource) (map[string]string, bool) {
 	return tags, true
 }
 
-// addEBSSnapshotCoverage reports every attached volume the snapshot list holds
+// ebsSnapshotCoverage is one volume's answer from the snapshot list: missing
+// says no usable snapshot of it exists, unread the check that left it open.
+type ebsSnapshotCoverage struct {
+	missing bool
+	unread  error
+}
+
+// ebsSnapshotCoverages reports every attached volume the snapshot list holds
 // no snapshot of. Like the backup join it answers from the cache alone, so with
 // an unfetched or cut-short snapshot list a volume none of the read pages
-// covers is marked not inspected: its snapshot may be on a page nobody read.
-// A volume that is not attached is left alone — there is nothing running to
-// lose.
-func addEBSSnapshotCoverage(cache resource.ResourceCache, resources []resource.Resource, result *IssueEnricherResult) {
-	snaps, check := completeList(cache, "ebs-snap")
-	for _, r := range resources {
-		volumeID := r.Fields["volume_id"]
-		if volumeID == "" {
-			volumeID = r.ID
-		}
+// covers is not inspected: its snapshot may be on a page nobody read. A volume
+// that is not attached is left alone — there is nothing running to lose.
+func ebsSnapshotCoverages(_ context.Context, p SignalPass) (map[string]ebsSnapshotCoverage, error) {
+	snaps, check := completeList(p.Cache, "ebs-snap")
+	answers := make(map[string]ebsSnapshotCoverage, len(p.Rows))
+	for _, r := range p.Rows {
+		volumeID := cmp.Or(r.Fields["volume_id"], r.ID)
 		if volumeID == "" || !catalog.AppliesToRow("ebs", CodeEBSNoSnapshot, r) || slices.ContainsFunc(snapshotsOfVolume(snaps, volumeID), func(s resource.Resource) bool {
 			return !ebsSnapshotUnusable(s.Fields["state"])
 		}) {
 			continue
 		}
 		if check != "" {
-			markUninspected(result, r.ID, check)
+			answers[r.ID] = ebsSnapshotCoverage{unread: notInspected(check)}
 			continue
 		}
-		setWave2Finding(result, r.ID, CodeEBSNoSnapshot, []domain.DetailRow{{Label: "Snapshots", Value: "0"}})
+		answers[r.ID] = ebsSnapshotCoverage{missing: true}
 	}
+	return answers, nil
 }

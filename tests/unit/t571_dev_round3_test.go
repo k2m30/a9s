@@ -123,18 +123,18 @@ func TestT571_ECRCountsTheNewestImageOverEveryPage(t *testing.T) {
 	}
 }
 
-// A repository whose image walk stopped at the cap may hold its newest image
-// on a page nobody read: it is not inspected, never counted.
+// A repository whose image walk stopped at its page limit may hold its newest
+// image on a page nobody read: it is not inspected, never counted.
 func TestT571_ECRImageWalkAtTheCapIsNotInspected(t *testing.T) {
 	fake := &t571ECRPagedFake{
 		images:  []ecrtypes.ImageDetail{t571ECRImage("sha256:a", time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC))},
 		endless: true,
 	}
 	res, _ := awsclient.EnrichECRRepository(context.Background(), &awsclient.ServiceClients{ECR: fake}, []resource.Resource{t571ECRRepo()}, nil)
-	if got := res.TruncatedIDs["acme/api"]; got != awsclient.CheckCap {
-		t.Errorf("TruncatedIDs = %q, want %q", got, awsclient.CheckCap)
+	if got := res.TruncatedIDs["acme/api"]; got != awsclient.CheckPageCap {
+		t.Errorf("TruncatedIDs = %q, want %q", got, awsclient.CheckPageCap)
 	}
-	if fields, ok := res.FieldUpdates["acme/api"]; ok {
+	if fields := res.FieldUpdates["acme/api"]; fields["critical_vulns"] != "" || fields["high_vulns"] != "" || fields["images_scanned"] != "" {
 		t.Errorf("counts %v reported for a repository whose images were not all read", fields)
 	}
 }

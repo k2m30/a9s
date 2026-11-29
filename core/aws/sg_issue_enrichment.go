@@ -45,20 +45,43 @@ const sgUnusedPhrase = "not attached to anything"
 // state, not a finding (sgCodeDefaultWithRules is the signal that applies to
 // those).
 func EnrichSGUsage(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:         make(map[string][]domain.Finding),
-		AttentionDetails: make(map[string]map[domain.FindingCode]domain.AttentionDetail),
-		TruncatedIDs:     make(map[string]string),
-	}
+	return runSignals(ctx, clients, resources, cache, sgSignals...)
+}
 
+// sgUsage is what the usage join decided for one group: unused, or the check
+// that kept the join from deciding.
+type sgUsage struct {
+	unused bool
+	check  string
+}
+
+var sgSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[sgUsage]{
+		Name:    "usage",
+		Codes:   []domain.FindingCode{sgCodeUnused},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["group_name"] != "default" },
+		Account: sgUsageVerdicts,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, u sgUsage) error {
+			if u.check != "" {
+				return notInspected(u.check)
+			}
+			if u.unused {
+				setWave2Finding(out, r.ID, sgCodeUnused, []domain.DetailRow{{Label: "Network interfaces referencing", Value: "0", Tier: tierOf(sgCodeUnused)}})
+			}
+			return nil
+		},
+	},
+}
+
+func sgUsageVerdicts(ctx context.Context, p SignalPass) (map[string]sgUsage, error) {
 	referenced := make(map[string]bool)
-	enis, eniCheck := completeList(cache, "eni")
+	enis, eniCheck := completeList(p.Cache, "eni")
 	for _, eni := range enis {
 		for groupID := range strings.SplitSeq(eni.Fields["security_groups"], ",") {
 			referenced[strings.TrimSpace(groupID)] = true
 		}
 	}
-	templates, ltCheck := completeList(cache, "lt")
+	templates, ltCheck := completeList(p.Cache, "lt")
 	for _, lt := range templates {
 		if raw, ok := assertStruct[LTRaw](lt.RawStruct); ok {
 			for _, id := range ltSecurityGroupIDs(raw.DefaultVersion.LaunchTemplateData) {
@@ -66,7 +89,7 @@ func EnrichSGUsage(ctx context.Context, clients *ServiceClients, resources []res
 			}
 		}
 	}
-	groups, sgCheck := completeList(cache, "sg")
+	groups, sgCheck := completeList(p.Cache, "sg")
 	for _, g := range groups {
 		if sg, ok := assertStruct[ec2types.SecurityGroup](g.RawStruct); ok {
 			refs, _ := sgRuleGroupIDs(sg)
@@ -77,35 +100,37 @@ func EnrichSGUsage(ctx context.Context, clients *ServiceClients, resources []res
 	}
 	check := cmp.Or(eniCheck, ltCheck, sgCheck)
 
+	verdicts := make(map[string]sgUsage, len(p.Rows))
 	var candidates []string
-	for _, r := range resources {
-		if r.ID == "" || referenced[r.ID] || r.Fields["group_name"] == "default" {
-			continue
+	for _, r := range p.Rows {
+		switch {
+		case referenced[r.ID]:
+			verdicts[r.ID] = sgUsage{}
+		case check != "":
+			verdicts[r.ID] = sgUsage{check: check}
+		default:
+			candidates = append(candidates, r.ID)
 		}
-		if check != "" {
-			markUninspected(&result, r.ID, check)
-			continue
-		}
-		candidates = append(candidates, r.ID)
 	}
 	if len(candidates) == 0 {
-		return result, nil
+		return verdicts, nil
 	}
 
-	versionGroups, versionCheck, err := sgLaunchTemplateVersionGroups(ctx, clients, templates)
+	versionGroups, versionCheck, err := sgLaunchTemplateVersionGroups(ctx, p.Clients, templates)
 	for _, id := range versionGroups {
 		referenced[id] = true
 	}
 	for _, id := range candidates {
 		switch {
 		case referenced[id]:
+			verdicts[id] = sgUsage{}
 		case versionCheck != "":
-			markUninspected(&result, id, versionCheck)
+			verdicts[id] = sgUsage{check: versionCheck}
 		default:
-			setWave2Finding(&result, id, sgCodeUnused, []domain.DetailRow{{Label: "Network interfaces referencing", Value: "0", Tier: tierOf(sgCodeUnused)}})
+			verdicts[id] = sgUsage{unused: true}
 		}
 	}
-	return result, err
+	return verdicts, err
 }
 
 // sgLaunchTemplateVersionGroups is the security groups every version of each

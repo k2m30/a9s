@@ -6,9 +6,7 @@ package aws
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
-	"sync"
 
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 
@@ -23,77 +21,80 @@ const (
 	iamPolicyCodePrivEsc   domain.FindingCode = "policy.privilege-escalation"
 )
 
-// EnrichIAMPolicy calls GetPolicy + GetPolicyVersion per customer-managed policy
-// (capped at EnrichmentCap) to detect wildcard-admin policies.
+// EnrichIAMPolicy runs policySignals: GetPolicy + GetPolicyVersion per
+// customer-managed policy to detect wildcard-admin policies.
 //
 // Findings:
 //   - Policy document contains Statement with Effect=Allow, Action=*, Resource=* → "!" finding "admin star (allows * on *)"
 //
 // AWS-managed policies (account "aws", resource under "policy/") are skipped.
-func EnrichIAMPolicy(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
+func EnrichIAMPolicy(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, policySignals...)
+}
+
+// policyARNOf resolves the policy ARN of a row — from RawStruct, or from the
+// ID when that is an ARN (tests and demo mode set it directly) — and is empty
+// for a row with none and for an AWS-managed policy, which the account cannot
+// edit: its document tells an operator nothing they can act on.
+func policyARNOf(r resource.Resource) string {
+	policyARN, _ := extractIAMPolicyARN(r)
+	if policyARN == "" && strings.HasPrefix(r.ID, "arn:") {
+		policyARN = r.ID
 	}
-	if clients.IAM == nil {
-		return result, nil
+	if _, awsOwned := awsManagedPolicy(policyARN); awsOwned {
+		return ""
 	}
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		// Resolve the policy ARN — prefer RawStruct, fall back to r.ID when it is an ARN.
-		policyARN, ok := extractIAMPolicyARN(r)
-		if !ok || policyARN == "" {
-			// Fallback: r.ID may be an ARN (tests and demo mode set it directly).
-			if strings.HasPrefix(r.ID, "arn:") {
-				policyARN = r.ID
+	return policyARN
+}
+
+// policyDocument is the decoded document one policy's read returned; read is
+// false when the session has no IAM client.
+type policyDocument struct {
+	read bool
+	body any
+}
+
+var policySignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[policyDocument]{
+		Name:    "GetPolicy and GetPolicyVersion",
+		Codes:   []domain.FindingCode{iamPolicyCodeAdminStar, iamPolicyCodePrivEsc},
+		Fields:  []string{"risk"},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return policyARNOf(r) != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (policyDocument, error) {
+			if p.Clients.IAM == nil {
+				return policyDocument{}, nil
 			}
-		}
-		if policyARN == "" {
-			return
-		}
-		// An AWS-managed policy is not editable by the account, so reading
-		// its document for permission findings tells an operator nothing
-		// they can act on.
-		if _, awsOwned := awsManagedPolicy(policyARN); awsOwned {
-			return
-		}
-		doc, err := managedPolicyDocument(ctx, clients, policyARN)
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		riskVal := ""
-		// The orphan finding itself is wave1 (orphanUnattachedPolicyFinding);
-		// only the Risk column value is decided here, by the same predicate.
-		if p, ok := policyStructOf(r); ok && policyUnused(p) {
-			riskVal = riskUnattached
-		}
-		if isAdminStarPolicy(doc) {
-			riskVal = riskAdminPolicy
-			setWave2Finding(&result, r.ID, iamPolicyCodeAdminStar, []domain.DetailRow{
-				{Label: "Allowed actions", Value: "all (*)", Tier: "!"},
-				{Label: "On resources", Value: "all (*)", Tier: "!"},
-			})
-
-		} else if combos := policyPrivEscCombos(doc); len(combos) > 0 {
-			// An admin policy matches nearly every combination; reporting it
-			// twice would say the same thing in two voices, so admin wins.
-			riskVal = riskPrivEsc
-			setWave2Finding(&result, r.ID, iamPolicyCodePrivEsc, privEscComboRows(combos))
-
-		}
-		result.FieldUpdates[r.ID] = map[string]string{
-			"risk": riskVal,
-		}
-	})
-	return result, errors.Join(loopErr, AggregateFailures("GetPolicy and GetPolicyVersion", failures, n))
+			doc, err := managedPolicyDocument(ctx, p.Clients, policyARNOf(r))
+			return policyDocument{read: true, body: doc}, err
+		},
+		Judge: func(result *IssueEnricherResult, r resource.Resource, d policyDocument) error {
+			if !d.read {
+				return nil
+			}
+			riskVal := ""
+			// The orphan finding itself is wave1 (orphanUnattachedPolicyFinding);
+			// only the Risk column value is decided here, by the same predicate.
+			if p, ok := policyStructOf(r); ok && policyUnused(p) {
+				riskVal = riskUnattached
+			}
+			if isAdminStarPolicy(d.body) {
+				riskVal = riskAdminPolicy
+				setWave2Finding(result, r.ID, iamPolicyCodeAdminStar, []domain.DetailRow{
+					{Label: "Allowed actions", Value: "all (*)", Tier: "!"},
+					{Label: "On resources", Value: "all (*)", Tier: "!"},
+				})
+			} else if combos := policyPrivEscCombos(d.body); len(combos) > 0 {
+				// An admin policy matches nearly every combination; reporting it
+				// twice would say the same thing in two voices, so admin wins.
+				riskVal = riskPrivEsc
+				setWave2Finding(result, r.ID, iamPolicyCodePrivEsc, privEscComboRows(combos))
+			}
+			result.FieldUpdates[r.ID] = map[string]string{
+				"risk": riskVal,
+			}
+			return nil
+		},
+	},
 }
 
 // extractIAMPolicyARN extracts the ARN from a resource whose RawStruct is an iamtypes.Policy

@@ -54,7 +54,7 @@ func tildeOnlyOverCapResources() []resource.Resource {
 	out := make([]resource.Resource, n)
 	for i := range out {
 		id := fmt.Sprintf("tilde-cap-%03d", i)
-		out[i] = resource.Resource{ID: id, Name: id}
+		out[i] = resource.Resource{ID: id, Name: id, Fields: map[string]string{"cluster_arn": "arn:aws:kafka:us-east-1:123456789012:cluster/" + id}}
 	}
 	return out
 }

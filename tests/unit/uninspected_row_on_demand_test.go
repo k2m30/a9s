@@ -329,11 +329,10 @@ func TestCappedRow_OnDemandRefusalNamesTheCall(t *testing.T) {
 			TruncatedIDs:     map[string]string{},
 			FieldUpdates:     map[string]map[string]string{},
 		}
-		var failures []awsclient.Failure
 		for _, r := range resources {
 			// The name was read before the call that was refused.
 			res.FieldUpdates[r.ID] = map[string]string{"name": "web-server-renamed"}
-			awsclient.MarkSkipped(&res, r.ID, &failures, uninspectedDenied(uninspectedCheck))
+			t7bDevMarkRefused(&res, r.ID, uninspectedDenied(uninspectedCheck))
 		}
 		return res, nil
 	}})

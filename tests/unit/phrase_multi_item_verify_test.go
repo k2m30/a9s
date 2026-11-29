@@ -66,7 +66,7 @@ func TestCFNTwoFailedResourcesNameBothUnderOnePhrase(t *testing.T) {
 		Fields: map[string]string{"stack_name": "acme-api"},
 	}}
 
-	result, err := awsclient.EnrichCFNStackEvents(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichCFNCombined(context.Background(), clients, resources, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestCFNOneFailedResourceNamesOnlyThatResource(t *testing.T) {
 		Fields: map[string]string{"stack_name": "acme-web"},
 	}}
 
-	result, err := awsclient.EnrichCFNStackEvents(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichCFNCombined(context.Background(), clients, resources, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

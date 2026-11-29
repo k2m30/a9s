@@ -77,12 +77,12 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchIAMRolesPage(ctx, c.IAM, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichIAMRoleLastUsed, Priority: 100},
+		Wave2: IssueEnricher{Fn: EnrichIAMRoleLastUsed, Priority: 100, Signals: roleSignals},
 		FieldKeys: []string{
 			"role_name", "role_id", "arn", "path", "create_date", "description",
 			"assume_role_policy_document", "trust_summary",
 		},
-		IssueEnricherFieldKeys: []string{"last_used"},
+		IssueEnricherFieldKeys: signalFields(roleSignals...),
 		DetailEnrich:           enrichRole,
 		FetchByIDs: fetchByIDsWithClients(func(ctx context.Context, c *ServiceClients, ids []string) ([]resource.Resource, error) {
 			getRoleAPI, ok := c.IAM.(IAMGetRoleAPI)
@@ -207,12 +207,12 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 			result.Pagination.LowerBoundOnly = true
 			return result, err
 		}),
-		Wave2: IssueEnricher{Fn: EnrichIAMPolicy, Priority: 100},
+		Wave2: IssueEnricher{Fn: EnrichIAMPolicy, Priority: 100, Signals: policySignals},
 		FieldKeys: []string{
 			"policy_name", "policy_type", "attachment_count", "is_attachable",
 			"path", "create_date", "arn",
 		},
-		IssueEnricherFieldKeys: []string{"risk"},
+		IssueEnricherFieldKeys: signalFields(policySignals...),
 		FetchByIDs: fetchByIDsWithClients(func(ctx context.Context, c *ServiceClients, ids []string) ([]resource.Resource, error) {
 			if c.IAMPolicies() == nil {
 				return nil, fmt.Errorf("IAMPolicies store not initialized on ServiceClients")
@@ -267,9 +267,9 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchIAMUsersPage(ctx, c.IAM, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichIAMUserMFA, Priority: 100},
+		Wave2:                  IssueEnricher{Fn: EnrichIAMUserMFA, Priority: 100, Signals: userSignals},
 		FieldKeys:              []string{"user_name", "user_id", "path", "create_date", "password_last_used"},
-		IssueEnricherFieldKeys: []string{"mfa", "risk", "has_console_password"},
+		IssueEnricherFieldKeys: signalFields(userSignals...),
 		DetailEnrich:           enrichIAMUser,
 		Related: []domain.RelatedDef{
 			{TargetType: "iam-group", DisplayName: "IAM Groups", Checker: checkUserGroup, NeedsTargetCache: false, Truncated: true, Mirror: true},
@@ -319,9 +319,9 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchIAMGroupsPage(ctx, c.IAM, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichIAMGroup, Priority: 100},
+		Wave2:                  IssueEnricher{Fn: EnrichIAMGroup, Priority: 100, Signals: groupSignals},
 		FieldKeys:              []string{"group_name", "group_id", "path", "create_date", "arn"},
-		IssueEnricherFieldKeys: []string{"member_count"},
+		IssueEnricherFieldKeys: signalFields(groupSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "iam-user", DisplayName: "IAM Users", Checker: checkGroupUser, NeedsTargetCache: false, Truncated: true, Mirror: true},
 			{TargetType: "policy", DisplayName: "IAM Policies", Checker: checkGroupPolicy, NeedsTargetCache: false, Truncated: true, Mirror: true},
@@ -366,9 +366,9 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchWAFWebACLsPageWithCloudFront(ctx, c.WAFv2, c.wafIn(wafScopeCloudFront), continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichWAFLogging, Priority: 100},
+		Wave2:                  IssueEnricher{Fn: EnrichWAFLogging, Priority: 100, Signals: wafSignals},
 		FieldKeys:              []string{"name", "id", "description", "scope", "arn", "lock_token"},
-		IssueEnricherFieldKeys: []string{"rules_summary"},
+		IssueEnricherFieldKeys: signalFields(wafSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "elb", DisplayName: "Load Balancers", Checker: checkWAFELB, NeedsTargetCache: false, Mirror: true},
 			{TargetType: "apigw", DisplayName: "API Gateways", Checker: checkWAFAPIGW, NeedsTargetCache: false},

@@ -465,7 +465,7 @@ func TestEnrichIAMGroup_EmptyGroupNameSkipped(t *testing.T) {
 	resources := []resource.Resource{
 		{
 			ID:     "",
-			Name:   "no-id-group",
+			Name:   "",
 			Fields: map[string]string{},
 		},
 	}
@@ -822,7 +822,9 @@ func TestEnrichMSKCluster_VersionStatusFromListKafkaVersions(t *testing.T) {
 				},
 				Versions: listed,
 			}
-			result, err := awsclient.EnrichMSKCluster(context.Background(), &awsclient.ServiceClients{MSK: fake}, mskClusterResources(arn), nil)
+			resources := mskClusterResources(arn)
+			resources[0].Fields["version"] = tc.version
+			result, err := awsclient.EnrichMSKCluster(context.Background(), &awsclient.ServiceClients{MSK: fake}, resources, nil)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}

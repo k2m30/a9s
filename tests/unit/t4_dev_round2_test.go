@@ -184,9 +184,9 @@ func TestT4R2_Trail_AForeignLogBucketIsJudgedOnItsOwnBlock(t *testing.T) {
 	account := &t4S3Account{block: t4AccountBlock(false, true, false, false)}
 	run := func(listed ...string) awsclient.IssueEnricherResult {
 		cache := resource.ResourceCache{"s3": {Resources: t4Buckets(listed...)}}
-		res, err := awsclient.EnrichTrailLogBucket(context.Background(), t4S3Clients(&t562S3Fake{grants: t4AllUsersRead()}, account), trails, cache)
+		res, err := awsclient.EnrichTrail(context.Background(), t4S3Clients(&t562S3Fake{grants: t4AllUsersRead()}, account), trails, cache)
 		if err != nil {
-			t.Fatalf("EnrichTrailLogBucket: %v", err)
+			t.Fatalf("EnrichTrail: %v", err)
 		}
 		return res
 	}

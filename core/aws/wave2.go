@@ -40,13 +40,14 @@ var testWave2Overrides = map[string]IssueEnricher{} //nolint:gochecknoglobals //
 //     the child registry and the catalog, so a child type's enricher is
 //     dispatched rather than silently absent
 //
-// ok is false when neither source has a non-nil Fn for the name.
+// ok is false when neither source has an enricher with signals or an Fn for
+// the name.
 func Wave2EnricherFor(shortName string) (IssueEnricher, bool) {
 	testWave2Mu.RLock()
 	override, hasOverride := testWave2Overrides[shortName]
 	testWave2Mu.RUnlock()
 	if hasOverride {
-		if override.Fn == nil {
+		if !override.runnable() {
 			return IssueEnricher{}, false
 		}
 		return override, true
@@ -56,7 +57,7 @@ func Wave2EnricherFor(shortName string) (IssueEnricher, bool) {
 		return IssueEnricher{}, false
 	}
 	e, ok := ct.Wave2.(IssueEnricher)
-	if !ok || e.Fn == nil {
+	if !ok || !e.runnable() {
 		return IssueEnricher{}, false
 	}
 	return e, true
@@ -68,8 +69,9 @@ func Wave2EnricherFor(shortName string) (IssueEnricher, bool) {
 // because the queue, the declared-reads gate and the detail bench all read
 // this one enumeration.
 //
-// Test overrides win on name collision; a test override with a nil Fn deletes
-// the catalog entry from the returned slice for the duration of the test.
+// Test overrides win on name collision; a test override with neither Fn nor
+// Signals deletes the catalog entry from the returned slice for the duration
+// of the test.
 func AllWave2() []Wave2Entry {
 	seen := make(map[string]Wave2Entry)
 	for _, ct := range append(catalog.All(), resource.AllChildTypes()...) {
@@ -77,14 +79,14 @@ func AllWave2() []Wave2Entry {
 			continue
 		}
 		e, ok := ct.Wave2.(IssueEnricher)
-		if !ok || e.Fn == nil {
+		if !ok || !e.runnable() {
 			continue
 		}
 		seen[ct.ShortName] = Wave2Entry{ShortName: ct.ShortName, Enricher: e}
 	}
 	testWave2Mu.RLock()
 	for name, e := range testWave2Overrides {
-		if e.Fn == nil {
+		if !e.runnable() {
 			delete(seen, name)
 			continue
 		}
@@ -138,7 +140,7 @@ func SetWave2EnricherForTest(t wave2TestHelper, shortName string, e IssueEnriche
 }
 
 // DeleteWave2EnricherForTest removes any test override and shadows the
-// catalog entry by injecting an empty (Fn=nil) override. Used by tests that
+// catalog entry by injecting an empty override. Used by tests that
 // want to assert "no enricher registered" semantics for a name that does
 // have a real catalog Wave 2 entry. Restores on t.Cleanup.
 func DeleteWave2EnricherForTest(t wave2TestHelper, shortName string) {

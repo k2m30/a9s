@@ -111,7 +111,7 @@ func TestT7aDev_NoAccountReadWithoutAnEligibleRow(t *testing.T) {
 	called := false
 	s := &Signal[int]{
 		Name:    "walk",
-		Applies: func(resource.Resource) bool { return false },
+		Applies: func(SignalPass, resource.Resource) bool { return false },
 		Account: func(context.Context, SignalPass) (map[string]int, error) { called = true; return nil, nil },
 		Judge:   func(*IssueEnricherResult, resource.Resource, int) error { return nil },
 	}
@@ -138,7 +138,7 @@ func TestT7aDev_LaterJudgesReadThePassFields(t *testing.T) {
 	skipped := &Signal[int]{
 		Name:    "skipped",
 		Fields:  []string{"tier"},
-		Applies: func(resource.Resource) bool { return false },
+		Applies: func(SignalPass, resource.Resource) bool { return false },
 		Read:    func(context.Context, SignalPass, resource.Resource) (int, error) { return 0, nil },
 		Judge:   func(*IssueEnricherResult, resource.Resource, int) error { return nil },
 	}
