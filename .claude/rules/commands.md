@@ -2,7 +2,7 @@
 
 - `make build` — build the binary
 - `make test` — run all unit tests (fast, no race detector)
-- `make test-race` — run all unit tests with `-race` (CI and pre-push)
+- `make test-race` — run all unit tests with `-race` and `-shuffle=on` (CI runs it on every push; not part of the pre-push gate)
 - `go test ./tests/unit/ -run TestResourceList -count=1 -v` — run a single test by name
 - `make lint` — run golangci-lint (MUST pass locally before any push). Note: do NOT include the `run` subcommand when calling golangci-lint directly — rtk treats it as a package path, causing a spurious `/run: directory not found` error.
 - `make security` — check for known vulnerabilities via govulncheck (MUST pass locally before any push)
