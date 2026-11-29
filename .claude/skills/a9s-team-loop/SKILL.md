@@ -101,6 +101,16 @@ A compile error in a file you did not touch is a real break in the tree you inhe
 
 ## Orchestrator checklist
 
+**The rule above every item below: decide each run from the situation in front of you, not from the list.** The items in this section are recorded cases, not a procedure to execute in order. Before anything that costs minutes or tokens (a gate, a full suite, a review, an acceptance pass, an agent dispatch, a rerun), answer these from the current state of the work and act on the answers:
+
+1. What is in flight now, and what will it change? A result that the next commit, a sibling branch or a pending ruling will invalidate is not worth producing yet.
+2. What does this run prove that is not already proven? A dev that ran the checks on its tree, a diff that touches no code, a claim tests already pin: each removes a reason to run.
+3. Can it be done once for several things? Runs that cover the same ground (landings, reviews of overlapping ranges, acceptance of related tasks) are merged into one.
+4. What is the cheapest run that gives the same answer? The task's tests in place of the suite, one step of the gate in place of the gate, reading the code in place of an agent.
+5. What happens meanwhile? If the answer is "I wait", something is planned wrong: start what does not depend on the result, or do not start the run.
+
+A rule in this file that the situation makes wasteful is not followed blindly; the reason it was written is what binds. When a run turns out to have been unnecessary, the lesson recorded is which of the five questions was skipped, not one more case.
+
 The orchestrator dispatches, integrates, and writes nothing else — with one fast path. A change with no behaviour (a comment, a doc cell or sentence, a changelog line) or a one-line code change whose correctness is evident from reading and already covered by a gate is done by the orchestrator directly on `main`, gated by what covers it (`make mdlint`; `make test` and `make lint`), and committed with a clear message. Anything that adds a symbol, changes a rendered value, moves a fixture count or golden, or needs a witness goes through the loop. When in doubt, the loop. This is the user's rule (2026-09-05): a two-round cycle for an em-dash cell is waste.
 
 - **A spec is at most eight rows at dispatch**, each a backlog row with a witness, and the header names the count. More than eight, or an estimate above size `L` in `docs/development-process.md`, splits into two tasks before QA starts. A dev `DONE` at round 4 or later without a facilitator ruling in the log is refused by the orchestrator.
