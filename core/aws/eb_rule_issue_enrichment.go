@@ -5,9 +5,7 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
@@ -24,117 +22,92 @@ const (
 	ebRuleCodeTargetIssue domain.FindingCode = "eb-rule.target-issue"
 )
 
-// EnrichEventBridgeRuleTargets is a Wave 2 enricher for EventBridge rules.
-// Per rule (cap 50) it calls ListTargetsByRule and raises findings for:
+// EnrichEventBridgeRuleTargets runs ebRuleSignals. Per rule it calls
+// ListTargetsByRule and raises findings for:
 //   - A rule that is not disabled AND len(Targets) == 0 → "!" finding (rule matches but goes nowhere)
 //   - A disabled rule AND len(Targets) > 0 → "~" finding (disabled rule still has targets — drift)
 //   - Any target without DeadLetterConfig → "~" finding (no DLQ on target)
-func EnrichEventBridgeRuleTargets(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.EventBridge == nil || len(resources) == 0 {
-		return result, nil
-	}
+func EnrichEventBridgeRuleTargets(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, ebRuleSignals...)
+}
 
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
+// ebRuleTargetWalk is a rule's target walk: read is false when there is no
+// client to ask, complete when the walk reached the last page.
+type ebRuleTargetWalk struct {
+	targets  []eventbridgetypes.Target
+	read     bool
+	complete bool
+}
 
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-
-		ruleName := r.Fields["name"]
-		if ruleName == "" {
-			return
-		}
-
-		eventBus := r.Fields["event_bus"]
-		state := r.Fields["state"]
-		disabled := LifecycleClassOf("eb-rule", state) == catalog.LifecyclePaused
-
-		targets, complete, fetchErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]eventbridgetypes.Target, *string, error) {
-			pageInput := &eventbridge.ListTargetsByRuleInput{
-				Rule:      aws.String(ruleName),
-				NextToken: token,
+var ebRuleSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[ebRuleTargetWalk]{
+		Name:    "ListTargetsByRule",
+		Codes:   []domain.FindingCode{ebRuleCodeNoTargets, ebRuleCodeTargetIssue},
+		Fields:  []string{"target_count"},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["name"] != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (ebRuleTargetWalk, error) {
+			if p.Clients.EventBridge == nil {
+				return ebRuleTargetWalk{}, nil
 			}
-			if eventBus != "" {
-				pageInput.EventBusName = aws.String(eventBus)
-			}
-			out, err := clients.EventBridge.ListTargetsByRule(ctx, pageInput)
-			if err != nil {
-				return nil, nil, err
-			}
-			return out.Targets, out.NextToken, nil
-		})
-		targetsTruncated := !complete && fetchErr == nil
-
-		targetCountStr := resource.FormatExact(len(targets))
-		if targetsTruncated {
-			targetCountStr = resource.FormatTruncated(len(targets))
-		}
-		var rows []domain.DetailRow
-
-		// A rule is either disabled or firing: ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS
-		// is a second enabled state, and a rule in it delivers like any other.
-		noTargets := fetchErr == nil && state != "" && catalog.AppliesToRow("eb-rule", ebRuleCodeNoTargets, r) && len(targets) == 0 && !targetsTruncated
-
-		if disabled && len(targets) > 0 {
-			rows = append(rows, domain.DetailRow{
-				Label: "Targets",
-				Value: fmt.Sprintf("disabled rule still has %d target(s) (drift)", len(targets)),
-				Tier:  "~",
-			})
-		}
-
-		for _, target := range targets {
-			if target.DeadLetterConfig == nil {
-				targetID := ""
-				if target.Id != nil {
-					targetID = *target.Id
+			targets, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]eventbridgetypes.Target, *string, error) {
+				pageInput := &eventbridge.ListTargetsByRuleInput{
+					Rule:      aws.String(r.Fields["name"]),
+					NextToken: token,
 				}
+				if bus := r.Fields["event_bus"]; bus != "" {
+					pageInput.EventBusName = aws.String(bus)
+				}
+				out, err := p.Clients.EventBridge.ListTargetsByRule(ctx, pageInput)
+				if err != nil {
+					return nil, nil, err
+				}
+				return out.Targets, out.NextToken, nil
+			})
+			return ebRuleTargetWalk{targets: targets, read: true, complete: complete}, err
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a ebRuleTargetWalk) error {
+			if !a.read {
+				return nil
+			}
+			state := r.Fields["state"]
+			disabled := LifecycleClassOf("eb-rule", state) == catalog.LifecyclePaused
+			// A page cap, not a failed call, and not a coverage gap on the row:
+			// the "+" on target_count is where it is reported. The rows below
+			// name targets the walk really did see — a target without a
+			// dead-letter config is a fact whatever lies on page 11. Only
+			// noTargets, which needs a complete walk, is suppressed.
+			count := resource.FormatExact(len(a.targets))
+			if !a.complete {
+				count = resource.FormatTruncated(len(a.targets))
+			}
+			out.FieldUpdates[r.ID] = map[string]string{"target_count": count}
+
+			var rows []domain.DetailRow
+			if disabled && len(a.targets) > 0 {
 				rows = append(rows, domain.DetailRow{
-					Label: "Target",
-					Value: fmt.Sprintf("%s: no dead-letter config", targetID),
+					Label: "Targets",
+					Value: fmt.Sprintf("disabled rule still has %d target(s) (drift)", len(a.targets)),
 					Tier:  "~",
 				})
 			}
-		}
-
-		mu.Lock()
-		defer mu.Unlock()
-
-		switch {
-		case fetchErr != nil:
-			// A refused call counted nothing: the column is blanked, since
-			// "0" is the answer of a call that succeeded with no targets.
-			targetCountStr = ""
-			MarkSkipped(&result, r.ID, &failures, fetchErr)
-		case targetsTruncated:
-			// A page cap, not a failed call, and not a coverage gap on the
-			// row: the "+" on target_count is where it is reported. The rows
-			// below name targets the walk really did see — a target without a
-			// dead-letter config is a fact whatever lies on page 11. Only
-			// noTargets, which needs a complete walk, is suppressed, by its
-			// own !targetsTruncated guard above.
-		}
-		result.FieldUpdates[r.ID] = map[string]string{
-			"target_count": targetCountStr,
-		}
-
-		if noTargets {
-			setWave2Finding(&result, r.ID, ebRuleCodeNoTargets, []domain.DetailRow{{Label: "Targets", Value: "none", Tier: tierOf(ebRuleCodeNoTargets)}})
-
-		}
-
-		if len(rows) == 0 {
-			return
-		}
-		setWave2Finding(&result, r.ID, ebRuleCodeTargetIssue, rows)
-	})
-
-	return result, errors.Join(loopErr, AggregateFailures("ListTargetsByRule", failures, n))
+			for _, target := range a.targets {
+				if target.DeadLetterConfig == nil {
+					rows = append(rows, domain.DetailRow{
+						Label: "Target",
+						Value: fmt.Sprintf("%s: no dead-letter config", aws.ToString(target.Id)),
+						Tier:  "~",
+					})
+				}
+			}
+			// A rule is either disabled or firing: ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS
+			// is a second enabled state, and a rule in it delivers like any other.
+			if state != "" && catalog.AppliesToRow("eb-rule", ebRuleCodeNoTargets, r) && len(a.targets) == 0 && a.complete {
+				setWave2Finding(out, r.ID, ebRuleCodeNoTargets, []domain.DetailRow{{Label: "Targets", Value: "none", Tier: tierOf(ebRuleCodeNoTargets)}})
+			}
+			if len(rows) > 0 {
+				setWave2Finding(out, r.ID, ebRuleCodeTargetIssue, rows)
+			}
+			return nil
+		},
+	},
 }

@@ -4,12 +4,10 @@
 package aws
 
 import (
+	"cmp"
 	"context"
-	"errors"
 	"fmt"
-	"sort"
 	"strings"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
@@ -30,188 +28,163 @@ const (
 	ecsTaskCodeEnvSecret domain.FindingCode = "ecs-task.env-secret"
 )
 
-// EnrichECSTasks is a Wave 2 enricher for ECS tasks.
-// It groups tasks by cluster ARN and calls DescribeTasks (up to 100 per call)
-// to surface failures that Wave 1 status coloring cannot detect.
+// EnrichECSTasks runs ecsTaskSignals: DescribeTasks per task, to surface
+// failures that Wave 1 status coloring cannot detect, and then
+// DescribeTaskDefinition per distinct definition those answers name, for the
+// posture of the containers.
 //
-// Findings raised (severity "!"):
+// Findings raised by DescribeTasks (severity "!"):
 //   - StopCode == TaskFailedToStart → task never launched
 //   - StopCode == EssentialContainerExited → essential container died
 //   - Any container with a non-zero ExitCode → container crash detected
-func EnrichECSTasks(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.ECS == nil || len(resources) == 0 {
-		return result, nil
-	}
+func EnrichECSTasks(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, ecsTaskSignals...)
+}
 
-	// Cap the work list BEFORE grouping: the cap limits how many tasks a9s
-	// looked at, and capping the input keeps which tasks those are
-	// deterministic (grouping first would make it depend on map order) while
-	// recording every dropped row as uninspected. Resource.ID IS the task ID
-	// (core/aws/ecs_task.go), which is also how TruncatedIDs is keyed below.
-	resources = capAtEnrichmentCap(&result, resources, describedRow, resourceIDsOf)
+var ecsTaskDefinitionCodes = []domain.FindingCode{ //nolint:gochecknoglobals // static declaration
+	ecsTaskCodePrivileged, ecsTaskCodeHostNamespace, ecsTaskCodeWritableRoot, ecsTaskCodeNoLogging, ecsTaskCodeEnvSecret,
+}
 
-	clusterTasks := make(map[string][]string)
-	taskIDToResource := make(map[string]string) // taskID → resource key (task_id field)
-	for _, r := range resources {
-		cluster := r.Fields["cluster"]
-		taskID := r.Fields["task_id"]
-		if cluster == "" || taskID == "" {
-			continue
-		}
-		// task_id is the last ARN segment; the cluster field holds the full
-		// cluster ARN.
-		clusterTasks[cluster] = append(clusterTasks[cluster], taskID)
-		taskIDToResource[taskID] = taskID
-	}
+// ecsTaskDescribe is the pass's DescribeTasks answer for one task, kept under
+// ecsTaskDescribedKey for the definition signal: the task's live status and
+// its definition ARN, or the error the call failed with.
+type ecsTaskDescribe struct {
+	answer ecsAnswer[ecstypes.Task]
+	err    error
+}
 
-	taskDefByTaskID := make(map[string]string, len(resources))
-	var failures []Failure
-	total := 0
-	const op = "DescribeTasks"
-
-	// DescribeTasks accepts up to 100 task ARNs per call.
-	const descBatch = 100
-	for clusterARN, taskIDs := range clusterTasks {
-		for i := 0; i < len(taskIDs); i += descBatch {
-			end := min(i+descBatch, len(taskIDs))
-			batch := taskIDs[i:end]
-			total += len(batch)
-
-			out, err := clients.ECS.DescribeTasks(ctx, &ecs.DescribeTasksInput{
-				Cluster: aws.String(clusterARN),
-				Tasks:   batch,
-			})
-			if err != nil {
-				for _, taskID := range batch {
-					MarkSkipped(&result, taskID, &failures, err)
-				}
-				continue
+var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[ecsAnswer[ecstypes.Task]]{
+		Name:  "DescribeTasks",
+		Codes: []domain.FindingCode{ecsTaskCodeTaskFailed},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			return ecsTaskDescribable(r)
+		},
+		// DescribeTasks names up to 100 tasks of one cluster per call.
+		Key:   func(r resource.Resource) string { return r.Fields["cluster"] },
+		Batch: 100,
+		Account: func(ctx context.Context, p SignalPass) (map[string]ecsAnswer[ecstypes.Task], error) {
+			answers, err := ecsDescribeTasks(ctx, p)
+			for _, r := range p.Rows {
+				_, _ = passOnce(p, ecsTaskDescribedKey(r.ID), func() (ecsTaskDescribe, error) { return ecsTaskDescribe{answers[r.ID], err}, nil })
 			}
-
-			returned := make(map[string]bool, len(out.Tasks))
-			for _, task := range out.Tasks {
-				taskID, _ := ecsTaskRefToID(aws.ToString(task.TaskArn), domain.RefContext{})
-				if taskID == "" {
-					continue
-				}
-				returned[taskID] = true
-				// The describe answers now, so a task listed running may have
-				// started stopping since; its definition is no open item then.
-				if arn := aws.ToString(task.TaskDefinitionArn); arn != "" && appliesAny("ecs-task", aws.ToString(task.LastStatus), ecsTaskCodePrivileged, ecsTaskCodeHostNamespace, ecsTaskCodeWritableRoot, ecsTaskCodeNoLogging, ecsTaskCodeEnvSecret) {
-					taskDefByTaskID[taskID] = arn
-				}
-
-				var rows []domain.DetailRow
-
-				switch task.StopCode {
-				case ecstypes.TaskStopCodeTaskFailedToStart, ecstypes.TaskStopCodeEssentialContainerExited:
-					// The plain-English reading of the stop code is the
-					// finding's phrase; the row is where the identifier
-					// itself is stated, once.
+			return answers, err
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a ecsAnswer[ecstypes.Task]) error {
+			if !a.read {
+				return nil
+			}
+			// A task the answer left out was gone by the describe (Failures
+			// "MISSING"): not inspected, and nothing failed.
+			if a.item == nil {
+				return notInspected("DescribeTasks")
+			}
+			var rows []domain.DetailRow
+			switch a.item.StopCode {
+			case ecstypes.TaskStopCodeTaskFailedToStart, ecstypes.TaskStopCodeEssentialContainerExited:
+				// The plain-English reading of the stop code is the
+				// finding's phrase; the row is where the identifier itself
+				// is stated, once.
+				rows = append(rows, domain.DetailRow{Label: "Stop Code", Value: string(a.item.StopCode), Tier: "!"})
+			}
+			for _, container := range a.item.Containers {
+				if container.ExitCode != nil && *container.ExitCode != 0 {
 					rows = append(rows, domain.DetailRow{
-						Label: "Stop Code",
-						Value: string(task.StopCode),
+						Label: "Container",
+						Value: fmt.Sprintf("%s exited with code %d", aws.ToString(container.Name), *container.ExitCode),
 						Tier:  "!",
 					})
 				}
-
-				for _, container := range task.Containers {
-					if container.ExitCode != nil && *container.ExitCode != 0 {
-						name := ""
-						if container.Name != nil {
-							name = *container.Name
-						}
-						rows = append(rows, domain.DetailRow{
-							Label: "Container",
-							Value: fmt.Sprintf("%s exited with code %d", name, *container.ExitCode),
-							Tier:  "!",
-						})
-					}
-				}
-
-				if len(rows) == 0 {
-					continue
-				}
-
-				setWave2Finding(&result, taskID, ecsTaskCodeTaskFailed, rows)
 			}
-			// no finding: a task the answer left out was gone by the describe
-			// (Failures "MISSING"); it was not inspected, and nothing failed.
-			for _, taskID := range batch {
-				if !returned[taskID] {
-					markUninspected(&result, taskID, op)
-				}
+			if len(rows) > 0 {
+				setWave2Finding(out, r.ID, ecsTaskCodeTaskFailed, rows)
 			}
-		}
-	}
-
-	postureErr := ecsTaskDefinitionPosture(ctx, clients, &result, taskDefByTaskID)
-	err := JoinAggregates(AggregateFailures(op, failures, total), postureErr)
-	return result, err
+			return nil
+		},
+	},
+	// The posture is the definition the describe names, gated on the status
+	// the describe reports: a task listed running may have started stopping
+	// since, and its definition is no open item then. Definitions are shared
+	// by design — a service's tasks all run the same revision — so each is
+	// described once per pass.
+	&Signal[*ecstypes.TaskDefinition]{
+		Name:    "DescribeTaskDefinition",
+		Codes:   ecsTaskDefinitionCodes,
+		Applies: func(_ SignalPass, r resource.Resource) bool { return ecsTaskDescribable(r) },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*ecstypes.TaskDefinition, error) {
+			if p.Clients.ECS == nil {
+				return nil, nil
+			}
+			// A task no describe call was made for was left at the deadline.
+			got, _ := passOnce(p, ecsTaskDescribedKey(r.ID), func() (ecsTaskDescribe, error) {
+				return ecsTaskDescribe{err: notInspected(CheckDeadline)}, nil
+			})
+			switch task := got.answer.item; {
+			case got.err != nil:
+				cause, _, _ := skipCause(r.ID, got.err)
+				return nil, notInspected(cmp.Or(cause, "DescribeTasks"))
+			case !got.answer.read:
+				return nil, nil
+			case task == nil:
+				return nil, notInspected("DescribeTasks")
+			case aws.ToString(task.TaskDefinitionArn) == "" || !appliesAny("ecs-task", aws.ToString(task.LastStatus), ecsTaskDefinitionCodes...):
+				return nil, nil
+			}
+			arn := aws.ToString(got.answer.item.TaskDefinitionArn)
+			return passOnce(p, "ecs-task/definition/"+arn, func() (*ecstypes.TaskDefinition, error) {
+				out, err := p.Clients.ECS.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{TaskDefinition: aws.String(arn)})
+				switch {
+				case err != nil:
+					return nil, err
+				case out == nil || out.TaskDefinition == nil:
+					return nil, UnusableAnswerErr{Call: "DescribeTaskDefinition", Field: "task definition"}
+				}
+				return out.TaskDefinition, nil
+			})
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, td *ecstypes.TaskDefinition) error {
+			if td != nil {
+				applyTaskDefinitionFindings(out, r.ID, *td)
+			}
+			return nil
+		},
+	},
 }
 
-// ecsTaskDefinitionPosture describes each DISTINCT task definition once and
-// folds its posture findings onto every task running it. Definitions are
-// shared by design — a service's tasks all run the same revision — so the
-// describe is keyed by definition ARN, never by task.
-func ecsTaskDefinitionPosture(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, taskDefByTaskID map[string]string) error {
-	if len(taskDefByTaskID) == 0 {
-		return nil
-	}
-	tasksByDef := make(map[string][]string)
-	for taskID, defARN := range taskDefByTaskID {
-		tasksByDef[defARN] = append(tasksByDef[defARN], taskID)
-	}
-	defARNs := make([]string, 0, len(tasksByDef))
-	for arn := range tasksByDef {
-		defARNs = append(defARNs, arn)
-	}
-	sort.Strings(defARNs)
-	defARNs = capAtEnrichmentCap(result, defARNs, nil, func(arn string) []string { return tasksByDef[arn] })
+func ecsTaskDescribedKey(id string) string { return "ecs-task/described/" + id }
 
-	const op = "DescribeTaskDefinition"
-	var mu sync.Mutex
-	var failures []Failure
-	// One definition answers for every task running it, so the deadline marks
-	// ForEachRow records per definition are carried over to those tasks.
-	unstarted := newRowResult()
-	loopErr := ForEachRow(ctx, &unstarted, defARNs, EnrichmentParallelism, func(i int) {
-		defARN := defARNs[i]
-		out, err := clients.ECS.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{
-			TaskDefinition: aws.String(defARN),
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			for _, taskID := range tasksByDef[defARN] {
-				MarkSkipped(result, taskID, &failures, err)
-			}
-			return
-		}
-		// The service answered and the answer carries no definition. There is
-		// no error to read a cause off, so a9s states one; a nil error would mark
-		// every task on the definition with no reason.
-		if out == nil || out.TaskDefinition == nil {
-			for _, taskID := range tasksByDef[defARN] {
-				MarkUnusable(result, taskID, &failures, "DescribeTaskDefinition returned no task definition")
-			}
-			return
-		}
-		for _, taskID := range tasksByDef[defARN] {
-			applyTaskDefinitionFindings(result, taskID, *out.TaskDefinition)
-		}
+func ecsTaskDescribable(r resource.Resource) bool {
+	return r.Fields["cluster"] != "" && r.Fields["task_id"] != "" && describedRow(r)
+}
+
+// ecsDescribeTasks is one DescribeTasks call for the tasks of p.Rows, which
+// share a cluster.
+func ecsDescribeTasks(ctx context.Context, p SignalPass) (map[string]ecsAnswer[ecstypes.Task], error) {
+	if p.Clients.ECS == nil {
+		return nil, nil
+	}
+	ids := make([]string, len(p.Rows))
+	for i, r := range p.Rows {
+		ids[i] = r.Fields["task_id"]
+	}
+	out, err := p.Clients.ECS.DescribeTasks(ctx, &ecs.DescribeTasksInput{
+		Cluster: aws.String(p.Rows[0].Fields["cluster"]),
+		Tasks:   ids,
 	})
-	for defARN, check := range unstarted.TruncatedIDs {
-		for _, taskID := range tasksByDef[defARN] {
-			markUninspected(result, taskID, check)
+	if err != nil {
+		return nil, err
+	}
+	described := make(map[string]*ecstypes.Task, len(out.Tasks))
+	for i := range out.Tasks {
+		if id, _ := ecsTaskRefToID(aws.ToString(out.Tasks[i].TaskArn), domain.RefContext{}); id != "" {
+			described[id] = &out.Tasks[i]
 		}
 	}
-
-	return errors.Join(loopErr, AggregateFailures(op, failures, len(defARNs)))
+	answers := make(map[string]ecsAnswer[ecstypes.Task], len(p.Rows))
+	for _, r := range p.Rows {
+		answers[r.ID] = ecsAnswer[ecstypes.Task]{item: described[r.Fields["task_id"]], read: true}
+	}
+	return answers, nil
 }
 
 // applyTaskDefinitionFindings evaluates every task-definition posture rule

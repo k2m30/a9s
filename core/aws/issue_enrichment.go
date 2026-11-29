@@ -44,10 +44,11 @@ type IssueEnricher struct {
 	// ended or pending deletion in the rows the runner hands this enricher,
 	// for a pass whose answer exists only once a resource has stopped.
 	ReadsNonLive bool
-	// Signals are the type's independent Wave 2 reads. A type that declares
-	// them is run by runSignals, which answers and marks each (row, signal)
-	// on its own, and its Fn runs the same signals. A type without them runs
-	// Fn through legacyRun.
+	// Signals are the type's independent Wave 2 reads; runSignals answers
+	// and marks each (row, signal) on its own, and Run runs them whenever
+	// they are declared; Fn is then the exported entry that runs the same
+	// signals. An enricher built outside this package, which cannot declare
+	// signals, is its Fn alone.
 	Signals []signal
 }
 
@@ -66,19 +67,41 @@ type Signal[T any] struct {
 	Name   string
 	Codes  []domain.FindingCode
 	Fields []string
+	// FieldOnly is a read that fills Fields and decides no finding, so it
+	// declares no Codes: a row past the cap or the deadline, or whose call
+	// the deadline cut, keeps the value an earlier answer wrote and is not
+	// marked, since none of its checks went unrun.
+	FieldOnly bool
+	// RefusalUnmarked is a FieldOnly read whose refusal is recorded as a
+	// failure and blanks its fields without marking the row, for a column no
+	// verdict of the row reads.
+	RefusalUnmarked bool
 	// Applies keeps the rows the signal can answer for; nil keeps every row.
 	// A row it drops is judged answered with nothing, so the signal's codes
-	// clear and its fields are written empty.
-	Applies func(r resource.Resource) bool
+	// clear and its fields are written empty. It runs before the cap, so the
+	// cap is spent only on rows it keeps.
+	Applies func(p SignalPass, r resource.Resource) bool
+	// Free reports a kept row that Read answers without a call (from the
+	// cache, or by returning notInspected): the cap counts only the others.
+	Free func(p SignalPass, r resource.Resource) bool
 	// Key names the shared read a row needs, for a read many rows answer
 	// from: Read runs once per key, with the first row that names it. Nil
-	// reads once per row.
+	// reads once per row. With Batch it groups the rows one call can name.
 	Key func(r resource.Resource) string
 	// Account is the one read that answers every row of the pass. A row its
 	// answer does not name is judged on the zero answer when the read
 	// returned no error, and is marked with the error's cause when it did.
 	Account func(ctx context.Context, p SignalPass) (map[string]T, error)
-	Read    func(ctx context.Context, p SignalPass, r resource.Resource) (T, error)
+	// Batch makes Account one call per Batch rows of a Key, for an API that
+	// names its items in the request: the rows are capped like a per-row
+	// read, and each failing call marks and records every row it named.
+	Batch int
+	// AfterRows runs an Account or Batch signal after the per-row and keyed
+	// reads, for a read that takes their answers through passOnce. Without it
+	// the signal runs where it is declared, so the signals declared after it
+	// can take its answers.
+	AfterRows bool
+	Read      func(ctx context.Context, p SignalPass, r resource.Resource) (T, error)
 	// Judge states the row's verdict into out under r.ID, through
 	// setWave2Finding and out.FieldUpdates. A non-nil return marks the row
 	// not inspected for this signal with the error's cause (notInspected for
@@ -87,15 +110,94 @@ type Signal[T any] struct {
 }
 
 // SignalPass is what a signal's read is handed: the session's clients, the
-// sibling lists the enricher declares in Reads, and the rows of the pass.
-// OnDemand is set for the one-row check a detail open runs, where an account
-// read asks about those rows alone.
+// sibling lists the enricher declares in Reads, and the rows the read is for:
+// an Account read's eligible rows, a Batch call's rows. all is every row of
+// the pass, whichever signal asks. OnDemand is set for the one-row check a
+// detail open runs, where an account read asks about those rows alone.
 type SignalPass struct {
 	Clients  *ServiceClients
 	Cache    resource.ResourceCache
 	Rows     []resource.Resource
 	OnDemand bool
+	all      []resource.Resource
+	reads    *passReads
 }
+
+// passReads is the reads of one pass that more than one signal or row asks
+// for, each made once.
+type passReads struct {
+	mu    sync.Mutex
+	reads map[string]*passRead
+}
+
+type passRead struct {
+	once   sync.Once
+	answer any
+	err    error
+}
+
+// passOnce is the pass's one read under key: the first caller makes it and
+// every other waits for its answer. A failing read's error reaches every
+// caller as the same *sharedErr, which the runner records once however many
+// rows and signals it marks. Whichever caller comes first, the answer must be
+// the same: a read for one row names the row in key, and a read for the pass
+// ranges over p.all, never over the caller's p.Rows. A key read with two
+// answer types is a declaration error and panics.
+func passOnce[T any](p SignalPass, key string, read func() (T, error)) (T, error) {
+	if p.reads == nil {
+		return read()
+	}
+	p.reads.mu.Lock()
+	r := p.reads.reads[key]
+	if r == nil {
+		r = &passRead{}
+		p.reads.reads[key] = r
+	}
+	p.reads.mu.Unlock()
+	r.once.Do(func() {
+		answer, err := guarded(key, func() (any, error) {
+			a, readErr := read()
+			return a, readErr
+		})
+		r.answer = answer
+		if err != nil {
+			r.err = &sharedErr{err}
+		}
+	})
+	answer, ok := r.answer.(T)
+	if !ok && r.answer != nil {
+		panic(fmt.Sprintf("pass read %q answers %T, asked for %T", key, r.answer, answer))
+	}
+	return answer, r.err
+}
+
+// sharedErr is a passOnce read's error, one value for every caller.
+type sharedErr struct{ err error }
+
+func (e *sharedErr) Error() string { return e.err.Error() }
+func (e *sharedErr) Unwrap() error { return e.err }
+
+// unreachable is what a per-row read returns when its error says the row's
+// resource cannot be read at all in this pass (gone since the list call, or
+// in a Region the client does not serve): err is the cause the row records,
+// and the row's later reads are not made, each marked with the same cause and
+// no failure of its own. Judges run after every read, so only a read can
+// report it.
+func unreachable(err error) error { return unreachableErr{err} }
+
+// goneIfNotFound is unreachable for a read whose not-found answer can only
+// mean the row's own resource went away.
+func goneIfNotFound(err error) error {
+	if IsNotFoundErr(err) {
+		return unreachable(err)
+	}
+	return err
+}
+
+type unreachableErr struct{ err error }
+
+func (e unreachableErr) Error() string { return e.err.Error() }
+func (e unreachableErr) Unwrap() error { return e.err }
 
 // notInspected is what a read or a judge returns when a row could not be
 // judged for a reason that is no failing call: an incomplete sibling list, a
@@ -266,38 +368,16 @@ func wave2Finding(code domain.FindingCode, values ...string) domain.Finding {
 	}
 }
 
-// MarkSkipped records one item from a failed batch call: it sets
-// result.TruncatedIDs[id] so the row renders "?" instead of vanishing, and
-// records the failure for AggregateFailures to fold into the caller's
-// composite error. Every Wave 2 enricher that iterates batched AWS calls
-// (DescribeTasks, DescribeServices, …) MUST call this once per item in a
-// failed batch: the mark is the only record that the row was not inspected,
-// which the list view, the scan status and the issue badge's lower bound all
-// read.
-//
-// A resource that went away between the list call and this one is the
-// exception, and it is decided here rather than at each of the call sites:
-// the row is still uninspected — a9s learned nothing about it — but nothing
-// failed, so it is not a failure the operator has to account for. That is
-// IsNotFoundErr's contract, and putting it at one site is what keeps every
-// enricher's aggregate honest without each of them remembering the rule.
-//
-// Two more errors name no refused call, and are decided here for the same
-// reason. errPageCap is a9s's own bound: the row reads CheckPageCap and
-// nothing failed. An UnusableAnswerErr is an answer that came back short, recorded
-// through MarkUnusable so the row names the call and the missing field.
-func MarkSkipped(result *IssueEnricherResult, id string, failures *[]Failure, err error) {
-	cause, failure, failed := skipCause(id, err)
-	markUninspected(result, id, cause)
-	if failed {
-		*failures = append(*failures, failure)
-	}
-}
-
 // skipCause is the one classification of an error a row could not be
 // inspected through: the cause the row records, and the failure to aggregate
 // when the error is one (failed false for a9s's own bounds, a notInspected
 // cause and a resource that went away).
+//
+// A resource that went away between the list call and this one is still
+// uninspected — a9s learned nothing about it — but nothing failed, so it is
+// not a failure the operator has to account for (IsNotFoundErr's contract).
+// An UnusableAnswerErr is an answer that came back short, so the row names
+// the call and the missing field.
 func skipCause(id string, err error) (cause string, failure Failure, failed bool) {
 	if c, ok := errors.AsType[checkErr](err); ok {
 		return string(c), Failure{}, false
@@ -316,7 +396,7 @@ func skipCause(id string, err error) (cause string, failure Failure, failed bool
 
 // errPageCap is what a per-row walk returns when it stopped at
 // PerParentPageCap before the page that decides its check: a9s's own bound,
-// which MarkSkipped records as CheckPageCap and never as a failed call.
+// which skipCause records as CheckPageCap and never as a failed call.
 var errPageCap = notInspected(CheckPageCap)
 
 // errWalkCap is what an account walk returns when it stopped at
@@ -377,7 +457,7 @@ func mergeRowResult(mu *sync.Mutex, shared *IssueEnricherResult, sharedFailures 
 
 // newRowResult is the per-row result a worker fills before mergeRowResult
 // folds it in. Every map the Wave-2 helpers write to is present, so
-// setWave2Finding, MarkSkipped and a field update can be called on it without
+// setWave2Finding and a field update can be called on it without
 // each worker remembering which maps they need.
 func newRowResult() IssueEnricherResult {
 	return IssueEnricherResult{
@@ -394,7 +474,7 @@ func newRowResult() IssueEnricherResult {
 // uninspected, and every surface says so without the ": <check>" half.
 //
 // A call the Wave 2 deadline cut off names the deadline, not the operation:
-// nothing refused it, and the row reads the way ForEachRow marks one it never
+// nothing refused it, and the row reads the way the runner marks one it never
 // started.
 func checkOf(err error) string {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
@@ -547,82 +627,19 @@ func markUnreached(result *IssueEnricherResult, id string) {
 // there is nothing" — the one thing a call that answered nothing must not
 // claim — and returning a bare error says a call refused, which is a different
 // fact with a different cause. Callers recognise it with errors.As and record
-// through MarkUnusable, so the row names the call that came back short.
+// through skipCause, so the row names the call that came back short.
 type UnusableAnswerErr struct {
 	// Call is the API operation that answered without the field.
 	Call string
 	// Field names what was missing, in the words the operator reads.
 	Field string
+	// Wording, when set, is the whole cause the row records in place of
+	// "<Call> returned no <Field>".
+	Wording string
 }
 
-func (e UnusableAnswerErr) Error() string { return e.Call + " returned no " + e.Field }
-
-// MarkUnusable records an item the service answered for without the field the
-// enricher needs — a summary the response omitted, a name the batch did not
-// come back with. There is no error to classify, so a9s states the cause
-// itself; the row is uninspected either way.
-func MarkUnusable(result *IssueEnricherResult, id string, failures *[]Failure, cause string) {
-	markUninspected(result, id, cause)
-	*failures = append(*failures, UnusableAnswer(id, cause))
-}
-
-// resourceIDsOf is capAtEnrichmentCap's idsOf for the common case: a work list
-// of resources, where inspecting one item decides exactly its own row.
-func resourceIDsOf(r resource.Resource) []string { return []string{r.ID} }
-
-// resourceIDs is ForEachRow's ids for a work list of resources.
-func resourceIDs(resources []resource.Resource) []string {
-	ids := make([]string, len(resources))
-	for i, r := range resources {
-		ids[i] = r.ID
-	}
-	return ids
-}
-
-// capAtEnrichmentCap keeps the items the check applies to, trims them to
-// EnrichmentCap and records every row the dropped eligible items would have
-// answered for as uninspected. A cap is a limit on what a9s looked at, so the
-// rows past it are "?" and never clean. Filtering comes first so the cap is
-// spent on rows the check can answer for; an ineligible item has no answer to
-// give and is neither returned nor marked. A nil eligible keeps every item.
-//
-// idsOf maps one work item to the resource IDs its inspection decides, which is
-// the item's own ID for a list of resources and every task on a definition for
-// a list grouped by a shared key.
-func capAtEnrichmentCap[T any](result *IssueEnricherResult, items []T, eligible func(T) bool, idsOf func(T) []string) []T {
-	if eligible != nil {
-		kept := make([]T, 0, len(items))
-		for _, item := range items {
-			if eligible(item) {
-				kept = append(kept, item)
-			}
-		}
-		items = kept
-	}
-	if len(items) <= EnrichmentCap {
-		return items
-	}
-	for _, item := range items[EnrichmentCap:] {
-		for _, id := range idsOf(item) {
-			markUninspected(result, id, CheckCap)
-		}
-	}
-	return items[:EnrichmentCap]
-}
-
-// fieldOnlyCap bounds a pass that fills a list column and decides no finding.
-// The rows past the cap are not marked — none of their checks went unrun — and
-// are recorded unreached, so their column keeps what an earlier answer wrote.
-func fieldOnlyCap[T any](result *IssueEnricherResult, items []T, idsOf func(T) []string) []T {
-	if len(items) <= EnrichmentCap {
-		return items
-	}
-	for _, item := range items[EnrichmentCap:] {
-		for _, id := range idsOf(item) {
-			markUnreached(result, id)
-		}
-	}
-	return items[:EnrichmentCap]
+func (e UnusableAnswerErr) Error() string {
+	return cmp.Or(e.Wording, e.Call+" returned no "+e.Field)
 }
 
 // IssueEnricherResult is the typed return value of a Wave 2 issue enricher.
@@ -745,20 +762,9 @@ const overflowRowFormat = "… +%d more"
 // is where the count already lives, so the cap holds over the combined rows
 // and K keeps counting everything not shown.
 func capRows(kept, incoming []domain.DetailRow) []domain.DetailRow {
-	hidden := 0
-	if n := len(kept); n > 0 {
-		// Only a value capRows itself wrote is a stored count. Sscanf stops at
-		// the last verb and ignores whatever follows, so "… +3 more replicas"
-		// would parse as 3 and swallow the row it belongs to; rendering the
-		// parse back and requiring the whole value to match rejects that, and
-		// requiring a positive count rejects "… +0 more" and "… +-2 more",
-		// which round-trip but which no closing row is ever written for.
-		var k int
-		if _, err := fmt.Sscanf(kept[n-1].Value, overflowRowFormat, &k); err == nil &&
-			k > 0 && fmt.Sprintf(overflowRowFormat, k) == kept[n-1].Value {
-			hidden, kept = k, kept[:n-1]
-		}
-	}
+	hiddenKept, kept := storedOverflow(kept)
+	hiddenIncoming, incoming := storedOverflow(incoming)
+	hidden := hiddenKept + hiddenIncoming
 	for _, row := range incoming {
 		if len(kept) < FindingRowCap {
 			kept = append(kept, row)
@@ -775,80 +781,26 @@ func capRows(kept, incoming []domain.DetailRow) []domain.DetailRow {
 	})
 }
 
-// sightingRule says what it means for a walked page to have named a row —
-// the one fact walkAccountPages cannot read off the items it is handed.
-type sightingRule bool
-
-const (
-	// oneItemPerRow: the service returns at most one item per row (a volume
-	// status, a pending-actions entry, a membership of a filtered set), so a
-	// row a walked page named is answered even when the walk is later cut.
-	oneItemPerRow sightingRule = true
-	// manyItemsPerRow: a row's items are spread over the walk (a plan's jobs),
-	// so until the last page is read no row has its whole answer and a cut
-	// walk leaves every one of them uninspected.
-	manyItemsPerRow sightingRule = false
-)
-
-// walkAccountPages runs an account-wide paginated walk, through PageAll, bounded at
-// EnrichmentCap pages and returns everything the walked pages carried.
-//
-// next reads one page for the given token and returns that page's items and
-// the token of the page after it; a nil or empty token ends the walk, as does
-// a page that fails. Between them they are the whole loop, because the bound
-// is only half the rule and an enricher that writes the bound out itself
-// writes the visible half only.
-//
-// The other half is the rows the walk never answered for. A cap limits what
-// a9s looked at, not what exists, so when the walk ends early every resource
-// the walked pages did not answer for is recorded as uninspected: its answer
-// sat on a page nobody read, and such a row must not render as
-// inspected-and-healthy. idOf maps one item to the resource ID it answers
-// for, and returns "" for an item that answers for no row of this type.
-//
-// rule says what a sighting is worth, and it is the caller's fact rather than
-// the walker's: a service that returns at most one item per row answers that
-// row the moment a page names it, while a service that spreads a row's items
-// across pages answers nothing until the walk reaches the end. Getting this
-// wrong is silent: a backup plan seen once on page 1 reads as inspected while
-// its failed job sits past the cap.
-func walkAccountPages[T any](
-	ctx context.Context,
-	result *IssueEnricherResult,
-	resources []resource.Resource,
-	rule sightingRule,
-	idOf func(T) string,
-	next func(token *string) ([]T, *string, error),
-) (items []T, pages int, err error) {
-	items, complete, err := PageAll(ctx, EnrichmentCap, func(_ context.Context, token *string) ([]T, *string, error) {
-		page, following, pageErr := next(token)
-		if pageErr == nil {
-			pages++
-		}
-		return page, following, pageErr
-	})
-	if err != nil {
-		pages++
+// storedOverflow splits a closing row capRows wrote off rows and returns the
+// count it stores: rows an earlier cap already holds come back capped, from
+// the same result or from a row result merged into a shared one. A closing
+// row is the unlabelled last row of FindingRowCap+1, the only shape capRows
+// writes one in; a labelled row that reads the same is a supporting row.
+func storedOverflow(rows []domain.DetailRow) (int, []domain.DetailRow) {
+	n := len(rows)
+	if n != FindingRowCap+1 || rows[n-1].Label != "" {
+		return 0, rows
 	}
-	if complete {
-		return items, pages, nil
+	// Only a value capRows itself wrote is a stored count. Sscanf stops at
+	// the last verb and ignores whatever follows, so "… +3 more replicas"
+	// would parse as 3 and swallow the row it belongs to; rendering the
+	// parse back and requiring the whole value to match rejects that, and
+	// requiring a positive count rejects "… +0 more" and "… +-2 more",
+	// which round-trip but which no closing row is ever written for.
+	var k int
+	if _, err := fmt.Sscanf(rows[n-1].Value, overflowRowFormat, &k); err == nil &&
+		k > 0 && fmt.Sprintf(overflowRowFormat, k) == rows[n-1].Value {
+		return k, rows[:n-1]
 	}
-	seen := make(map[string]bool, len(resources))
-	for _, item := range items {
-		if id := idOf(item); id != "" {
-			seen[id] = true
-		}
-	}
-	// A walk a refused page ended names that call; only a walk that ran out
-	// of page budget stopped at a9s's own bound.
-	check := CheckCap
-	if err != nil {
-		check = checkOf(err)
-	}
-	for _, r := range resources {
-		if rule == manyItemsPerRow || !seen[r.ID] {
-			markUninspected(result, r.ID, check)
-		}
-	}
-	return items, pages, err
+	return 0, rows
 }

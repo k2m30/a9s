@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	wafv2svc "github.com/aws/aws-sdk-go-v2/service/wafv2"
@@ -58,8 +57,8 @@ func wafLoggingConfigurations(ctx context.Context, api WAFv2API, arn string) ([]
 	return configs, errs
 }
 
-// EnrichWAFLogging calls GetLoggingConfiguration, ListResourcesForWebACL, and GetWebACL per WebACL
-// (cap EnrichmentCap) and raises findings for:
+// EnrichWAFLogging runs wafSignals: GetLoggingConfiguration,
+// ListResourcesForWebACL and GetWebACL per WebACL, raising findings for:
 //   - GetLoggingConfiguration returns WAFNonexistentItemException under every
 //     log scope → "~" finding "no logging configuration"
 //   - ListResourcesForWebACL returns empty ResourceArns → "~" finding
@@ -67,126 +66,127 @@ func wafLoggingConfigurations(ctx context.Context, api WAFv2API, arn string) ([]
 //     from the logging one, and separately worded)
 //
 // Also writes FieldUpdates["rules_summary"] = "<N> rules BLOCK" or "0 rules ALLOW".
-// Skip if clients.WAFv2 == nil. Per-WebACL errors (other than WAFNonexistentItemException) are
-// aggregated and returned as a composite error alongside partial findings.
-func EnrichWAFLogging(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.WAFv2 == nil {
-		return result, nil
-	}
-	var failures []Failure
-	total := 0
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		arn := r.Fields["arn"]
-		if arn == "" {
-			arn = r.ID
-		}
-		if arn == "" {
-			return
-		}
-		mu.Lock()
-		total++
-		mu.Unlock()
-		// The logging, association and rule reads answer separate questions:
-		// one that fails leaves its own row unread and the others evaluated.
-		var readErrs []error
-		var loggingRows, orphanRows []domain.DetailRow
-		scope := cmp.Or(r.Fields["scope"], string(wafv2types.ScopeRegional))
-		api := clients.wafIn(scope)
+// The three reads answer separate questions: one that fails leaves its own
+// finding unread and the others evaluated.
+func EnrichWAFLogging(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, wafSignals...)
+}
 
-		// One configuration under any scope is logging, whatever the other
-		// scopes answered. No configuration while a scope failed is unknown,
-		// not off.
-		configs, scopeErrs := wafLoggingConfigurations(ctx, api, arn)
-		switch {
-		case len(configs) > 0:
-		case len(scopeErrs) > 0:
-			readErrs = append(readErrs, scopeErrs[0].err)
-		default:
-			loggingRows = append(loggingRows, domain.DetailRow{
-				Label: "Logging",
-				Value: "off",
-				Tier:  "~",
-			})
-		}
+func wafARNOf(r resource.Resource) string { return cmp.Or(r.Fields["arn"], r.ID) }
 
-		associations, err := wafAssociations(ctx, clients, scope, arn)
-		if err != nil {
-			readErrs = append(readErrs, err)
-		} else if len(associations) == 0 {
-			orphanRows = append(orphanRows, domain.DetailRow{
-				Label: "Associations",
-				Value: "none",
-				Tier:  "~",
-			})
-		}
+func wafScopeOf(r resource.Resource) string {
+	return cmp.Or(r.Fields["scope"], string(wafv2types.ScopeRegional))
+}
 
-		// Compute rules_summary by fetching the full WebACL when the client
-		// implements WAFv2GetWebACLAPI.
-		rulesSummary := "0 rules"
-		unprotected := false
-		var gerr error
-		if getACLAPI, ok := api.(WAFv2GetWebACLAPI); ok && r.Fields["name"] != "" && r.Fields["id"] != "" {
-			var getOut *wafv2svc.GetWebACLOutput
-			getOut, gerr = getACLAPI.GetWebACL(ctx, &wafv2svc.GetWebACLInput{
+// wafRulesAnswer is what one web ACL's GetWebACL returned: the Rules column
+// and whether the ACL has no rule and allows by default.
+type wafRulesAnswer struct {
+	summary     string
+	unprotected bool
+}
+
+var wafSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	// One configuration under any scope is logging, whatever the other scopes
+	// answered. No configuration while a scope failed is unknown, not off.
+	&Signal[bool]{
+		Name:  "GetLoggingConfiguration",
+		Codes: []domain.FindingCode{wafCodeNoLogging},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (bool, error) {
+			if p.Clients.WAFv2 == nil {
+				return false, nil
+			}
+			configs, scopeErrs := wafLoggingConfigurations(ctx, p.Clients.wafIn(wafScopeOf(r)), wafARNOf(r))
+			switch {
+			case len(configs) > 0:
+				return false, nil
+			case len(scopeErrs) > 0:
+				return false, scopeErrs[0].err
+			}
+			return true, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, off bool) error {
+			if off {
+				setWave2Finding(out, r.ID, wafCodeNoLogging, []domain.DetailRow{{Label: "Logging", Value: "off", Tier: "~"}})
+			}
+			return nil
+		},
+	},
+	&Signal[bool]{
+		Name:  "ListResourcesForWebACL",
+		Codes: []domain.FindingCode{wafCodeOrphan},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (bool, error) {
+			return wafOrphaned(ctx, p.Clients, r)
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, orphan bool) error {
+			if orphan {
+				setWave2Finding(out, r.ID, wafCodeOrphan, []domain.DetailRow{{Label: "Associations", Value: "none", Tier: "~"}})
+			}
+			return nil
+		},
+	},
+	&Signal[wafRulesAnswer]{
+		Name:   "GetWebACL",
+		Codes:  []domain.FindingCode{wafCodeNoRules},
+		Fields: []string{"rules_summary"},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (wafRulesAnswer, error) {
+			if p.Clients.WAFv2 == nil {
+				return wafRulesAnswer{}, nil
+			}
+			scope := wafScopeOf(r)
+			a := wafRulesAnswer{summary: "0 rules"}
+			getACLAPI, ok := p.Clients.wafIn(scope).(WAFv2GetWebACLAPI)
+			if !ok || r.Fields["name"] == "" || r.Fields["id"] == "" {
+				return a, nil
+			}
+			out, err := getACLAPI.GetWebACL(ctx, &wafv2svc.GetWebACLInput{
 				Name:  aws.String(r.Fields["name"]),
 				Id:    aws.String(r.Fields["id"]),
 				Scope: wafv2types.Scope(scope),
 			})
-			if gerr != nil {
-				readErrs = append(readErrs, gerr)
-			} else if getOut.WebACL != nil {
-				blockCount := 0
-				for _, rule := range getOut.WebACL.Rules {
-					if rule.Action != nil && rule.Action.Block != nil {
-						blockCount++
-					}
-				}
-				ruleCount := len(getOut.WebACL.Rules)
-				if ruleCount == 0 {
-					rulesSummary = "0 rules"
-					// WAF applies the default action to every request no rule
-					// matches: with no rules, Block stops everything and only
-					// Allow leaves the resource unprotected.
-					unprotected = getOut.WebACL.DefaultAction != nil && getOut.WebACL.DefaultAction.Allow != nil
-				} else {
-					rulesSummary = fmt.Sprintf("%d/%d BLOCK", blockCount, ruleCount)
+			if err != nil {
+				return a, err
+			}
+			// no finding: an answer without the ACL leaves the Rules column at its default and decides nothing about the default action.
+			if out.WebACL == nil {
+				return a, nil
+			}
+			blockCount := 0
+			for _, rule := range out.WebACL.Rules {
+				if rule.Action != nil && rule.Action.Block != nil {
+					blockCount++
 				}
 			}
-		}
-
-		mu.Lock()
-		defer mu.Unlock()
-		for _, err := range readErrs {
-			MarkSkipped(&result, r.ID, &failures, err)
-		}
-		if gerr == nil {
-			result.FieldUpdates[r.ID] = map[string]string{
-				"rules_summary": rulesSummary,
+			ruleCount := len(out.WebACL.Rules)
+			if ruleCount == 0 {
+				// WAF applies the default action to every request no rule
+				// matches: with no rules, Block stops everything and only
+				// Allow leaves the resource unprotected.
+				a.unprotected = out.WebACL.DefaultAction != nil && out.WebACL.DefaultAction.Allow != nil
+			} else {
+				a.summary = fmt.Sprintf("%d/%d BLOCK", blockCount, ruleCount)
 			}
-		}
+			return a, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a wafRulesAnswer) error {
+			if a.summary != "" {
+				out.FieldUpdates[r.ID] = map[string]string{"rules_summary": a.summary}
+			}
+			if a.unprotected {
+				setWave2Finding(out, r.ID, wafCodeNoRules, []domain.DetailRow{{Label: "Rules", Value: "0", Tier: tierOf(wafCodeNoRules)}})
+			}
+			return nil
+		},
+	},
+}
 
-		if unprotected {
-			setWave2Finding(&result, r.ID, wafCodeNoRules, []domain.DetailRow{{Label: "Rules", Value: "0", Tier: tierOf(wafCodeNoRules)}})
-
-		}
-
-		if len(loggingRows) > 0 {
-			setWave2Finding(&result, r.ID, wafCodeNoLogging, loggingRows)
-		}
-		if len(orphanRows) > 0 {
-			setWave2Finding(&result, r.ID, wafCodeOrphan, orphanRows)
-		}
-	})
-
-	return result, errors.Join(loopErr, AggregateFailures("web ACL logging and associations", failures, total))
+// wafOrphaned reports whether the web ACL protects nothing; a session with no
+// WAF client reads nothing.
+func wafOrphaned(ctx context.Context, clients *ServiceClients, r resource.Resource) (bool, error) {
+	if clients.WAFv2 == nil {
+		return false, nil
+	}
+	associations, err := wafAssociations(ctx, clients, wafScopeOf(r), wafARNOf(r))
+	return err == nil && len(associations) == 0, err
 }
 
 // wafRegionalResourceTypes are the resource types a REGIONAL web ACL can

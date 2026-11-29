@@ -93,8 +93,7 @@ func bkProvenButTagDenied(t *testing.T, rules []resource.Resource, proven string
 	if !bkHasCode(res.Findings[proven], bkNoTargets) {
 		t.Fatalf("setup: the target walk did not prove %q has no targets: %v", proven, bkCodes(res.Findings[proven]))
 	}
-	var failures []awsclient.Failure
-	awsclient.MarkSkipped(&res, proven, &failures, bkOpErr("EventBridge", "ListTagsForResource", "AccessDeniedException"))
+	t7bDevMarkRefused(&res, proven, bkOpErr("EventBridge", "ListTagsForResource", "AccessDeniedException"))
 	return res
 }
 
@@ -131,8 +130,7 @@ func TestFoldWave2Rows_UninspectedRowKeepsTheFindingItsResultProved(t *testing.T
 		targets: map[string][]eventbridgetypes.Target{proven: {}},
 		errs:    map[string]error{refused: bkOpErr("EventBridge", "ListTargetsByRule", "AccessDeniedException")},
 	}}, rules, nil) //nolint:errcheck // the refused call's aggregate error is not under test
-	var failures []awsclient.Failure
-	awsclient.MarkSkipped(&second, proven, &failures, bkOpErr("EventBridge", "ListTagsForResource", "AccessDeniedException"))
+	t7bDevMarkRefused(&second, proven, bkOpErr("EventBridge", "ListTagsForResource", "AccessDeniedException"))
 
 	runtime.FoldWave2Rows(rules, td, second.Findings, second.AttentionDetails, second.TruncatedIDs)
 

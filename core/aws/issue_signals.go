@@ -21,17 +21,23 @@ import (
 // reads that answer in different shapes.
 type signal interface {
 	declared() (name string, codes []domain.FindingCode, fields []string)
-	// start filters the pass's rows and applies the cap. An Account signal
-	// runs whole here and returns no read; any other returns the read for one
-	// row and the rows to read.
-	start(ctx context.Context, p *signalPass) (signalRead, map[string]bool)
+	// start returns a per-row or keyed signal's read, or run, which makes an
+	// Account read or its Batch calls; runAll calls run in declaration order,
+	// or after the per-row reads when afterRows.
+	start(ctx context.Context, p *signalPass) (read signalRead, rows map[string]bool, run func())
+	fieldOnly() bool
+	afterRows() bool
+	declarationErr() error
 }
 
 // signalRead is one pass's read of one per-row or keyed signal: read makes
-// one row's read and returns what settles it; finish records the failures
-// once the rows are done.
+// one row's read and returns what settles it, and the error when the read
+// found the row's resource unreachable; left settles a row whose resource an
+// earlier read found unreachable, with that error and no call; finish
+// records the failures once the rows are done.
 type signalRead interface {
-	read(ctx context.Context, r resource.Resource) func()
+	read(ctx context.Context, r resource.Resource) (settle func(), gone error)
+	left(r resource.Resource, gone error) func()
 	finish()
 }
 
@@ -39,17 +45,60 @@ func (s *Signal[T]) declared() (string, []domain.FindingCode, []string) {
 	return s.Name, s.Codes, s.Fields
 }
 
+func (s *Signal[T]) fieldOnly() bool { return s.FieldOnly }
+
+func (s *Signal[T]) afterRows() bool { return s.AfterRows }
+
+func (s *Signal[T]) declarationErr() error {
+	switch {
+	case (s.Read == nil) == (s.Account == nil):
+		return fmt.Errorf("signal %q sets both or neither of Read and Account", s.Name)
+	case s.FieldOnly && len(s.Codes) > 0:
+		return fmt.Errorf("signal %q is FieldOnly and declares codes", s.Name)
+	case s.RefusalUnmarked && !s.FieldOnly:
+		return fmt.Errorf("signal %q is RefusalUnmarked and not FieldOnly", s.Name)
+	case s.Batch > 0 && s.Account == nil:
+		return fmt.Errorf("signal %q batches without an Account read", s.Name)
+	case s.AfterRows && s.Account == nil:
+		return fmt.Errorf("signal %q runs after the rows without an Account read", s.Name)
+	}
+	return nil
+}
+
 // Run is the one way the runtime runs an enricher. onDemand is the detail
 // open's check of rows[0], which runs only the signals rowMarks holds at the
 // cap (every signal when rowMarks is nil); a sweep passes false and nil.
 func (e IssueEnricher) Run(ctx context.Context, clients *ServiceClients, rows []resource.Resource, cache resource.ResourceCache, onDemand bool, rowMarks map[string]string) (IssueEnricherResult, error) {
 	switch {
+	case len(e.Signals) == 0 && e.Fn != nil:
+		return e.Fn(ctx, clients, rows, cache)
 	case len(e.Signals) == 0:
-		return legacyRun(ctx, e.Fn, clients, rows, cache)
+		return IssueEnricherResult{}, errNoSignals
 	case onDemand && len(rows) == 1:
 		return runSignalsOnDemand(ctx, clients, e.Signals, rows[0], cache, rowMarks)
 	}
 	return runSignals(ctx, clients, rows, cache, e.Signals...)
+}
+
+var errNoSignals = errors.New("the enricher declares no signals and no Fn")
+
+// runnable is the one test registration and Run agree on.
+func (e IssueEnricher) runnable() bool { return len(e.Signals) > 0 || e.Fn != nil }
+
+// OrderFindings orders fs, a row's findings, the one way every surface shows
+// them: the row's own findings first, then each Wave 2 finding by the signal
+// that raises it, whatever order they were judged or folded in. The list's
+// Status cell names the first of a row's most severe findings, and the detail
+// lists them in order.
+func (e IssueEnricher) OrderFindings(fs []domain.Finding) {
+	owner := map[domain.FindingCode]int{}
+	for i, s := range e.Signals {
+		_, codes, _ := s.declared()
+		for _, c := range codes {
+			owner[c] = i + 1
+		}
+	}
+	slices.SortStableFunc(fs, func(a, b domain.Finding) int { return cmp.Compare(owner[a.Code], owner[b.Code]) })
 }
 
 // ProjectMarks is the one mark TruncatedIDs holds for a row with these
@@ -57,13 +106,6 @@ func (e IssueEnricher) Run(ctx context.Context, clients *ServiceClients, rows []
 // the run.
 func (e IssueEnricher) ProjectMarks(marks map[string]string) string {
 	return projectMarks(e.Signals, marks)
-}
-
-// legacyRun is the adapter for a type whose Wave 2 pass is one Fn: its
-// result carries one mark per row and no per-signal answer, and the fold
-// reads those marks alone. It is the runtime's one caller of an enricher's Fn.
-func legacyRun(ctx context.Context, fn IssueEnricherFunc, clients *ServiceClients, rows []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	return fn(ctx, clients, rows, cache)
 }
 
 // signalFields is the IssueEnricherFieldKeys of a type that declares signals.
@@ -79,7 +121,8 @@ func signalFields(signals ...signal) []string {
 // signalPass is one run's shared state, written under mu: the result, the
 // per-(row, signal) marks and the errors the run returns. fieldsOf is every
 // signal's declared fields; carried is, for the on-demand check, the marks
-// of the signals it does not run.
+// of the signals it does not run; declined counts, per row and field, the
+// signals declaring the field whose Applies dropped the row.
 type signalPass struct {
 	SignalPass
 	mu       sync.Mutex
@@ -88,6 +131,8 @@ type signalPass struct {
 	errs     []error
 	fieldsOf map[string][]string
 	carried  map[string]string
+	recorded map[*sharedErr]bool
+	declined map[string]map[string]int
 }
 
 // A row listed without an ID is answered under its name, the one other
@@ -104,20 +149,29 @@ func newSignalPass(clients *ServiceClients, cache resource.ResourceCache, rows [
 	}
 	return &signalPass{
 		fieldsOf:   fieldsOf,
-		SignalPass: SignalPass{Clients: clients, Cache: cache, Rows: rows, OnDemand: onDemand},
+		SignalPass: SignalPass{Clients: clients, Cache: cache, Rows: rows, OnDemand: onDemand, all: rows, reads: &passReads{reads: map[string]*passRead{}}},
 		result: IssueEnricherResult{
 			Findings:         make(map[string][]domain.Finding),
 			AttentionDetails: make(map[string]map[domain.FindingCode]domain.AttentionDetail),
 			TruncatedIDs:     make(map[string]string),
 			FieldUpdates:     make(map[string]map[string]string),
 		},
-		marks: make(map[string]map[string]string),
+		marks:    make(map[string]map[string]string),
+		recorded: make(map[*sharedErr]bool),
+		declined: make(map[string]map[string]int),
+	}
+}
+
+func inDeclarationOrder(result *IssueEnricherResult, signals []signal) {
+	for _, fs := range result.Findings {
+		IssueEnricher{Signals: signals}.OrderFindings(fs)
 	}
 }
 
 func runSignals(ctx context.Context, clients *ServiceClients, rows []resource.Resource, cache resource.ResourceCache, signals ...signal) (IssueEnricherResult, error) {
 	p := newSignalPass(clients, cache, rows, false, signals)
 	p.runAll(ctx, signals)
+	inDeclarationOrder(&p.result, signals)
 	for id, marks := range p.marks {
 		markUninspected(&p.result, id, projectMarks(signals, marks))
 		p.result.Answered = setAnswered(p.result.Answered, id, answeredCodes(signals, marks))
@@ -151,6 +205,7 @@ func runSignalsOnDemand(ctx context.Context, clients *ServiceClients, signals []
 	}
 	p.carried = maps.Clone(merged)
 	p.runAll(ctx, capped)
+	inDeclarationOrder(&p.result, signals)
 
 	id := p.Rows[0].ID
 	maps.Copy(merged, p.marks[id])
@@ -163,28 +218,42 @@ func runSignalsOnDemand(ctx context.Context, clients *ServiceClients, signals []
 	return p.result, errors.Join(p.errs...)
 }
 
-// runAll runs every Account signal over the pass, then the per-row and keyed
-// ones in one loop over the rows: a row's reads all run, in declaration
-// order, on that row's own goroutine, so no row waits on another's round
-// trip. Its verdicts are judged after them, the signals that write fields
+// runAll runs every Account and Batch signal in declaration order, then the
+// per-row and keyed ones in one loop over the rows, then the AfterRows ones:
+// a row's reads all run, in declaration order, on that row's own goroutine,
+// so no row waits on another's round trip. Its verdicts are judged after them, the signals that write fields
 // first: a field is a fact the other verdicts read (a function's lifecycle
 // state, read once, gates the verdicts on its policy and its dead-letter
 // queue), and every judge reads the row through judgedRow.
 func (p *signalPass) runAll(ctx context.Context, signals []signal) {
 	type started struct {
-		name   string
-		read   signalRead
-		rows   map[string]bool
-		writes bool
+		name      string
+		read      signalRead
+		rows      map[string]bool
+		writes    bool
+		fieldOnly bool
 	}
 	var reads []started
+	var after []func()
 	for _, s := range signals {
-		read, rows := s.start(ctx, p)
+		read, rows, run := s.start(ctx, p)
+		switch {
+		case run == nil:
+		case s.afterRows():
+			after = append(after, run)
+		default:
+			run()
+		}
 		if read != nil {
 			name, _, fields := s.declared()
-			reads = append(reads, started{name, read, rows, len(fields) > 0})
+			reads = append(reads, started{name, read, rows, len(fields) > 0, s.fieldOnly()})
 		}
 	}
+	defer func() {
+		for _, run := range after {
+			run()
+		}
+	}()
 	judgeOrder := slices.Clone(reads)
 	slices.SortStableFunc(judgeOrder, func(a, b started) int {
 		switch {
@@ -204,16 +273,17 @@ func (p *signalPass) runAll(ctx context.Context, signals []signal) {
 			rows = append(rows, r)
 		}
 	}
-	ids := make([]string, len(rows))
-	for i, r := range rows {
-		ids[i] = r.ID
-	}
-	loopErr := forEachRowLeaving(ctx, ids, EnrichmentParallelism, func(i int) {
+	loopErr := forEachLeaving(ctx, len(rows), EnrichmentParallelism, func(i int) {
 		r := rows[i]
 		settles := make(map[string]func(), len(reads))
+		var gone error
 		for _, st := range reads {
-			if st.rows[r.ID] {
-				settles[st.name] = st.read.read(ctx, r)
+			switch {
+			case !st.rows[r.ID]:
+			case gone != nil:
+				settles[st.name] = st.read.left(r, gone)
+			default:
+				settles[st.name], gone = st.read.read(ctx, r)
 			}
 		}
 		for _, st := range judgeOrder {
@@ -221,12 +291,12 @@ func (p *signalPass) runAll(ctx context.Context, signals []signal) {
 				settle()
 			}
 		}
-	}, func(id string) {
+	}, func(i int) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		for _, st := range reads {
-			if st.rows[id] {
-				p.markLocked(st.name, id, CheckDeadline)
+			if st.rows[rows[i].ID] {
+				p.leaveLocked(st.name, st.fieldOnly, rows[i].ID, CheckDeadline)
 			}
 		}
 	})
@@ -346,24 +416,85 @@ func guarded[T any](name string, fn func() (T, error)) (answer T, err error) {
 	return fn()
 }
 
-// unread marks (id, sig) with every cause err carries — a judge can return
-// several reads' errors joined — and returns the failures among them.
-func (p *signalPass) unread(sig, id string, err error) []Failure {
-	var causes []string
-	var failures []Failure
+// rowFailure is one failure a row's read or judge returned, with the shared
+// read it came from when it came from one.
+type rowFailure struct {
+	Failure
+	shared *sharedErr
+}
+
+// failuresOf is the failures among err's causes — a judge can return several
+// reads' errors joined.
+func failuresOf(id string, err error) []rowFailure {
+	var failures []rowFailure
 	for _, e := range leafErrors(err) {
-		cause, failure, failed := skipCause(id, e)
-		if cause != "" && !slices.Contains(causes, cause) {
-			causes = append(causes, cause)
+		if _, failure, failed := skipCause(id, e); failed {
+			shared, _ := errors.AsType[*sharedErr](e)
+			failures = append(failures, rowFailure{failure, shared})
 		}
-		if failed {
-			failures = append(failures, failure)
+	}
+	return failures
+}
+
+// unread marks (id, sig) with every cause err carries and returns the
+// failures among them.
+func (p *signalPass) unread(sig, id string, err error) []rowFailure {
+	var causes []string
+	for _, e := range leafErrors(err) {
+		if cause, _, _ := skipCause(id, e); cause != "" && !slices.Contains(causes, cause) {
+			causes = append(causes, cause)
 		}
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.markLocked(sig, id, strings.Join(causes, ", "))
-	return failures
+	return failuresOf(id, err)
+}
+
+// firstRecordLocked reports whether err is to be recorded: a shared read's
+// error is recorded by the first row or signal that records it.
+func (p *signalPass) firstRecordLocked(err error) bool {
+	shared, ok := errors.AsType[*sharedErr](err)
+	if !ok {
+		return true
+	}
+	if p.recorded[shared] {
+		return false
+	}
+	p.recorded[shared] = true
+	return true
+}
+
+// recordLocked adds err's failing causes to the pass's errors, each shared
+// read's once.
+func (p *signalPass) recordLocked(err error) {
+	for _, e := range leafErrors(err) {
+		if _, _, failed := skipCause("", e); failed && p.firstRecordLocked(e) {
+			p.errs = append(p.errs, e)
+		}
+	}
+}
+
+// leaveLocked is the one rule for a row a signal could not answer for a
+// reason of a9s's own — the cap, the deadline, a call the deadline cut: a
+// FieldOnly signal leaves the row unreached, keeping the value an earlier
+// answer wrote; any other marks it with cause.
+func (p *signalPass) leaveLocked(sig string, fieldOnly bool, id, cause string) {
+	if fieldOnly {
+		markUnreached(&p.result, id)
+		return
+	}
+	p.markLocked(sig, id, cause)
+}
+
+// refused leaves out the deadline: a call it cut refused nothing.
+func refused(err error) bool {
+	for _, e := range leafErrors(err) {
+		if _, _, failed := skipCause("", e); failed && checkOf(e) != CheckDeadline {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *signalPass) markLocked(sig, id, cause string) {
@@ -403,10 +534,26 @@ func (s *Signal[T]) settle(p *signalPass, r resource.Resource, answer T, readErr
 			return
 		}
 	}
-	got := p.unread(s.Name, r.ID, err)
+	var got []rowFailure
+	switch {
+	case s.FieldOnly && !refused(err) && (s.RefusalUnmarked || checkOf(err) == CheckDeadline):
+		p.mu.Lock()
+		p.leaveLocked(s.Name, true, r.ID, CheckDeadline)
+		p.mu.Unlock()
+		return
+	case s.RefusalUnmarked:
+		s.blank(p, r.ID)
+		got = failuresOf(r.ID, err)
+	default:
+		got = p.unread(s.Name, r.ID, err)
+	}
 	if record || readErr == nil {
 		p.mu.Lock()
-		*failures = append(*failures, got...)
+		for _, f := range got {
+			if f.shared == nil || p.firstRecordLocked(f.shared) {
+				*failures = append(*failures, f.Failure)
+			}
+		}
 		p.mu.Unlock()
 	}
 }
@@ -427,6 +574,36 @@ func (s *Signal[T]) blank(p *signalPass, id string) {
 	for _, k := range s.Fields {
 		if _, ok := fields[k]; !ok {
 			fields[k] = ""
+		}
+	}
+}
+
+// blankUnshared is blank for a row the signal does not apply to, for each
+// field every signal declaring it dropped the row: a row two signals split
+// between them is answered by the one that applies, and a signal this pass
+// does not run keeps its field as it was.
+func (s *Signal[T]) blankUnshared(p *signalPass, id string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.declined[id] == nil {
+		p.declined[id] = map[string]int{}
+	}
+	for _, k := range s.Fields {
+		p.declined[id][k]++
+		owners := 0
+		for _, fields := range p.fieldsOf {
+			if slices.Contains(fields, k) {
+				owners++
+			}
+		}
+		if p.declined[id][k] < owners {
+			continue
+		}
+		if p.result.FieldUpdates[id] == nil {
+			p.result.FieldUpdates[id] = map[string]string{}
+		}
+		if _, ok := p.result.FieldUpdates[id][k]; !ok {
+			p.result.FieldUpdates[id][k] = ""
 		}
 	}
 }
@@ -452,31 +629,28 @@ func (s *Signal[T]) check(out IssueEnricherResult) {
 	}
 }
 
-func (s *Signal[T]) start(ctx context.Context, p *signalPass) (signalRead, map[string]bool) {
+func (s *Signal[T]) start(ctx context.Context, p *signalPass) (signalRead, map[string]bool, func()) {
 	var eligible []resource.Resource
 	for _, r := range p.Rows {
 		switch {
 		case r.ID == "":
-		case s.Applies != nil && !s.Applies(p.judgedRow(r)):
-			s.blank(p, r.ID)
+		case s.Applies != nil && !s.Applies(p.SignalPass, p.judgedRow(r)):
+			s.blankUnshared(p, r.ID)
 		default:
 			eligible = append(eligible, r)
 		}
 	}
 	if len(eligible) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	if s.Account != nil {
-		s.runAccount(ctx, p, eligible)
-		return nil, nil
+	if s.Account != nil && s.Batch == 0 {
+		return nil, nil, func() { s.runAccount(ctx, p, eligible) }
 	}
-	if !p.OnDemand && len(eligible) > EnrichmentCap {
-		p.mu.Lock()
-		for _, r := range eligible[EnrichmentCap:] {
-			p.markLocked(s.Name, r.ID, CheckCap)
-		}
-		p.mu.Unlock()
-		eligible = eligible[:EnrichmentCap]
+	if !p.OnDemand {
+		eligible = s.capped(p, eligible)
+	}
+	if s.Batch > 0 {
+		return nil, nil, func() { s.runBatches(ctx, p, eligible) }
 	}
 	run := &signalRun[T]{s: s, p: p, attempted: len(eligible)}
 	rows := make(map[string]bool, len(eligible))
@@ -492,7 +666,84 @@ func (s *Signal[T]) start(ctx context.Context, p *signalPass) (signalRead, map[s
 		}
 		run.attempted = len(run.keys)
 	}
-	return run, rows
+	return run, rows, nil
+}
+
+// capped counts only the rows that cost a call: a Free row is answered from
+// what the pass already holds.
+func (s *Signal[T]) capped(p *signalPass, eligible []resource.Resource) []resource.Resource {
+	free := make([]bool, len(eligible))
+	for i, r := range eligible {
+		free[i] = s.Free != nil && s.Free(p.SignalPass, r)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var kept []resource.Resource
+	counted := 0
+	for i, r := range eligible {
+		switch {
+		case free[i]:
+		case counted < EnrichmentCap:
+			counted++
+		default:
+			p.leaveLocked(s.Name, s.FieldOnly, r.ID, CheckCap)
+			continue
+		}
+		kept = append(kept, r)
+	}
+	return kept
+}
+
+// runBatches makes one Account call per Batch rows of each Key, in parallel.
+// A row a call failed for is marked and recorded on its own, as the request
+// named it; a call the deadline never started marks its rows.
+func (s *Signal[T]) runBatches(ctx context.Context, p *signalPass, eligible []resource.Resource) {
+	var chunks [][]resource.Resource
+	byKey := map[string][]resource.Resource{}
+	var keys []string
+	for _, r := range eligible {
+		k := ""
+		if s.Key != nil {
+			k = s.Key(r)
+		}
+		if _, seen := byKey[k]; !seen {
+			keys = append(keys, k)
+		}
+		byKey[k] = append(byKey[k], r)
+	}
+	for _, k := range keys {
+		chunks = append(chunks, slices.Collect(slices.Chunk(byKey[k], s.Batch))...)
+	}
+	var failures []Failure
+	loopErr := forEachLeaving(ctx, len(chunks), EnrichmentParallelism, func(i int) {
+		var zero T
+		pass := p.SignalPass
+		pass.Rows = chunks[i]
+		answers, err := guarded(s.Name, func() (map[string]T, error) { return s.Account(ctx, pass) })
+		unanswered := false
+		for _, r := range chunks[i] {
+			if a, ok := answers[r.ID]; ok {
+				s.settle(p, r, a, nil, true, &failures)
+				continue
+			}
+			unanswered = true
+			s.settle(p, r, zero, err, true, &failures)
+		}
+		// An error beside an answer for every row is a read the answers
+		// already account for; it is reported once.
+		if err != nil && !unanswered {
+			p.mu.Lock()
+			p.recordLocked(err)
+			p.mu.Unlock()
+		}
+	}, func(i int) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for _, r := range chunks[i] {
+			p.leaveLocked(s.Name, s.FieldOnly, r.ID, CheckDeadline)
+		}
+	})
+	p.errs = append(p.errs, loopErr, AggregateFailures(s.Name, failures, len(eligible)))
 }
 
 // runAccount makes the one read and settles every eligible row from it. The
@@ -512,9 +763,9 @@ func (s *Signal[T]) runAccount(ctx context.Context, p *signalPass, eligible []re
 		s.settle(p, r, zero, err, false, &none)
 	}
 	if err != nil {
-		if _, _, failed := skipCause("", err); failed {
-			p.errs = append(p.errs, err)
-		}
+		p.mu.Lock()
+		p.recordLocked(err)
+		p.mu.Unlock()
 	}
 	p.errs = append(p.errs, AggregateFailures(s.Name, failures, len(eligible)))
 }
@@ -536,12 +787,18 @@ type signalRun[T any] struct {
 	failures  []Failure
 }
 
-func (run *signalRun[T]) read(ctx context.Context, r resource.Resource) func() {
+// read reports the row's resource unreachable only for a per-row read: a
+// keyed read answers for every row of its key, not for one resource.
+func (run *signalRun[T]) read(ctx context.Context, r resource.Resource) (func(), error) {
 	s, p := run.s, run.p
 	read := func() (T, error) { return s.Read(ctx, p.SignalPass, r) }
 	if run.keys == nil {
 		a, err := guarded(s.Name, read)
-		return func() { s.settle(p, r, a, err, true, &run.failures) }
+		var gone error
+		if _, ok := errors.AsType[unreachableErr](err); ok {
+			gone = err
+		}
+		return func() { s.settle(p, r, a, err, true, &run.failures) }, gone
 	}
 	k := run.keys[s.Key(r)]
 	k.once.Do(func() { k.answer, k.err = guarded(s.Name, read) })
@@ -549,7 +806,12 @@ func (run *signalRun[T]) read(ctx context.Context, r resource.Resource) func() {
 	first := !k.reported
 	k.reported = true
 	p.mu.Unlock()
-	return func() { s.settle(p, r, k.answer, k.err, first, &run.failures) }
+	return func() { s.settle(p, r, k.answer, k.err, first, &run.failures) }, nil
+}
+
+func (run *signalRun[T]) left(r resource.Resource, gone error) func() {
+	var zero T
+	return func() { run.s.settle(run.p, r, zero, gone, false, &run.failures) }
 }
 
 func (run *signalRun[T]) finish() {

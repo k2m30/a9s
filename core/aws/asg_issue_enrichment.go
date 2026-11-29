@@ -6,9 +6,8 @@ package aws
 import (
 	"cmp"
 	"context"
-	"errors"
-	"sort"
-	"sync"
+	"maps"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
@@ -27,113 +26,171 @@ const (
 	asgCodeLaunchConfigSecret domain.FindingCode = "asg.launch-config.secret"
 )
 
-// EnrichASGScalingActivities calls DescribeScalingActivities(MaxRecords=1) for each ASG
-// (cap EnrichmentCap) and returns a Finding when the asg_activities table calls
-// the latest activity failed.
+// EnrichASGScalingActivities runs asgSignals: DescribeScalingActivities
+// (MaxRecords=1) for each ASG, a Finding when the asg_activities table calls
+// the latest activity failed; and the launch configurations the groups still
+// reference.
 // Severity is "!" (broken/degraded). Summary: "latest scaling activity failed: <statusMessage>".
-func EnrichASGScalingActivities(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.AutoScaling == nil {
-		return result, nil
-	}
-	var failures []Failure
-	total := 0
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		if r.ID == "" || !appliesAny("asg", r.Fields["status"], asgCodeScalingActivityFailed) {
-			return
-		}
-		mu.Lock()
-		total++
-		mu.Unlock()
-		name := r.ID
-		out, err := firstPage(func() (*autoscaling.DescribeScalingActivitiesOutput, error) {
-			return clients.AutoScaling.DescribeScalingActivities(ctx, &autoscaling.DescribeScalingActivitiesInput{
-				AutoScalingGroupName: &name,
-				MaxRecords:           aws.Int32(1),
-			})
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		if len(out.Activities) == 0 {
-			return
-		}
-		act := out.Activities[0]
-		if _, failed := latestItemState("asg_activities", string(act.StatusCode)); !failed {
-			return
-		}
-		statusMsg := ""
-		if act.StatusMessage != nil {
-			statusMsg = *act.StatusMessage
-		}
-		rows := []domain.DetailRow{
-			{Label: "Status", Value: domain.HumanizeStatusPhrase(string(act.StatusCode)), Tier: "!"},
-		}
-		if statusMsg != "" {
-			rows = append(rows, domain.DetailRow{Label: "Message", Value: statusMsg, Tier: "!"})
-		}
-		if act.Cause != nil && *act.Cause != "" {
-			rows = append(rows, domain.DetailRow{Label: "Cause", Value: *act.Cause})
-		}
-		if act.StartTime != nil {
-			rows = append(rows, domain.DetailRow{Label: "Started", Value: act.StartTime.Format("2006-01-02")})
-		}
-		setWave2Finding(&result, r.ID, asgCodeScalingActivityFailed, rows)
-	})
-
-	activitiesErr := AggregateFailures("DescribeScalingActivities", failures, total)
-	lcErr := asgLaunchConfigurationPosture(ctx, clients, &result, resources)
-	return result, errors.Join(loopErr, activitiesErr, lcErr)
+func EnrichASGScalingActivities(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, asgSignals...)
 }
 
-// asgLaunchConfigurationPosture describes the launch configurations the
-// groups still reference — ONE batched DescribeLaunchConfigurations for all
-// of them, not a call per group — and reports what those immutable
-// configurations bake into every instance the group launches.
-func asgLaunchConfigurationPosture(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, resources []resource.Resource) error {
-	groupsByLC := make(map[string][]string)
-	for _, r := range resources {
-		group, ok := assertStruct[asgtypes.AutoScalingGroup](r.RawStruct)
-		if !ok {
-			continue
-		}
-		name := aws.ToString(group.LaunchConfigurationName)
-		if name == "" || r.ID == "" || !appliesAny("asg", r.Fields["status"], asgCodeLaunchConfigIMDSv1, asgCodeLaunchConfigPublicIP, asgCodeLaunchConfigSecret) {
-			continue
-		}
-		groupsByLC[name] = append(groupsByLC[name], r.ID)
-	}
-	if len(groupsByLC) == 0 {
-		return nil
-	}
-	var imagesAPI EC2DescribeImagesAPI
-	if clients.EC2 != nil {
-		imagesAPI = clients.EC2
-	}
-	names := make([]string, 0, len(groupsByLC))
-	for name := range groupsByLC {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	names = capAtEnrichmentCap(result, names, nil, func(n string) []string { return groupsByLC[n] })
+var asgSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[[]asgtypes.Activity]{
+		Name:  "DescribeScalingActivities",
+		Codes: []domain.FindingCode{asgCodeScalingActivityFailed},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			return r.ID != "" && appliesAny("asg", r.Fields["status"], asgCodeScalingActivityFailed)
+		},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]asgtypes.Activity, error) {
+			if p.Clients.AutoScaling == nil {
+				return nil, nil
+			}
+			out, err := firstPage(func() (*autoscaling.DescribeScalingActivitiesOutput, error) {
+				return p.Clients.AutoScaling.DescribeScalingActivities(ctx, &autoscaling.DescribeScalingActivitiesInput{
+					AutoScalingGroupName: aws.String(r.ID),
+					MaxRecords:           aws.Int32(1),
+				})
+			})
+			if err != nil {
+				return nil, err
+			}
+			return out.Activities, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, activities []asgtypes.Activity) error {
+			if len(activities) == 0 {
+				return nil
+			}
+			act := activities[0]
+			if _, failed := latestItemState("asg_activities", string(act.StatusCode)); !failed {
+				return nil
+			}
+			rows := []domain.DetailRow{
+				{Label: "Status", Value: domain.HumanizeStatusPhrase(string(act.StatusCode)), Tier: "!"},
+			}
+			if statusMsg := aws.ToString(act.StatusMessage); statusMsg != "" {
+				rows = append(rows, domain.DetailRow{Label: "Message", Value: statusMsg, Tier: "!"})
+			}
+			if act.Cause != nil && *act.Cause != "" {
+				rows = append(rows, domain.DetailRow{Label: "Cause", Value: *act.Cause})
+			}
+			if act.StartTime != nil {
+				rows = append(rows, domain.DetailRow{Label: "Started", Value: act.StartTime.Format("2006-01-02")})
+			}
+			setWave2Finding(out, r.ID, asgCodeScalingActivityFailed, rows)
+			return nil
+		},
+	},
+	// The public-address and user-data verdicts read the configuration alone;
+	// the IMDSv1 verdict joins it with the account's metadata defaults and the
+	// AMI, so a refusal of either of those reads leaves the other two standing.
+	// Both read the one batched configuration read of the pass.
+	&Signal[asgtypes.LaunchConfiguration]{
+		Name:    "DescribeLaunchConfigurations",
+		Codes:   []domain.FindingCode{asgCodeLaunchConfigPublicIP, asgCodeLaunchConfigSecret},
+		Applies: asgReadsLaunchConfiguration,
+		Account: asgLaunchConfigurations,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, lc asgtypes.LaunchConfiguration) error {
+			applyLaunchConfigurationFindings(out, r.ID, lc)
+			return nil
+		},
+	},
+	&Signal[asgIMDSAnswer]{
+		Name:    "GetInstanceMetadataDefaults",
+		Codes:   []domain.FindingCode{asgCodeLaunchConfigIMDSv1},
+		Applies: asgReadsLaunchConfiguration,
+		Account: func(ctx context.Context, p SignalPass) (map[string]asgIMDSAnswer, error) {
+			configs, err := asgLaunchConfigurations(ctx, p)
+			answers := make(map[string]asgIMDSAnswer, len(configs))
+			var launches []imdsLaunch
+			for id, lc := range configs {
+				if lc.LaunchConfigurationName == nil {
+					answers[id] = asgIMDSAnswer{}
+					continue
+				}
+				l := imdsLaunch{ID: id, ImageID: aws.ToString(lc.ImageId)}
+				if md := lc.MetadataOptions; md != nil {
+					l.Endpoint = string(md.HttpEndpoint)
+					l.Tokens = string(md.HttpTokens)
+				}
+				launches = append(launches, l)
+			}
+			var imagesAPI EC2DescribeImagesAPI
+			if p.Clients.EC2 != nil {
+				imagesAPI = p.Clients.EC2
+			}
+			verdicts := imdsVerdicts(ctx, imagesAPI, launches)
+			for _, l := range launches {
+				answers[l.ID] = asgIMDSAnswer{tokens: l.Tokens, imds: verdicts[l.ID]}
+			}
+			return answers, err
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a asgIMDSAnswer) error {
+			if a.imds.raise {
+				setWave2Finding(out, r.ID, asgCodeLaunchConfigIMDSv1, []domain.DetailRow{{Label: "Metadata tokens", Value: cmp.Or(a.tokens, "unset"), Tier: tierOf(asgCodeLaunchConfigIMDSv1)}})
+			}
+			return a.imds.unread
+		},
+	},
+}
 
-	// DescribeLaunchConfigurations pages: asking for EnrichmentCap names fits
-	// one page only because the API's default page size happens to match. Both
-	// ways a configuration can go unread — dropped at the cap above, or left
-	// behind a pending token below — mark the groups that referenced it, so
-	// none of them reads "nothing to report" for a posture nobody looked at.
-	const op = "DescribeLaunchConfigurations"
+func asgLaunchConfigName(r resource.Resource) string {
+	group, ok := assertStruct[asgtypes.AutoScalingGroup](r.RawStruct)
+	if !ok {
+		return ""
+	}
+	_, configuration, _ := asgLaunchSources(group)
+	return configuration
+}
+
+// asgReadsLaunchConfiguration keeps the groups on a launch configuration that
+// any of its verdicts applies to: the groups whose configurations the one
+// shared read describes.
+func asgReadsLaunchConfiguration(_ SignalPass, r resource.Resource) bool {
+	return r.ID != "" && asgLaunchConfigName(r) != "" &&
+		appliesAny("asg", r.Fields["status"], asgCodeLaunchConfigIMDSv1, asgCodeLaunchConfigPublicIP, asgCodeLaunchConfigSecret)
+}
+
+type asgIMDSAnswer struct {
+	tokens string
+	imds   imdsVerdict
+}
+
+// asgLaunchConfigurations is the configuration of every group of the pass,
+// from one read shared by both launch configuration signals.
+func asgLaunchConfigurations(ctx context.Context, p SignalPass) (map[string]asgtypes.LaunchConfiguration, error) {
+	return passOnce(p, "asg/launch-configurations", func() (map[string]asgtypes.LaunchConfiguration, error) {
+		return readASGLaunchConfigurations(ctx, p)
+	})
+}
+
+// readASGLaunchConfigurations describes the launch configurations the groups
+// still reference in one batched call, not a call per group. The call pages:
+// asking for EnrichmentCap names fits one page only because the API's default
+// page size happens to match. Both ways a configuration can go unread —
+// dropped at the cap, or left behind a pending token — leave the groups that
+// referenced it unanswered, so none of them reads "nothing to report" for a
+// posture nobody looked at; a group whose configuration did arrive was
+// inspected. A page failing leaves the whole batch unread: pages read before
+// it are dropped, so no group reports a clean posture on a partial read.
+func readASGLaunchConfigurations(ctx context.Context, p SignalPass) (map[string]asgtypes.LaunchConfiguration, error) {
+	if p.Clients.AutoScaling == nil {
+		return nil, nil
+	}
+	groupsByLC := make(map[string][]string)
+	for _, r := range p.all {
+		if asgReadsLaunchConfiguration(p, r) {
+			name := asgLaunchConfigName(r)
+			groupsByLC[name] = append(groupsByLC[name], r.ID)
+		}
+	}
+	names := slices.Sorted(maps.Keys(groupsByLC))
+	var capErr error
+	if len(names) > EnrichmentCap {
+		names, capErr = names[:EnrichmentCap], errWalkCap
+	}
 	configs, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]asgtypes.LaunchConfiguration, *string, error) {
-		out, err := clients.AutoScaling.DescribeLaunchConfigurations(ctx, &autoscaling.DescribeLaunchConfigurationsInput{
+		out, err := p.Clients.AutoScaling.DescribeLaunchConfigurations(ctx, &autoscaling.DescribeLaunchConfigurationsInput{
 			LaunchConfigurationNames: names,
 			NextToken:                token,
 		})
@@ -143,67 +200,34 @@ func asgLaunchConfigurationPosture(ctx context.Context, clients *ServiceClients,
 		return out.LaunchConfigurations, out.NextToken, nil
 	})
 	if err != nil {
-		// Any page failing leaves the whole batch uninspected: pages read
-		// before it are dropped rather than applied, so no group reports a
-		// clean posture on a partial read.
-		var failures []Failure
-		groups := 0
-		for _, name := range names {
-			for _, id := range groupsByLC[name] {
-				MarkSkipped(result, id, &failures, err)
-				groups++
-			}
-		}
-		// One failure per group, so the aggregate's total counts groups
-		// too: several groups can share a launch configuration, and
-		// len(names) would read "8 of 5".
-		return AggregateFailures(op, failures, groups)
+		return nil, err
 	}
-
-	// A token still pending means the cap fell through, not the pages: the
-	// configurations behind it were never read, and a group referencing one is
-	// as uninspected as a group behind a failed page. Only those groups are
-	// marked — a group whose configuration DID arrive was inspected, and
-	// hiding its finding behind a "?" would lose a real one.
 	if !complete {
-		read := make(map[string]bool, len(configs))
-		for _, lc := range configs {
-			read[aws.ToString(lc.LaunchConfigurationName)] = true
-		}
+		capErr = errPageCap
+	}
+	answers := make(map[string]asgtypes.LaunchConfiguration)
+	// A configuration a complete read did not return is gone, not unread: its
+	// groups have nothing to report.
+	if complete {
 		for _, name := range names {
-			if read[name] {
-				continue
-			}
 			for _, id := range groupsByLC[name] {
-				markUninspected(result, id, CheckCap)
+				answers[id] = asgtypes.LaunchConfiguration{}
 			}
 		}
 	}
-
-	var launches []imdsLaunch
 	for _, lc := range configs {
-		name := aws.ToString(lc.LaunchConfigurationName)
-		for _, id := range groupsByLC[name] {
-			applyLaunchConfigurationFindings(result, id, lc)
-			l := imdsLaunch{ID: id, ImageID: aws.ToString(lc.ImageId)}
-			if md := lc.MetadataOptions; md != nil {
-				l.Endpoint = string(md.HttpEndpoint)
-				l.Tokens = string(md.HttpTokens)
-			}
-			launches = append(launches, l)
+		for _, id := range groupsByLC[aws.ToString(lc.LaunchConfigurationName)] {
+			answers[id] = lc
 		}
 	}
-	return raiseIMDSv1(ctx, imagesAPI, launches, result, asgCodeLaunchConfigIMDSv1, func(l imdsLaunch) []domain.DetailRow {
-		return []domain.DetailRow{{Label: "Metadata tokens", Value: cmp.Or(l.Tokens, "unset"), Tier: tierOf(asgCodeLaunchConfigIMDSv1)}}
-	})
+	return answers, capErr
 }
 
 // applyLaunchConfigurationFindings evaluates the public-address and user-data
-// launch-configuration rules independently; the IMDSv1 rule is raiseIMDSv1's.
+// launch-configuration rules independently.
 func applyLaunchConfigurationFindings(result *IssueEnricherResult, groupID string, lc asgtypes.LaunchConfiguration) {
 	if lc.AssociatePublicIpAddress != nil && *lc.AssociatePublicIpAddress {
 		setWave2Finding(result, groupID, asgCodeLaunchConfigPublicIP, []domain.DetailRow{{Label: "Public address assignment", Value: "enabled", Tier: tierOf(asgCodeLaunchConfigPublicIP)}})
-
 	}
 	if userData := aws.ToString(lc.UserData); userData != "" {
 		if rows := secretScanTextRows(decodeUserData(userData)); len(rows) > 0 {

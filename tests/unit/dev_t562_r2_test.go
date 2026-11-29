@@ -254,7 +254,7 @@ func TestDevT562_PolicyVerdictNeedsTheBlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr, _ := awsclient.EnrichTrailLogBucket(context.Background(), clients, trails, nil) //nolint:errcheck // the refusal is the input; the row is under test
+	tr, _ := awsclient.EnrichTrail(context.Background(), clients, trails, nil) //nolint:errcheck // the refusal is the input; the row is under test
 	bucket := []resource.Resource{{ID: t562TrailBucket, Name: t562TrailBucket, Fields: map[string]string{"name": t562TrailBucket}}}
 	sr, _ := awsclient.EnrichS3Posture(context.Background(), clients, bucket, nil) //nolint:errcheck // same
 	if hasCode(tr.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic) || hasCode(sr.Findings[t562TrailBucket], t562S3Public) {

@@ -39,7 +39,11 @@ func EnrichLambdaPosture(ctx context.Context, clients *ServiceClients, resources
 
 // lambdaSignals are lambda's Wave 2 reads. The verdicts on the policy and the
 // dead-letter queue are gated by the function's lifecycle state, which only
-// GetFunction returns; it writes the state field, so it is judged first.
+// GetFunction returns; it writes the state field, so it is judged first. The
+// exposure reads take GetFunction's answer (lambdaFunction) before their own
+// calls: a policy read of a deleted function answers "no policy", and only
+// GetFunction can say the function is gone. The signals stay in the order
+// their findings are listed.
 var lambdaSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
 	// Who may invoke the function and through which endpoint is one join of
 	// the policy and the URL reads (lambdaExposure), so the reads are one
@@ -55,6 +59,11 @@ var lambdaSignals = []signal{ //nolint:gochecknoglobals // static declaration, r
 			})
 			if !ok {
 				return lambdaExposureAnswer{}, nil
+			}
+			if _, err := lambdaFunction(ctx, p, r); err != nil {
+				if _, gone := errors.AsType[unreachableErr](err); gone {
+					return lambdaExposureAnswer{}, err
+				}
 			}
 			a := lambdaExposureAnswer{read: true, ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore())}
 			a.policy, a.policyErr = lambdaPolicy(ctx, api, r.ID, "")
@@ -93,19 +102,7 @@ var lambdaSignals = []signal{ //nolint:gochecknoglobals // static declaration, r
 			CodeLambdaLastUpdateFailed,
 		},
 		Fields: []string{"state", "last_update_status"},
-		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*lambdatypes.FunctionConfiguration, error) {
-			api, ok := p.Clients.Lambda.(LambdaGetFunctionAPI)
-			if !ok {
-				return nil, nil
-			}
-			cfg, err := lambdaGetConfiguration(ctx, api, r.ID)
-			if isLambdaNoPolicy(err) {
-				// Gone between the list call and this one: a race, not a
-				// failure to log, and nothing was inspected either.
-				return nil, notInspected("GetFunction")
-			}
-			return cfg, err
-		},
+		Read:   lambdaFunction,
 		Judge: func(out *IssueEnricherResult, r resource.Resource, cfg *lambdatypes.FunctionConfiguration) error {
 			if cfg == nil {
 				return nil
@@ -126,7 +123,7 @@ var lambdaSignals = []signal{ //nolint:gochecknoglobals // static declaration, r
 	&Signal[bool]{
 		Name:    "ListFunctionEventInvokeConfigs",
 		Codes:   []domain.FindingCode{CodeLambdaNoDLQ},
-		Applies: func(r resource.Resource) bool { return r.Fields["dlq_target_arn"] == "" },
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["dlq_target_arn"] == "" },
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (bool, error) {
 			api, ok := p.Clients.Lambda.(LambdaListFunctionEventInvokeConfigsAPI)
 			if !ok {
@@ -218,6 +215,24 @@ func lambdaHasOnFailureDestination(ctx context.Context, api LambdaListFunctionEv
 		return false, errPageCap
 	}
 	return found, nil
+}
+
+// lambdaFunction is the function's GetFunction answer, read once per pass for
+// every signal that needs it; nil without a client that serves it.
+func lambdaFunction(ctx context.Context, p SignalPass, r resource.Resource) (*lambdatypes.FunctionConfiguration, error) {
+	return passOnce(p, "lambda/function/"+r.ID, func() (*lambdatypes.FunctionConfiguration, error) {
+		api, ok := p.Clients.Lambda.(LambdaGetFunctionAPI)
+		if !ok {
+			return nil, nil
+		}
+		cfg, err := lambdaGetConfiguration(ctx, api, r.ID)
+		if isLambdaNoPolicy(err) {
+			// Gone between the list call and this one: a race, not a
+			// failure to log, and nothing was inspected either.
+			return nil, unreachable(notInspected("GetFunction"))
+		}
+		return cfg, err
+	})
 }
 
 // lambdaGetConfiguration reads the function's configuration through

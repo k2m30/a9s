@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/backup"
 	backuptypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
 
@@ -24,145 +23,147 @@ const (
 	backupCodeJobPartial domain.FindingCode = "backup.job-partial"
 )
 
-// EnrichBackupJobs calls ListBackupJobs (account-wide, paginated) and returns a Finding
-// for each BackupPlanId that has a failed/aborted/expired/partial job in the last 24h.
+// EnrichBackupJobs runs backupSignals: ListBackupJobs (account-wide,
+// paginated) and returns a Finding for each BackupPlanId that has a
+// failed/aborted/expired/partial job in the last 24h.
 // Severity "!" for FAILED/ABORTED/EXPIRED, "~" for PARTIAL.
-func EnrichBackupJobs(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.Backup == nil {
-		return result, nil
-	}
+func EnrichBackupJobs(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, backupSignals...)
+}
 
-	var failures []Failure
+// backupPlanJobs is what the walk found for one plan. A plan's jobs are
+// spread over the walk, so a walk that stopped early leaves every plan
+// uninspected, even the ones it found jobs for; cut is the check that stopped
+// it, empty when the walk read every page.
+type backupPlanJobs struct {
+	failed  []backuptypes.BackupJob
+	partial []backuptypes.BackupJob
+	total   int
+	cut     string
+}
+
+var backupSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[backupPlanJobs]{
+		Name:    "ListBackupJobs",
+		Codes:   []domain.FindingCode{backupCodeJobFailed, backupCodeJobPartial},
+		Fields:  []string{"status"},
+		Account: backupPlanJobsLast24h,
+		Judge:   judgeBackupPlanJobs,
+	},
+}
+
+func backupPlanJobsLast24h(ctx context.Context, p SignalPass) (map[string]backupPlanJobs, error) {
+	if p.Clients.Backup == nil {
+		return nil, nil
+	}
 	// The 24h window is filtered server-side so AWS returns only
 	// the jobs we care about. Without this, accounts with months of job
 	// history scan far more pages than needed and hit EnrichmentCap early,
 	// reporting a cut walk even when zero issues exist in the window.
 	cutoff := time.Now().Add(-backupJobLookbackHours * time.Hour)
-	allJobs, pages, walkErr := walkAccountPages(ctx, &result, resources, manyItemsPerRow,
-		func(job backuptypes.BackupJob) string {
-			if job.CreatedBy == nil {
-				return ""
-			}
-			return aws.ToString(job.CreatedBy.BackupPlanId)
-		},
-		func(token *string) ([]backuptypes.BackupJob, *string, error) {
-			out, err := clients.Backup.ListBackupJobs(ctx, &backup.ListBackupJobsInput{
-				ByCreatedAfter: &cutoff,
-				NextToken:      token,
-			})
-			if err != nil {
-				return nil, nil, err
-			}
-			return out.BackupJobs, out.NextToken, nil
+	allJobs, complete, err := PageAll(ctx, EnrichmentCap, func(ctx context.Context, token *string) ([]backuptypes.BackupJob, *string, error) {
+		out, err := p.Clients.Backup.ListBackupJobs(ctx, &backup.ListBackupJobsInput{
+			ByCreatedAfter: &cutoff,
+			NextToken:      token,
 		})
-	if walkErr != nil {
-		failures = append(failures, FailedOnPage(pages, walkErr))
-	}
-
-	type planBucket struct {
-		failedJobs  []backuptypes.BackupJob
-		partialJobs []backuptypes.BackupJob
-		totalCount  int
-	}
-	planBuckets := make(map[string]*planBucket)
-
-	for _, job := range allJobs {
-		if job.CreationDate == nil {
-			continue
+		if err != nil {
+			return nil, nil, err
 		}
-		if job.CreatedBy == nil || job.CreatedBy.BackupPlanId == nil {
+		return out.BackupJobs, out.NextToken, nil
+	})
+	if err == nil && !complete {
+		err = errWalkCap
+	}
+	cut := ""
+	if err != nil {
+		cut, _, _ = skipCause("", err)
+	}
+
+	plans := make(map[string]backupPlanJobs)
+	for _, job := range allJobs {
+		if job.CreationDate == nil || job.CreatedBy == nil || job.CreatedBy.BackupPlanId == nil {
 			continue
 		}
 		planID := *job.CreatedBy.BackupPlanId
-		if planID == "" {
+		if planID == "" || job.CreationDate.Before(cutoff) {
 			continue
 		}
-		if job.CreationDate.Before(cutoff) {
-			continue
-		}
-		if _, ok := planBuckets[planID]; !ok {
-			planBuckets[planID] = &planBucket{}
-		}
-		b := planBuckets[planID]
-		b.totalCount++
+		b := plans[planID]
+		b.cut = cut
+		b.total++
 		switch job.State {
 		case backuptypes.BackupJobStateFailed,
 			backuptypes.BackupJobStateExpired,
 			backuptypes.BackupJobStateAborted:
-			b.failedJobs = append(b.failedJobs, job)
+			b.failed = append(b.failed, job)
 		case backuptypes.BackupJobStatePartial:
-			b.partialJobs = append(b.partialJobs, job)
+			b.partial = append(b.partial, job)
 		}
+		plans[planID] = b
 	}
+	return plans, err
+}
 
-	for planID, b := range planBuckets {
-		failedCount := len(b.failedJobs)
-		partialCount := len(b.partialJobs)
-		totalCount := b.totalCount
+func judgeBackupPlanJobs(out *IssueEnricherResult, r resource.Resource, b backupPlanJobs) error {
+	failedCount := len(b.failed)
+	partialCount := len(b.partial)
+	switch {
+	case failedCount >= 1:
+		// The status cell says what the finding says, read off the same
+		// declaration, so the cell and the phrase cannot word the same
+		// fact two ways.
+		summary := fillPhrase(catalog.Phrase(backupCodeJobFailed), strconv.Itoa(failedCount), strconv.Itoa(backupJobLookbackHours))
 
-		if failedCount >= 1 {
-			// The status cell says what the finding says, read off the same
-			// declaration, so the cell and the phrase cannot word the same
-			// fact two ways.
-			summary := fillPhrase(catalog.Phrase(backupCodeJobFailed), strconv.Itoa(failedCount), strconv.Itoa(backupJobLookbackHours))
-
-			// The two facts about the whole bucket lead, and the per-job rows
-			// follow, because only the per-job list is unbounded: capRows
-			// keeps the head of what it is given, so a fact placed after the
-			// list would be the first thing a plan with many failures loses.
-			var mostRecent *time.Time
-			for _, j := range b.failedJobs {
-				if mostRecent == nil || j.CreationDate.After(*mostRecent) {
-					mostRecent = j.CreationDate
-				}
+		// The two facts about the whole bucket lead, and the per-job rows
+		// follow, because only the per-job list is unbounded: capRows
+		// keeps the head of what it is given, so a fact placed after the
+		// list would be the first thing a plan with many failures loses.
+		var mostRecent *time.Time
+		for _, j := range b.failed {
+			if mostRecent == nil || j.CreationDate.After(*mostRecent) {
+				mostRecent = j.CreationDate
 			}
-			var rows []domain.DetailRow
-			if mostRecent != nil {
-				rows = append(rows, domain.DetailRow{
-					Label: "Most recent",
-					Value: mostRecent.UTC().Format("2006-01-02 15:04 UTC"),
-					Tier:  "!",
-				})
-			}
-			if partialCount > 0 {
-				rows = append(rows, domain.DetailRow{
-					Label: "Partial jobs",
-					Value: fmt.Sprintf("%d", partialCount),
-					Tier:  "~",
-				})
-			}
-			for _, job := range b.failedJobs {
-				rows = append(rows, domain.DetailRow{
-					Label: "State",
-					Value: domain.HumanizeStatusPhrase(string(job.State)),
-					Tier:  "!",
-				})
-			}
-
-			setWave2Finding(&result, planID, backupCodeJobFailed, rows, strconv.Itoa(failedCount), strconv.Itoa(backupJobLookbackHours))
-			if result.FieldUpdates[planID] == nil {
-				result.FieldUpdates[planID] = make(map[string]string)
-			}
-			result.FieldUpdates[planID]["status"] = summary
-		} else if partialCount >= 1 {
-			summary := fillPhrase(catalog.Phrase(backupCodeJobPartial),
-				strconv.Itoa(partialCount), strconv.Itoa(totalCount))
-			rows := []domain.DetailRow{
-				{Label: "Partial jobs", Value: fmt.Sprintf("%d", partialCount), Tier: "~"},
-				{Label: "Total jobs", Value: fmt.Sprintf("%d", totalCount), Tier: "~"},
-			}
-			setWave2Finding(&result, planID, backupCodeJobPartial, rows, strconv.Itoa(partialCount), strconv.Itoa(totalCount))
-			if result.FieldUpdates[planID] == nil {
-				result.FieldUpdates[planID] = make(map[string]string)
-			}
-			result.FieldUpdates[planID]["status"] = summary
 		}
+		var rows []domain.DetailRow
+		if mostRecent != nil {
+			rows = append(rows, domain.DetailRow{
+				Label: "Most recent",
+				Value: mostRecent.UTC().Format("2006-01-02 15:04 UTC"),
+				Tier:  "!",
+			})
+		}
+		if partialCount > 0 {
+			rows = append(rows, domain.DetailRow{
+				Label: "Partial jobs",
+				Value: fmt.Sprintf("%d", partialCount),
+				Tier:  "~",
+			})
+		}
+		for _, job := range b.failed {
+			rows = append(rows, domain.DetailRow{
+				Label: "State",
+				Value: domain.HumanizeStatusPhrase(string(job.State)),
+				Tier:  "!",
+			})
+		}
+		setWave2Finding(out, r.ID, backupCodeJobFailed, rows, strconv.Itoa(failedCount), strconv.Itoa(backupJobLookbackHours))
+		out.FieldUpdates[r.ID] = map[string]string{"status": summary}
+	case partialCount >= 1:
+		// A cut walk counted only the jobs it read: the total is a floor.
+		total := resource.FormatExact(b.total)
+		if b.cut != "" {
+			total = resource.FormatTruncated(b.total)
+		}
+		summary := fillPhrase(catalog.Phrase(backupCodeJobPartial), strconv.Itoa(partialCount), total)
+		rows := []domain.DetailRow{
+			{Label: "Partial jobs", Value: fmt.Sprintf("%d", partialCount), Tier: "~"},
+			{Label: "Total jobs", Value: total, Tier: "~"},
+		}
+		setWave2Finding(out, r.ID, backupCodeJobPartial, rows, strconv.Itoa(partialCount), total)
+		out.FieldUpdates[r.ID] = map[string]string{"status": summary}
 	}
-
-	return result, AggregateFailures("ListBackupJobs", failures, pages)
+	if b.cut != "" {
+		return notInspected(b.cut)
+	}
+	return nil
 }

@@ -448,7 +448,7 @@ func TestR53DanglingRecord_OnlyAnUnassociatedElasticIPRaisesIt(t *testing.T) {
 			clients := parseClients("us-east-1")
 			clients.Route53 = &parseR53Fake{records: tc.records}
 			res, err := awsclient.EnrichRoute53Zone(context.Background(), clients,
-				[]resource.Resource{{ID: zoneID, Fields: map[string]string{"zone_id": zoneID, "type": "public"}}},
+				[]resource.Resource{{ID: zoneID, Fields: map[string]string{"zone_id": zoneID, "private_zone": "false"}}},
 				cache)
 			if err != nil {
 				t.Fatalf("EnrichRoute53Zone: %v", err)

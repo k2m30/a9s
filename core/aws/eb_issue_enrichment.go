@@ -4,9 +4,8 @@
 package aws
 
 import (
+	"cmp"
 	"context"
-	"errors"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
@@ -36,123 +35,100 @@ const (
 	ebOptionStreamLogs        = "StreamLogs"
 )
 
-// EnrichEBEnvironmentHealth calls DescribeEnvironmentHealth for each Elastic
-// Beanstalk environment (1 per environment, cap 50). Returns an informational
-// "~" finding for each environment with a non-empty Causes slice.
-// Summary: "EB causes: <first cause>" — causes are informational signals,
-// not broken-state indicators.
-func EnrichEBEnvironmentHealth(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.ElasticBeanstalk == nil {
-		return result, nil
-	}
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		name := r.Name
-		if name == "" {
-			name = r.Fields["environment_name"]
-		}
-		if name == "" {
-			return
-		}
-		// A name resolves to whichever environment holds it now, which is not
-		// this row when a terminated environment shares a live one's name; the
-		// ID is this row's own.
-		in := &elasticbeanstalk.DescribeEnvironmentHealthInput{
-			AttributeNames: []ebtypes.EnvironmentHealthAttribute{ebtypes.EnvironmentHealthAttributeCauses},
-		}
-		if id := r.Fields["environment_id"]; id != "" {
-			in.EnvironmentId = aws.String(id)
-		} else {
-			in.EnvironmentName = aws.String(name)
-		}
-		out, err := clients.ElasticBeanstalk.DescribeEnvironmentHealth(ctx, in)
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		if len(out.Causes) == 0 {
-			return
-		}
-		var rows []domain.DetailRow
-		for _, cause := range out.Causes {
-			rows = append(rows, domain.DetailRow{Label: "Cause", Value: cause, Tier: "~"})
-		}
-		// Key on resource ID (environment ID) for registry consistency.
-		key := r.ID
-		if key == "" {
-			key = name
-		}
-		setWave2Finding(&result, key, ebCodeEnvironmentCauses, rows)
-	})
-	settingsErr := ebConfigurationPosture(ctx, clients, &result, resources)
-	return result, errors.Join(loopErr, AggregateFailures("DescribeEnvironmentHealth", failures, n), settingsErr)
+// EnrichEBEnvironmentHealth runs ebSignals: DescribeEnvironmentHealth per
+// Elastic Beanstalk environment, which returns an informational "~" finding
+// for each environment with a non-empty Causes slice (summary "EB causes:
+// <first cause>": causes are informational signals, not broken-state
+// indicators), and DescribeConfigurationSettings per environment for its
+// three posture settings.
+func EnrichEBEnvironmentHealth(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, ebSignals...)
 }
 
-// ebConfigurationPosture reads DescribeConfigurationSettings once per
-// environment (cap EnrichmentCap). The one response carries all three option
-// values the three posture checks need, so it is parsed once and emits three
-// independent findings rather than calling three times.
-func ebConfigurationPosture(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, resources []resource.Resource) error {
-	api, ok := clients.ElasticBeanstalk.(EBDescribeConfigurationSettingsAPI)
-	if !ok {
-		return nil
-	}
-	resources = capAtEnrichmentCap(result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		name := r.Name
-		if name == "" {
-			name = r.Fields["environment_name"]
-		}
-		app := r.Fields["application_name"]
-		if name == "" || app == "" {
-			return
-		}
-		key := r.ID
-		if key == "" {
-			key = name
-		}
-		out, err := api.DescribeConfigurationSettings(ctx, &elasticbeanstalk.DescribeConfigurationSettingsInput{
-			ApplicationName: aws.String(app),
-			EnvironmentName: aws.String(name),
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(result, key, &failures, err)
-			return
-		}
-		var options []ebtypes.ConfigurationOptionSetting
-		for _, cs := range out.ConfigurationSettings {
-			options = append(options, cs.OptionSettings...)
-		}
-		// An option AWS did not return is unknown. All three settings default
-		// to a value other than the flagged one, so reading an absent option
-		// as the bad one would flag environments nobody misconfigured.
-		if v, ok := ebOptionValue(options, ebNamespaceManagedActions, ebOptionManagedActions); ok && v != "true" {
-			setWave2Finding(result, key, ebCodeManagedUpdatesOff, nil)
-		}
-		if v, ok := ebOptionValue(options, ebNamespaceHealthSystem, ebOptionSystemType); ok && v != "enhanced" {
-			setWave2Finding(result, key, ebCodeEnhancedHealthOff, []domain.DetailRow{{Label: "Reporting level", Value: v, Tier: tierOf(ebCodeEnhancedHealthOff)}})
-		}
-		if v, ok := ebOptionValue(options, ebNamespaceCWLogs, ebOptionStreamLogs); ok && v != "true" {
-			setWave2Finding(result, key, ebCodeCWLogsOff, nil)
-		}
-	})
-	return errors.Join(loopErr, AggregateFailures("DescribeConfigurationSettings", failures, n))
+func ebEnvironmentName(r resource.Resource) string {
+	return cmp.Or(r.Name, r.Fields["environment_name"])
+}
+
+var ebSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[[]string]{
+		Name:    "DescribeEnvironmentHealth",
+		Codes:   []domain.FindingCode{ebCodeEnvironmentCauses},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return ebEnvironmentName(r) != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]string, error) {
+			if p.Clients.ElasticBeanstalk == nil {
+				return nil, nil
+			}
+			// A name resolves to whichever environment holds it now, which is not
+			// this row when a terminated environment shares a live one's name; the
+			// ID is this row's own.
+			in := &elasticbeanstalk.DescribeEnvironmentHealthInput{
+				AttributeNames: []ebtypes.EnvironmentHealthAttribute{ebtypes.EnvironmentHealthAttributeCauses},
+			}
+			if id := r.Fields["environment_id"]; id != "" {
+				in.EnvironmentId = aws.String(id)
+			} else {
+				in.EnvironmentName = aws.String(ebEnvironmentName(r))
+			}
+			out, err := p.Clients.ElasticBeanstalk.DescribeEnvironmentHealth(ctx, in)
+			if err != nil {
+				return nil, err
+			}
+			return out.Causes, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, causes []string) error {
+			if len(causes) == 0 {
+				return nil
+			}
+			var rows []domain.DetailRow
+			for _, cause := range causes {
+				rows = append(rows, domain.DetailRow{Label: "Cause", Value: cause, Tier: "~"})
+			}
+			setWave2Finding(out, r.ID, ebCodeEnvironmentCauses, rows)
+			return nil
+		},
+	},
+	// The one response carries all three option values the three posture
+	// checks need, so it is parsed once and gives three independent findings.
+	&Signal[[]ebtypes.ConfigurationOptionSetting]{
+		Name:  "DescribeConfigurationSettings",
+		Codes: []domain.FindingCode{ebCodeManagedUpdatesOff, ebCodeEnhancedHealthOff, ebCodeCWLogsOff},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			return ebEnvironmentName(r) != "" && r.Fields["application_name"] != ""
+		},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]ebtypes.ConfigurationOptionSetting, error) {
+			api, ok := p.Clients.ElasticBeanstalk.(EBDescribeConfigurationSettingsAPI)
+			if !ok {
+				return nil, nil
+			}
+			out, err := api.DescribeConfigurationSettings(ctx, &elasticbeanstalk.DescribeConfigurationSettingsInput{
+				ApplicationName: aws.String(r.Fields["application_name"]),
+				EnvironmentName: aws.String(ebEnvironmentName(r)),
+			})
+			if err != nil {
+				return nil, err
+			}
+			var options []ebtypes.ConfigurationOptionSetting
+			for _, cs := range out.ConfigurationSettings {
+				options = append(options, cs.OptionSettings...)
+			}
+			return options, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, options []ebtypes.ConfigurationOptionSetting) error {
+			// An option AWS did not return is unknown. All three settings default
+			// to a value other than the flagged one, so reading an absent option
+			// as the bad one would flag environments nobody misconfigured.
+			if v, ok := ebOptionValue(options, ebNamespaceManagedActions, ebOptionManagedActions); ok && v != "true" {
+				setWave2Finding(out, r.ID, ebCodeManagedUpdatesOff, nil)
+			}
+			if v, ok := ebOptionValue(options, ebNamespaceHealthSystem, ebOptionSystemType); ok && v != "enhanced" {
+				setWave2Finding(out, r.ID, ebCodeEnhancedHealthOff, []domain.DetailRow{{Label: "Reporting level", Value: v, Tier: tierOf(ebCodeEnhancedHealthOff)}})
+			}
+			if v, ok := ebOptionValue(options, ebNamespaceCWLogs, ebOptionStreamLogs); ok && v != "true" {
+				setWave2Finding(out, r.ID, ebCodeCWLogsOff, nil)
+			}
+			return nil
+		},
+	},
 }
 
 // ebOptionValue finds one option by namespace AND name, reporting whether

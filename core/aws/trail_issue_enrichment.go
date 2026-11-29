@@ -8,7 +8,6 @@ import (
 	"errors"
 	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -19,52 +18,148 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// EnrichTrail reads each trail's logging health and the posture of the bucket
-// it delivers to. The two are independent reads, so a refused one leaves only
-// its own signals unread.
+// EnrichTrail runs trailSignals: each trail's logging health and the posture
+// of the bucket it delivers to. They are independent reads, so a refused one
+// leaves only its own signals unread.
 func EnrichTrail(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result, bucketErr := EnrichTrailLogBucket(ctx, clients, resources, cache)
-	statusErr := enrichTrailStatus(ctx, clients, resources, &result)
-	return result, errors.Join(statusErr, bucketErr)
+	return runSignals(ctx, clients, resources, cache, trailSignals...)
 }
 
-// enrichTrailStatus calls GetTrailStatus per trail (capped at EnrichmentCap),
-// the only source of a trail's logging health, and writes is_logging,
-// latest_delivery_error and latest_delivery_time with the findings they raise.
-func enrichTrailStatus(ctx context.Context, clients *ServiceClients, resources []resource.Resource, result *IssueEnricherResult) error {
-	if clients.CloudTrail == nil {
-		return nil
+// trailBucketPublicAnswer is the public verdict of the bucket one trail
+// delivers to; read is false when the session has no client that serves it.
+// owned and known say whether the session's account owns the bucket, which
+// the verdict needs only when it differs for a foreign bucket.
+type trailBucketPublicAnswer struct {
+	read         bool
+	pub          s3PublicRead
+	ownerNeeded  bool
+	owned, known bool
+}
+
+var trailSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	// GetTrailStatus is the only source of a trail's logging health.
+	&Signal[*cloudtrail.GetTrailStatusOutput]{
+		Name:    "GetTrailStatus",
+		Codes:   []domain.FindingCode{CodeTrailNotLogging, CodeTrailDeliveryError, CodeTrailDeliveryStale},
+		Fields:  []string{"is_logging", "latest_delivery_error", "latest_delivery_time"},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["trail_arn"] != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*cloudtrail.GetTrailStatusOutput, error) {
+			if p.Clients.CloudTrail == nil {
+				return nil, nil
+			}
+			return p.Clients.CloudTrail.GetTrailStatus(ctx, &cloudtrail.GetTrailStatusInput{Name: aws.String(r.Fields["trail_arn"])})
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, status *cloudtrail.GetTrailStatusOutput) error {
+			if status == nil {
+				return nil
+			}
+			fields := map[string]string{"is_logging": "", "latest_delivery_error": aws.ToString(status.LatestDeliveryError), "latest_delivery_time": ""}
+			if status.IsLogging != nil {
+				fields["is_logging"] = strconv.FormatBool(*status.IsLogging)
+			}
+			if status.LatestDeliveryTime != nil {
+				fields["latest_delivery_time"] = status.LatestDeliveryTime.Format(time.RFC3339)
+			}
+			out.FieldUpdates[r.ID] = fields
+			for _, f := range trailStatusFindings(fields["is_logging"], fields["latest_delivery_error"], fields["latest_delivery_time"]) {
+				addWave2Finding(out, r.ID, f, nil)
+			}
+			return nil
+		},
+	},
+	// The bucket is asked directly rather than joined to the s3 resource
+	// cache: a join only answers once the operator has opened the bucket
+	// list, so in production it would be silent exactly when nobody has
+	// looked, which is when the audit trail sitting in a public bucket
+	// matters most.
+	&Signal[trailBucketPublicAnswer]{
+		Name:    "log bucket public access",
+		Codes:   []domain.FindingCode{CodeTrailLogBucketPublic},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["s3_bucket"] != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (trailBucketPublicAnswer, error) {
+			bucket := r.Fields["s3_bucket"]
+			api, ok := trailBucketAPI[s3PublicAPI](ctx, p, bucket)
+			if !ok {
+				return trailBucketPublicAnswer{}, nil
+			}
+			a := trailBucketPublicAnswer{read: true, pub: s3PublicVerdict(ctx, p.Clients, api, bucket)}
+			// The verdict that holds only if the session's account owns the
+			// bucket needs that fact; one both readings agree on does not.
+			ownDecided, public := a.pub.public(false)
+			if foreignDecided, foreignPublic := a.pub.public(true); foreignDecided != ownDecided || foreignPublic != public {
+				a.ownerNeeded = true
+				a.owned, a.known = trailBucketOwned(p.Cache, bucket)
+			}
+			return a, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a trailBucketPublicAnswer) error {
+			if !a.read {
+				return nil
+			}
+			bucket := r.Fields["s3_bucket"]
+			// A read that failed leaves the trail's posture unknown, not clean. A
+			// deleted bucket is an answer about the trail rather than a row that
+			// went away: there is no bucket posture to report, and
+			// GetTrailStatus's delivery error says what it costs the trail.
+			var errs []error
+			for _, err := range append(slices.Clone(a.pub.failures), a.pub.unreachable) {
+				if err != nil && !IsNotFoundErr(err) {
+					errs = append(errs, err)
+				}
+			}
+			_, public := a.pub.public(false)
+			if a.ownerNeeded {
+				_, foreignPublic := a.pub.public(true)
+				switch {
+				case !a.known:
+					public = false
+					errs = append(errs, notInspected(checkListIncomplete("s3")))
+				case !a.owned:
+					public = foreignPublic
+				}
+			}
+			if public {
+				setWave2Finding(out, r.ID, CodeTrailLogBucketPublic, []domain.DetailRow{{Label: "Bucket", Value: bucket, Tier: tierOf(CodeTrailLogBucketPublic)}})
+			}
+			return errors.Join(errs...)
+		},
+	},
+	&Signal[*s3.GetBucketLoggingOutput]{
+		Name:    "GetBucketLogging",
+		Codes:   []domain.FindingCode{CodeTrailLogBucketNoAccessLogging},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["s3_bucket"] != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*s3.GetBucketLoggingOutput, error) {
+			bucket := r.Fields["s3_bucket"]
+			api, ok := trailBucketAPI[S3GetBucketLoggingAPI](ctx, p, bucket)
+			if !ok {
+				return nil, nil
+			}
+			logging, err := api.GetBucketLogging(ctx, &s3.GetBucketLoggingInput{Bucket: aws.String(bucket)})
+			if IsNotFoundErr(err) {
+				return nil, nil
+			}
+			return logging, err
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, logging *s3.GetBucketLoggingOutput) error {
+			if logging != nil && logging.LoggingEnabled == nil {
+				bucket := r.Fields["s3_bucket"]
+				setWave2Finding(out, r.ID, CodeTrailLogBucketNoAccessLogging, []domain.DetailRow{{Label: "Bucket", Value: bucket, Tier: tierOf(CodeTrailLogBucketNoAccessLogging)}})
+			}
+			return nil
+		},
+	},
+}
+
+// trailBucketAPI is the S3 client of the region a trail's bucket lives in,
+// which is commonly not the one the session is browsing, resolved once per
+// bucket for the pass; ok is false when it cannot serve the read A.
+func trailBucketAPI[A any](ctx context.Context, p SignalPass, bucket string) (A, bool) {
+	var none A
+	if p.Clients.S3 == nil {
+		return none, false
 	}
-	if result.FieldUpdates == nil {
-		result.FieldUpdates = make(map[string]map[string]string)
-	}
-	resources = capAtEnrichmentCap(result, resources, func(r resource.Resource) bool {
-		return r.Fields["trail_arn"] != ""
-	}, resourceIDsOf)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		out, err := clients.CloudTrail.GetTrailStatus(ctx, &cloudtrail.GetTrailStatusInput{Name: aws.String(r.Fields["trail_arn"])})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(result, r.ID, &failures, err)
-			return
-		}
-		fields := map[string]string{"is_logging": "", "latest_delivery_error": aws.ToString(out.LatestDeliveryError), "latest_delivery_time": ""}
-		if out.IsLogging != nil {
-			fields["is_logging"] = strconv.FormatBool(*out.IsLogging)
-		}
-		if out.LatestDeliveryTime != nil {
-			fields["latest_delivery_time"] = out.LatestDeliveryTime.Format(time.RFC3339)
-		}
-		result.FieldUpdates[r.ID] = fields
-		for _, f := range trailStatusFindings(fields["is_logging"], fields["latest_delivery_error"], fields["latest_delivery_time"]) {
-			addWave2Finding(result, r.ID, f, nil)
-		}
-	})
-	return errors.Join(loopErr, AggregateFailures("GetTrailStatus", failures, len(resources)))
+	api, ok := bucketFor(ctx, p, bucket).(A)
+	return api, ok
 }
 
 // trailBucketOwned reports whether the session's account owns bucket, read
@@ -79,92 +174,4 @@ func trailBucketOwned(cache resource.ResourceCache, bucket string) (owned, known
 		return true, true
 	}
 	return false, check == ""
-}
-
-// trailLogBucketAPI is the read-only S3 calls the log-bucket rows need: the
-// public verdict's reads and the access-logging read. Asserted off the
-// bucket's own S3 client rather than folded into the aggregate, so a client
-// without these calls still satisfies the aggregate.
-type trailLogBucketAPI interface {
-	s3PublicAPI
-	S3GetBucketLoggingAPI
-}
-
-// EnrichTrailLogBucket reports on the bucket each trail delivers to: one that
-// is public by s3PublicVerdict, the verdict the bucket's own row carries, and
-// one that records no access logging.
-//
-// It asks S3 directly for the trail's own bucket rather than joining the s3
-// resource cache. A join only answers once the operator has opened the bucket
-// list, so in production it is silent exactly when nobody has looked — which
-// is when the audit trail sitting in a public bucket matters most.
-//
-// Up to four calls per trail, capped by EnrichmentCap. A bucket that cannot be
-// read marks its trail truncated rather than reporting it clean.
-func EnrichTrailLogBucket(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.S3 == nil {
-		return result, nil
-	}
-
-	var failures []Failure
-	var mu sync.Mutex
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		bucket := r.Fields["s3_bucket"]
-		if bucket == "" {
-			return
-		}
-		// A trail commonly delivers to a bucket in another region than the
-		// one the session is browsing.
-		api, ok := clients.s3For(ctx, bucket).(trailLogBucketAPI)
-		if !ok {
-			return
-		}
-
-		pub := s3PublicVerdict(ctx, clients, api, bucket)
-		logging, loggingErr := api.GetBucketLogging(ctx, &s3.GetBucketLoggingInput{Bucket: aws.String(bucket)})
-
-		mu.Lock()
-		defer mu.Unlock()
-
-		// A read that failed leaves the trail's posture unknown, not clean. A
-		// deleted bucket is an answer about the trail rather than a row that
-		// went away: there is no bucket posture to report, and
-		// GetTrailStatus's delivery error says what it costs the trail.
-		for _, err := range append(pub.failures, pub.unreachable) {
-			if err != nil && !IsNotFoundErr(err) {
-				MarkSkipped(&result, r.ID, &failures, err)
-			}
-		}
-		// The verdict that holds only if the session's account owns the
-		// bucket needs that fact; one both readings agree on does not.
-		ownDecided, public := pub.public(false)
-		if foreignDecided, foreignPublic := pub.public(true); foreignDecided != ownDecided || foreignPublic != public {
-			switch owned, known := trailBucketOwned(cache, bucket); {
-			case !known:
-				public = false
-				markUninspected(&result, r.ID, checkListIncomplete("s3"))
-			case !owned:
-				public = foreignPublic
-			}
-		}
-		if public {
-			setWave2Finding(&result, r.ID, CodeTrailLogBucketPublic, []domain.DetailRow{{Label: "Bucket", Value: bucket, Tier: tierOf(CodeTrailLogBucketPublic)}})
-		}
-
-		switch {
-		case IsNotFoundErr(loggingErr):
-		case loggingErr != nil:
-			MarkSkipped(&result, r.ID, &failures, loggingErr)
-		case logging.LoggingEnabled == nil:
-			setWave2Finding(&result, r.ID, CodeTrailLogBucketNoAccessLogging, []domain.DetailRow{{Label: "Bucket", Value: bucket, Tier: tierOf(CodeTrailLogBucketNoAccessLogging)}})
-		}
-	})
-	return result, errors.Join(loopErr, AggregateFailures("log bucket posture", failures, n))
 }

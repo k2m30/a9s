@@ -532,9 +532,9 @@ func t562Verdicts(t *testing.T, fake *t562S3Fake) (trailPublic, s3Public bool) {
 		t.Fatalf("trail rows = %+v, want one delivering to %s", trails, t562TrailBucket)
 	}
 	clients := t4WithAccount(&awsclient.ServiceClients{S3: fake, Region: "us-east-1"})
-	tr, err := awsclient.EnrichTrailLogBucket(context.Background(), clients, trails, nil)
+	tr, err := awsclient.EnrichTrail(context.Background(), clients, trails, nil)
 	if err != nil {
-		t.Fatalf("EnrichTrailLogBucket: %v", err)
+		t.Fatalf("EnrichTrail: %v", err)
 	}
 	if reason, marked := tr.TruncatedIDs[trails[0].ID]; marked {
 		t.Fatalf("trail marked not inspected (%q); every read on its bucket answered", reason)

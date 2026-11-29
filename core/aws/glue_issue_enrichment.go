@@ -66,7 +66,7 @@ var glueSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 		Name:    "GetJobRuns",
 		Codes:   []domain.FindingCode{glueCodeLatestRunFailed},
 		Fields:  []string{"last_run"},
-		Applies: func(r resource.Resource) bool { return r.Name != "" },
+		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Name != "" },
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]gluetypes.JobRun, error) {
 			if p.Clients.Glue == nil {
 				return nil, nil
@@ -104,7 +104,7 @@ var glueSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 	&Signal[*gluetypes.SecurityConfiguration]{
 		Name:  "GetSecurityConfiguration",
 		Codes: []domain.FindingCode{glueCodeSecurityConfigEncryptionOff},
-		Applies: func(r resource.Resource) bool {
+		Applies: func(_ SignalPass, r resource.Resource) bool {
 			return glueSecurityConfigName(r) != "" && catalog.AppliesToRow("glue", glueCodeSecurityConfigEncryptionOff, r)
 		},
 		Key: glueSecurityConfigName,

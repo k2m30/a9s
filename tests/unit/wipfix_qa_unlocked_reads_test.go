@@ -105,7 +105,8 @@ func (f *lambdaSlowVerifierFake) GetFunction(
 // results. Holding the mutex across the call makes every other function in the
 // batch wait on one function's round trip, and the batch's worker slots fill
 // with goroutines blocked on it, so functions further down are never asked
-// about at all.
+// about at all. The slow function's own policy read waits on its GetFunction,
+// which is the read that says whether the function still exists.
 func TestEnrichLambdaPosture_OneSlowVerificationDoesNotStallTheBatch(t *testing.T) {
 	const total = 24 // three times the batch's parallelism
 	rows := make([]resource.Resource, total)
@@ -138,17 +139,19 @@ func TestEnrichLambdaPosture_OneSlowVerificationDoesNotStallTheBatch(t *testing.
 
 	seen := map[string]bool{}
 	deadline := time.After(10 * time.Second)
-	for len(seen) < total {
+	for len(seen) < total-1 {
 		select {
 		case name := <-fake.polled:
-			seen[name] = true
+			if name != fake.slowID {
+				seen[name] = true
+			}
 		case <-deadline:
 			close(fake.release)
 			<-done
 			t.Fatalf("only %d of %d functions were asked about while one verification was in "+
 				"flight — the batch's other rows are waiting on a network call they have no "+
 				"stake in, and its worker slots are held by goroutines blocked on it",
-				len(seen), total)
+				len(seen), total-1)
 		}
 	}
 

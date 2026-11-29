@@ -359,7 +359,7 @@ func TestEnrichSESAccount_APIErrorPropagated(t *testing.T) {
 	fake := &sesEnrichmentFake{err: sentinel}
 	clients := &awsclient.ServiceClients{SESv2: fake}
 
-	_, err := awsclient.EnrichSESAccount(context.Background(), clients, nil, nil)
+	_, err := awsclient.EnrichSESAccount(context.Background(), clients, []resource.Resource{sesResourceRow("acme-corp.com", "")}, nil)
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}

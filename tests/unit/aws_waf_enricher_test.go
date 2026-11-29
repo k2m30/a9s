@@ -247,12 +247,11 @@ func TestEnrichWAFLogging_APIErrorMarksRowTruncatedIDNotBadge(t *testing.T) {
 	if err == nil {
 		t.Fatal("enricher must surface a composite error when an API call fails")
 	}
-	// A check that issues several calls per resource names the check, never
-	// one of its calls: any single call named there is the one that answered
-	// as often as the one that failed. The type is not in the label either —
-	// it comes from the registry key at the surface, and a type here would
-	// render twice ("enrich waf: waf: ...").
-	const wafAggregateOp = "web ACL logging and associations"
+	// Each read of the web ACL pass is its own signal, and the failure is
+	// labelled with the call that was refused: here the logging read. The type
+	// is not in the label — it comes from the registry key at the surface, and
+	// a type here would render twice ("enrich waf: waf: ...").
+	const wafAggregateOp = "GetLoggingConfiguration"
 	if errStr := err.Error(); !strings.Contains(errStr, wafAggregateOp) {
 		t.Errorf("composite error must name the check, %q, got: %q", wafAggregateOp, errStr)
 	}

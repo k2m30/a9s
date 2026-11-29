@@ -114,7 +114,7 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchAthenaWorkgroupsPage(ctx, c.Athena, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichAthenaWorkGroup, Priority: 100},
+		Wave2:     IssueEnricher{Fn: EnrichAthenaWorkGroup, Priority: 100, Signals: athenaSignals},
 		FieldKeys: []string{"workgroup_name", "state", "description", "engine_version", "result_output_location", "creation_time", "cost_cap", "degraded_finding", "result_config_unread"},
 		Related: []domain.RelatedDef{
 			{TargetType: "s3", DisplayName: "S3 Buckets (results)", Checker: checkAthenaS3, Mirror: true},

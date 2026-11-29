@@ -50,8 +50,9 @@ const (
 	dbcSnapPublicCode        domain.FindingCode = "dbc-snap.public"
 )
 
-// enrichDBCSnapCrossRef is the IssueEnricherFunc registered for dbc-snap.
-var enrichDBCSnapCrossRef = EnrichSnapshotCrossRef(SnapshotCrossRefConfig{
+// dbcSnapSignals are the signals of the SnapshotCrossRef helper instantiated
+// with the dbc-snap extractors.
+var dbcSnapSignals = snapshotCrossRefSignals(SnapshotCrossRefConfig{
 	ShortName:          "dbc-snap",
 	ParentShortName:    "dbc",
 	GetParentID:        dbcSnapParentID,
@@ -67,6 +68,11 @@ var enrichDBCSnapCrossRef = EnrichSnapshotCrossRef(SnapshotCrossRefConfig{
 	PublicAttr:         dbcSnapShareAttributes,
 	PublicCode:         dbcSnapPublicCode,
 })
+
+// enrichDBCSnapCrossRef is the IssueEnricherFunc registered for dbc-snap.
+func enrichDBCSnapCrossRef(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, dbcSnapSignals...)
+}
 
 // dbcSnapShareAttributes reads one cluster snapshot's share attributes. The
 // dbc-snap list merges DocumentDB and Aurora rows, so the RawStruct decides

@@ -123,6 +123,7 @@ func w6aZoneRes(id, name string) resource.Resource {
 	r := w2Res(id, nil)
 	r.Name = name
 	r.Fields["zone_id"] = id
+	r.Fields["private_zone"] = "false"
 	return r
 }
 
@@ -153,8 +154,9 @@ func TestW6AR53QueryLoggingOff(t *testing.T) {
 // most: private zones cannot have query logging, so flagging one would be an
 // unfixable finding.
 func TestW6AR53QueryLoggingOff_PrivateZoneIsExempt(t *testing.T) {
-	res := w6aEnrichR53(t, &w6aR53Fake{private: true, logConfigs: 0}, nil,
-		w6aZoneRes("Z0PRIV00000000000000", "internal.acme-corp."))
+	zone := w6aZoneRes("Z0PRIV00000000000000", "internal.acme-corp.")
+	delete(zone.Fields, "private_zone")
+	res := w6aEnrichR53(t, &w6aR53Fake{private: true, logConfigs: 0}, nil, zone)
 	w2AssertNoCode(t, res.Findings["Z0PRIV00000000000000"], w6aR53QueryLoggingOff)
 }
 

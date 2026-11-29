@@ -332,7 +332,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchECSServicesPage(ctx, c.ECS, c.ECS, c.ECS, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichECSServices, Priority: 100},
+		Wave2: IssueEnricher{Fn: EnrichECSServices, Priority: 100, Signals: ecsSvcSignals},
 		FieldKeys: []string{
 			"service_name", "cluster", "status", "desired_count",
 			"running_count", "launch_type", "task_definition", "arn",
@@ -403,7 +403,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchECSClustersPage(ctx, c.ECS, c.ECS, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichECSClusters, Priority: 100},
+		Wave2:     IssueEnricher{Fn: EnrichECSClusters, Priority: 100, Signals: ecsClusterSignals},
 		FieldKeys: []string{"cluster_name", "status", "running_tasks", "pending_tasks", "services_count", "degraded_finding", "name"},
 		Related: []domain.RelatedDef{
 			{TargetType: "ecs-svc", DisplayName: "ECS Services", Checker: checkECSServices, NeedsTargetCache: true, Truncated: true, Mirror: true},
@@ -466,7 +466,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return fetchECSTasksPageWithJoin(ctx, c.ECS, c.ECS, c.ECS, c.ECS, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichECSTasks, Priority: 100, ReadsNonLive: true},
+		Wave2: IssueEnricher{Fn: EnrichECSTasks, Priority: 100, ReadsNonLive: true, Signals: ecsTaskSignals},
 		// task_role/execution_role/secret_arns/ssm_param_names — emitted by
 		// ecsJoinTaskDefinition's DescribeTaskDefinition join; required by
 		// the ecs-task:role, ecs-task:secrets, and ecs-task:ssm pivots.
@@ -633,7 +633,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchAutoScalingGroupsPage(ctx, c.AutoScaling, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichASGScalingActivities, Priority: 100, ReadsNonLive: true},
+		Wave2: IssueEnricher{Fn: EnrichASGScalingActivities, Priority: 100, ReadsNonLive: true, Signals: asgSignals},
 		FieldKeys: []string{
 			"asg_name", "min_size", "max_size", "desired", "instances", "status",
 			"instances_unhealthy_count", "in_service_count", "suspended_processes",
@@ -705,7 +705,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchEBSVolumesPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichEBSVolumeStatus, Priority: 10, Reads: []string{"backup", "ebs-snap", "ec2"}},
+		Wave2:     IssueEnricher{Fn: EnrichEBSVolumeStatus, Priority: 10, Reads: []string{"backup", "ebs-snap", "ec2"}, Signals: ebsSignals},
 		FieldKeys: []string{"volume_id", "name", "state", "size", "type", "iops", "encrypted", "attached_to", "az", "created"},
 		Related: []domain.RelatedDef{
 			{TargetType: "ec2", DisplayName: "EC2 Instances", Checker: checkEBSEC2, NeedsTargetCache: false, Mirror: true},
@@ -762,7 +762,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchEBSSnapshotsPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: enrichEBSSnapCrossRef, Priority: 100, Reads: []string{"ebs", "ami"}},
+		Wave2:     IssueEnricher{Fn: enrichEBSSnapCrossRef, Priority: 100, Reads: []string{"ebs", "ami"}, Signals: ebsSnapSignals},
 		FieldKeys: []string{"snapshot_id", "name", "state", "volume_id", "size", "encrypted", "description", "started", "progress"},
 		FetchByIDs: fetchByIDsWithClients(func(ctx context.Context, c *ServiceClients, ids []string) ([]resource.Resource, error) {
 			return FetchEBSSnapshotsByIDs(ctx, c.EC2, ids)
@@ -886,7 +886,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchLaunchTemplatesPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichLTDeprecatedAMI, Priority: 100, Reads: []string{"ami"}},
+		Wave2:     IssueEnricher{Fn: EnrichLTDeprecatedAMI, Priority: 100, Reads: []string{"ami"}, Signals: ltSignals},
 		FieldKeys: []string{"name", "default_version", "latest_version", "created_by", "created", "degraded_finding"},
 		Related: []domain.RelatedDef{
 			{TargetType: "ami", DisplayName: "AMI", Checker: checkLTAMI},

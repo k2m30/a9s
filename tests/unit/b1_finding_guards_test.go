@@ -215,7 +215,7 @@ func b1EBSVolumeStatus(t *testing.T, status ec2types.VolumeStatusInfoStatus) []d
 		VolumeStatus: &ec2types.VolumeStatusInfo{Status: status},
 	}}}
 	clients := &awsclient.ServiceClients{EC2: &ebsStatusFake{volumeOutput: out}}
-	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, nil, nil)
+	result, err := awsclient.EnrichEBSVolumeStatus(context.Background(), clients, ebsVolumeResources("vol-0aaaa1111bbbb2222"), nil)
 	if err != nil {
 		t.Fatalf("EnrichEBSVolumeStatus: %v", err)
 	}

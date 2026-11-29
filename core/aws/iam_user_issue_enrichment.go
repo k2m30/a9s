@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -31,211 +30,225 @@ const (
 	iamUserCodeConsoleDormant   domain.FindingCode = "iam-user.console-dormant"
 )
 
-// EnrichIAMUserMFA calls GetLoginProfile + ListMFADevices + ListAccessKeys per user
-// (capped at EnrichmentCap) to surface console users without MFA and stale access keys.
+// EnrichIAMUserMFA runs userSignals: GetLoginProfile + ListMFADevices +
+// ListAccessKeys per user to surface console users without MFA and stale
+// access keys.
 //
 // Findings:
 //   - GetLoginProfile succeeds AND ListMFADevices empty → "!" finding "console user without MFA"
 //   - Any active access key with CreateDate >90d → "~" finding "key <id> >90d (rotation)"
-func EnrichIAMUserMFA(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
+func EnrichIAMUserMFA(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, userSignals...)
+}
+
+func iamUserNameOf(r resource.Resource) string {
+	if name := r.Fields["user_name"]; name != "" {
+		return name
 	}
-	if clients.IAM == nil {
-		return result, nil
-	}
-	loginProfileAPI, ok1 := clients.IAM.(IAMGetLoginProfileAPI)
-	mfaAPI, ok2 := clients.IAM.(IAMListMFADevicesAPI)
-	accessKeyAPI, ok3 := clients.IAM.(IAMListAccessKeysAPI)
+	return r.ID
+}
+
+// iamUserAnswer is what one user's reads returned. The Risk column names the
+// first of the verdicts below that stands, so they are judged together.
+type iamUserAnswer struct {
+	read               bool
+	consoleKnown       bool
+	hasConsolePassword bool
+	hasMFA             bool
+	mfaErr             error
+	keys               []iamtypes.AccessKeyMetadata
+	verdict            principalVerdict
+	unusedKeys         []idleKey
+	errs               []error
+}
+
+var userSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[iamUserAnswer]{
+		Name: "user credentials",
+		Codes: []domain.FindingCode{
+			iamUserCodeNoMFA, iamUserCodeOldKey, iamUserCodeAdminAttached, iamUserCodePrivEsc,
+			iamUserCodeConsoleNeverUsed, iamUserCodeKeyUnused, iamUserCodeTwoActiveKeys, iamUserCodeConsoleDormant,
+		},
+		Fields: []string{"mfa", "risk", "has_console_password"},
+		Read:   readIAMUser,
+		Judge:  judgeIAMUser,
+	},
+}
+
+func readIAMUser(ctx context.Context, p SignalPass, r resource.Resource) (iamUserAnswer, error) {
+	loginProfileAPI, ok1 := p.Clients.IAM.(IAMGetLoginProfileAPI)
+	mfaAPI, ok2 := p.Clients.IAM.(IAMListMFADevicesAPI)
+	accessKeyAPI, ok3 := p.Clients.IAM.(IAMListAccessKeysAPI)
 	if !ok1 || !ok2 || !ok3 {
-		return result, nil
+		return iamUserAnswer{}, nil
+	}
+	keyLastUsedAPI, _ := p.Clients.IAM.(IAMGetAccessKeyLastUsedAPI)
+	userName := iamUserNameOf(r)
+	a := iamUserAnswer{read: true, consoleKnown: true}
+
+	// The login profile, the MFA devices, the access keys and the policy
+	// documents are separate reads: one that fails leaves its own signals
+	// unread and the others evaluated.
+	_, err := loginProfileAPI.GetLoginProfile(ctx, &iam.GetLoginProfileInput{
+		UserName: aws.String(userName),
+	})
+	switch {
+	case err == nil:
+		a.hasConsolePassword = true
+	case isNoSuchEntity(err):
+		// NoSuchEntityException means the user has no console password.
+	default:
+		a.consoleKnown = false
+		a.errs = append(a.errs, err)
 	}
 
-	keyLastUsedAPI, _ := clients.IAM.(IAMGetAccessKeyLastUsedAPI)
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		userName := r.Fields["user_name"]
-		if userName == "" {
-			userName = r.ID
-		}
-		if userName == "" {
-			return
-		}
-
-		// The login profile, the MFA devices, the access keys and the policy
-		// documents are separate reads: one that fails leaves its own signals
-		// unread and the others evaluated.
-		var rowErrs []error
-		consoleKnown, hasConsolePassword := true, false
-		_, err := loginProfileAPI.GetLoginProfile(ctx, &iam.GetLoginProfileInput{
-			UserName: aws.String(userName),
-		})
-		switch {
-		case err == nil:
-			hasConsolePassword = true
-		case isNoSuchEntity(err):
-			// NoSuchEntityException means the user has no console password.
-		default:
-			consoleKnown = false
-			rowErrs = append(rowErrs, err)
-		}
-
-		// A user whose login profile could not be read may be a console user,
-		// so its MFA devices are read too.
-		hasMFA := false
-		var mfaErr error
-		if hasConsolePassword || !consoleKnown {
-			// ListMFADevices pages by IsTruncated and Marker
-			// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListMFADevices.html).
-			var devices []iamtypes.MFADevice
-			devices, _, mfaErr = PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]iamtypes.MFADevice, *string, error) {
-				out, err := mfaAPI.ListMFADevices(ctx, &iam.ListMFADevicesInput{UserName: aws.String(userName), Marker: marker})
-				if err != nil {
-					return nil, nil, err
-				}
-				return out.MFADevices, iamNextMarker(out.IsTruncated, out.Marker), nil
-			})
-			if mfaErr != nil {
-				rowErrs = append(rowErrs, mfaErr)
-			}
-			hasMFA = len(devices) > 0
-		}
-
-		// ListAccessKeys pages by IsTruncated and Marker
-		// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListAccessKeys.html).
-		keys, keysComplete, keysErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]iamtypes.AccessKeyMetadata, *string, error) {
-			out, err := accessKeyAPI.ListAccessKeys(ctx, &iam.ListAccessKeysInput{UserName: aws.String(userName), Marker: marker})
+	// A user whose login profile could not be read may be a console user,
+	// so its MFA devices are read too.
+	if a.hasConsolePassword || !a.consoleKnown {
+		// ListMFADevices pages by IsTruncated and Marker
+		// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListMFADevices.html).
+		var devices []iamtypes.MFADevice
+		devices, _, a.mfaErr = PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]iamtypes.MFADevice, *string, error) {
+			out, err := mfaAPI.ListMFADevices(ctx, &iam.ListMFADevicesInput{UserName: aws.String(userName), Marker: marker})
 			if err != nil {
 				return nil, nil, err
 			}
-			return out.AccessKeyMetadata, iamNextMarker(out.IsTruncated, out.Marker), nil
+			return out.MFADevices, iamNextMarker(out.IsTruncated, out.Marker), nil
 		})
-		if keysErr == nil && !keysComplete {
-			keysErr = errPageCap
+		if a.mfaErr != nil {
+			a.errs = append(a.errs, a.mfaErr)
 		}
-		if keysErr != nil {
-			keys = nil
-			rowErrs = append(rowErrs, keysErr)
+		a.hasMFA = len(devices) > 0
+	}
+
+	// ListAccessKeys pages by IsTruncated and Marker
+	// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListAccessKeys.html).
+	keys, keysComplete, keysErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]iamtypes.AccessKeyMetadata, *string, error) {
+		out, err := accessKeyAPI.ListAccessKeys(ctx, &iam.ListAccessKeysInput{UserName: aws.String(userName), Marker: marker})
+		if err != nil {
+			return nil, nil, err
 		}
-
-		boundaryARN, boundaryErr := userBoundary(ctx, clients.IAM, r, userName)
-		sets, listErrs := userPolicySets(ctx, clients, userName)
-		verdict := principalPolicyVerdict(ctx, clients, sets, boundaryARN, len(listErrs) > 0 || boundaryErr != nil)
-		rowErrs = append(append(append(rowErrs, listErrs...), verdict.errs...), boundaryErr)
-
-		activeKeys := activeAccessKeys(keys)
-		unusedKeys, keyUseErr := unusedAccessKeys(ctx, keyLastUsedAPI, activeKeys)
-
-		mu.Lock()
-		defer mu.Unlock()
-
-		for _, err := range append(rowErrs, keyUseErr) {
-			if err != nil {
-				MarkSkipped(&result, r.ID, &failures, err)
-			}
-		}
-		// ListMFADevices is not called for a programmatic-only user, so MFA
-		// was never looked at there — "true" would claim coverage nobody
-		// checked. An unread read leaves the column empty.
-		mfaVal := ""
-		switch {
-		case consoleKnown && !hasConsolePassword:
-			mfaVal = "n/a"
-		case mfaErr != nil:
-		case hasMFA:
-			mfaVal = "true"
-		case consoleKnown:
-			mfaVal = "false"
-		}
-		consolePasswordVal := "false"
-		if hasConsolePassword {
-			consolePasswordVal = "true"
-		}
-		riskLabel := ""
-
-		if hasConsolePassword && mfaErr == nil && !hasMFA {
-			riskLabel = riskNoMFA
-			setWave2Finding(&result, r.ID, iamUserCodeNoMFA, []domain.DetailRow{{Label: "MFA device", Value: "none registered", Tier: tierOf(iamUserCodeNoMFA)}})
-
-		}
-
-		for _, f := range iamUserConsoleDormantFindings(consolePasswordVal, r.Fields["password_last_used"]) {
-			if riskLabel == "" {
-				riskLabel = riskConsoleDormant
-			}
-			addWave2Finding(&result, r.ID, f, []domain.DetailRow{{Label: "Last Sign-in", Value: r.Fields["password_last_used"], Tier: tierOf(f.Code)}})
-
-		}
-
-		if hasConsolePassword && r.Fields["password_last_used"] == "Never" &&
-			olderThan(r.Fields["create_date"], days(unusedCredentialAfterDays)) {
-			if riskLabel == "" {
-				riskLabel = riskConsoleNeverUsed
-			}
-			setWave2Finding(&result, r.ID, iamUserCodeConsoleNeverUsed, []domain.DetailRow{{Label: "Created", Value: r.Fields["create_date"], Tier: tierOf(iamUserCodeConsoleNeverUsed)}})
-
-		}
-
-		for _, key := range activeKeys {
-			if key.CreateDate == nil || time.Since(*key.CreateDate) <= days(unusedCredentialAfterDays) {
-				continue
-			}
-			if riskLabel == "" {
-				riskLabel = riskKeyTooOld
-			}
-			setWave2Finding(&result, r.ID, iamUserCodeOldKey, []domain.DetailRow{{Label: "Access key", Value: lastFourOfKeyID(aws.ToString(key.AccessKeyId)), Tier: tierOf(iamUserCodeOldKey)}})
-
-		}
-
-		for _, k := range unusedKeys {
-			if riskLabel == "" {
-				riskLabel = riskKeyUnused
-			}
-			setWave2Finding(&result, r.ID, iamUserCodeKeyUnused, []domain.DetailRow{
-				{Label: "Key", Value: k.suffix, Tier: "~"},
-				{Label: "Last used", Value: k.lastUsed, Tier: "~"},
-				{Label: "Idle", Value: fmt.Sprintf("%d days", k.idleDays), Tier: "~"},
-			})
-
-		}
-
-		if len(activeKeys) >= 2 {
-			if riskLabel == "" {
-				riskLabel = riskTwoActiveKeys
-			}
-			setWave2Finding(&result, r.ID, iamUserCodeTwoActiveKeys, []domain.DetailRow{{Label: "Keys", Value: "2 active", Tier: tierOf(iamUserCodeTwoActiveKeys)}})
-
-		}
-
-		if verdict.admin != nil {
-			if riskLabel == "" {
-				riskLabel = riskAdminPolicy
-			}
-			setWave2Finding(&result, r.ID, iamUserCodeAdminAttached, verdict.adminRows())
-		}
-		if len(verdict.privEsc) > 0 {
-			if riskLabel == "" {
-				riskLabel = riskPrivEsc
-			}
-			setWave2Finding(&result, r.ID, iamUserCodePrivEsc, verdict.privEscRows())
-		}
-
-		fields := map[string]string{"risk": riskLabel}
-		if consoleKnown {
-			fields["has_console_password"] = consolePasswordVal //nolint:gosec // not a credential, display field key
-		}
-		if mfaVal != "" {
-			fields["mfa"] = mfaVal
-		}
-		result.FieldUpdates[r.ID] = fields
+		return out.AccessKeyMetadata, iamNextMarker(out.IsTruncated, out.Marker), nil
 	})
-	return result, errors.Join(loopErr, AggregateFailures("user credentials", failures, n))
+	if keysErr == nil && !keysComplete {
+		keysErr = errPageCap
+	}
+	if keysErr != nil {
+		keys = nil
+		a.errs = append(a.errs, keysErr)
+	}
+	a.keys = keys
+
+	boundaryARN, boundaryErr := userBoundary(ctx, p.Clients.IAM, r, userName)
+	sets, listErrs := userPolicySets(ctx, p.Clients, userName)
+	a.verdict = principalPolicyVerdict(ctx, p.Clients, sets, boundaryARN, len(listErrs) > 0 || boundaryErr != nil)
+	a.errs = append(append(a.errs, listErrs...), a.verdict.errs...)
+	if boundaryErr != nil {
+		a.errs = append(a.errs, boundaryErr)
+	}
+
+	var keyUseErr error
+	a.unusedKeys, keyUseErr = unusedAccessKeys(ctx, keyLastUsedAPI, activeAccessKeys(keys))
+	if keyUseErr != nil {
+		a.errs = append(a.errs, keyUseErr)
+	}
+	return a, nil
+}
+
+func judgeIAMUser(result *IssueEnricherResult, r resource.Resource, a iamUserAnswer) error {
+	if !a.read {
+		return nil
+	}
+	activeKeys := activeAccessKeys(a.keys)
+	// ListMFADevices is not called for a programmatic-only user, so MFA
+	// was never looked at there — "true" would claim coverage nobody
+	// checked. An unread read leaves the column empty.
+	mfaVal := ""
+	switch {
+	case a.consoleKnown && !a.hasConsolePassword:
+		mfaVal = "n/a"
+	case a.mfaErr != nil:
+	case a.hasMFA:
+		mfaVal = "true"
+	case a.consoleKnown:
+		mfaVal = "false"
+	}
+	consolePasswordVal := "false"
+	if a.hasConsolePassword {
+		consolePasswordVal = "true"
+	}
+	riskLabel := ""
+
+	if a.hasConsolePassword && a.mfaErr == nil && !a.hasMFA {
+		riskLabel = riskNoMFA
+		setWave2Finding(result, r.ID, iamUserCodeNoMFA, []domain.DetailRow{{Label: "MFA device", Value: "none registered", Tier: tierOf(iamUserCodeNoMFA)}})
+	}
+
+	for _, f := range iamUserConsoleDormantFindings(consolePasswordVal, r.Fields["password_last_used"]) {
+		if riskLabel == "" {
+			riskLabel = riskConsoleDormant
+		}
+		addWave2Finding(result, r.ID, f, []domain.DetailRow{{Label: "Last Sign-in", Value: r.Fields["password_last_used"], Tier: tierOf(f.Code)}})
+	}
+
+	if a.hasConsolePassword && r.Fields["password_last_used"] == "Never" &&
+		olderThan(r.Fields["create_date"], days(unusedCredentialAfterDays)) {
+		if riskLabel == "" {
+			riskLabel = riskConsoleNeverUsed
+		}
+		setWave2Finding(result, r.ID, iamUserCodeConsoleNeverUsed, []domain.DetailRow{{Label: "Created", Value: r.Fields["create_date"], Tier: tierOf(iamUserCodeConsoleNeverUsed)}})
+	}
+
+	for _, key := range activeKeys {
+		if key.CreateDate == nil || time.Since(*key.CreateDate) <= days(unusedCredentialAfterDays) {
+			continue
+		}
+		if riskLabel == "" {
+			riskLabel = riskKeyTooOld
+		}
+		setWave2Finding(result, r.ID, iamUserCodeOldKey, []domain.DetailRow{{Label: "Access key", Value: lastFourOfKeyID(aws.ToString(key.AccessKeyId)), Tier: tierOf(iamUserCodeOldKey)}})
+	}
+
+	for _, k := range a.unusedKeys {
+		if riskLabel == "" {
+			riskLabel = riskKeyUnused
+		}
+		setWave2Finding(result, r.ID, iamUserCodeKeyUnused, []domain.DetailRow{
+			{Label: "Key", Value: k.suffix, Tier: "~"},
+			{Label: "Last used", Value: k.lastUsed, Tier: "~"},
+			{Label: "Idle", Value: fmt.Sprintf("%d days", k.idleDays), Tier: "~"},
+		})
+	}
+
+	if len(activeKeys) >= 2 {
+		if riskLabel == "" {
+			riskLabel = riskTwoActiveKeys
+		}
+		setWave2Finding(result, r.ID, iamUserCodeTwoActiveKeys, []domain.DetailRow{{Label: "Keys", Value: "2 active", Tier: tierOf(iamUserCodeTwoActiveKeys)}})
+	}
+
+	if a.verdict.admin != nil {
+		if riskLabel == "" {
+			riskLabel = riskAdminPolicy
+		}
+		setWave2Finding(result, r.ID, iamUserCodeAdminAttached, a.verdict.adminRows())
+	}
+	if len(a.verdict.privEsc) > 0 {
+		if riskLabel == "" {
+			riskLabel = riskPrivEsc
+		}
+		setWave2Finding(result, r.ID, iamUserCodePrivEsc, a.verdict.privEscRows())
+	}
+
+	fields := map[string]string{"risk": riskLabel}
+	if a.consoleKnown {
+		fields["has_console_password"] = consolePasswordVal //nolint:gosec // not a credential, display field key
+	}
+	if mfaVal != "" {
+		fields["mfa"] = mfaVal
+	}
+	result.FieldUpdates[r.ID] = fields
+	return errors.Join(a.errs...)
 }
 
 // userBoundary is the ARN of the user's permissions boundary, "" when it has

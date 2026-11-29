@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -252,9 +253,10 @@ func (f t6DevLogStreams) DescribeLogStreams(_ context.Context, in *cloudwatchlog
 	return &cloudwatchlogs.DescribeLogStreamsOutput{}, nil
 }
 
-// A group whose stream read was refused keeps its Last Event; a group the
-// read answered with no stream has it cleared.
-func TestT6Dev_LogsLastEventIsClearedOnlyByAnAnswer(t *testing.T) {
+// The stream read fills a column and decides no finding, so a refusal leaves
+// the column blank, as an answer with no stream does, and marks nothing: none
+// of the group's checks went unrun.
+func TestT6Dev_LogsLastEventIsBlankAfterARefusalOrNoStream(t *testing.T) {
 	rows := slices.Clone(t6DemoRows(t, "logs")[:2])
 	for i := range rows {
 		rows[i].Fields = maps.Clone(rows[i].Fields)
@@ -264,9 +266,12 @@ func TestT6Dev_LogsLastEventIsClearedOnlyByAnAnswer(t *testing.T) {
 	clients := demo.NewServiceClients()
 	clients.CloudWatchLogs = t6DevLogStreams{CWLogsAPI: clients.CloudWatchLogs, refused: refused.Name}
 	a := t6NewApp(t, "logs", clients, rows, nil, false)
-	a.wave2(t)
-	if v, _ := t6DevStoredField(t, a, refused.ID, "last_event_at"); v != "seeded" {
-		t.Errorf("%s last_event_at = %q after a refused read, want the earlier value kept", refused.ID, v)
+	ev := a.wave2(t)
+	if v, _ := t6DevStoredField(t, a, refused.ID, "last_event_at"); v != "" {
+		t.Errorf("%s last_event_at = %q after a refused read, want blank", refused.ID, v)
+	}
+	if check := ev.TruncatedIDs[refused.ID]; strings.Contains(check, "DescribeLogStreams") {
+		t.Errorf("%s is marked %q by a refused read that decides no finding", refused.ID, check)
 	}
 	if v, _ := t6DevStoredField(t, a, answered.ID, "last_event_at"); v != "" {
 		t.Errorf("%s last_event_at = %q after an answer with no stream, want it cleared", answered.ID, v)

@@ -115,6 +115,7 @@ func TestEnrichMSKCluster_OutdatedVersionProducesFindingSevTilde(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{MSK: fake}
 	resources := mskClusterResources(mskARN1, mskARN2)
+	resources[0].Fields["version"], resources[1].Fields["version"] = "2.6.0", "3.5.1"
 
 	result, err := awsclient.EnrichMSKCluster(context.Background(), clients, resources, nil)
 	if err != nil {
@@ -145,6 +146,7 @@ func TestEnrichMSKCluster_PlaintextEncryptionProducesFindingSevTilde(t *testing.
 	}
 	clients := &awsclient.ServiceClients{MSK: fake}
 	resources := mskClusterResources(mskARN1, mskARN2)
+	resources[0].Fields["version"], resources[1].Fields["version"] = "2.6.0", "3.5.1"
 
 	result, err := awsclient.EnrichMSKCluster(context.Background(), clients, resources, nil)
 	if err != nil {
@@ -221,6 +223,7 @@ func TestEnrichMSKCluster_OutdatedVersionAndPlaintextEncryption_ProducesBothFind
 	}
 	clients := &awsclient.ServiceClients{MSK: fake}
 	resources := mskClusterResources(mskARN1)
+	resources[0].Fields["version"] = "2.6.0"
 
 	result, err := awsclient.EnrichMSKCluster(context.Background(), clients, resources, nil)
 	if err != nil {

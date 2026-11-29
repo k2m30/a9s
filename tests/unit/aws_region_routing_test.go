@@ -272,9 +272,9 @@ func TestRegionRouting_TrailLogBucketReadInBucketRegion(t *testing.T) {
 	org := rwByID(t, trails, rwOrgTrail)
 	w.resetCalls()
 
-	res, err := awsclient.EnrichTrailLogBucket(context.Background(), clients, []resource.Resource{org}, resource.ResourceCache{})
+	res, err := awsclient.EnrichTrail(context.Background(), clients, []resource.Resource{org}, resource.ResourceCache{})
 	if err != nil {
-		t.Errorf("EnrichTrailLogBucket error = %v, want nil", err)
+		t.Errorf("EnrichTrail error = %v, want nil", err)
 	}
 	if reason, ok := res.TruncatedIDs[rwOrgTrail]; ok {
 		t.Errorf("trail marked uninspected (%q); its bucket's region answered", reason)

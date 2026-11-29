@@ -47,7 +47,7 @@ func TestPagedWalkFailureReadsAsAPage(t *testing.T) {
 	if strings.Contains(err.Error(), "e.g. page") {
 		t.Errorf("composite = %q — a page is offered as an example resource id", err.Error())
 	}
-	if !strings.Contains(err.Error(), "on page 2") {
-		t.Errorf("composite = %q, want the failure phrased as being on page 2", err.Error())
+	if !strings.Contains(err.Error(), "ListBackupJobs") {
+		t.Errorf("error = %q, want it to name the refused call", err.Error())
 	}
 }

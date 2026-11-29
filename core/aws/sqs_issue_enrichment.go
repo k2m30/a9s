@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
@@ -28,39 +27,24 @@ const (
 	sqsCodeCrossAccountPolicy domain.FindingCode = "sqs.cross-account-policy"
 )
 
-// EnrichSQSAttributes calls GetQueueAttributes per queue (cap EnrichmentCap)
-// to surface missing DLQ and missing KMS encryption as Wave 2 findings.
-// A per-queue error marks the queue not inspected (per-row `?` marker) AND
-// aggregates into the returned composite error
-// via AggregateFailures so the operator sees the failure in the error log (!).
-// Partial findings are returned alongside the composite error on partial fail.
+// EnrichSQSAttributes runs sqsSignals: GetQueueAttributes per queue for the
+// encryption and policy findings and the dlq column, and, for a queue with no
+// dead-letter queue of its own, the dead-letter sources that could name it.
 func EnrichSQSAttributes(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.SQS == nil {
-		return result, nil
-	}
-	ownAccount := accountIDFromClients(ctx, clients, clients.IdentityStore())
-	queues, queuesCheck := completeList(cache, "sqs")
-	var failures []Failure
-	var undecided []sqsQueueRef
-	total := 0
-	resources = capAtEnrichmentCap(&result, resources, describedRow, resourceIDsOf)
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		queueURL := r.Fields["queue_url"]
-		if queueURL == "" {
-			return
+	return runSignals(ctx, clients, resources, cache, sqsSignals...)
+}
+
+func sqsReadable(_ SignalPass, r resource.Resource) bool { return describedRow(r) }
+
+// sqsAttributes is the queue's GetQueueAttributes answer, read once for both
+// signals; nil without an SQS client or a queue URL.
+func sqsAttributes(ctx context.Context, p SignalPass, r resource.Resource) (map[string]string, error) {
+	return passOnce(p, "sqs/attributes/"+r.ID, func() (map[string]string, error) {
+		if p.Clients.SQS == nil || r.Fields["queue_url"] == "" {
+			return nil, nil
 		}
-		mu.Lock()
-		total++
-		mu.Unlock()
-		out, err := clients.SQS.GetQueueAttributes(ctx, &sqssvc.GetQueueAttributesInput{
-			QueueUrl: aws.String(queueURL),
+		out, err := p.Clients.SQS.GetQueueAttributes(ctx, &sqssvc.GetQueueAttributesInput{
+			QueueUrl: aws.String(r.Fields["queue_url"]),
 			AttributeNames: []sqstypes.QueueAttributeName{
 				sqstypes.QueueAttributeNameRedrivePolicy,
 				sqstypes.QueueAttributeNameRedriveAllowPolicy,
@@ -71,71 +55,128 @@ func EnrichSQSAttributes(ctx context.Context, clients *ServiceClients, resources
 				sqstypes.QueueAttributeNamePolicy,
 			},
 		})
-		mu.Lock()
-		defer mu.Unlock()
 		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
+			return nil, err
 		}
-		_, hasDLQ := out.Attributes["RedrivePolicy"]
-		dlqVal := "no"
-		if hasDLQ {
-			dlqVal = "yes"
+		// no finding: an answer with no attributes has every named one unset.
+		if out.Attributes == nil {
+			return map[string]string{}, nil
 		}
-		result.FieldUpdates[r.ID] = map[string]string{
-			"dlq": dlqVal,
-		}
-		// Each condition is its own code with its own phrase: a queue
-		// missing only encryption must not report the dead-letter code.
-		// Neither carries a supporting row — the phrase is the whole fact,
-		// and a row repeating it is the detail block saying it twice. A
-		// dead-letter queue needs none of its own: one another queue's
-		// redrive policy targets, or whose redrive-allow policy names the
-		// source queues it takes; that no queue targets it is known only
-		// from the whole queue list, and that no other source does is
-		// decided after the loop (sqsDeadLetterTargets).
-		queueARN := cmp.Or(out.Attributes["QueueArn"], r.Fields["arn"])
-		switch {
-		case hasDLQ || sqsRedriveAllowNamesSources(out.Attributes["RedriveAllowPolicy"]):
-		case len(sqsDeadLetterSources(queues, queueARN, r.ID)) > 0:
-		case queuesCheck != "":
-			markUninspected(&result, r.ID, queuesCheck)
-		default:
-			undecided = append(undecided, sqsQueueRef{id: r.ID, arn: queueARN})
-		}
-		// SSE-SQS is encryption. An empty KmsMasterKeyId says only that no
-		// customer key is in use; with SqsManagedSseEnabled the queue is
-		// encrypted at rest with an AWS-owned key, and it is on by default for
-		// queues created in the console.
-		if out.Attributes["KmsMasterKeyId"] == "" &&
-			!strings.EqualFold(out.Attributes["SqsManagedSseEnabled"], "true") {
-			setWave2Finding(&result, r.ID, sqsCodeNoKMS, nil)
-		}
-		readPolicy("sqs", out.Attributes["Policy"], ownAccount, r.Fields["arn"]).raise(&result, r.ID)
+		return out.Attributes, nil
 	})
-
-	var targetsErr error
-	if len(undecided) > 0 {
-		var named map[string]bool
-		var check string
-		named, check, targetsErr = sqsDeadLetterTargets(ctx, clients, cache)
-		for _, q := range undecided {
-			switch {
-			case named[q.arn]:
-			case check != "":
-				markUninspected(&result, q.id, check)
-			default:
-				setWave2Finding(&result, q.id, sqsCodeMissingDLQ, nil)
-			}
-		}
-	}
-
-	return result, errors.Join(loopErr, AggregateFailures("GetQueueAttributes", failures, total), targetsErr)
 }
 
-// sqsQueueRef is a queue the queue list alone did not show to be a
-// dead-letter target.
-type sqsQueueRef struct{ id, arn string }
+// sqsQueue is a queue's attributes and the account its policy is judged
+// against.
+type sqsQueue struct {
+	attrs      map[string]string
+	ownAccount string
+}
+
+// sqsDLQ is one queue's dead-letter verdict: missing raises the finding,
+// unread is what left it undecided.
+type sqsDLQ struct {
+	missing bool
+	unread  error
+}
+
+var sqsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[sqsQueue]{
+		Name:    "GetQueueAttributes",
+		Codes:   []domain.FindingCode{sqsCodeNoKMS, sqsCodePublicPolicy, sqsCodeCrossAccountPolicy},
+		Fields:  []string{"dlq"},
+		Applies: sqsReadable,
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (sqsQueue, error) {
+			attrs, err := sqsAttributes(ctx, p, r)
+			if err != nil {
+				return sqsQueue{}, err
+			}
+			// no finding: without a client or a queue URL there is no queue
+			// to judge.
+			if attrs == nil {
+				return sqsQueue{}, nil
+			}
+			return sqsQueue{attrs: attrs, ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore())}, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, q sqsQueue) error {
+			attrs := q.attrs
+			if attrs == nil {
+				return nil
+			}
+			dlq := "no"
+			if _, ok := attrs["RedrivePolicy"]; ok {
+				dlq = "yes"
+			}
+			out.FieldUpdates[r.ID] = map[string]string{"dlq": dlq}
+			// SSE-SQS is encryption. An empty KmsMasterKeyId says only that no
+			// customer key is in use; with SqsManagedSseEnabled the queue is
+			// encrypted at rest with an AWS-owned key, and it is on by default
+			// for queues created in the console.
+			if attrs["KmsMasterKeyId"] == "" && !strings.EqualFold(attrs["SqsManagedSseEnabled"], "true") {
+				setWave2Finding(out, r.ID, sqsCodeNoKMS, nil)
+			}
+			readPolicy("sqs", attrs["Policy"], q.ownAccount, r.Fields["arn"]).raise(out, r.ID)
+			return nil
+		},
+	},
+	// A dead-letter queue needs none of its own: one another queue's redrive
+	// policy targets, or whose redrive-allow policy names the source queues it
+	// takes. That no queue targets it is known only from the whole queue list,
+	// and that no other source does from one account-wide read of those
+	// sources, made after every queue's attributes are in and only when a
+	// queue is still undecided.
+	&Signal[sqsDLQ]{
+		Name:      "dead-letter sources",
+		Codes:     []domain.FindingCode{sqsCodeMissingDLQ},
+		Applies:   sqsReadable,
+		Batch:     EnrichmentCap,
+		AfterRows: true,
+		Account: func(ctx context.Context, p SignalPass) (map[string]sqsDLQ, error) {
+			queues, queuesCheck := completeList(p.Cache, "sqs")
+			answers := make(map[string]sqsDLQ, len(p.Rows))
+			var undecided []resource.Resource
+			for _, r := range p.Rows {
+				attrs, err := sqsAttributes(ctx, p, r)
+				_, hasDLQ := attrs["RedrivePolicy"]
+				arn := cmp.Or(attrs["QueueArn"], r.Fields["arn"])
+				switch {
+				case err != nil:
+					answers[r.ID] = sqsDLQ{unread: err}
+				case attrs == nil, hasDLQ, sqsRedriveAllowNamesSources(attrs["RedriveAllowPolicy"]):
+					answers[r.ID] = sqsDLQ{}
+				case len(sqsDeadLetterSources(queues, arn, r.ID)) > 0:
+					answers[r.ID] = sqsDLQ{}
+				case queuesCheck != "":
+					answers[r.ID] = sqsDLQ{unread: notInspected(queuesCheck)}
+				default:
+					undecided = append(undecided, r)
+				}
+			}
+			if len(undecided) == 0 {
+				return answers, nil
+			}
+			named, check, err := sqsDeadLetterTargets(ctx, p.Clients, p.Cache)
+			for _, r := range undecided {
+				attrs, _ := sqsAttributes(ctx, p, r)
+				switch {
+				case named[cmp.Or(attrs["QueueArn"], r.Fields["arn"])]:
+					answers[r.ID] = sqsDLQ{}
+				case check != "":
+					answers[r.ID] = sqsDLQ{unread: notInspected(check)}
+				default:
+					answers[r.ID] = sqsDLQ{missing: true}
+				}
+			}
+			return answers, err
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, v sqsDLQ) error {
+			if v.missing {
+				setWave2Finding(out, r.ID, sqsCodeMissingDLQ, nil)
+			}
+			return v.unread
+		},
+	},
+}
 
 // sqsDeadLetterTargets is the ARNs of the queues a source other than a queue
 // names as its dead-letter target, over every such source a9s lists: a

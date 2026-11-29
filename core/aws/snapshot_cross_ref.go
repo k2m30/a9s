@@ -29,13 +29,12 @@
 package aws
 
 import (
+	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/k2m30/a9s/v3/core/catalog"
@@ -144,195 +143,169 @@ func restoreSharedWithAll(attrs []snapshotAttribute) bool {
 	return false
 }
 
-// EnrichSnapshotCrossRef returns an IssueEnricherFunc that applies the
-// orphan + past-retention pattern parameterized by cfg. The returned closure
-// is wired into the catalog.ResourceTypeDef.Wave2 field of the snapshot type
-// (catalog_databases.go entries for dbi-snap, dbc-snap, etc.).
-//
-// Contract: zero API calls, idempotent on repeated runs (Findings overwrites
-// per resource ID).
+// EnrichSnapshotCrossRef returns an IssueEnricherFunc that runs the signals
+// snapshotCrossRefSignals declares for cfg: the orphan + past-retention
+// pattern, and the share attribute read when cfg names one.
 func EnrichSnapshotCrossRef(cfg SnapshotCrossRefConfig) IssueEnricherFunc {
+	signals := snapshotCrossRefSignals(cfg)
 	return func(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-
-		result := IssueEnricherResult{
-			Findings:         make(map[string][]domain.Finding),
-			AttentionDetails: make(map[string]map[domain.FindingCode]domain.AttentionDetail),
-			TruncatedIDs:     make(map[string]string),
-			FieldUpdates:     make(map[string]map[string]string),
-		}
-
-		publicErr := enrichSnapshotPublicShare(ctx, cfg, clients, resources, &result)
-
-		localParentID := func(raw any) string {
-			parentID, ok := cfg.GetParentID(raw)
-			if !ok || (cfg.ParentIsLocal != nil && !cfg.ParentIsLocal(raw)) {
-				return ""
-			}
-			return parentID
-		}
-
-		// A parent list not loaded in full judges only the snapshots whose
-		// parent it holds; every other snapshot with a parent is marked. The
-		// default lookup is by ID, which a degraded parent row still carries;
-		// IsParent reads a parent's details.
-		parentList := completeIDList
-		if cfg.IsParent != nil {
-			parentList = completeList
-		}
-		parents, parentCheck := parentList(cache, cfg.ParentShortName)
-
-		var held map[string]bool
-		heldCheck := ""
-		if cfg.Held != nil {
-			held, heldCheck = cfg.Held(cache)
-		}
-
-		parentByID := make(map[string]resource.Resource, len(parents))
-		for _, p := range parents {
-			parentByID[p.ID] = p
-		}
-		findParent := func(raw any, parentID string) (resource.Resource, bool) {
-			if cfg.IsParent == nil {
-				p, ok := parentByID[parentID]
-				return p, ok
-			}
-			i := slices.IndexFunc(parents, func(p resource.Resource) bool { return cfg.IsParent(raw, p) })
-			if i < 0 {
-				return resource.Resource{}, false
-			}
-			return parents[i], true
-		}
-
-		for _, res := range resources {
-			parentID := localParentID(res.RawStruct)
-			if parentID == "" {
-				continue
-			}
-
-			parent, parentFound := findParent(res.RawStruct, parentID)
-
-			var code domain.FindingCode
-			var values []string
-			var rows []domain.DetailRow
-
-			switch {
-			case !parentFound:
-				// A snapshot a holder keeps is not an orphan whatever the
-				// parent list holds. Otherwise a parent absent from a list
-				// not loaded in full is non-definitive — skip rather than
-				// emit a false positive, and say so.
-				if held[res.ID] {
-					continue
-				}
-				if parentCheck != "" {
-					markUninspected(&result, res.ID, parentCheck)
-					continue
-				}
-				if heldCheck != "" {
-					markUninspected(&result, res.ID, heldCheck)
-					continue
-				}
-				code = cfg.OrphanCode
-				suffix := " (not in loaded list)"
-				if _, named := parentByID[parentID]; named {
-					suffix = " (a newer " + cfg.ParentNoun + " has this name)"
-				}
-				rows = append(rows, domain.DetailRow{
-					Label: cfg.ParentRowLabel,
-					Value: parentID + suffix,
-					Tier:  tierOf(code),
-				})
-			case cfg.RetentionEnabled:
-				createdAt, hasCreated := cfg.GetCreatedAt(res.RawStruct)
-				retention, hasRetention := cfg.GetParentRetention(parent.RawStruct)
-				if !hasCreated || !hasRetention || !catalog.AppliesToRow(cfg.ShortName, cfg.PastRetentionCode, res) {
-					continue
-				}
-				if retention <= 0 {
-					continue
-				}
-				ageD := int(time.Since(createdAt).Hours() / 24)
-				retentionD := int(retention)
-				if ageD <= retentionD {
-					continue
-				}
-				overD := ageD - retentionD
-				code, values = cfg.PastRetentionCode, []string{strconv.Itoa(overD)}
-				rows = append(rows, domain.DetailRow{
-					Label: cfg.ParentRowLabel,
-					Value: parent.ID,
-					Tier:  tierOf(code),
-				})
-				rows = append(rows, domain.DetailRow{
-					Label: "Retention",
-					Value: fmt.Sprintf("%d days", retention),
-					Tier:  tierOf(code),
-				})
-				rows = append(rows, domain.DetailRow{
-					Label: "Created",
-					Value: createdAt.Format("2006-01-02"),
-					Tier:  tierOf(code),
-				})
-			default:
-				// Parent found but retention rule disabled — nothing to emit.
-				continue
-			}
-
-			if code == "" {
-				continue
-			}
-
-			setWave2Finding(&result, res.ID, code, rows, values...)
-		}
-
-		return result, publicErr
+		return runSignals(ctx, clients, resources, cache, signals...)
 	}
 }
 
-// enrichSnapshotPublicShare runs cfg.PublicAttr over the snapshots (cap
-// EnrichmentCap) and emits the "shared with all AWS accounts" finding for
-// each one whose restore attribute names the "all" group. A per-snapshot
-// failure marks that snapshot skipped and never hides the others.
-func enrichSnapshotPublicShare(
-	ctx context.Context,
-	cfg SnapshotCrossRefConfig,
-	clients *ServiceClients,
-	resources []resource.Resource,
-	result *IssueEnricherResult,
-) error {
-	if cfg.PublicAttr == nil || clients == nil {
-		return nil
-	}
-	// A snapshot of a kind that cannot be shared has no share attribute to ask
-	// about.
-	resources = capAtEnrichmentCap(result, resources, func(res resource.Resource) bool {
-		return rowAppliesAny(cfg.ShortName, res, cfg.PublicCode)
-	}, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		res := resources[i]
-		if res.ID == "" {
-			return
-		}
-		attrs, err := cfg.PublicAttr(ctx, clients, res)
-		mu.Lock()
-		defer mu.Unlock()
-		var unusable UnusableAnswerErr
-		switch {
-		case errors.As(err, &unusable):
-			MarkUnusable(result, res.ID, &failures, unusable.Error())
-			return
-		case err != nil:
-			MarkSkipped(result, res.ID, &failures, err)
-			return
-		}
-		if !restoreSharedWithAll(attrs) {
-			return
-		}
-		setWave2Finding(result, res.ID, cfg.PublicCode, []domain.DetailRow{{Label: "Restore", Value: "all", Tier: tierOf(cfg.PublicCode)}})
+// snapshotVerdict is what the sibling lists say about one snapshot: the
+// finding it earns, or the check that could not say.
+type snapshotVerdict struct {
+	code   domain.FindingCode
+	rows   []domain.DetailRow
+	values []string
+	check  string
+}
 
-	})
-	return errors.Join(loopErr, AggregateFailures("snapshot share attributes", failures, n))
+// snapshotCrossRefSignals are the Wave 2 signals of a snapshot type
+// configured by cfg: the cross-reference against the parent list, which makes
+// no call (idempotent on repeated runs), and, when cfg.PublicAttr is set, the
+// share attribute read per snapshot.
+func snapshotCrossRefSignals(cfg SnapshotCrossRefConfig) []signal {
+	codes := []domain.FindingCode{cfg.OrphanCode}
+	if cfg.RetentionEnabled {
+		codes = append(codes, cfg.PastRetentionCode)
+	}
+	signals := []signal{&Signal[snapshotVerdict]{
+		Name:  "parent list",
+		Codes: codes,
+		Account: func(_ context.Context, p SignalPass) (map[string]snapshotVerdict, error) {
+			return snapshotCrossRef(cfg, p), nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, v snapshotVerdict) error {
+			if v.check != "" {
+				return notInspected(v.check)
+			}
+			if v.code != "" {
+				setWave2Finding(out, r.ID, v.code, v.rows, v.values...)
+			}
+			return nil
+		},
+	}}
+	if cfg.PublicAttr != nil {
+		signals = append(signals, &Signal[[]snapshotAttribute]{
+			Name:  "snapshot share attributes",
+			Codes: []domain.FindingCode{cfg.PublicCode},
+			// A snapshot of a kind that cannot be shared has no share attribute
+			// to ask about.
+			Applies: func(_ SignalPass, r resource.Resource) bool { return rowAppliesAny(cfg.ShortName, r, cfg.PublicCode) },
+			Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]snapshotAttribute, error) {
+				if p.Clients == nil {
+					return nil, nil
+				}
+				return cfg.PublicAttr(ctx, p.Clients, r)
+			},
+			Judge: func(out *IssueEnricherResult, r resource.Resource, attrs []snapshotAttribute) error {
+				if restoreSharedWithAll(attrs) {
+					setWave2Finding(out, r.ID, cfg.PublicCode, []domain.DetailRow{{Label: "Restore", Value: "all", Tier: tierOf(cfg.PublicCode)}})
+				}
+				return nil
+			},
+		})
+	}
+	return signals
+}
+
+// snapshotCrossRef judges every snapshot of the pass against the parent list
+// in the cache.
+func snapshotCrossRef(cfg SnapshotCrossRefConfig, p SignalPass) map[string]snapshotVerdict {
+	localParentID := func(raw any) string {
+		parentID, ok := cfg.GetParentID(raw)
+		if !ok || (cfg.ParentIsLocal != nil && !cfg.ParentIsLocal(raw)) {
+			return ""
+		}
+		return parentID
+	}
+
+	// A parent list not loaded in full judges only the snapshots whose
+	// parent it holds; every other snapshot with a parent is marked. The
+	// default lookup is by ID, which a degraded parent row still carries;
+	// IsParent reads a parent's details.
+	parentList := completeIDList
+	if cfg.IsParent != nil {
+		parentList = completeList
+	}
+	parents, parentCheck := parentList(p.Cache, cfg.ParentShortName)
+
+	var held map[string]bool
+	heldCheck := ""
+	if cfg.Held != nil {
+		held, heldCheck = cfg.Held(p.Cache)
+	}
+
+	parentByID := make(map[string]resource.Resource, len(parents))
+	for _, parent := range parents {
+		parentByID[parent.ID] = parent
+	}
+	findParent := func(raw any, parentID string) (resource.Resource, bool) {
+		if cfg.IsParent == nil {
+			parent, ok := parentByID[parentID]
+			return parent, ok
+		}
+		i := slices.IndexFunc(parents, func(parent resource.Resource) bool { return cfg.IsParent(raw, parent) })
+		if i < 0 {
+			return resource.Resource{}, false
+		}
+		return parents[i], true
+	}
+
+	verdicts := make(map[string]snapshotVerdict, len(p.Rows))
+	for _, res := range p.Rows {
+		parentID := localParentID(res.RawStruct)
+		if parentID == "" {
+			continue
+		}
+
+		parent, parentFound := findParent(res.RawStruct, parentID)
+
+		switch {
+		case !parentFound:
+			// A snapshot a holder keeps is not an orphan whatever the
+			// parent list holds. Otherwise a parent absent from a list
+			// not loaded in full is non-definitive — skip rather than
+			// emit a false positive, and say so.
+			if held[res.ID] {
+				continue
+			}
+			if check := cmp.Or(parentCheck, heldCheck); check != "" {
+				verdicts[res.ID] = snapshotVerdict{check: check}
+				continue
+			}
+			suffix := " (not in loaded list)"
+			if _, named := parentByID[parentID]; named {
+				suffix = " (a newer " + cfg.ParentNoun + " has this name)"
+			}
+			verdicts[res.ID] = snapshotVerdict{code: cfg.OrphanCode, rows: []domain.DetailRow{{
+				Label: cfg.ParentRowLabel,
+				Value: parentID + suffix,
+				Tier:  tierOf(cfg.OrphanCode),
+			}}}
+		case cfg.RetentionEnabled:
+			createdAt, hasCreated := cfg.GetCreatedAt(res.RawStruct)
+			retention, hasRetention := cfg.GetParentRetention(parent.RawStruct)
+			if !hasCreated || !hasRetention || !catalog.AppliesToRow(cfg.ShortName, cfg.PastRetentionCode, res) {
+				continue
+			}
+			if retention <= 0 {
+				continue
+			}
+			ageD := int(time.Since(createdAt).Hours() / 24)
+			retentionD := int(retention)
+			if ageD <= retentionD {
+				continue
+			}
+			code := cfg.PastRetentionCode
+			verdicts[res.ID] = snapshotVerdict{code: code, values: []string{strconv.Itoa(ageD - retentionD)}, rows: []domain.DetailRow{
+				{Label: cfg.ParentRowLabel, Value: parent.ID, Tier: tierOf(code)},
+				{Label: "Retention", Value: fmt.Sprintf("%d days", retention), Tier: tierOf(code)},
+				{Label: "Created", Value: createdAt.Format("2006-01-02"), Tier: tierOf(code)},
+			}}
+		}
+	}
+	return verdicts
 }

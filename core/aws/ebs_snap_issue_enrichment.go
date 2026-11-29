@@ -31,23 +31,56 @@ import (
 // "all" group, so every AWS account can restore a volume from it.
 const ebsSnapCodePublic domain.FindingCode = "ebs-snap.public"
 
-// enrichEBSSnapCrossRef is the IssueEnricherFunc registered for ebs-snap:
-// the cache-only orphan scan, plus the one account-wide DescribeSnapshots
-// call that names the snapshots restorable by every AWS account.
+// enrichEBSSnapCrossRef is the IssueEnricherFunc registered for ebs-snap: it
+// runs ebsSnapSignals, the cache-only orphan and aged-automated scans and the
+// one account-wide DescribeSnapshots call that names the snapshots restorable
+// by every AWS account.
 func enrichEBSSnapCrossRef(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result, err := ebsSnapOrphanCrossRef(ctx, clients, resources, cache)
-	if result.Findings == nil {
-		result.Findings = make(map[string][]domain.Finding)
-	}
-	if result.TruncatedIDs == nil {
-		result.TruncatedIDs = make(map[string]string)
-	}
-	ebsSnapAgedAutomated(resources, cache, &result)
-	publicErr := ebsSnapPublicShares(ctx, clients, resources, &result)
-	if err != nil {
-		return result, err
-	}
-	return result, publicErr
+	return runSignals(ctx, clients, resources, cache, ebsSnapSignals...)
+}
+
+var ebsSnapSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[scratchVerdict]{
+		Name:  "orphan cross-reference",
+		Codes: []domain.FindingCode{CodeEBSSnapOrphan},
+		Account: func(ctx context.Context, p SignalPass) (map[string]scratchVerdict, error) {
+			return scratchVerdicts(p.Rows, func(result *IssueEnricherResult) error {
+				var err error
+				*result, err = ebsSnapOrphanCrossRef(ctx, p.Clients, p.Rows, p.Cache)
+				return err
+			})
+		},
+		Judge: judgeScratchVerdict,
+	},
+	&Signal[ebsSnapAged]{
+		Name:    "aged automated snapshots",
+		Codes:   []domain.FindingCode{CodeEBSSnapAgedAutomated},
+		Account: ebsSnapAgedAutomated,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a ebsSnapAged) error {
+			if a.rows != nil {
+				setWave2Finding(out, r.ID, CodeEBSSnapAgedAutomated, a.rows, a.days)
+			}
+			return a.unread
+		},
+	},
+	&Signal[ebsSnapShare]{
+		Name:    "DescribeSnapshots(RestorableByUserIds=all)",
+		Codes:   []domain.FindingCode{ebsSnapCodePublic},
+		Account: ebsSnapPublicShares,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, s ebsSnapShare) error {
+			if s.public {
+				setWave2Finding(out, r.ID, ebsSnapCodePublic, []domain.DetailRow{{Label: "Public", Value: "yes", Tier: tierOf(ebsSnapCodePublic)}})
+			}
+			return s.unread
+		},
+	},
+}
+
+// ebsSnapShare is one snapshot's answer from the account-wide walk: public
+// says every AWS account can restore from it, unread what left that open.
+type ebsSnapShare struct {
+	public bool
+	unread error
 }
 
 // ebsSnapPublicShares asks EC2 once, account-wide, which of this account's
@@ -56,58 +89,58 @@ func enrichEBSSnapCrossRef(ctx context.Context, clients *ServiceClients, resourc
 // DescribeSnapshotAttribute per snapshot. Only snapshots present in the
 // input page get a finding, and only while the Region's block public access
 // for snapshots leaves a public share public (snapshotsBlockAllSharing).
-func ebsSnapPublicShares(ctx context.Context, clients *ServiceClients, resources []resource.Resource, result *IssueEnricherResult) error {
-	if clients.EC2 == nil || len(resources) == 0 {
-		return nil
+//
+// A snapshot the walked pages never named is uninspected once the walk is
+// cut, not private. Membership of the all-restorable set is decided by a
+// single sighting, so a named snapshot stays answered.
+func ebsSnapPublicShares(ctx context.Context, p SignalPass) (map[string]ebsSnapShare, error) {
+	if p.Clients.EC2 == nil {
+		return nil, nil
 	}
-	known := make(map[string]bool, len(resources))
-	for _, r := range resources {
-		if r.ID != "" {
-			known[r.ID] = true
+	// An on-demand check asks about its snapshots alone; EC2 takes no page
+	// size beside snapshot IDs.
+	var only []string
+	pageSize := aws.Int32(DefaultPageSize)
+	if p.OnDemand {
+		for _, r := range p.Rows {
+			only = append(only, r.ID)
 		}
+		pageSize = nil
 	}
-
-	const op = "DescribeSnapshots(RestorableByUserIds=all)"
-	// The one account-wide walker owns the other half of the rule: a snapshot
-	// the walked pages never named is uninspected once the walk is cut, not
-	// private. Membership of the all-restorable set is decided by a single
-	// sighting, so a named snapshot stays answered.
-	public, pages, walkErr := walkAccountPages(ctx, result, resources, oneItemPerRow,
-		func(snap ec2types.Snapshot) string { return aws.ToString(snap.SnapshotId) },
-		func(token *string) ([]ec2types.Snapshot, *string, error) {
-			out, err := clients.EC2.DescribeSnapshots(ctx, &ec2svc.DescribeSnapshotsInput{
-				OwnerIds:            []string{"self"},
-				RestorableByUserIds: []string{"all"},
-				MaxResults:          aws.Int32(DefaultPageSize),
-				NextToken:           token,
-			})
-			if err != nil {
-				return nil, nil, err
-			}
-			return out.Snapshots, out.NextToken, nil
+	public, complete, walkErr := PageAll(ctx, EnrichmentCap, func(ctx context.Context, token *string) ([]ec2types.Snapshot, *string, error) {
+		out, err := p.Clients.EC2.DescribeSnapshots(ctx, &ec2svc.DescribeSnapshotsInput{
+			OwnerIds:            []string{"self"},
+			RestorableByUserIds: []string{"all"},
+			SnapshotIds:         only,
+			MaxResults:          pageSize,
+			NextToken:           token,
 		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return out.Snapshots, out.NextToken, nil
+	})
+	if walkErr == nil && !complete {
+		walkErr = errWalkCap
+	}
+	asked := make(map[string]bool, len(p.Rows))
+	for _, r := range p.Rows {
+		asked[r.ID] = true
+	}
 	var shared []string
 	for _, snap := range public {
-		if id := aws.ToString(snap.SnapshotId); known[id] {
+		if id := aws.ToString(snap.SnapshotId); asked[id] {
 			shared = append(shared, id)
 		}
 	}
-	var failures []Failure
-	if walkErr != nil {
-		failures = append(failures, FailedOnPage(pages, walkErr))
-	}
+	answers := make(map[string]ebsSnapShare, len(shared))
 	if len(shared) > 0 {
-		blocked, err := snapshotsBlockAllSharing(ctx, clients)
+		blocked, blockedErr := snapshotsBlockAllSharing(ctx, p.Clients)
 		for _, id := range shared {
-			switch {
-			case err != nil:
-				MarkSkipped(result, id, &failures, err)
-			case !blocked:
-				setWave2Finding(result, id, ebsSnapCodePublic, []domain.DetailRow{{Label: "Public", Value: "yes", Tier: tierOf(ebsSnapCodePublic)}})
-			}
+			answers[id] = ebsSnapShare{public: !blocked && blockedErr == nil, unread: blockedErr}
 		}
 	}
-	return AggregateFailures(op, failures, len(resources))
+	return answers, walkErr
 }
 
 // ebsSnapImageBacked is the snapshots a registered AMI of the complete ami
@@ -134,13 +167,23 @@ func ebsSnapLifecyclePolicy(snap ec2types.Snapshot) string {
 	return tagValue(snap.Tags, "aws:dlm:lifecycle-policy-id")
 }
 
-// ebsSnapAgedAutomated raises CodeEBSSnapAgedAutomated on every snapshot a
+// ebsSnapAged is one snapshot's answer on the aged-automated rule: rows say
+// a lifecycle policy took it over ebsSnapAgedAfterDays ago (nil for no
+// finding), days its age, unread the check that left the answer open.
+type ebsSnapAged struct {
+	rows   []domain.DetailRow
+	days   string
+	unread error
+}
+
+// ebsSnapAgedAutomated answers CodeEBSSnapAgedAutomated for every snapshot a
 // lifecycle policy took more than ebsSnapAgedAfterDays ago that no registered
 // AMI is created from. Encryption is judged apart, so an unencrypted aged
 // snapshot carries both findings.
-func ebsSnapAgedAutomated(resources []resource.Resource, cache resource.ResourceCache, result *IssueEnricherResult) {
-	backed, check := ebsSnapImageBacked(cache)
-	for _, r := range resources {
+func ebsSnapAgedAutomated(_ context.Context, p SignalPass) (map[string]ebsSnapAged, error) {
+	backed, check := ebsSnapImageBacked(p.Cache)
+	answers := make(map[string]ebsSnapAged)
+	for _, r := range p.Rows {
 		snap, ok := assertStruct[ec2types.Snapshot](r.RawStruct)
 		policy := ebsSnapLifecyclePolicy(snap)
 		if !ok || policy == "" || snap.StartTime == nil || backed[r.ID] || !catalog.AppliesToRow("ebs-snap", CodeEBSSnapAgedAutomated, r) {
@@ -151,14 +194,18 @@ func ebsSnapAgedAutomated(resources []resource.Resource, cache resource.Resource
 			continue
 		}
 		if check != "" {
-			markUninspected(result, r.ID, check)
+			answers[r.ID] = ebsSnapAged{unread: notInspected(check)}
 			continue
 		}
-		setWave2Finding(result, r.ID, CodeEBSSnapAgedAutomated, []domain.DetailRow{
-			{Label: "Lifecycle policy", Value: policy, Tier: tierOf(CodeEBSSnapAgedAutomated)},
-			{Label: "Started", Value: snap.StartTime.Format("2006-01-02"), Tier: tierOf(CodeEBSSnapAgedAutomated)},
-		}, strconv.Itoa(int(age.Hours()/24)))
+		answers[r.ID] = ebsSnapAged{
+			rows: []domain.DetailRow{
+				{Label: "Lifecycle policy", Value: policy, Tier: tierOf(CodeEBSSnapAgedAutomated)},
+				{Label: "Started", Value: snap.StartTime.Format("2006-01-02"), Tier: tierOf(CodeEBSSnapAgedAutomated)},
+			},
+			days: strconv.Itoa(int(age.Hours() / 24)),
+		}
 	}
+	return answers, nil
 }
 
 // ebsSnapOrphanCrossRef is the SnapshotCrossRef helper instantiated with

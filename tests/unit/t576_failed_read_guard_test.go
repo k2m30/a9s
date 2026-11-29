@@ -66,6 +66,13 @@ var t576FailureAllowed = map[string]string{
 	"cf/S3.HeadBucket": "HeadBucket answers 403 for a bucket that exists and is not the caller's, and 404 for one that does not exist, so an AccessDenied is an answer (the origin bucket exists), not a failed read",
 }
 
+// t576FieldOnlyReads are (type, Service.Op) reads that fill a column and
+// decide no finding: a refusal leaves the column blank and marks nothing,
+// since none of the row's checks went unrun.
+var t576FieldOnlyReads = map[string]string{
+	"logs/CloudWatchLogs.DescribeLogStreams": "last_event_at is a column; no finding reads it",
+}
+
 // t576DocumentVerdicts are findings decided by reading a principal's policy
 // documents. The document read is their evidence, reached through the list
 // reads that name each document and the principal read that names its
@@ -220,15 +227,16 @@ func TestT576_FailedEnricherReadIsMarkedAndHidesNoOtherSignal(t *testing.T) {
 					accountWide = true
 				}
 			}
+			_, fieldOnly := t576FieldOnlyReads[w.ShortName+"/"+o.service+"."+o.name]
 			for _, r := range rows {
-				if namedRows[r.ID] && !marked(r.ID) {
+				if namedRows[r.ID] && !marked(r.ID) && !fieldOnly {
 					report("row %s: its %s was refused, row not marked not inspected", r.ID, o.name)
 				}
 			}
 
 			for id, fields := range base.res.FieldUpdates {
 				for k := range fields {
-					if _, ok := got.res.FieldUpdates[id][k]; !ok && !marked(id) {
+					if _, ok := got.res.FieldUpdates[id][k]; !ok && !marked(id) && !fieldOnly {
 						report("row %s: field %s blank and row not marked", id, k)
 					}
 				}

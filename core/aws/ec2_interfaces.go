@@ -106,7 +106,7 @@ type EC2DescribeImagesAPI interface {
 // EC2GetInstanceMetadataDefaultsAPI defines the interface for the EC2
 // GetInstanceMetadataDefaults operation: the account-level instance metadata
 // defaults for the Region. Standalone rather than part of the aggregate:
-// raiseIMDSv1 type-asserts for it, and a client that lacks it reads the
+// readIMDSAccount type-asserts for it, and a client that lacks it reads the
 // account as stating no preference.
 type EC2GetInstanceMetadataDefaultsAPI interface {
 	GetInstanceMetadataDefaults(ctx context.Context, params *ec2.GetInstanceMetadataDefaultsInput, optFns ...func(*ec2.Options)) (*ec2.GetInstanceMetadataDefaultsOutput, error)

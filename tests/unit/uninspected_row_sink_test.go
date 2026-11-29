@@ -64,16 +64,12 @@ func uninspectedDenied(op string) error {
 	}
 }
 
-// uninspectedResultFor builds a REAL enricher result the way a Wave-2 enricher
-// whose per-item call failed does: the shared empty result every enricher
-// starts from, then awsclient.MarkSkipped — never a hand-written map literal,
-// which would pin the shape the recorder carries the mark in rather than the
-// mark itself.
+// uninspectedResultFor builds the result a Wave 2 pass whose per-row read was
+// refused returns for ids.
 func uninspectedResultFor(ids ...string) awsclient.IssueEnricherResult {
 	result, _ := awsclient.InFetcherWave2Sentinel(context.Background(), nil, nil, nil)
-	var failures []awsclient.Failure
 	for _, id := range ids {
-		awsclient.MarkSkipped(&result, id, &failures, uninspectedDenied(uninspectedCheck))
+		t7bDevMarkRefused(&result, id, uninspectedDenied(uninspectedCheck))
 	}
 	return result
 }

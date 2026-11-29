@@ -73,12 +73,12 @@ func TestEnrichRoute53Zone_AccessDenied_StillAggregates(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected non-nil composite error for AccessDenied; NoSuchHostedZone silent-truncation must not swallow other errors")
 	}
-	// A check that issues several calls per resource names the check, never
-	// one of its calls; the denial's own cause still quotes the action, which
-	// is where the operator reads which call the role lacks. The type is not
-	// in the label either: it comes from the registry key at the surface, and
-	// a type here would render twice ("enrich r53: r53-enrich: ...").
-	const r53AggregateOp = "hosted zone posture and records"
+	// Each read of the zone pass is its own signal, and a failure is labelled
+	// with the signal's own call; the denial's own cause still quotes the
+	// action, which is where the operator reads which call the role lacks. The
+	// type is not in the label either: it comes from the registry key at the
+	// surface, and a type here would render twice ("enrich r53: r53-enrich: ...").
+	const r53AggregateOp = "GetHostedZone"
 	if !strings.Contains(err.Error(), r53AggregateOp) {
 		t.Errorf("composite error must name the check, %q, got: %q", r53AggregateOp, err.Error())
 	}

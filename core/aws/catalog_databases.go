@@ -199,7 +199,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			// for having the notification pivots actually work.
 			return FetchS3BucketsPageWithNotifications(ctx, s3PerBucket{c}, s3PerBucket{c}, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichS3Posture, Priority: 100},
+		Wave2: IssueEnricher{Fn: EnrichS3Posture, Priority: 100, Signals: s3Signals},
 		FieldKeys: []string{
 			"name",
 			"creation_date",
@@ -227,7 +227,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{TargetType: "ct-events", DisplayName: "CloudTrail Events", Checker: ctEventsCheckerFor("s3")},
 		},
 		DetailEnrich:           enrichS3,
-		IssueEnricherFieldKeys: []string{"status"},
+		IssueEnricherFieldKeys: signalFields(s3Signals...),
 		Findings: []catalog.FindingDef{
 			{Code: s3CodePublicAccessBlockIncomplete, Phrase: "public access block incomplete", Severity: domain.SevWarn, Source: "wave2", Detail: "This bucket does not set all four public-access settings, and the account-level block does not set the missing ones either, so nothing stops a future policy or ACL from making it public. Turn on all four settings on the bucket itself so it is safe regardless of the account."},
 			{Code: s3CodePublic, Phrase: "publicly accessible", Severity: domain.SevBroken, Source: "wave2", Detail: "This bucket is open to the internet — either AWS reports its policy as public, or its access control list grants a permission to one of the two public groups: anyone at all, including callers with no AWS account, or every signed-in AWS account. How far that reaches is the permission the row names, from listing the bucket to reading its objects or its access control list. Neither the bucket's nor the account's public access block stops it. Remove the wildcard-principal statements from the bucket policy and the public grants from the access control list, or turn on all four public access block settings."},
@@ -322,7 +322,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchDBClustersPageMerged(ctx, c.RDS, c.DocDB, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichDBCMaintenance, Priority: 100, Reads: []string{"backup"}},
+		Wave2: IssueEnricher{Fn: EnrichDBCMaintenance, Priority: 100, Reads: []string{"backup"}, Signals: dbcSignals},
 		FieldKeys: []string{
 			"cluster_id", "engine", "engine_version", "status", "status_raw", "instances", "endpoint", "arn",
 			"has_writer", "writer_count", "deletion_protection", "storage_encrypted",
@@ -401,7 +401,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchDynamoDBTablesPage(ctx, c.DynamoDB, c.DynamoDB, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichDynamoDBPITR, Priority: 100, Reads: []string{"backup"}},
+		Wave2:     IssueEnricher{Fn: EnrichDynamoDBPITR, Priority: 100, Reads: []string{"backup"}, Signals: ddbSignals},
 		FieldKeys: []string{"table_name", "status", "item_count", "size_bytes", "size_bytes_raw", "billing_mode", "arn", "degraded_finding", "name"},
 		Related: []domain.RelatedDef{
 			{TargetType: "kms", DisplayName: "KMS Key", Checker: checkDdbKMS},
@@ -536,7 +536,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		StateEnum:      redshiftClusterStatuses,
 		NormalStates:   []string{"available"},
 		UnknownState:   CodeRedshiftUnrecognisedStatus,
-		Wave2:          IssueEnricher{Fn: EnrichRedshiftPosture, Priority: 100},
+		Wave2:          IssueEnricher{Fn: EnrichRedshiftPosture, Priority: 100, Signals: redshiftSignals},
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.Redshift} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchRedshiftClustersPage(ctx, c.Redshift, continuationToken)
@@ -624,7 +624,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchEFSFileSystemsPage(ctx, c.EFS, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichEFSMountTargets, Priority: 100},
+		Wave2:     IssueEnricher{Fn: EnrichEFSMountTargets, Priority: 100, Signals: efsSignals},
 		FieldKeys: []string{"file_system_id", "name", "status", "performance_mode", "throughput_mode", "encrypted", "mount_targets", "access_point_ids"},
 		Related: []domain.RelatedDef{
 			{TargetType: "kms", DisplayName: "KMS Keys", Checker: checkEFSKMS},
@@ -688,7 +688,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchDBISnapshotsPage(ctx, c.RDS, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: enrichDBISnapCrossRef, Priority: 100, Reads: []string{"dbi"}},
+		Wave2:     IssueEnricher{Fn: enrichDBISnapCrossRef, Priority: 100, Reads: []string{"dbi"}, Signals: dbiSnapSignals},
 		FieldKeys: []string{"snapshot_id", "db_instance", "status", "engine", "snapshot_type", "created", "arn", "encrypted"},
 		Related: []domain.RelatedDef{
 			{TargetType: "dbi", DisplayName: "DB Instances", Checker: checkDBISnapDBI, NeedsTargetCache: true, Truncated: true, Mirror: true},
@@ -795,7 +795,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 				},
 			}, nil
 		}),
-		Wave2: IssueEnricher{Fn: enrichDBCSnapCrossRef, Priority: 100, Reads: []string{"dbc"}},
+		Wave2: IssueEnricher{Fn: enrichDBCSnapCrossRef, Priority: 100, Reads: []string{"dbc"}, Signals: dbcSnapSignals},
 		FieldKeys: []string{
 			"snapshot_id", "cluster_id", "status", "engine", "snapshot_type",
 			"snapshot_create_time", "storage_type", "storage_encrypted",

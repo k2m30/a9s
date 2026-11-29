@@ -75,7 +75,7 @@ func IsNotFoundErr(err error) bool {
 // ValidationError and athena answers InvalidRequestException for a resource
 // that is gone AND for a request that was malformed. Reading the code alone
 // there turns a call a9s built wrong into a resource that went away, and
-// MarkSkipped then swallows it — the row is marked uninspected and no failure
+// skipCause then swallows it — the row is marked uninspected and no failure
 // is recorded, so the operator is told nothing went wrong while nothing was
 // inspected. Those three carry the service's own sentence, which is why the
 // shapes are fragments of real AWS wording and not the bare words "not found":

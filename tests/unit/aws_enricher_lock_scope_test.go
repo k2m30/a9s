@@ -146,6 +146,7 @@ func TestEnrichRoute53Zone_QueryLoggingReadsOverlap(t *testing.T) {
 	for _, id := range []string{zoneA, zoneB} {
 		r := w2Res(id, nil)
 		r.Fields["zone_id"] = id
+		r.Fields["private_zone"] = "false"
 		zones = append(zones, r)
 	}
 

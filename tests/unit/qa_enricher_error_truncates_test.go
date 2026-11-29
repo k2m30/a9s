@@ -134,16 +134,14 @@ func TestEnrichStepFunctionsStatus_ListExecutionsError_SetsTruncated(t *testing.
 	if err == nil {
 		t.Fatal("enricher must surface a composite error when ListExecutions fails")
 	}
-	// A check that issues several calls per resource names the check, never
-	// one of its calls: the state-machine pass also reads DescribeStateMachine
-	// for the configuration signals, and a label naming the execution read
-	// would point at the call that answered whenever that one is refused. The
-	// type is not in the label either — it comes from the registry key at the
-	// surface, and a type here would render twice ("enrich sfn: sfn-enrich:
-	// ...").
-	const sfnAggregateOp = "state machine executions and configuration"
+	// Each read of the state-machine pass is its own signal, and the
+	// aggregate names the signal whose call was refused: the execution read
+	// here, not the configuration read beside it. The type is not in the label
+	// either — it comes from the registry key at the surface, and a type here
+	// would render twice ("enrich sfn: sfn-enrich: ...").
+	const sfnAggregateOp = "ListExecutions"
 	if errStr := err.Error(); !strings.Contains(errStr, sfnAggregateOp) {
-		t.Errorf("composite error must name the check, %q, got: %q", sfnAggregateOp, errStr)
+		t.Errorf("composite error must name the refused read, %q, got: %q", sfnAggregateOp, errStr)
 	}
 	if errStr := err.Error(); !strings.Contains(errStr, smName) {
 		t.Errorf("composite error must contain the failing state machine ID %q, got: %q", smName, errStr)

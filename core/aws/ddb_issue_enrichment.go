@@ -4,9 +4,8 @@
 package aws
 
 import (
+	"cmp"
 	"context"
-	"errors"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -27,116 +26,99 @@ const (
 // table, for the backup pivot and the coverage finding alike.
 var ddbBackupTarget = backupTargetFromFields("DescribeTable")
 
-// EnrichDynamoDBPITR calls DescribeContinuousBackups for each table (cap EnrichmentCap)
-// and returns a Finding when PITR is not enabled.
-// Severity is "~" (informational); PITR-disabled findings do not bump the menu badge.
+// EnrichDynamoDBPITR runs ddbSignals: whether a backup plan covers each
+// table, DescribeContinuousBackups per table for a Finding when PITR is not
+// enabled, and GetResourcePolicy per table for who the policy lets in.
+// PITR severity is "~" (informational); PITR-disabled findings do not bump the
+// menu badge.
 func EnrichDynamoDBPITR(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	// Backup coverage runs before the client guard below: a type whose own API
-	// client is missing is still either selected by a plan or not, and the tag
-	// read it may need is skipped along with everything else in that case.
-	var tagRead backupTagReader
-	if clients != nil && clients.DynamoDB != nil {
-		if api, ok := clients.DynamoDB.(DynamoDBListTagsOfResourceAPI); ok {
-			tagRead = func(ctx context.Context, arn string) (map[string]string, error) {
-				return dynamoDBTagsForARN(ctx, api, arn)
-			}
-		}
-	}
-	targetOf, tagErr := backupTagsAccessor(ctx, cache, resources, ddbBackupTarget, tagRead, &result, "ListTagsOfResource")
-	addBackupCoverage(cache, CodeDDBNotInBackupPlan, resources, oneBackupTarget(targetOf), &result)
-
-	if clients.DynamoDB == nil {
-		return result, tagErr
-	}
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	var pitrFailures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		name := r.Name
-		if name == "" {
-			name = r.ID
-		}
-		if name == "" {
-			return
-		}
-		out, err := clients.DynamoDB.DescribeContinuousBackups(ctx, &dynamodb.DescribeContinuousBackupsInput{
-			TableName: aws.String(name),
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(&result, r.ID, &pitrFailures, err)
-			return
-		}
-		if out.ContinuousBackupsDescription == nil || out.ContinuousBackupsDescription.PointInTimeRecoveryDescription == nil {
-			MarkSkipped(&result, r.ID, &pitrFailures, UnusableAnswerErr{Call: "DescribeContinuousBackups", Field: "point-in-time recovery description"})
-			return
-		}
-		pitr := out.ContinuousBackupsDescription.PointInTimeRecoveryDescription
-		pitrEnabled := string(pitr.PointInTimeRecoveryStatus) == "ENABLED"
-		if !pitrEnabled {
-			setWave2Finding(&result, r.ID, ddbCodePITROff, nil)
-		}
-	})
-	pitrErr := AggregateFailures("DescribeContinuousBackups", pitrFailures, n)
-	err := enrichDDBResourcePolicies(ctx, clients, resources, &result)
-	return result, errors.Join(tagErr, loopErr, pitrErr, err)
+	return runSignals(ctx, clients, resources, cache, ddbSignals...)
 }
 
-// enrichDDBResourcePolicies raises nothing for a table with no policy at all,
-// which is the common case.
-func enrichDDBResourcePolicies(ctx context.Context, clients *ServiceClients, resources []resource.Resource, result *IssueEnricherResult) error {
-	ownAccount := accountIDFromClients(ctx, clients, clients.IdentityStore())
+// ddbTableName is the name the table's own calls take.
+func ddbTableName(r resource.Resource) string { return cmp.Or(r.Name, r.ID) }
+
+// ddbPolicyAnswer is a table's resource policy: read is false when no policy
+// is set or there is no client to ask.
+type ddbPolicyAnswer struct {
+	policy     string
+	ownAccount string
+	read       bool
+}
+
+var ddbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	// Coverage is judged whatever the table's own client is: a table is
+	// selected by a plan or not, and the tag read it may need is skipped when
+	// the client cannot make it.
+	backupCoverageSignal(CodeDDBNotInBackupPlan, ddbBackupTarget, "ListTagsOfResource", func(c *ServiceClients) backupTagReader {
+		if c.DynamoDB == nil {
+			return nil
+		}
+		api, ok := c.DynamoDB.(DynamoDBListTagsOfResourceAPI)
+		if !ok {
+			return nil
+		}
+		return func(ctx context.Context, arn string) (map[string]string, error) {
+			return dynamoDBTagsForARN(ctx, api, arn)
+		}
+	}),
+	&Signal[*ddbtypes.PointInTimeRecoveryDescription]{
+		Name:    "DescribeContinuousBackups",
+		Codes:   []domain.FindingCode{ddbCodePITROff},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return ddbTableName(r) != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*ddbtypes.PointInTimeRecoveryDescription, error) {
+			if p.Clients == nil || p.Clients.DynamoDB == nil {
+				return nil, nil
+			}
+			out, err := p.Clients.DynamoDB.DescribeContinuousBackups(ctx, &dynamodb.DescribeContinuousBackupsInput{TableName: aws.String(ddbTableName(r))})
+			if err != nil {
+				return nil, goneIfNotFound(err)
+			}
+			if out.ContinuousBackupsDescription == nil || out.ContinuousBackupsDescription.PointInTimeRecoveryDescription == nil {
+				return nil, UnusableAnswerErr{Call: "DescribeContinuousBackups", Field: "point-in-time recovery description"}
+			}
+			return out.ContinuousBackupsDescription.PointInTimeRecoveryDescription, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, pitr *ddbtypes.PointInTimeRecoveryDescription) error {
+			if pitr != nil && string(pitr.PointInTimeRecoveryStatus) != "ENABLED" {
+				setWave2Finding(out, r.ID, ddbCodePITROff, nil)
+			}
+			return nil
+		},
+	},
 	// GetResourcePolicy takes the ARN only DescribeTable returns, so a table
 	// without one stays uninspected on that call, the way backup coverage
-	// marks it (backupTargetFromFields); the fetch has already reported the
-	// failure.
-	for _, r := range resources {
-		if r.Fields["arn"] == "" {
-			markUninspected(result, r.ID, "DescribeTable")
-		}
-	}
-	resources = capAtEnrichmentCap(result, resources, func(r resource.Resource) bool {
-		return r.Fields["arn"] != ""
-	}, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		name := r.Name
-		if name == "" {
-			name = r.ID
-		}
-		if name == "" {
-			return
-		}
-		out, err := clients.DynamoDB.GetResourcePolicy(ctx, &dynamodb.GetResourcePolicyInput{
-			ResourceArn: aws.String(r.Fields["arn"]),
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		switch {
-		case isDDBPolicyAbsent(err):
-			return
-		case err != nil:
-			MarkSkipped(result, r.ID, &failures, err)
-			return
-		}
-		var policy string
-		if out != nil {
-			policy = aws.ToString(out.Policy)
-		}
-		readPolicy("ddb", policy, ownAccount, r.Fields["arn"]).raise(result, r.ID)
-	})
-	return errors.Join(loopErr, AggregateFailures("GetResourcePolicy", failures, n))
+	// marks it (backupTargetFromFields), at no place under the cap; the fetch
+	// has already reported the failure. A table with no policy at all, the
+	// common case, raises nothing.
+	&Signal[ddbPolicyAnswer]{
+		Name:    "GetResourcePolicy",
+		Codes:   []domain.FindingCode{ddbCodeCrossAccountPolicy, ddbCodePublicPolicy},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return ddbTableName(r) != "" },
+		Free:    func(_ SignalPass, r resource.Resource) bool { return r.Fields["arn"] == "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (ddbPolicyAnswer, error) {
+			if p.Clients == nil || p.Clients.DynamoDB == nil {
+				return ddbPolicyAnswer{}, nil
+			}
+			if r.Fields["arn"] == "" {
+				return ddbPolicyAnswer{}, notInspected("DescribeTable")
+			}
+			out, err := p.Clients.DynamoDB.GetResourcePolicy(ctx, &dynamodb.GetResourcePolicyInput{ResourceArn: aws.String(r.Fields["arn"])})
+			switch {
+			case isDDBPolicyAbsent(err):
+				return ddbPolicyAnswer{}, nil
+			case err != nil:
+				return ddbPolicyAnswer{}, err
+			}
+			return ddbPolicyAnswer{policy: aws.ToString(out.Policy), ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore()), read: true}, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a ddbPolicyAnswer) error {
+			if a.read {
+				readPolicy("ddb", a.policy, a.ownAccount, r.Fields["arn"]).raise(out, r.ID)
+			}
+			return nil
+		},
+	},
 }
 
 // isDDBPolicyAbsent reports whether err is DynamoDB's way of saying the table

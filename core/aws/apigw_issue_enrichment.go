@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
@@ -42,8 +41,9 @@ const (
 	CodeAPIGWStageVariableSecret domain.FindingCode = "apigw.stage-variable-secret" //nolint:gosec // G101 false positive: a finding code, not a credential
 )
 
-// EnrichAPIGatewayStage calls GetStages per API (cap EnrichmentCap)
-// and returns a Finding for any API with stage-level throttling or access-log issues.
+// EnrichAPIGatewayStage runs apigwSignals: GetStages per API, and the
+// authorizer verdict of its methods or routes, returning a Finding for any API
+// with stage-level throttling or access-log issues.
 //
 // Findings (severity "~" — informational):
 //   - Any stage with DefaultRouteSettings.ThrottlingBurstLimit == 0 OR ThrottlingRateLimit == 0
@@ -51,62 +51,87 @@ const (
 //   - Any stage with AccessLogSettings == nil → "access logs disabled"
 //
 // Findings are aggregated per API (one finding per API, covering all stages).
-// Skip if clients.APIGatewayV2 == nil. Per-API errors → truncated.
-func EnrichAPIGatewayStage(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		FieldUpdates: make(map[string]map[string]string),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.APIGatewayV2 == nil {
-		return result, nil
-	}
-	v1, hasV1 := clients.APIGatewayV1.(apigwV1API)
-	ownAccount := accountIDFromClients(ctx, clients, clients.IdentityStore())
-	resources = capAtEnrichmentCap(&result, resources, func(r resource.Resource) bool {
-		return apigwKind(r) != apigwKindREST || hasV1
-	}, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		apiID := r.ID
-		if apiID == "" {
-			return
-		}
-		// The REST lane is a different API with different calls. An account
-		// with no REST client still gets its HTTP APIs enriched.
-		if apigwKind(r) == apigwKindREST {
-			row, rowFailures := apigwRESTRow(ctx, clients, v1, r, ownAccount)
-			mergeRowResult(&mu, &result, &failures, row, rowFailures)
-			return
-		}
-		row, rowFailures := apigwHTTPRow(ctx, clients, r)
-		mergeRowResult(&mu, &result, &failures, row, rowFailures)
-	})
-	return result, errors.Join(loopErr, AggregateFailures("authorizers and stages", failures, n))
+// Per-API errors → truncated.
+func EnrichAPIGatewayStage(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, apigwSignals...)
 }
 
-// apigwRESTRow evaluates one REST API into a result of its own, which the
-// caller merges under its lock.
-func apigwRESTRow(ctx context.Context, clients *ServiceClients, v1 apigwV1API, r resource.Resource, ownAccount string) (IssueEnricherResult, []Failure) {
-	row := newRowResult()
-	var rowFailures []Failure
-	apigwRESTFindings(ctx, clients, v1, &row, &rowFailures, r, ownAccount)
-	return row, rowFailures
+// apigwAnswer is what one API's reads returned. The authorizer is read only
+// for an API some stage deploys, which the stage read decides, so the two are
+// one signal. The REST lane is a different API with different calls: an
+// account with no REST client still gets its HTTP APIs enriched.
+type apigwAnswer struct {
+	read       bool
+	ownAccount string
+
+	// REST lane
+	stages        *apigateway.GetStagesOutput
+	stagesErr     error
+	resources     []apigwtypes.Resource
+	resComplete   bool
+	resErr        error
+	authorizerRan bool
+
+	// HTTP and WebSocket lane
+	v2Stages   []apigatewayv2types.Stage
+	v2Complete bool
+	v2Err      error
+	routes     []apigatewayv2types.Route
+	routesDone bool
+	routesErr  error
+	routesCut  error
 }
 
-// apigwHTTPRow evaluates one HTTP API — its stage walk and its authorizer
-// verdict — into a result of its own; the caller holds its lock for the merge
-// alone.
-func apigwHTTPRow(ctx context.Context, clients *ServiceClients, r resource.Resource) (IssueEnricherResult, []Failure) {
-	apiID := r.ID
-	row := newRowResult()
-	var rowFailures []Failure
+var apigwSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[apigwAnswer]{
+		Name: "GetStages and authorizers",
+		Codes: []domain.FindingCode{
+			apigwCodeNoDeployedStages, apigwCodeStageConfigIssues, CodeAPIGWNoAuthorizerPublic, CodeAPIGWNoAuthorizer,
+			CodeAPIGWNoAccessLogs, CodeAPIGWTracingOff, CodeAPIGWStageVariableSecret,
+		},
+		Fields: []string{"stages_count"},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (apigwAnswer, error) {
+			if p.Clients.APIGatewayV2 == nil {
+				return apigwAnswer{}, nil
+			}
+			if apigwKind(r) == apigwKindREST {
+				v1, ok := p.Clients.APIGatewayV1.(apigwV1API)
+				if !ok {
+					return apigwAnswer{}, nil
+				}
+				return apigwReadREST(ctx, p.Clients, v1, r), nil
+			}
+			return apigwReadHTTP(ctx, p.Clients, r), nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a apigwAnswer) error {
+			switch {
+			case !a.read:
+				return nil
+			case apigwKind(r) == apigwKindREST:
+				return apigwJudgeREST(out, r, a)
+			}
+			return apigwJudgeHTTP(out, r, a)
+		},
+	},
+}
+
+func apigwReadREST(ctx context.Context, clients *ServiceClients, api apigwV1API, r resource.Resource) apigwAnswer {
+	a := apigwAnswer{read: true}
+	a.stages, a.stagesErr = api.GetStages(ctx, &apigateway.GetStagesInput{RestApiId: aws.String(r.ID)})
+	if a.stagesErr == nil && !slices.ContainsFunc(a.stages.Item, func(st apigwtypes.Stage) bool { return aws.ToString(st.DeploymentId) != "" }) {
+		return a
+	}
+	a.authorizerRan = true
+	a.ownAccount = accountIDFromClients(ctx, clients, clients.IdentityStore())
+	a.resources, a.resComplete, a.resErr = apigwRESTResources(ctx, clients, api, r.ID)
+	return a
+}
+
+func apigwReadHTTP(ctx context.Context, clients *ServiceClients, r resource.Resource) apigwAnswer {
+	a := apigwAnswer{read: true}
 	stages, complete, fetchErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]apigatewayv2types.Stage, *string, error) {
 		out, err := clients.APIGatewayV2.GetStages(ctx, &apigatewayv2.GetStagesInput{
-			ApiId:     aws.String(apiID),
+			ApiId:     aws.String(r.ID),
 			NextToken: token,
 		})
 		if err != nil {
@@ -114,10 +139,45 @@ func apigwHTTPRow(ctx context.Context, clients *ServiceClients, r resource.Resou
 		}
 		return out.Items, out.NextToken, nil
 	})
-	stagesTruncated := !complete
+	a.v2Stages, a.v2Complete, a.v2Err = stages, complete, fetchErr
+	if apigwHTTPUndeployed(a) {
+		return a
+	}
+	a.routesDone = true
+	api, ok := clients.APIGatewayV2.(APIGatewayV2GetRoutesAPI)
+	if !ok {
+		a.routesErr = errClientMissing
+		return a
+	}
+	// GetRoutes pages by NextToken
+	// (https://docs.aws.amazon.com/apigatewayv2/latest/api-reference/apis-apiid-routes.html).
+	routes, routesComplete, routesErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]apigatewayv2types.Route, *string, error) {
+		out, err := api.GetRoutes(ctx, &apigatewayv2.GetRoutesInput{ApiId: aws.String(r.ID), NextToken: token})
+		if err != nil {
+			return nil, nil, err
+		}
+		return out.Items, out.NextToken, nil
+	})
+	a.routes, a.routesErr = routes, routesErr
+	if routesErr == nil && !routesComplete {
+		a.routesCut = errPageCap
+	}
+	return a
+}
 
+// apigwHTTPUndeployed reports an API no stage deploys, once the whole stage
+// walk answered: an API no stage deploys answers no caller, so whether its
+// routes check one is not an exposure; the no-deployed-stage finding says why.
+func apigwHTTPUndeployed(a apigwAnswer) bool {
+	deployed := slices.ContainsFunc(a.v2Stages, func(st apigatewayv2types.Stage) bool { return aws.ToString(st.DeploymentId) != "" })
+	return !deployed && a.v2Complete && a.v2Err == nil
+}
+
+func apigwJudgeHTTP(out *IssueEnricherResult, r resource.Resource, a apigwAnswer) error {
+	apiID := r.ID
+	stages := a.v2Stages
 	stagesCountStr := resource.FormatExact(len(stages))
-	if stagesTruncated || fetchErr != nil {
+	if !a.v2Complete || a.v2Err != nil {
 		stagesCountStr = resource.FormatTruncated(len(stages))
 	}
 	var rows []domain.DetailRow
@@ -159,13 +219,10 @@ func apigwHTTPRow(ctx context.Context, clients *ServiceClients, r resource.Resou
 		}
 	}
 
-	// An API no stage deploys answers no caller, so whether its routes check
-	// one is not an exposure; the no-deployed-stage finding says why.
-	deployed := slices.ContainsFunc(stages, func(st apigatewayv2types.Stage) bool { return aws.ToString(st.DeploymentId) != "" })
-	undeployed := !deployed && !stagesTruncated && fetchErr == nil
-	if !undeployed {
-		if authErr := apigwHTTPNoAuthorizer(ctx, clients, &row, r); authErr != nil {
-			MarkSkipped(&row, r.ID, &rowFailures, authErr)
+	var errs []error
+	if a.routesDone {
+		if err := apigwHTTPNoAuthorizer(out, r, a); err != nil {
+			errs = append(errs, err)
 		}
 	}
 
@@ -175,22 +232,20 @@ func apigwHTTPRow(ctx context.Context, clients *ServiceClients, r resource.Resou
 	// a later page keeps the stages it read as a lower bound; one refused
 	// before any stage answered has no count to state, and "0+" would only
 	// restate the row's mark.
-	if fetchErr != nil {
-		MarkSkipped(&row, r.ID, &rowFailures, fetchErr)
+	if a.v2Err != nil {
+		errs = append(errs, a.v2Err)
 	}
-	if fetchErr == nil || len(stages) > 0 {
-		row.FieldUpdates[apiID] = map[string]string{"stages_count": stagesCountStr}
+	if a.v2Err == nil || len(stages) > 0 {
+		out.FieldUpdates[apiID] = map[string]string{"stages_count": stagesCountStr}
 	}
 
-	if undeployed {
-		apigwUndeployed(&row, r)
-		return row, rowFailures
+	switch {
+	case apigwHTTPUndeployed(a):
+		apigwUndeployed(out, r)
+	case len(rows) > 0:
+		setWave2Finding(out, apiID, apigwCodeStageConfigIssues, rows)
 	}
-	if len(rows) == 0 {
-		return row, rowFailures
-	}
-	setWave2Finding(&row, apiID, apigwCodeStageConfigIssues, rows)
-	return row, rowFailures
+	return errors.Join(errs...)
 }
 
 // apigwUndeployed raises the no-deployed-stage finding: no stage of the API
@@ -214,30 +269,26 @@ type apigwV1API interface {
 	APIGatewayV1GetStagesAPI
 }
 
-// apigwRESTFindings evaluates the REST posture rules for one API. A call that
+// apigwJudgeREST evaluates the REST posture rules for one API. A call that
 // failed or a resource policy that does not parse marks the row rather than
 // reporting an API whose posture it could not read as clean, and leaves the
 // rules the other call answers running.
-func apigwRESTFindings(ctx context.Context, clients *ServiceClients, api apigwV1API, result *IssueEnricherResult, failures *[]Failure, r resource.Resource, ownAccount string) {
+func apigwJudgeREST(result *IssueEnricherResult, r resource.Resource, a apigwAnswer) error {
 	apiID := r.ID
 	emit := func(code domain.FindingCode, rows ...domain.DetailRow) {
 		setWave2Finding(result, apiID, code, rows)
 	}
-	stages, err := api.GetStages(ctx, &apigateway.GetStagesInput{RestApiId: aws.String(apiID)})
-	// An API no stage deploys answers no caller, so whether its methods check
-	// one is not an exposure; the no-deployed-stage finding says why.
-	undeployed := err == nil && !slices.ContainsFunc(stages.Item, func(st apigwtypes.Stage) bool { return aws.ToString(st.DeploymentId) != "" })
-	if !undeployed {
-		apigwRESTAuthorizerFindings(ctx, clients, api, result, failures, r, ownAccount)
+	var errs []error
+	if a.authorizerRan {
+		errs = apigwRESTAuthorizerFindings(result, r, a)
 	}
-	if err != nil {
-		MarkSkipped(result, apiID, failures, err)
-		return
+	if a.stagesErr != nil {
+		return errors.Join(append(errs, a.stagesErr)...)
 	}
-	if undeployed {
+	if !a.authorizerRan {
 		apigwUndeployed(result, r)
 	}
-	for _, st := range stages.Item {
+	for _, st := range a.stages.Item {
 		name := aws.ToString(st.StageName)
 		if st.AccessLogSettings == nil {
 			emit(CodeAPIGWNoAccessLogs,
@@ -253,21 +304,21 @@ func apigwRESTFindings(ctx context.Context, clients *ServiceClients, api apigwV1
 				append([]domain.DetailRow{{Label: "Stage", Value: name, Tier: "!"}}, rows...)...)
 		}
 	}
+	return errors.Join(errs...)
 }
 
 // apigwRESTAuthorizerFindings is the no-authorizer rule for one REST API. It
-// stands apart from apigwRESTFindings so a refused method read can return
-// early without taking the stage checks with it.
+// stands apart from the stage checks so a refused method read cannot take
+// them with it.
 //
 // The fact is each method's AuthorizationType: an authorizer the API defines
 // guards only the methods that name it, so the count of authorizers says
 // nothing about whether a caller is checked.
-func apigwRESTAuthorizerFindings(ctx context.Context, clients *ServiceClients, api apigwV1API, result *IssueEnricherResult, failures *[]Failure, r resource.Resource, ownAccount string) {
+func apigwRESTAuthorizerFindings(result *IssueEnricherResult, r resource.Resource, a apigwAnswer) []error {
 	apiID := r.ID
 
-	resources, complete, err := apigwRESTResources(ctx, clients, api, apiID)
 	var opens []string
-	for _, res := range resources {
+	for _, res := range a.resources {
 		for verb, m := range res.ResourceMethods {
 			if apigwOpenMethod(verb, aws.ToString(m.AuthorizationType)) {
 				opens = append(opens, verb+" "+aws.ToString(res.Path))
@@ -275,20 +326,22 @@ func apigwRESTAuthorizerFindings(ctx context.Context, clients *ServiceClients, a
 		}
 	}
 	open := len(opens) > 0
-	if err == nil && !open && !complete {
+	err := a.resErr
+	if err == nil && !open && !a.resComplete {
 		err = errPageCap
 	}
+	var errs []error
 	if err != nil {
-		MarkSkipped(result, apiID, failures, err)
+		errs = append(errs, err)
 	}
 	if !open {
-		return
+		return errs
 	}
 	endpoint := strings.ToLower(r.Fields["endpoint"])
 	// A method with no IAM authorization admits an anonymous caller only
 	// when the resource policy grants it and no Deny matches, so the API is
 	// scoped unless it has no policy or an unscoped wildcard grant survives.
-	policy := readPolicy("apigw", apigwRESTPolicy(r), ownAccount, "")
+	policy := readPolicy("apigw", apigwRESTPolicy(r), a.ownAccount, "")
 	switch {
 	case policy.markUnread(result, apiID):
 	case !policy.absent() && !policy.public():
@@ -304,6 +357,7 @@ func apigwRESTAuthorizerFindings(ctx context.Context, clients *ServiceClients, a
 			apigwOpenRow("Open methods", opens, "!"),
 			{Label: "Endpoint", Value: endpoint, Tier: "!"}})
 	}
+	return errs
 }
 
 func apigwOpenRow(label string, opens []string, tier string) domain.DetailRow {
@@ -333,24 +387,11 @@ func apigwRESTPolicy(r resource.Resource) string {
 // endpoint type on v2, so an unauthorized one is always the warn code. A
 // WebSocket API authorizes the connection on its $connect route alone, and a
 // WebSocket API without one accepts every connection.
-func apigwHTTPNoAuthorizer(ctx context.Context, clients *ServiceClients, result *IssueEnricherResult, r resource.Resource) error {
-	api, ok := clients.APIGatewayV2.(APIGatewayV2GetRoutesAPI)
-	if !ok {
-		return errClientMissing
-	}
-	// GetRoutes pages by NextToken
-	// (https://docs.aws.amazon.com/apigatewayv2/latest/api-reference/apis-apiid-routes.html).
-	routes, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]apigatewayv2types.Route, *string, error) {
-		out, err := api.GetRoutes(ctx, &apigatewayv2.GetRoutesInput{ApiId: aws.String(r.ID), NextToken: token})
-		if err != nil {
-			return nil, nil, err
-		}
-		return out.Items, out.NextToken, nil
-	})
+func apigwHTTPNoAuthorizer(result *IssueEnricherResult, r resource.Resource, a apigwAnswer) error {
 	websocket := apigwKind(r) == "WEBSOCKET"
 	connect := false
 	var opens []string
-	for _, rt := range routes {
+	for _, rt := range a.routes {
 		key := aws.ToString(rt.RouteKey)
 		if websocket && key != "$connect" {
 			continue
@@ -362,15 +403,15 @@ func apigwHTTPNoAuthorizer(ctx context.Context, clients *ServiceClients, result 
 	}
 	switch {
 	case len(opens) > 0:
-	case err != nil:
-		return err
-	case !complete:
-		return errPageCap
+	case a.routesErr != nil:
+		return a.routesErr
+	case a.routesCut != nil:
+		return a.routesCut
 	case !websocket || connect:
 		return nil
 	default:
 		opens = []string{"$connect"}
 	}
 	setWave2Finding(result, r.ID, CodeAPIGWNoAuthorizer, []domain.DetailRow{apigwOpenRow("Open routes", opens, tierOf(CodeAPIGWNoAuthorizer))})
-	return err
+	return a.routesErr
 }

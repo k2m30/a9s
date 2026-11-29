@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -25,103 +24,117 @@ const (
 	iamRoleCodePrivEsc       domain.FindingCode = "role.privilege-escalation"
 )
 
-// EnrichIAMRoleLastUsed calls GetRole per role (capped at EnrichmentCap) to detect dormant roles,
-// and writes the role's last use, which only GetRole returns, under "last_used".
+// EnrichIAMRoleLastUsed runs roleSignals: GetRole per role to detect dormant
+// roles, and the role's last use, which only GetRole returns, under "last_used".
 //
 // Findings:
 //   - RoleLastUsed.LastUsedDate is nil OR time.Since(LastUsedDate) > 90 days → "~" finding "dormant role (>90d)"
+//   - the policies the role holds, judged within its permissions boundary
 //
 // A role no finding can stand on (a service-linked role) is read for its last
 // use only: the column is the role's, whatever its kind.
-func EnrichIAMRoleLastUsed(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-		FieldUpdates: make(map[string]map[string]string),
-	}
-	if clients.IAM == nil {
-		return result, nil
-	}
-	getRoleAPI, ok := clients.IAM.(IAMGetRoleAPI)
-	if !ok {
-		return result, nil
-	}
-	var fieldOnly []resource.Resource
-	for _, r := range resources {
-		if !rowAppliesAny("role", r, iamRoleCodeDormant, iamRoleCodeAdminAttached, iamRoleCodePrivEsc, roleCodeInlinePrivEsc) {
-			fieldOnly = append(fieldOnly, r)
+func EnrichIAMRoleLastUsed(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, roleSignals...)
+}
+
+func roleHasFindings(r resource.Resource) bool {
+	return rowAppliesAny("role", r, iamRoleCodeDormant, iamRoleCodeAdminAttached, iamRoleCodePrivEsc, roleCodeInlinePrivEsc)
+}
+
+// roleGet is the role's GetRole answer, read once for every signal of the
+// role; nil without a client that serves it.
+func roleGet(ctx context.Context, p SignalPass, r resource.Resource) (*iamtypes.Role, error) {
+	return passOnce(p, "role/get/"+r.ID, func() (*iamtypes.Role, error) {
+		api, ok := p.Clients.IAM.(IAMGetRoleAPI)
+		if !ok {
+			return nil, nil
 		}
-	}
-	fieldOnly = fieldOnlyCap(&result, fieldOnly, resourceIDsOf)
-	resources = capAtEnrichmentCap(&result, resources, func(r resource.Resource) bool {
-		return rowAppliesAny("role", r, iamRoleCodeDormant, iamRoleCodeAdminAttached, iamRoleCodePrivEsc, roleCodeInlinePrivEsc)
-	}, resourceIDsOf)
-	n := len(resources) + len(fieldOnly)
-	var failures []Failure
-	var mu sync.Mutex
-	fieldErr := forEachFieldRow(ctx, &result, resourceIDs(fieldOnly), EnrichmentParallelism, func(i int) {
-		r := fieldOnly[i]
-		out, err := getRoleAPI.GetRole(ctx, &iam.GetRoleInput{RoleName: aws.String(roleNameOf(r))})
-		mu.Lock()
-		defer mu.Unlock()
+		out, err := api.GetRole(ctx, &iam.GetRoleInput{RoleName: aws.String(roleNameOf(r))})
 		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
+			return nil, err
 		}
-		setRoleLastUsed(&result, r.ID, out.Role)
+		if out.Role == nil {
+			return nil, UnusableAnswerErr{Call: "GetRole", Field: "role"}
+		}
+		return out.Role, nil
 	})
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		roleName := roleNameOf(r)
-		if roleName == "" {
-			return
-		}
-		out, err := getRoleAPI.GetRole(ctx, &iam.GetRoleInput{
-			RoleName: aws.String(roleName),
-		})
-		if err == nil && out.Role == nil {
-			err = UnusableAnswerErr{Call: "GetRole", Field: "role"}
-		}
-		// The boundary is on the GetRole answer; without it the role's
-		// effective permissions are unknown.
-		boundaryARN := ""
-		if err == nil && out.Role.PermissionsBoundary != nil {
-			boundaryARN = aws.ToString(out.Role.PermissionsBoundary.PermissionsBoundaryArn)
-		}
-		set, listErrs := rolePolicySet(ctx, clients.IAM, roleName)
-		verdict := principalPolicyVerdict(ctx, clients, []policySet{set}, boundaryARN, len(listErrs) > 0 || err != nil)
-		mu.Lock()
-		defer mu.Unlock()
-		for _, e := range append(listErrs, verdict.errs...) {
-			MarkSkipped(&result, r.ID, &failures, e)
-		}
-		switch {
-		case verdict.admin != nil:
-			setWave2Finding(&result, r.ID, iamRoleCodeAdminAttached, verdict.adminRows())
-		case len(verdict.privEsc) > 0 && verdict.inlineNeeded:
-			setWave2Finding(&result, r.ID, roleCodeInlinePrivEsc, verdict.privEscRows())
-		case len(verdict.privEsc) > 0:
-			setWave2Finding(&result, r.ID, iamRoleCodePrivEsc, verdict.privEscRows())
-		}
-		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		setRoleLastUsed(&result, r.ID, out.Role)
-		isDormant := false
-		if out.Role.RoleLastUsed == nil || out.Role.RoleLastUsed.LastUsedDate == nil {
-			// IAM never records a last-used date for a role nobody has
-			// assumed yet, so age since creation is the only evidence that
-			// the role has had time to be used at all.
-			isDormant = out.Role.CreateDate != nil && time.Since(*out.Role.CreateDate) > days(roleDormantAfterDays)
-		} else if time.Since(*out.Role.RoleLastUsed.LastUsedDate) > days(roleDormantAfterDays) {
-			isDormant = true
-		}
-		if isDormant {
-			setWave2Finding(&result, r.ID, iamRoleCodeDormant, nil, strconv.Itoa(roleDormantAfterDays))
-		}
-	})
-	return result, errors.Join(fieldErr, loopErr, AggregateFailures("role last-used", failures, n))
+}
+
+func roleLastUsed(result *IssueEnricherResult, r resource.Resource, role *iamtypes.Role) error {
+	setRoleLastUsed(result, r.ID, role)
+	return nil
+}
+
+var roleSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	// A role no finding can stand on (a service-linked role) is read for its
+	// last use only, so it spends no part of the cap the verdicts need.
+	&Signal[*iamtypes.Role]{
+		Name:      "GetRole",
+		Fields:    []string{"last_used"},
+		FieldOnly: true,
+		Applies:   func(_ SignalPass, r resource.Resource) bool { return !roleHasFindings(r) },
+		Read:      roleGet,
+		Judge:     roleLastUsed,
+	},
+	// The policy verdict is judged within the permissions boundary GetRole
+	// returns; without it the role's effective permissions are unknown.
+	&Signal[principalVerdict]{
+		Name:    "attached and inline policies",
+		Codes:   []domain.FindingCode{iamRoleCodeAdminAttached, iamRoleCodePrivEsc, roleCodeInlinePrivEsc},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return roleHasFindings(r) },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (principalVerdict, error) {
+			if _, ok := p.Clients.IAM.(IAMGetRoleAPI); !ok {
+				return principalVerdict{}, nil
+			}
+			role, roleErr := roleGet(ctx, p, r)
+			boundaryARN := ""
+			if role != nil && role.PermissionsBoundary != nil {
+				boundaryARN = aws.ToString(role.PermissionsBoundary.PermissionsBoundaryArn)
+			}
+			set, listErrs := rolePolicySet(ctx, p.Clients.IAM, roleNameOf(r))
+			v := principalPolicyVerdict(ctx, p.Clients, []policySet{set}, boundaryARN, len(listErrs) > 0 || roleErr != nil)
+			v.errs = append(append(listErrs, v.errs...), roleErr)
+			return v, nil
+		},
+		Judge: func(result *IssueEnricherResult, r resource.Resource, v principalVerdict) error {
+			switch {
+			case v.admin != nil:
+				setWave2Finding(result, r.ID, iamRoleCodeAdminAttached, v.adminRows())
+			case len(v.privEsc) > 0 && v.inlineNeeded:
+				setWave2Finding(result, r.ID, roleCodeInlinePrivEsc, v.privEscRows())
+			case len(v.privEsc) > 0:
+				setWave2Finding(result, r.ID, iamRoleCodePrivEsc, v.privEscRows())
+			}
+			return errors.Join(v.errs...)
+		},
+	},
+	&Signal[*iamtypes.Role]{
+		Name:    "GetRole last use",
+		Codes:   []domain.FindingCode{iamRoleCodeDormant},
+		Fields:  []string{"last_used"},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return roleHasFindings(r) },
+		Read:    roleGet,
+		Judge: func(result *IssueEnricherResult, r resource.Resource, role *iamtypes.Role) error {
+			if role == nil {
+				return nil
+			}
+			setRoleLastUsed(result, r.ID, role)
+			if roleDormant(role) {
+				setWave2Finding(result, r.ID, iamRoleCodeDormant, nil, strconv.Itoa(roleDormantAfterDays))
+			}
+			return nil
+		},
+	},
+}
+
+func roleDormant(role *iamtypes.Role) bool {
+	if role.RoleLastUsed == nil || role.RoleLastUsed.LastUsedDate == nil {
+		// IAM never records a last-used date for a role nobody has
+		// assumed yet, so age since creation is the only evidence that
+		// the role has had time to be used at all.
+		return role.CreateDate != nil && time.Since(*role.CreateDate) > days(roleDormantAfterDays)
+	}
+	return time.Since(*role.RoleLastUsed.LastUsedDate) > days(roleDormantAfterDays)
 }
 
 func roleNameOf(r resource.Resource) string {

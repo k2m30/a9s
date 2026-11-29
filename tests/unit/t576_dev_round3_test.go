@@ -136,8 +136,8 @@ func TestT576Dev_R53StuckRecordPageIsAnUnusableAnswer(t *testing.T) {
 // An aggregate names every call it carries.
 func TestT576Dev_AggregateLabelNamesEveryCall(t *testing.T) {
 	for _, c := range []struct{ short, op, label string }{
-		{"codeartifact", "ListPackages", "repository packages and policy"},
-		{"cf", "GetDistributionConfig", "distribution config and origin buckets"},
+		{"codeartifact", "ListPackages", "repository packages"},
+		{"cf", "GetDistributionConfig", "GetDistributionConfig"},
 	} {
 		_, rows, cache := t576Bench(t, c.short)
 		got := t576EnrichType(t, c.short, rows, cache, t576DenyOp(c.op))

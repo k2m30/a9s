@@ -732,7 +732,7 @@ func TestEnrichCFNStackEvents_FailedEventEmitsBangFinding(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichCFNStackEvents(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichCFNCombined(context.Background(), clients, resources, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -768,7 +768,7 @@ func TestEnrichCFNStackEvents_APIErrorSetsPerResourceTruncation(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichCFNStackEvents(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichCFNCombined(context.Background(), clients, resources, nil)
 	if err == nil {
 		t.Fatal("enricher must surface a composite error when DescribeStackEvents fails")
 	}
@@ -813,7 +813,7 @@ func TestEnrichCFNStackEvents_NoFailedEventsNoFinding(t *testing.T) {
 		},
 	}
 
-	result, err := awsclient.EnrichCFNStackEvents(context.Background(), clients, resources, nil)
+	result, err := awsclient.EnrichCFNCombined(context.Background(), clients, resources, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -1142,12 +1142,12 @@ func TestEnrichCFNCombined_EventsAndDriftMerged(t *testing.T) {
 	if len(result.Findings) == 0 {
 		t.Fatal("expected findings in combined result; got none")
 	}
-	// Events win on ID conflict: the stackID finding must be "!".
+	// The stack carries both findings and the event failure is the one the row shows.
 	fs, ok := result.Findings[stackID]
 	if !ok {
 		t.Fatalf("expected finding keyed by %q (event failure must produce a finding)", stackID)
 	}
-	f := fs[0]
+	f, _ := domain.TopFinding(fs)
 	if f.Severity != domain.SevBroken {
 		t.Errorf("expected events finding (severity !) to win over drift finding; got severity %v", f.Severity)
 	}

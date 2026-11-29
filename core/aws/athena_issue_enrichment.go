@@ -4,9 +4,8 @@
 package aws
 
 import (
+	"cmp"
 	"context"
-	"errors"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/athena"
@@ -24,8 +23,8 @@ const (
 	athenaCodeResultsUnencrypted  domain.FindingCode = "athena.results-unencrypted"
 )
 
-// EnrichAthenaWorkGroup calls GetWorkGroup per workgroup (capped at EnrichmentCap) to
-// surface governance and security findings.
+// EnrichAthenaWorkGroup runs athenaSignals: GetWorkGroup per workgroup, whose
+// governance and security settings raise the two findings below.
 //
 // Findings:
 //   - WorkGroup.Configuration.EnforceWorkGroupConfiguration == false and
@@ -35,68 +34,56 @@ const (
 //     on a workgroup not using Athena owned storage → "~",
 //     athenaCodeResultsUnencrypted, carrying the result location so the row
 //     names where the unencrypted output lands.
-//
-// A workgroup whose read fails is marked not inspected and skipped.
-// Skip when clients.Athena == nil.
-func EnrichAthenaWorkGroup(ctx context.Context, clients *ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.Athena == nil {
-		return result, nil
-	}
-	resources = capAtEnrichmentCap(&result, resources, describedRow, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		wgName := r.Fields["workgroup_name"]
-		if wgName == "" {
-			wgName = r.ID
-		}
-		if wgName == "" {
-			return
-		}
-		out, err := clients.Athena.GetWorkGroup(ctx, &athena.GetWorkGroupInput{
-			WorkGroup: aws.String(wgName),
-		})
-		mu.Lock()
-		defer mu.Unlock()
-		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
-			return
-		}
-		if out.WorkGroup == nil || out.WorkGroup.Configuration == nil {
-			MarkSkipped(&result, r.ID, &failures, UnusableAnswerErr{Call: "GetWorkGroup", Field: "workgroup configuration"})
-			return
-		}
-		cfg := out.WorkGroup.Configuration
-		key := r.ID
-		if key == "" {
-			key = wgName
-		}
-		// EnforceWorkGroupConfiguration defaults to true; false means callers
-		// can bypass settings, unless minimum encryption pins the encryption
-		// floor every query must meet.
-		if cfg.EnforceWorkGroupConfiguration != nil && !*cfg.EnforceWorkGroupConfiguration && !aws.ToBool(cfg.EnableMinimumEncryptionConfiguration) {
-			setWave2Finding(&result, key, athenaCodeSettingsNotEnforced, nil)
-		}
-		// Results in Athena owned storage are encrypted whatever the
-		// workgroup asks for — an AWS owned key when it names none — so the
-		// S3-side encryption setting decides nothing for such a workgroup.
-		managedResults := cfg.ManagedQueryResultsConfiguration != nil && cfg.ManagedQueryResultsConfiguration.Enabled
-		if !managedResults && (cfg.ResultConfiguration == nil || cfg.ResultConfiguration.EncryptionConfiguration == nil) {
-			var rows []domain.DetailRow
-			if loc := aws.ToString(resultOutputLocation(cfg)); loc != "" {
-				rows = append(rows, domain.DetailRow{Label: "Results written to", Value: loc, Tier: "~"})
-			}
-			setWave2Finding(&result, key, athenaCodeResultsUnencrypted, rows)
+func EnrichAthenaWorkGroup(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
+	return runSignals(ctx, clients, resources, cache, athenaSignals...)
+}
 
-		}
-	})
-	return result, errors.Join(loopErr, AggregateFailures("GetWorkGroup", failures, n))
+var athenaSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[*athenatypes.WorkGroupConfiguration]{
+		Name:    "GetWorkGroup",
+		Codes:   []domain.FindingCode{athenaCodeSettingsNotEnforced, athenaCodeResultsUnencrypted},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return describedRow(r) && athenaWorkGroupName(r) != "" },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*athenatypes.WorkGroupConfiguration, error) {
+			if p.Clients.Athena == nil {
+				return nil, nil
+			}
+			out, err := p.Clients.Athena.GetWorkGroup(ctx, &athena.GetWorkGroupInput{WorkGroup: aws.String(athenaWorkGroupName(r))})
+			if err != nil {
+				return nil, err
+			}
+			if out.WorkGroup == nil || out.WorkGroup.Configuration == nil {
+				return nil, UnusableAnswerErr{Call: "GetWorkGroup", Field: "workgroup configuration"}
+			}
+			return out.WorkGroup.Configuration, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, cfg *athenatypes.WorkGroupConfiguration) error {
+			if cfg == nil {
+				return nil
+			}
+			// EnforceWorkGroupConfiguration defaults to true; false means callers
+			// can bypass settings, unless minimum encryption pins the encryption
+			// floor every query must meet.
+			if cfg.EnforceWorkGroupConfiguration != nil && !*cfg.EnforceWorkGroupConfiguration && !aws.ToBool(cfg.EnableMinimumEncryptionConfiguration) {
+				setWave2Finding(out, r.ID, athenaCodeSettingsNotEnforced, nil)
+			}
+			// Results in Athena owned storage are encrypted whatever the
+			// workgroup asks for — an AWS owned key when it names none — so the
+			// S3-side encryption setting decides nothing for such a workgroup.
+			managedResults := cfg.ManagedQueryResultsConfiguration != nil && cfg.ManagedQueryResultsConfiguration.Enabled
+			if !managedResults && (cfg.ResultConfiguration == nil || cfg.ResultConfiguration.EncryptionConfiguration == nil) {
+				var rows []domain.DetailRow
+				if loc := aws.ToString(resultOutputLocation(cfg)); loc != "" {
+					rows = append(rows, domain.DetailRow{Label: "Results written to", Value: loc, Tier: "~"})
+				}
+				setWave2Finding(out, r.ID, athenaCodeResultsUnencrypted, rows)
+			}
+			return nil
+		},
+	},
+}
+
+func athenaWorkGroupName(r resource.Resource) string {
+	return cmp.Or(r.Fields["workgroup_name"], r.ID)
 }
 
 // resultOutputLocation returns the workgroup's configured result location, or

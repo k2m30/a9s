@@ -18,7 +18,7 @@ import (
 // attachment enricher turns a failed or stuck state into a finding.
 var (
 	t570ASGNonPivotReaders      = []string{"asg.go:FetchAutoScalingGroupsPage", "asg_issue_enrichment.go:asgLaunchConfigurationPosture"}
-	t570TGWStateNonPivotReaders = []string{"tgw_issue_enrichment.go:EnrichTGWAttachments"}
+	t570TGWStateNonPivotReaders = []string{"tgw_issue_enrichment.go:judgeTGWAttachments"}
 )
 
 // t570ResourceDocPivots reads the pivots a docs/resources/<type>.md lists in

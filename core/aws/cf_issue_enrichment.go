@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"strings"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudfront"
@@ -151,10 +150,11 @@ func cfMissingOriginFindings(result *IssueEnricherResult, distID string, origins
 	}
 }
 
-// cfConfigFindings evaluates every config-derived posture row for one
-// distribution. Each condition is independent: a distribution failing all of
-// them carries one finding per condition, with its own supporting rows.
-func cfConfigFindings(result *IssueEnricherResult, distID string, cfg *cftypes.DistributionConfig, loggingOff bool) {
+// cfConfigFindings evaluates the config's origin access and viewer
+// certificate rows for one distribution. Each condition is independent: a
+// distribution failing all of them carries one finding per condition, with
+// its own supporting rows.
+func cfConfigFindings(result *IssueEnricherResult, distID string, cfg *cftypes.DistributionConfig) {
 	emit := func(code domain.FindingCode, rows ...domain.DetailRow) {
 		setWave2Finding(result, distID, code, rows)
 	}
@@ -197,12 +197,12 @@ func cfConfigFindings(result *IssueEnricherResult, distID string, cfg *cftypes.D
 				domain.DetailRow{Label: "Alias", Value: cfg.Aliases.Items[0], Tier: "~"})
 		}
 	}
+}
 
-	if loggingOff {
-		emit(CodeCFLoggingOff,
-			domain.DetailRow{Label: "Log destination", Value: "no legacy bucket, no v2 delivery", Tier: "~"})
+func cfServingFindings(result *IssueEnricherResult, distID string, cfg *cftypes.DistributionConfig) {
+	emit := func(code domain.FindingCode, rows ...domain.DetailRow) {
+		setWave2Finding(result, distID, code, rows)
 	}
-
 	if aws.ToString(cfg.DefaultRootObject) == "" {
 		emit(CodeCFNoDefaultRootObject,
 			domain.DetailRow{Label: "Default root object", Value: "none", Tier: "~"})
@@ -212,6 +212,9 @@ func cfConfigFindings(result *IssueEnricherResult, distID string, cfg *cftypes.D
 		cfg.Restrictions.GeoRestriction.RestrictionType == cftypes.GeoRestrictionTypeNone {
 		emit(CodeCFNoGeoRestriction,
 			domain.DetailRow{Label: "Countries", Value: "none", Tier: "~"})
+	}
+	if rows := cfInsecureProtocolRows(cfg); len(rows) > 0 {
+		emit(cfCodeInsecureProtocol, rows...)
 	}
 }
 
@@ -280,137 +283,164 @@ func cachedBucketNames(cache resource.ResourceCache) map[string]bool {
 	return names
 }
 
-// EnrichCloudFrontDistribution calls GetDistributionConfig per distribution (cap EnrichmentCap)
-// and returns a Finding for any distribution with insecure viewer or origin protocol settings.
+// EnrichCloudFrontDistribution runs cfSignals over each distribution: its
+// config, the S3 origin buckets it names, and the account's standard logging
+// deliveries for a distribution whose own logging is off.
 //
-// Findings (severity "~" — informational):
-//   - the default or any ordered cache behaviour with ViewerProtocolPolicy "allow-all"
-//   - Any Origin with CustomOriginConfig.OriginProtocolPolicy == "http-only" → "origin without TLS"
-//
-// Skip if clients.CloudFront == nil. Per-distribution errors → truncated.
+// The config findings are "~": a cache behaviour with ViewerProtocolPolicy
+// "allow-all", an origin with OriginProtocolPolicy "http-only", and the
+// posture rows of cfConfigFindings.
 func EnrichCloudFrontDistribution(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:     make(map[string][]domain.Finding),
-		TruncatedIDs: make(map[string]string),
-	}
-	if clients.CloudFront == nil {
-		return result, nil
-	}
-	knownBuckets := cachedBucketNames(cache)
-	headAPI, _ := clients.S3.(S3HeadBucketAPI)
-	deliveriesAPI, _ := clients.InRegion("us-east-1").CloudWatchLogs.(CWLogsDeliveriesAPI)
-	// The deliveries are account-wide and matter only to a distribution with
-	// legacy logging off, so they are read when the first such one is found.
-	standardLogging := sync.OnceValues(func() (map[string]bool, error) {
-		return cfStandardLoggingARNs(ctx, deliveriesAPI)
-	})
-	resources = capAtEnrichmentCap(&result, resources, nil, resourceIDsOf)
-	n := len(resources)
-	var failures []Failure
-	var mu sync.Mutex
-	loopErr := ForEachRow(ctx, &result, resourceIDs(resources), EnrichmentParallelism, func(i int) {
-		r := resources[i]
-		distID := r.ID
-		if distID == "" {
-			return
+	return runSignals(ctx, clients, resources, cache, cfSignals...)
+}
+
+// cfConfig is the distribution's config, read once for the signals that
+// judge it; nil without a CloudFront client.
+func cfConfig(ctx context.Context, p SignalPass, r resource.Resource) (*cftypes.DistributionConfig, error) {
+	return passOnce(p, "cf/config/"+r.ID, func() (*cftypes.DistributionConfig, error) {
+		if p.Clients.CloudFront == nil {
+			return nil, nil
 		}
-		out, err := clients.CloudFront.GetDistributionConfig(ctx, &cloudfront.GetDistributionConfigInput{
-			Id: aws.String(distID),
-		})
-		var cfg *cftypes.DistributionConfig
-		if err == nil {
-			cfg = out.DistributionConfig
-		}
-		origins := cfOrigins(r, cfg)
-		gone, goneErr := cfOriginBucketsGone(ctx, headAPI, origins, knownBuckets)
-		var standardLogged map[string]bool
-		var standardErr error
-		if cfg != nil && cfLegacyLoggingOff(cfg) {
-			standardLogged, standardErr = standardLogging()
-		}
-		mu.Lock()
-		defer mu.Unlock()
+		out, err := p.Clients.CloudFront.GetDistributionConfig(ctx, &cloudfront.GetDistributionConfigInput{Id: aws.String(r.ID)})
 		if err != nil {
-			MarkSkipped(&result, r.ID, &failures, err)
+			return nil, err
 		}
-		switch {
-		case errors.Is(goneErr, errS3ListIncomplete):
-			markUninspected(&result, r.ID, goneErr.Error())
-		case goneErr != nil:
-			MarkSkipped(&result, r.ID, &failures, goneErr)
-		}
-		cfMissingOriginFindings(&result, distID, origins, gone)
-		if cfg == nil {
-			return
-		}
-		var rows []domain.DetailRow
-
-		// A request matching an ordered behaviour's path is served by that
-		// behaviour's policy alone, whatever the default says.
-		var plainHTTP []string
-		if cfg.DefaultCacheBehavior != nil &&
-			cfg.DefaultCacheBehavior.ViewerProtocolPolicy == cftypes.ViewerProtocolPolicyAllowAll {
-			plainHTTP = append(plainHTTP, "Default (*)")
-		}
-		if cfg.CacheBehaviors != nil {
-			for _, b := range cfg.CacheBehaviors.Items {
-				if b.ViewerProtocolPolicy == cftypes.ViewerProtocolPolicyAllowAll {
-					plainHTTP = append(plainHTTP, aws.ToString(b.PathPattern))
-				}
-			}
-		}
-		if len(plainHTTP) > 0 {
-			rows = append(rows, domain.DetailRow{
-				Label: "Viewer protocol policy",
-				Value: "allow-all on " + strings.Join(plainHTTP, ", "),
-				Tier:  "~",
-			})
-		}
-
-		// Check origin protocol policies.
-		if cfg.Origins != nil {
-			for _, origin := range cfg.Origins.Items {
-				if origin.CustomOriginConfig != nil &&
-					origin.CustomOriginConfig.OriginProtocolPolicy == cftypes.OriginProtocolPolicyHttpOnly &&
-					// An S3 static-website endpoint serves HTTP only, so
-					// http-only is the sole policy CloudFront accepts for it
-					// and there is nothing here for the operator to switch.
-					// Reaching that content over TLS means moving to the REST
-					// endpoint with origin access control, which is a
-					// different change from the one this finding asks for.
-					!isS3WebsiteEndpoint(aws.ToString(origin.DomainName)) {
-					originID := ""
-					if origin.Id != nil {
-						originID = *origin.Id
-					}
-					rows = append(rows, domain.DetailRow{
-						Label: "Origin",
-						Value: originID,
-						Tier:  "~",
-					})
-					rows = append(rows, domain.DetailRow{
-						Label: "Connection to origin",
-						Value: "http-only",
-						Tier:  "~",
-					})
-				}
-			}
-		}
-
-		loggingOff := false
-		if cfLegacyLoggingOff(cfg) {
-			if standardErr != nil {
-				MarkSkipped(&result, r.ID, &failures, standardErr)
-			} else {
-				loggingOff = !standardLogged[r.Fields["arn"]]
-			}
-		}
-		cfConfigFindings(&result, distID, cfg, loggingOff)
-
-		if len(rows) == 0 {
-			return
-		}
-		setWave2Finding(&result, distID, cfCodeInsecureProtocol, rows)
+		return out.DistributionConfig, nil
 	})
-	return result, errors.Join(loopErr, AggregateFailures("distribution config and origin buckets", failures, n))
+}
+
+// cfGone is a distribution's origin bucket verdict: the buckets proved gone,
+// and what left another origin undecided.
+type cfGone struct {
+	origins []cftypes.Origin
+	gone    map[string]bool
+	unread  error
+}
+
+// cfSignals are declared in the order a distribution's findings are listed:
+// origins, origin access and certificate, logging, then serving.
+var cfSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	// The origins come from the config when it was read, otherwise from the
+	// list row, so a refused config read leaves this verdict standing.
+	&Signal[cfGone]{
+		Name:  "HeadBucket",
+		Codes: []domain.FindingCode{CodeCFOriginBucketMissing},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (cfGone, error) {
+			cfg, _ := cfConfig(ctx, p, r)
+			origins := cfOrigins(r, cfg)
+			headAPI, _ := p.Clients.S3.(S3HeadBucketAPI)
+			buckets, _ := passOnce(p, "cf/s3-buckets", func() (map[string]bool, error) { return cachedBucketNames(p.Cache), nil })
+			gone, err := cfOriginBucketsGone(ctx, headAPI, origins, buckets)
+			v := cfGone{origins: origins, gone: gone}
+			switch {
+			case errors.Is(err, errS3ListIncomplete):
+				v.unread = notInspected(err.Error())
+			case err != nil:
+				v.unread = err
+			}
+			return v, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, v cfGone) error {
+			cfMissingOriginFindings(out, r.ID, v.origins, v.gone)
+			return v.unread
+		},
+	},
+	&Signal[*cftypes.DistributionConfig]{
+		Name:  "GetDistributionConfig",
+		Codes: []domain.FindingCode{CodeCFS3OriginNoOAC, CodeCFDeprecatedTLS, CodeCFDefaultCertificate},
+		Read:  cfConfig,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, cfg *cftypes.DistributionConfig) error {
+			if cfg != nil {
+				cfConfigFindings(out, r.ID, cfg)
+			}
+			return nil
+		},
+	},
+	// The deliveries are account-wide and matter only to a distribution with
+	// legacy logging off, so they are read once, when the first such one is
+	// found. CloudFront keeps them in us-east-1.
+	&Signal[bool]{
+		Name:  "DescribeDeliveries",
+		Codes: []domain.FindingCode{CodeCFLoggingOff},
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (bool, error) {
+			cfg, err := cfConfig(ctx, p, r)
+			if err != nil {
+				return false, err
+			}
+			// no finding: the deliveries decide only a distribution whose own
+			// logging block is off.
+			if cfg == nil || !cfLegacyLoggingOff(cfg) {
+				return false, nil
+			}
+			api, _ := p.Clients.InRegion("us-east-1").CloudWatchLogs.(CWLogsDeliveriesAPI)
+			logged, err := passOnce(p, "cf/standard-logging", func() (map[string]bool, error) {
+				return cfStandardLoggingARNs(ctx, api)
+			})
+			if err != nil {
+				return false, err
+			}
+			return !logged[r.Fields["arn"]], nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, off bool) error {
+			if off {
+				setWave2Finding(out, r.ID, CodeCFLoggingOff, []domain.DetailRow{{Label: "Log destination", Value: "no legacy bucket, no v2 delivery", Tier: "~"}})
+			}
+			return nil
+		},
+	},
+	&Signal[*cftypes.DistributionConfig]{
+		Name:  "GetDistributionConfig serving",
+		Codes: []domain.FindingCode{CodeCFNoDefaultRootObject, CodeCFNoGeoRestriction, cfCodeInsecureProtocol},
+		Read:  cfConfig,
+		Judge: func(out *IssueEnricherResult, r resource.Resource, cfg *cftypes.DistributionConfig) error {
+			if cfg != nil {
+				cfServingFindings(out, r.ID, cfg)
+			}
+			return nil
+		},
+	},
+}
+
+// cfInsecureProtocolRows is the rows of the insecure-protocol finding: a
+// request matching an ordered behaviour's path is served by that behaviour's
+// policy alone, whatever the default says, and an origin served over HTTP.
+func cfInsecureProtocolRows(cfg *cftypes.DistributionConfig) []domain.DetailRow {
+	var rows []domain.DetailRow
+	var plainHTTP []string
+	if cfg.DefaultCacheBehavior != nil &&
+		cfg.DefaultCacheBehavior.ViewerProtocolPolicy == cftypes.ViewerProtocolPolicyAllowAll {
+		plainHTTP = append(plainHTTP, "Default (*)")
+	}
+	if cfg.CacheBehaviors != nil {
+		for _, b := range cfg.CacheBehaviors.Items {
+			if b.ViewerProtocolPolicy == cftypes.ViewerProtocolPolicyAllowAll {
+				plainHTTP = append(plainHTTP, aws.ToString(b.PathPattern))
+			}
+		}
+	}
+	if len(plainHTTP) > 0 {
+		rows = append(rows, domain.DetailRow{
+			Label: "Viewer protocol policy",
+			Value: "allow-all on " + strings.Join(plainHTTP, ", "),
+			Tier:  "~",
+		})
+	}
+	if cfg.Origins == nil {
+		return rows
+	}
+	for _, origin := range cfg.Origins.Items {
+		if origin.CustomOriginConfig != nil &&
+			origin.CustomOriginConfig.OriginProtocolPolicy == cftypes.OriginProtocolPolicyHttpOnly &&
+			// An S3 static-website endpoint serves HTTP only, so http-only is
+			// the sole policy CloudFront accepts for it and there is nothing
+			// here for the operator to switch. Reaching that content over TLS
+			// means moving to the REST endpoint with origin access control,
+			// which is a different change from the one this finding asks for.
+			!isS3WebsiteEndpoint(aws.ToString(origin.DomainName)) {
+			rows = append(rows,
+				domain.DetailRow{Label: "Origin", Value: aws.ToString(origin.Id), Tier: "~"},
+				domain.DetailRow{Label: "Connection to origin", Value: "http-only", Tier: "~"})
+		}
+	}
+	return rows
 }

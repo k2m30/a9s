@@ -22,7 +22,6 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,149 +34,169 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// EnrichLTDeprecatedAMI raises the IMDSv1 finding (ltIMDSv1Findings) and
-// cross-references each Launch Template's "$Default" ImageId against the
-// already-loaded "ami" cache: an ami-prefixed id whose cached AMI has a past
-// DeprecationTime is a "deprecated AMI" Warning. When the "ami" list has not
-// been loaded this session, every template on an ami- image is marked not
-// inspected, as EnrichSnapshotCrossRef requires its parent list to be loaded.
+// EnrichLTDeprecatedAMI runs ltSignals: the IMDSv1 finding, the unencrypted
+// block device finding, the user-data scan, and the cross-reference of each
+// Launch Template's "$Default" ImageId against the already-loaded "ami" cache:
+// an ami-prefixed id whose cached AMI has a past DeprecationTime is a
+// "deprecated AMI" Warning. When the "ami" list has not been loaded this
+// session, every template on an ami- image is marked not inspected, as
+// EnrichSnapshotCrossRef requires its parent list to be loaded.
 func EnrichLTDeprecatedAMI(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	result := IssueEnricherResult{
-		Findings:         make(map[string][]domain.Finding),
-		AttentionDetails: make(map[string]map[domain.FindingCode]domain.AttentionDetail),
-		TruncatedIDs:     make(map[string]string),
-	}
-	var imagesAPI EC2DescribeImagesAPI
-	if clients != nil && clients.EC2 != nil {
-		imagesAPI = clients.EC2
-	}
-	imdsErr := ltIMDSv1Findings(ctx, imagesAPI, resources, &result)
-	ebsErr := ltUnencryptedFindings(ctx, clients, resources, &result)
-
-	// The default version is already in hand from Wave 1 — no API call — so
-	// the user-data scan runs whether or not the ami cache is loaded.
-	for _, res := range resources {
-		raw, ok := assertStruct[LTRaw](res.RawStruct)
-		if !ok || raw.DefaultVersion.LaunchTemplateData == nil {
-			continue
-		}
-		userData := aws.ToString(raw.DefaultVersion.LaunchTemplateData.UserData)
-		if userData == "" {
-			continue
-		}
-		hitRows := secretScanTextRows(decodeUserData(userData))
-		if len(hitRows) == 0 {
-			continue
-		}
-		rows := append([]domain.DetailRow{{
-			Label: "Version",
-			Value: strconv.FormatInt(aws.ToInt64(raw.DefaultVersion.VersionNumber), 10),
-			Tier:  "!",
-		}}, hitRows...)
-		setWave2Finding(&result, res.ID, ltCodeUserDataSecret, rows)
-
-	}
-
-	// An AMI absent from an unloaded or truncated ami list may be a deprecated
-	// one on a page nobody read, so the template reads not inspected.
-	images, amiCheck := completeList(cache, "ami")
-	listed := make(map[string]bool, len(images))
-	deprecatedByID := make(map[string]bool, len(images))
-	for _, amiRes := range images {
-		listed[amiRes.ID] = true
-		img, ok := assertStruct[ec2types.Image](amiRes.RawStruct)
-		if !ok || img.DeprecationTime == nil || *img.DeprecationTime == "" {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, *img.DeprecationTime)
-		if err != nil {
-			continue
-		}
-		if time.Now().After(t) {
-			deprecatedByID[amiRes.ID] = true
-		}
-	}
-
-	for _, res := range resources {
-		raw, ok := assertStruct[LTRaw](res.RawStruct)
-		if !ok || raw.DefaultVersion.LaunchTemplateData == nil {
-			continue
-		}
-		imageID := aws.ToString(raw.DefaultVersion.LaunchTemplateData.ImageId)
-		switch {
-		case !strings.HasPrefix(imageID, "ami-"):
-		case deprecatedByID[imageID]:
-			setWave2Finding(&result, res.ID, ltCodeDeprecatedAMI, []domain.DetailRow{{Label: "AMI", Value: imageID, Tier: tierOf(ltCodeDeprecatedAMI)}})
-		case !listed[imageID] && amiCheck != "":
-			markUninspected(&result, res.ID, amiCheck)
-		}
-	}
-
-	return result, errors.Join(imdsErr, ebsErr)
+	return runSignals(ctx, clients, resources, cache, ltSignals...)
 }
 
-// ltUnencryptedFindings raises ltCodeUnencrypted on every template whose
-// "$Default" version maps a block device with Encrypted=false explicitly. A
-// nil Encrypted is the account default, not off, and is never flagged. The
-// explicit false loses to the Region's EBS encryption by default
-// (ebsEncryptionByDefault), read only when a template sets Encrypted=false; a
-// failed read leaves those templates not inspected. With no EC2 client they
-// are not inspected.
-func ltUnencryptedFindings(ctx context.Context, clients *ServiceClients, resources []resource.Resource, result *IssueEnricherResult) error {
-	var offIDs []string
-	for _, res := range resources {
-		raw, ok := assertStruct[LTRaw](res.RawStruct)
-		if !ok || raw.DefaultVersion.LaunchTemplateData == nil {
-			continue
-		}
-		if slices.ContainsFunc(raw.DefaultVersion.LaunchTemplateData.BlockDeviceMappings, func(bdm ec2types.LaunchTemplateBlockDeviceMapping) bool {
-			return bdm.Ebs != nil && bdm.Ebs.Encrypted != nil && !*bdm.Ebs.Encrypted
-		}) {
-			offIDs = append(offIDs, res.ID)
-		}
-	}
-	if len(offIDs) == 0 {
+// ltData is the "$Default" version's launch data a template row holds from
+// Wave 1, or nil for a row without it.
+func ltData(r resource.Resource) *ec2types.ResponseLaunchTemplateData {
+	raw, ok := assertStruct[LTRaw](r.RawStruct)
+	if !ok {
 		return nil
 	}
-	if clients == nil || clients.EC2 == nil {
-		for _, id := range offIDs {
-			markUninspected(result, id, imdsCheckNoClient)
-		}
-		return nil
-	}
-	forced, err := ebsEncryptionByDefault(ctx, clients)
-	if err != nil {
-		var failures []Failure
-		for _, id := range offIDs {
-			MarkSkipped(result, id, &failures, err)
-		}
-		return AggregateFailures("GetEbsEncryptionByDefault", failures, len(offIDs))
-	}
-	if forced {
-		return nil
-	}
-	for _, id := range offIDs {
-		setWave2Finding(result, id, ltCodeUnencrypted, nil)
-	}
-	return nil
+	return raw.DefaultVersion.LaunchTemplateData
 }
 
-// ltIMDSv1Findings hands every template's "$Default" metadata settings to
-// raiseIMDSv1, which owns the IMDSv1 decision.
-func ltIMDSv1Findings(ctx context.Context, api EC2DescribeImagesAPI, resources []resource.Resource, result *IssueEnricherResult) error {
-	var launches []imdsLaunch
-	for _, res := range resources {
-		raw, ok := assertStruct[LTRaw](res.RawStruct)
-		if !ok || raw.DefaultVersion.LaunchTemplateData == nil {
-			continue
-		}
-		data := raw.DefaultVersion.LaunchTemplateData
-		l := imdsLaunch{ID: res.ID, ImageID: aws.ToString(data.ImageId)}
-		if md := data.MetadataOptions; md != nil {
-			l.Endpoint = string(md.HttpEndpoint)
-			l.Tokens = string(md.HttpTokens)
-		}
-		launches = append(launches, l)
-	}
-	return raiseIMDSv1(ctx, api, launches, result, ltCodeIMDSv1, func(imdsLaunch) []domain.DetailRow { return nil })
+var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
+	&Signal[imdsVerdict]{
+		Name:    "GetInstanceMetadataDefaults",
+		Codes:   []domain.FindingCode{ltCodeIMDSv1},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return ltData(r) != nil },
+		Account: func(ctx context.Context, p SignalPass) (map[string]imdsVerdict, error) {
+			var imagesAPI EC2DescribeImagesAPI
+			if p.Clients.EC2 != nil {
+				imagesAPI = p.Clients.EC2
+			}
+			launches := make([]imdsLaunch, 0, len(p.Rows))
+			for _, r := range p.Rows {
+				data := ltData(r)
+				l := imdsLaunch{ID: r.ID, ImageID: aws.ToString(data.ImageId)}
+				if md := data.MetadataOptions; md != nil {
+					l.Endpoint = string(md.HttpEndpoint)
+					l.Tokens = string(md.HttpTokens)
+				}
+				launches = append(launches, l)
+			}
+			return imdsVerdicts(ctx, imagesAPI, launches), nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, v imdsVerdict) error {
+			if v.raise {
+				setWave2Finding(out, r.ID, ltCodeIMDSv1, nil)
+			}
+			return v.unread
+		},
+	},
+	// An explicit Encrypted=false loses to the Region's EBS encryption by
+	// default, read only when a template sets it; a nil Encrypted is the
+	// account default, not off, and is never flagged.
+	&Signal[bool]{
+		Name:  "GetEbsEncryptionByDefault",
+		Codes: []domain.FindingCode{ltCodeUnencrypted},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			data := ltData(r)
+			return data != nil && slices.ContainsFunc(data.BlockDeviceMappings, func(bdm ec2types.LaunchTemplateBlockDeviceMapping) bool {
+				return bdm.Ebs != nil && bdm.Ebs.Encrypted != nil && !*bdm.Ebs.Encrypted
+			})
+		},
+		Account: func(ctx context.Context, p SignalPass) (map[string]bool, error) {
+			if p.Clients.EC2 == nil {
+				return nil, notInspected(imdsCheckNoClient)
+			}
+			forced, err := ebsEncryptionByDefault(ctx, p.Clients)
+			if err != nil {
+				return nil, err
+			}
+			answers := make(map[string]bool, len(p.Rows))
+			for _, r := range p.Rows {
+				answers[r.ID] = forced
+			}
+			return answers, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, forced bool) error {
+			if !forced {
+				setWave2Finding(out, r.ID, ltCodeUnencrypted, nil)
+			}
+			return nil
+		},
+	},
+	// The default version is already in hand from Wave 1, so the user-data
+	// scan needs no call and runs whether or not the ami cache is loaded.
+	&Signal[[]domain.DetailRow]{
+		Name:  "user data",
+		Codes: []domain.FindingCode{ltCodeUserDataSecret},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			data := ltData(r)
+			return data != nil && aws.ToString(data.UserData) != ""
+		},
+		Account: func(_ context.Context, p SignalPass) (map[string][]domain.DetailRow, error) {
+			answers := make(map[string][]domain.DetailRow, len(p.Rows))
+			for _, r := range p.Rows {
+				hitRows := secretScanTextRows(decodeUserData(aws.ToString(ltData(r).UserData)))
+				if len(hitRows) == 0 {
+					continue
+				}
+				raw, _ := assertStruct[LTRaw](r.RawStruct)
+				answers[r.ID] = append([]domain.DetailRow{{
+					Label: "Version",
+					Value: strconv.FormatInt(aws.ToInt64(raw.DefaultVersion.VersionNumber), 10),
+					Tier:  "!",
+				}}, hitRows...)
+			}
+			return answers, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, rows []domain.DetailRow) error {
+			if len(rows) > 0 {
+				setWave2Finding(out, r.ID, ltCodeUserDataSecret, rows)
+			}
+			return nil
+		},
+	},
+	// An AMI absent from an unloaded or truncated ami list may be a
+	// deprecated one on a page nobody read, so the template reads not
+	// inspected.
+	&Signal[ltAMIVerdict]{
+		Name:  "ami list",
+		Codes: []domain.FindingCode{ltCodeDeprecatedAMI},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			data := ltData(r)
+			return data != nil && strings.HasPrefix(aws.ToString(data.ImageId), "ami-")
+		},
+		Account: func(_ context.Context, p SignalPass) (map[string]ltAMIVerdict, error) {
+			images, amiCheck := completeList(p.Cache, "ami")
+			listed := make(map[string]bool, len(images))
+			deprecatedByID := make(map[string]bool, len(images))
+			for _, amiRes := range images {
+				listed[amiRes.ID] = true
+				img, ok := assertStruct[ec2types.Image](amiRes.RawStruct)
+				if !ok || img.DeprecationTime == nil || *img.DeprecationTime == "" {
+					continue
+				}
+				if t, err := time.Parse(time.RFC3339, *img.DeprecationTime); err == nil && time.Now().After(t) {
+					deprecatedByID[amiRes.ID] = true
+				}
+			}
+			answers := make(map[string]ltAMIVerdict, len(p.Rows))
+			for _, r := range p.Rows {
+				imageID := aws.ToString(ltData(r).ImageId)
+				switch {
+				case deprecatedByID[imageID]:
+					answers[r.ID] = ltAMIVerdict{imageID: imageID, deprecated: true}
+				case !listed[imageID] && amiCheck != "":
+					answers[r.ID] = ltAMIVerdict{unread: notInspected(amiCheck)}
+				}
+			}
+			return answers, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, v ltAMIVerdict) error {
+			if v.deprecated {
+				setWave2Finding(out, r.ID, ltCodeDeprecatedAMI, []domain.DetailRow{{Label: "AMI", Value: v.imageID, Tier: tierOf(ltCodeDeprecatedAMI)}})
+			}
+			return v.unread
+		},
+	},
+}
+
+// ltAMIVerdict is one template's answer from the loaded ami list.
+type ltAMIVerdict struct {
+	imageID    string
+	deprecated bool
+	unread     error
 }
