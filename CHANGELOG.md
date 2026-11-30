@@ -25,13 +25,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Status cell of a row with nothing wrong is blank on every type. An
   associated Elastic IP read `attached`, a target group `3/3 healthy` or `no
   targets`, a Lambda invocation `ok` and an SNS subscription `confirmed`. The
-  value stays in the detail. A CodeBuild project still shows its newest
-  build's word while that build is in progress, stopped or unrecognised.
+  value stays in the detail, and the list filter still finds it
+  (`/attached`, `/healthy`).
+- A CodeBuild project, a Glue job and a Step Functions state machine take
+  their newest build, run or execution's own words and colour when it is
+  not done yet or was stopped: `in progress` or `running` in yellow,
+  `stopped (cancelled)` or `aborted` in grey, `<status> (unrecognised)` in
+  yellow. They kept their colour and only a CodeBuild project showed the
+  word. A newest item that succeeded leaves the row blank, as before.
 - An AWS error or failure code reads as AWS wrote it: a failed CloudTrail call
   reads `failed: PolicyNotFoundException` (it read `failed: policy not found
   exception`), its OUTCOME column the same code, an Airflow environment's last
-  update Error Code row, an ECS task's `stopped: TaskFailedToStart`, and the
-  EKS cluster and node group health issue codes.
+  update Error Code row, an ECS task's `stopped: TaskFailedToStart`, the
+  EKS cluster and node group health issue codes, a target's health reason
+  (`Target.FailedHealthChecks`, it read `failed health checks`) and a Lambda
+  function's state reason codes in the detail.
 - A row the time limit stopped reads `not inspected: stopped at the time
   limit`; it read `stopped at the Wave 2 deadline`.
 - The network interface list loads in a Region that does not know
@@ -49,8 +57,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read blank like a value not yet read: the Last Used of a role never used,
   the Last Event of a log group with no streams.
 - A failed background check or related-panel read names the work in plain
-  words: `background check of ec2 i-0123456789abcdef0: …` and `related panel:
-  …`, where it read `enrich ec2 …` and `related-fetch: …`.
+  words: `background check of ec2 i-0123456789abcdef0: …` and `related panel
+  sg: …`, where it read `enrich ec2 …`, `related-fetch: …` and `related sg:
+  …`. The menu's progress reads `[background check k/N]`; it read
+  `[enriching k/N]`. A fault in a9s itself (a detail view opened with no
+  session, a check that declares nothing to read) reads `a9s fault: …;
+  report it with this line` instead of an internal message.
+- KMS keys reached by ID (a related-panel drill): a key ID AWS reports not
+  found is dropped without an error, and a key whose DescribeKey answered
+  without metadata or failed for any reason but a denial reads `details
+  unavailable` instead of being left out.
 
 ## [3.60.0] - 2026-11-30
 

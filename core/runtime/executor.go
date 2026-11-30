@@ -350,11 +350,11 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 	case KindEnrichDetail:
 		p, ok := req.Payload.(EnrichDetailPayload)
 		if !ok {
-			return nil, fmt.Errorf("ExecuteTask %s: missing EnrichDetailPayload", req.Key.Kind)
+			return nil, awsclient.A9sFault("a detail read was sent without its request")
 		}
 		enricher := resource.GetDetailEnricher(p.Op.ResourceType)
 		if enricher == nil {
-			return nil, fmt.Errorf("ExecuteTask %s: no detail enricher for %s", req.Key.Kind, p.Op.ResourceType)
+			return nil, awsclient.A9sFault("the detail view of " + p.Op.ResourceType + " has no reader")
 		}
 		if p.DetailCtx == nil {
 			return nil, fmt.Errorf("ExecuteTask %s: nil DetailCtx", req.Key.Kind)
@@ -372,7 +372,7 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 	case KindEnrichRow:
 		p, ok := req.Payload.(EnrichRowPayload)
 		if !ok {
-			return nil, fmt.Errorf("ExecuteTask %s: missing EnrichRowPayload", req.Key.Kind)
+			return nil, awsclient.A9sFault("a row check was sent without its request")
 		}
 		id := p.Op.Resource.ID
 		canon := resource.CanonicalShortName(p.Op.ResourceType)

@@ -4,9 +4,8 @@
 //
 // A status column is declared with a key like every other column. The cell
 // shows the row's finding phrase or nothing: a stored status value with no
-// finding behind it (tg's health_summary, sqs's state) stays in Fields and the
-// detail, and the cell reads blank. A type whose column reports its newest
-// item (cb's last_build) shows that item's word.
+// finding behind it (tg's health_summary, cb's last_build, sqs's state) stays
+// in Fields and the detail, and the cell reads blank.
 //
 // The other half is the two lanes. The screen builds a cell from the row a
 // fetch produced; after a restart it builds the same cell from the row the
@@ -80,8 +79,9 @@ func views7StatusCases() []views7StatusCase {
 			want: "",
 		},
 		{
-			// cb's status column reports its newest build, so the cell reads the
-			// item's word under the declared key, not the competing "status".
+			// The same shape with the competing value under "status" rather than
+			// the lifecycle key: still no finding, still blank. A newest build
+			// that is not in a normal state is a finding on the project.
 			name:      "its own status key against a stored status",
 			shortName: "cb",
 			id:        "acme-api-build",
@@ -90,7 +90,7 @@ func views7StatusCases() []views7StatusCase {
 				"last_build": "last build failed",
 				"status":     "SUCCEEDED",
 			},
-			want: "last build failed",
+			want: "",
 		},
 		{
 			// No key at all, the value is in the struct: vpc has a state table, so

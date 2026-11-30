@@ -124,14 +124,12 @@ func extractListCells(columns []ColumnDef, r resource.Resource, td *resource.Res
 // lookupListDecorator resolves a ColumnDef's decorator. Tries key, path, path last segment
 // (lowercased), and lowercased title — in that order.
 //
-// A status-qualifying column (same predicate as ExtractCellValue's isStatusCol)
-// additionally tries lifecycleKey (the type's LifecycleKey, "" meaning "state" per
-// ExtractCellValue's own default) and the literal "state" as decorator keys,
-// after the explicit key/path/title matches above. Config-driven status columns
-// (e.g. ec2's default-view {Title:"Status", Path:"State.Name"}, no Key) carry none
-// of the keys a CellDecorators map is normally registered under (e.g. ec2's
-// CellDecorators["state"]), so without this fallback a decorator registered under
-// the type's state/lifecycle key is unreachable.
+// A status column (config.IsStatusColumn, the predicate ExtractCellValue uses)
+// additionally tries lifecycleKey (the type's LifecycleKey, "" meaning "state")
+// and the literal "state" as decorator keys, after the explicit key/path/title
+// matches above. A config-driven status column with no Key carries none of the
+// keys a CellDecorators map is registered under, so without this fallback a
+// decorator registered under the type's lifecycle key is unreachable.
 func lookupListDecorator(decs map[string]func(resource.Resource, string) string, col ColumnDef, lifecycleKey string) func(resource.Resource, string) string {
 	if len(decs) == 0 {
 		return nil
@@ -183,14 +181,9 @@ func ExtractCellValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Re
 	// The cell tells the operator what is wrong with the row: the finding
 	// phrase, or nothing. The stored value stays in Fields, the detail and
 	// the sort order (sortValue); a healthy row reads blank on every type
-	// (docs/attention-signals.md). A type whose status column reports its
-	// newest item (StatusItemKind) shows that item's word, which its writer
-	// leaves empty for an item in a normal state.
+	// (docs/attention-signals.md).
 	if config.IsStatusColumn(col.Key, statusKeyOf(td)) {
-		if phrase := domain.StatusPhrase(r.Findings); phrase != "" || td == nil || td.StatusItemKind == "" {
-			return phrase
-		}
-		return statusValue(col, td, r)
+		return domain.StatusPhrase(r.Findings)
 	}
 	v, kind := cellValue(col, td, r)
 	return formatCell(col, td, r, v, kind)
@@ -220,8 +213,9 @@ func enricherOnlyKey(td *resource.ResourceTypeDef, key string) bool {
 	return key != "" && slices.Contains(td.IssueEnricherFieldKeys, key) && !slices.Contains(td.FieldKeys, key)
 }
 
-// statusValue is the stored lifecycle value a status column reads: its one
-// key, then its path, and no other spelling.
+// statusValue is the stored status value a status column sorts by — the
+// cell itself shows only the finding phrase: its one key, then its path, and
+// no other spelling.
 func statusValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Resource) string {
 	if v := r.Fields[col.Key]; v != "" {
 		return v

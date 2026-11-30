@@ -665,12 +665,12 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Navigable: []domain.NavigableField{
 			{FieldPath: "RoleArn", TargetType: "role"},
 		},
-		Findings: []catalog.FindingDef{
-			{Code: sfnCodeLatestExecutionFailed, Phrase: "latest execution <status>", Severity: domain.SevBroken, Source: "wave2", Detail: "The most recent run of this state machine did not succeed, so whatever it automates has not happened since. Open that execution's history for the state that failed and its error, then rerun once the cause is fixed."},
+		Findings: append([]catalog.FindingDef{
+			{Code: sfnLatestExecution.failed(), Phrase: "latest execution <status>", Severity: domain.SevBroken, Source: "wave2", Detail: "The most recent run of this state machine did not succeed, so whatever it automates has not happened since. Open that execution's history for the state that failed and its error, then rerun once the cause is fixed."},
 			{Code: sfnCodeLoggingOff, Phrase: "execution logging off", Severity: domain.SevWarn, Source: "wave2", Detail: "Execution logging to CloudWatch is off. A standard workflow still keeps its execution history in Step Functions for ninety days, so a recent failure can be read there; an express workflow keeps nothing at all without logging. Turn logging on for express workflows, and for any workflow whose history you need beyond ninety days or alongside your other logs."},
 			{Code: sfnCodeNoCMK, Phrase: "not encrypted with a customer key", Severity: domain.SevWarn, Source: "wave2", Detail: "Execution history and state data are encrypted with an AWS-owned key you cannot audit, rotate, or revoke. Point the state machine at a customer managed KMS key."},
 			{Code: sfnCodeDefinitionSecret, Phrase: "credential in state machine definition", Severity: domain.SevBroken, Source: "wave2", Detail: "A credential is written into the state machine's definition, so it is readable by anyone who can call states:DescribeStateMachine and it travels with every export of the workflow. Move the value to Secrets Manager and reference it at run time, then rotate it."},
-		},
+		}, sfnLatestExecution.defs("execution")...),
 	},
 	{
 		Name:      "SES Identities",

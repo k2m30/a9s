@@ -150,10 +150,18 @@ A project `BatchGetProjects` did not describe is KEPT name-only: `details denied
 
 One bullet per distinct signal.
 
-- **Signal**: latest build `buildStatus` in `FAILED` / `FAULT` / `TIMED_OUT` (excluding user-initiated `STOPPED`).
+- **Signal**: latest build `buildStatus` in `FAILED` / `FAULT` / `TIMED_OUT`.
   - **State bucket**: Broken.
   - **API call**: `ListBuildsForProject(maxResults=1)` per project (one per resource) + one batched `BatchGetBuilds` across the collected build IDs.
   - **Cost shape**: hybrid (per-resource list call + one batched Describe across all projects).
+
+- **Signal**: latest build `IN_PROGRESS`, or a status the item table does not know.
+  - **State bucket**: Warning.
+  - **How obtained**: the same read as the failed-build signal. The row reads the build's own Status phrase (`in progress`, `running`, `<status> (unrecognised)`).
+
+- **Signal**: latest build `STOPPED`, stopped by hand.
+  - **State bucket**: Dim.
+  - **How obtained**: the same read as the failed-build signal. The row reads the build's own Status phrase in grey.
 
 ### 3.3 Wave 3 — OUT OF SCOPE
 
@@ -180,6 +188,8 @@ One row per signal from §3:
 | credential in the source address | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `credential in the source repository address` |
 | credential in a plaintext environment variable | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `credential in environment variables` |
 | latest build `FAILED` / `FAULT` / `TIMED_OUT` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `latest build <status>` |
+| latest build `IN_PROGRESS`, or a status the cb_builds table does not know | 2 | Warning | `~` | S2, S3, S4, S5 | `<status>` |
+| latest build `STOPPED` | 2 | Dim | n/a | S2, S4 | `<stopped status>` |
 
 Cause-field sources for S4 / S5: `Build.BuildStatus` (enum) and `Build.EndTime` from the batched `BatchGetBuilds` response (AWS SDK Go v2 — `codebuild/types.Build § BuildStatus, EndTime`). `FAULT` reflects a platform problem, `FAILED` a user-code exit, `TIMED_OUT` the project's `TimeoutInMinutes`; the list line pairs the status with the date so the operator sees whether it is fresh without opening detail.
 
@@ -218,7 +228,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - `sg` / `subnet` / `vpc` discovery fields — AWS SDK Go v2 — `codebuild/types.VpcConfig § SecurityGroupIds, Subnets, VpcId`.
 - `ssm` discovery field — AWS SDK Go v2 — `codebuild/types.EnvironmentVariable § Type, Value` (Type==PARAMETER_STORE case).
 - `ListProjects` is config-only, so no signal reads the list response alone — `core/aws/cb.go`.
-- Wave 2 signal and API wiring — the latest build per project via `ListBuildsForProject(maxResults=1)` and batched `BatchGetBuilds`, with `FAILED`/`FAULT`/`TIMED_OUT` reading Broken and a user-initiated `STOPPED` reading nothing — `core/aws/cb_issue_enrichment.go`; the finding it raises is `docs/attention-signals.md § Signals § CI/CD` row `cb`.
+- Wave 2 signal and API wiring — the latest build per project via `ListBuildsForProject(maxResults=1)` and batched `BatchGetBuilds`, with `FAILED`/`FAULT`/`TIMED_OUT` reading Broken, `IN_PROGRESS` reading the build's phrase in yellow and a user-initiated `STOPPED` reading it in grey — `core/aws/cb_issue_enrichment.go`; the finding it raises is `docs/attention-signals.md § Signals § CI/CD` row `cb`.
 - Wave 2 status field semantics — AWS SDK Go v2 — `codebuild/types.Build § BuildStatus, CurrentPhase, EndTime` and `codebuild/types.StatusType` (values `FAILED`, `FAULT`, `IN_PROGRESS`, `STOPPED`, `SUCCEEDED`, `TIMED_OUT`).
 - Deferred signals (stale project >90d, cache configuration and performance) — `docs/attention-signals.md § Not yet implemented`.
 - Buildspec-based ECR discovery exclusion — `a9s-devops (2026-04-20): possible=no, worth=n/a. AWS APIs do not return parsed buildspec content; the buildspec is either inline YAML or a file reference, and neither is exposed as structured references on Project.`
@@ -237,6 +247,8 @@ cb — CI/CD. Status key: `last_build` — the stored value the column sorts by 
 | cb.env-secret | credential in environment variables | broken | wave1 | A plaintext environment variable on this project holds what looks like a credential; every build log and anyone who can read the project definition sees its value. Move it to Secrets Manager or Parameter Store, reference it by type, and rotate the exposed value. |
 | cb.warn.details_denied | details denied | warn | wave1 | The per-item describe call for this row was denied, so a9s can show its name and nothing about its posture — the row is unjudged, not healthy. Grant the read-only describe permission for this type to the role you browse with, then refresh. |
 | cb.warn.details_unavailable | details unavailable | warn | wave1 | The per-item describe call for this row failed, so a9s can show its name and nothing about its posture — the row is unjudged, not healthy. Retry the refresh; if it persists, check the service's health and whether the call is being throttled. |
+| cb.latest-build-in-flight | <status> | warn | wave2 | The newest build is still running, or reports a status a9s does not recognise, so its outcome is not known and whatever it will produce does not exist yet. Wait for it to finish, or open it in the AWS console, before relying on its output. |
+| cb.latest-build-ended | <stopped status> | dim | wave2 | — |
 <!-- END GENERATED: findings -->
 
 <!-- BEGIN GENERATED: related -->

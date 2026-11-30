@@ -16,9 +16,9 @@ import (
 
 // sfn canonical FindingCodes.
 const (
-	sfnCodeLatestExecutionFailed domain.FindingCode = "sfn.latest-execution-failed"
-	sfnCodeLoggingOff            domain.FindingCode = "sfn.logging-off"
-	sfnCodeNoCMK                 domain.FindingCode = "sfn.no-cmk"
+	sfnLatestExecution latestItem         = "sfn.latest-execution"
+	sfnCodeLoggingOff  domain.FindingCode = "sfn.logging-off"
+	sfnCodeNoCMK       domain.FindingCode = "sfn.no-cmk"
 	//nolint:gosec // G101 false positive: a finding code, not a credential
 	sfnCodeDefinitionSecret domain.FindingCode = "sfn.definition-secret"
 )
@@ -71,7 +71,7 @@ var sfnSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 	// (StateMachineTypeNotSupported), so they are not asked.
 	&Signal[[]sfntypes.ExecutionListItem]{
 		Name:    "ListExecutions",
-		Codes:   []domain.FindingCode{sfnCodeLatestExecutionFailed},
+		Codes:   sfnLatestExecution.codes(),
 		Fields:  []string{"last_run"},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return sfnARN(r) != "" && r.Fields["type"] != "EXPRESS" },
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]sfntypes.ExecutionListItem, error) {
@@ -99,7 +99,7 @@ var sfnSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				return nil
 			}
 			exec := execs[0]
-			setLatestItem(out, r.ID, "last_run", "sfn_executions", string(exec.Status), sfnCodeLatestExecutionFailed, func(phrase string) []domain.DetailRow {
+			setLatestItem(out, r.ID, "last_run", "sfn_executions", string(exec.Status), sfnLatestExecution, func(phrase string) []domain.DetailRow {
 				rows := []domain.DetailRow{
 					{Label: "Latest Status", Value: phrase, Tier: "!"},
 				}

@@ -86,6 +86,14 @@ No Wave 1 signals — the list API does not return fields usable for attention.
   - **API call**: `ListExecutions` — one per state machine (N+1).
   - **Cost shape**: per-resource.
 
+- **Signal**: latest execution `RUNNING` / `PENDING_REDRIVE`, or a status the item table does not know.
+  - **State bucket**: Warning.
+  - **How obtained**: the same read as the failed-execution signal. The row reads the execution's own Status phrase (`in progress`, `running`, `<status> (unrecognised)`).
+
+- **Signal**: latest execution `ABORTED`, aborted by hand.
+  - **State bucket**: Dim.
+  - **How obtained**: the same read as the failed-execution signal. The row reads the execution's own Status phrase in grey.
+
 - **Signal**: `LoggingConfiguration` absent or level OFF.
   - **State bucket**: Warning.
   - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
@@ -119,6 +127,8 @@ One row per signal from §3:
 | Signal (short) | Wave | State bucket | Severity | Surfaces reached | List text (S4) |
 |---|---|---|---|---|---|
 | Recent failed execution (single) | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `latest execution <status>` |
+| latest execution `RUNNING` / `PENDING_REDRIVE`, or a status the sfn_executions table does not know | 2 | Warning | `~` | S2, S3, S4, S5 | `<status>` |
+| latest execution `ABORTED` | 2 | Dim | n/a | S2, S4 | `<stopped status>` |
 | `LoggingConfiguration` absent or level OFF | 2 | Warning | `~` | S2, S3, S4, S5 | `execution logging off` |
 | `EncryptionConfiguration` not a customer managed key | 2 | Warning | `~` | S2, S3, S4, S5 | `not encrypted with a customer key` |
 | a credential in the `Definition` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `credential in state machine definition` |
@@ -182,6 +192,8 @@ sfn — MESSAGING. Status key: `state` — the column naming it is the status co
 | sfn.logging-off | execution logging off | warn | wave2 | Execution logging to CloudWatch is off. A standard workflow still keeps its execution history in Step Functions for ninety days, so a recent failure can be read there; an express workflow keeps nothing at all without logging. Turn logging on for express workflows, and for any workflow whose history you need beyond ninety days or alongside your other logs. |
 | sfn.no-cmk | not encrypted with a customer key | warn | wave2 | Execution history and state data are encrypted with an AWS-owned key you cannot audit, rotate, or revoke. Point the state machine at a customer managed KMS key. |
 | sfn.definition-secret | credential in state machine definition | broken | wave2 | A credential is written into the state machine's definition, so it is readable by anyone who can call states:DescribeStateMachine and it travels with every export of the workflow. Move the value to Secrets Manager and reference it at run time, then rotate it. |
+| sfn.latest-execution-in-flight | <status> | warn | wave2 | The newest execution is still running, or reports a status a9s does not recognise, so its outcome is not known and whatever it will produce does not exist yet. Wait for it to finish, or open it in the AWS console, before relying on its output. |
+| sfn.latest-execution-ended | <stopped status> | dim | wave2 | — |
 <!-- END GENERATED: findings -->
 
 <!-- BEGIN GENERATED: related -->

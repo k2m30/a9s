@@ -152,7 +152,7 @@ func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []Tas
 	if ev.Err != nil {
 		_, region := c.session.CurrentPair()
 		intents = append(intents, FlashIntent{
-			Text:    failureLine("fetch "+resType, ev.Err, region),
+			Text:    failureLine(failureSubject{work: subjectFetch, typ: resType}, ev.Err, region),
 			IsError: true,
 		})
 	}
@@ -396,7 +396,7 @@ func (c *Core) HandleEnrichDetailResult(ev EnrichDetailResultEvent) ([]UIIntent,
 	if ev.Err != nil {
 		_, region := c.session.CurrentPair()
 		return []UIIntent{FlashIntent{
-			Text:    failureLine(subjectBackgroundCheck+" "+ev.ResourceType+" "+ev.ResourceID, ev.Err, region),
+			Text:    failureLine(failureSubject{work: subjectBackgroundCheck, typ: ev.ResourceType, id: ev.ResourceID}, ev.Err, region),
 			IsError: true,
 		}}, nil
 	}
@@ -520,15 +520,13 @@ func (c *Core) HandleRelatedCheckResult(ev RelatedCheckResultEvent) ([]UIIntent,
 	// halves often fail on the same denied call, and saying it twice is not
 	// more information.
 	_, region := c.session.CurrentPair()
+	subject := failureSubject{work: subjectRelatedPanel, typ: ev.Result.TargetType()}
 	var lines []string
-	if ev.LazyAddError != nil {
-		lines = append(lines, failureLine(subjectRelatedPanel, ev.LazyAddError, region))
-	}
-	for _, err := range []error{ev.Result.Err(), ev.Result.Failure()} {
+	for _, err := range []error{ev.LazyAddError, ev.Result.Err(), ev.Result.Failure()} {
 		if err == nil {
 			continue
 		}
-		if line := failureLine("related "+ev.Result.TargetType(), err, region); !slices.Contains(lines, line) {
+		if line := failureLine(subject, err, region); !slices.Contains(lines, line) {
 			lines = append(lines, line)
 		}
 	}

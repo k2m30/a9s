@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	elbv2 "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	elbv2types "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
@@ -73,7 +72,6 @@ func convertTargetHealth(thd elbv2types.TargetHealthDescription, targetGroupArn 
 			description = *thd.TargetHealth.Description
 		}
 	}
-	reasonHuman := humanizeTargetHealthReason(reason)
 
 	return withWave1(resource.Resource{
 		ID:   tgHealthRowID(targetID, port, az),
@@ -84,12 +82,11 @@ func convertTargetHealth(thd elbv2types.TargetHealthDescription, targetGroupArn 
 			"az":               az,
 			"health":           health,
 			"reason":           reason,
-			"reason_human":     reasonHuman,
 			"description":      description,
 			"target_group_arn": targetGroupArn,
 		},
 		RawStruct: thd,
-	}, targetHealthFindings(health, reasonHuman)...)
+	}, targetHealthFindings(health, reason)...)
 }
 
 // tgHealthRowID is the row identity of one registration in a target group.
@@ -109,24 +106,8 @@ func tgHealthRowID(targetID, port, az string) string {
 	return id
 }
 
-// humanizeTargetHealthReason converts a raw elbv2types.TargetHealthReasonEnum
-// (e.g. "Target.FailedHealthChecks") into an operator-readable phrase (e.g.
-// "failed health checks"). The enum's leading "Target."/"Elb." namespace
-// prefix carries no operator-facing meaning, so it is stripped before the
-// remaining CamelCase segment is run through domain.HumanizeStatusPhrase.
-func humanizeTargetHealthReason(rawReason string) string {
-	if rawReason == "" {
-		return ""
-	}
-	_, rest, found := strings.Cut(rawReason, ".")
-	if !found {
-		return domain.HumanizeStatusPhrase(rawReason)
-	}
-	return domain.HumanizeStatusPhrase(rest)
-}
-
 // targetHealthFindings is the target's state finding from the tg_health
-// table, worded by the reason AWS gives for it.
-func targetHealthFindings(health, humanizedReason string) []domain.Finding {
-	return withState("tg_health", health, nil, humanizedReason)
+// table, worded by the reason code AWS gives for it, as AWS wrote it.
+func targetHealthFindings(health, reason string) []domain.Finding {
+	return withState("tg_health", health, nil, reason)
 }

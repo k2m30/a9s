@@ -65,13 +65,6 @@ type ResourceTypeDef struct {
 	// last_build — and the cell reads exactly it. A type that renames this key
 	// renames its column's Key in the same literal or loses the column.
 	LifecycleKey string
-	// StatusItemKind names the child kind whose newest item this type's
-	// status column reports (cb's newest build). The column's key then holds
-	// that item's own Status phrase, written only when the item is not in a
-	// normal state, so the cell shows it although the parent carries no
-	// finding for it: an in-flight, cancelled or unrecognised item keeps its
-	// word, and a succeeded one leaves the cell blank.
-	StatusItemKind string
 	// IdentityKey optionally names the column key used to position the
 	// enrichment-finding row marker. When empty, the row-marker resolver
 	// uses a cascade (see internal/tui documentation).

@@ -9,6 +9,8 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,6 +26,7 @@ import (
 	"github.com/k2m30/a9s/v3/core/demo"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
+	"github.com/k2m30/a9s/v3/core/runtime/messages"
 	"github.com/k2m30/a9s/v3/tests/unit"
 )
 
@@ -203,5 +206,194 @@ func TestR3601Dev_AttentionYesNoReadsLikeTheColumn(t *testing.T) {
 	}
 	if rowsSeen < 100 {
 		t.Fatalf("read %d Attention rows; the bench is not the demo", rowsSeen)
+	}
+}
+
+// r3601CodeLeaves walks t and returns the dotted path of every SDK enum leaf
+// whose type AWS names as a code or a reason. A state or status AWS spells as
+// a code (VpcCidrBlockStateCode, ActivityStatusCode, or the Code of a
+// peering connection's Status) is a state enum, which reads in words.
+func r3601CodeLeaves(t reflect.Type, prefix string, seen map[reflect.Type]bool, out *[]string) {
+	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array {
+		t = t.Elem()
+	}
+	name := t.Name()
+	parent := ""
+	if i := strings.LastIndex(prefix, "."); i >= 0 {
+		parent = prefix[:i]
+		parent = parent[strings.LastIndex(parent, ".")+1:]
+	}
+	isCode := strings.HasSuffix(name, "Code") || strings.HasSuffix(name, "ReasonEnum")
+	isState := strings.HasSuffix(name, "StateCode") || strings.HasSuffix(name, "StatusCode") || parent == "Status" || parent == "State"
+	switch {
+	case t.Kind() == reflect.String && t.PkgPath() != "" && isCode && !isState:
+		*out = append(*out, prefix)
+	case t.Kind() == reflect.Struct && !seen[t]:
+		seen[t] = true
+		for i := range t.NumField() {
+			f := t.Field(i)
+			if !f.IsExported() {
+				continue
+			}
+			path := f.Name
+			if prefix != "" {
+				path = prefix + "." + f.Name
+			}
+			r3601CodeLeaves(f.Type, path, seen, out)
+		}
+		delete(seen, t)
+	}
+}
+
+// Every SDK field whose enum AWS names a code or a reason reaches the screen
+// as AWS wrote it: it is on the production exception list.
+func TestR3601Dev_EveryAWSCodeLeafIsVerbatim(t *testing.T) {
+	leaves := 0
+	for _, td := range append(catalog.All(), catalog.AllChildren()...) {
+		for _, rt := range td.RowTypes {
+			var paths []string
+			r3601CodeLeaves(rt, "", map[reflect.Type]bool{}, &paths)
+			for _, p := range paths {
+				leaves++
+				if !td.Verbatim(p) {
+					t.Errorf("%s: %s (%s) is an AWS code, not on catalog.VerbatimPaths", td.ShortName, p, rt.Name())
+				}
+			}
+		}
+	}
+	if leaves < 5 {
+		t.Fatalf("found %d code leaves; the walk is not reading RowTypes", leaves)
+	}
+}
+
+// A page whose fetch reports a denied DescribeKey still lands every row it
+// built: the denied key is on the list as its details-denied row beside the
+// error the page carries.
+func TestR3601Dev_KMSDeniedRowReachesTheListBesideThePageError(t *testing.T) {
+	clean, _ := unit.BindPage("kms")(awsclient.FetchKMSKeysPage(context.Background(), demo.NewServiceClients(), "")) //nolint:errcheck // the demo already carries a refused key; only the IDs are read here
+	keyID := ""
+	for _, r := range clean.Resources {
+		if len(r.Findings) == 0 && r.Fields[awsclient.DegradedFindingField] == "" {
+			keyID = r.ID
+			break
+		}
+	}
+	if keyID == "" {
+		t.Fatal("no healthy demo kms key to refuse")
+	}
+	clients := demo.NewServiceClients()
+	t576WrapClients(clients, &t576Injector{fail: r3601KMSDenied(keyID)})
+	page, err := unit.BindPage("kms")(awsclient.FetchKMSKeysPage(context.Background(), clients, ""))
+	if err == nil {
+		t.Fatal("the denied DescribeKey left no error on the page")
+	}
+	ctrl := newTestControllerForProfile(t, "example-readonly", "us-east-1")
+	_, _ = ctrl.Apply(app.Action{Kind: app.ActionCommand, Arg: "kms"})
+	vs, _ := handlePage(ctrl, messages.ResourcesLoaded{
+		ResourceType: "kms",
+		Resources:    page.Resources,
+		Pagination:   page.Pagination,
+		Err:          err,
+		Provenance:   messages.FetchProvenanceCanonicalList,
+	})
+	if vs.Body.List == nil {
+		t.Fatal("the kms list did not render")
+	}
+	if got, want := len(vs.Body.List.Rows), len(page.Resources); got != want {
+		t.Errorf("list holds %d rows, the page built %d", got, want)
+	}
+	i := slices.IndexFunc(vs.Body.List.Rows, func(r app.ListRow) bool { return r.ResourceID == keyID })
+	if i < 0 {
+		t.Fatalf("the denied key %s is not on the list", keyID)
+	}
+	if !slices.Contains(vs.Body.List.Rows[i].Cells, "details denied") {
+		t.Errorf("the denied key's cells %q do not read details denied", vs.Body.List.Rows[i].Cells)
+	}
+}
+
+// r3601DevInternal is r3601Internal with every inflection of "enrich"
+// ("enriching" in a progress label).
+var r3601DevInternal = regexp.MustCompile(`(?i)\bwave ?[12]\b|\bwave2\b|\benrich\w*|\brelated-fetch\b`)
+
+// Every sentence core/app and core/runtime can show an operator (a string
+// literal with a word break: a flash, a menu progress, a failure line) and
+// every a9s fault names no a9s-internal term. Identifier-like literals
+// ("wave2:", "enrich-row") are keys, never shown.
+func TestR3601Dev_OperatorStringsNameNoInternalTerm(t *testing.T) {
+	fset := token.NewFileSet()
+	scanned := 0
+	for _, dir := range []string{"../../core/app", "../../core/runtime", "../../core/aws"} {
+		files, err := filepath.Glob(dir + "/*.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range files {
+			if strings.HasSuffix(path, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(lit *ast.BasicLit) {
+				s, err := strconv.Unquote(lit.Value)
+				if err != nil || !strings.Contains(s, " ") {
+					return
+				}
+				scanned++
+				if m := r3601DevInternal.FindString(s); m != "" {
+					t.Errorf("%s: %q names %q", fset.Position(lit.Pos()), s, m)
+				}
+			}
+			ast.Inspect(f, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.CallExpr:
+					if sel, ok := n.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "A9sFault" || isIdent(n.Fun, "A9sFault") {
+						for _, a := range n.Args {
+							ast.Inspect(a, func(m ast.Node) bool {
+								if lit, ok := m.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+									check(lit)
+								}
+								return true
+							})
+						}
+					}
+				case *ast.BasicLit:
+					if n.Kind == token.STRING && !strings.HasSuffix(dir, "aws") {
+						check(n)
+					}
+				}
+				return true
+			})
+		}
+	}
+	if scanned < 100 {
+		t.Fatalf("scanned %d operator strings; the scan is not reading core", scanned)
+	}
+}
+
+// A type with its own state table keeps the word of a row that is not done
+// yet, was cancelled or is unknown to the table, through its state finding:
+// the Status cell is blank only for a row with no finding.
+func TestR3601Dev_StateTableRowsKeepTheirWord(t *testing.T) {
+	cases := []struct {
+		short, raw, want string
+		sev              domain.Severity
+	}{
+		{"ec2", "pending", "pending", domain.SevWarn},
+		{"sfn_executions", "ABORTED", "aborted", domain.SevDim},
+		{"ec2", "quiescing", "quiescing (unrecognised)", domain.SevWarn},
+	}
+	for _, c := range cases {
+		td := r3601Type(t, c.short)
+		f, ok := awsclient.StateFinding(c.short, c.raw)
+		if !ok {
+			t.Errorf("%s %s raises no state finding", c.short, c.raw)
+			continue
+		}
+		r := resource.Resource{ID: "acme", Fields: map[string]string{td.StatusKey(): c.raw}, Findings: []domain.Finding{f}}
+		if got := r3601StatusCell(td, r); got != c.want || f.Severity != c.sev {
+			t.Errorf("%s %s: Status cell %q at %v, want %q at %v", c.short, c.raw, got, f.Severity, c.want, c.sev)
+		}
 	}
 }

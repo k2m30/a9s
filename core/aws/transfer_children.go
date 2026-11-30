@@ -159,7 +159,7 @@ func buildTransferAgreementDegradedResource(listed transfertypes.ListedAgreement
 func enrichTransferAgreement(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
 	dctx, ok := clients.(*DetailEnrichmentCtx)
 	if !ok || dctx == nil {
-		return res, fmt.Errorf("invalid detail-enrichment context")
+		return res, ErrDetailContext
 	}
 
 	// Same contract and same check ORDER as the generic engine's guard
@@ -172,7 +172,7 @@ func enrichTransferAgreement(ctx context.Context, clients any, res resource.Reso
 		return res, nil
 	}
 	if dctx.Clients == nil {
-		return res, fmt.Errorf("invalid detail-enrichment context")
+		return res, ErrDetailContext
 	}
 	transferAPI, ok := serviceClient(dctx.Clients, func(c *ServiceClients) TransferAPI { return c.Transfer })
 	if !ok {

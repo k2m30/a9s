@@ -159,7 +159,7 @@ func (c *Core) HandleAPIError(ev APIErrorEvent) ([]UIIntent, []TaskRequest) {
 	text := "unknown API error"
 	if ev.Err != nil {
 		_, region := c.session.CurrentPair()
-		text = failureLine("", ev.Err, region)
+		text = failureLine(failureSubject{}, ev.Err, region)
 	}
 	clear := ClearActiveListLoadingIntent{
 		Err:          text,
@@ -226,7 +226,7 @@ func (c *Core) handleClientsReadyFailure(ev ClientsReadyEvent) ([]UIIntent, []Ta
 	s.PendingRefresh = false
 
 	_, region := s.CurrentPair()
-	errText := failureLine("connect", ev.Err, region)
+	errText := failureLine(failureSubject{work: subjectConnect}, ev.Err, region)
 	intents := []UIIntent{
 		FlashIntent{Text: errText, IsError: true},
 	}
@@ -559,7 +559,7 @@ func (c *Core) HandleValueRevealed(ev ValueRevealedEvent) ([]UIIntent, []TaskReq
 	if ev.Err != nil {
 		_, region := c.session.CurrentPair()
 		return []UIIntent{FlashIntent{
-			Text:    failureLine("reveal", ev.Err, region),
+			Text:    failureLine(failureSubject{work: subjectReveal}, ev.Err, region),
 			IsError: true,
 		}}, nil
 	}

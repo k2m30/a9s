@@ -10,7 +10,7 @@ package unit
 // core/aws/detail_enrich_engine.go, core/aws/transfer_children.go) must
 // honor:
 //   - garbage `clients any` (not a *DetailEnrichmentCtx) → non-nil error
-//     containing "detail-enrichment context", resource unchanged, no panic
+//     carrying awsclient.ErrDetailContext, resource unchanged, no panic
 //   - nil typed (*DetailEnrichmentCtx)(nil) → same
 //   - unexpected RawStruct type (with an otherwise-valid ctx) → non-nil
 //     error, resource unchanged, no panic
@@ -74,11 +74,11 @@ func discoverDetailEnricherShortNames(t *testing.T) []string {
 // enricherCtxErrOverrides holds a per-shortName override for the substring
 // expected in the garbage-clients/nil-ctx error message, for the rare
 // enricher whose wording legitimately differs from the uniform
-// "detail-enrichment context" guard. An empty map entry value means "any
+// awsclient.ErrDetailContext guard. An empty map entry value means "any
 // non-nil error, no substring check".
 var enricherCtxErrOverrides = map[string]string{}
 
-const uniformCtxErrSubstring = "detail-enrichment context"
+var uniformCtxErrSubstring = awsclient.ErrDetailContext.Error()
 
 func expectedCtxErrSubstring(shortName string) string {
 	if override, ok := enricherCtxErrOverrides[shortName]; ok {

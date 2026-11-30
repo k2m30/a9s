@@ -51,7 +51,7 @@ func TargetHealthColumns() []Column {
 		{Key: "port", Title: "Port", Width: 8},
 		{Key: "az", Title: "AZ", Width: 14},
 		{Key: "health", Title: "Health", Width: 14},
-		{Key: "reason_human", Title: "Reason", Width: 28},
+		{Key: "reason", Title: "Reason", Width: 28},
 		{Key: "description", Title: "Description", Width: 36},
 	}
 }

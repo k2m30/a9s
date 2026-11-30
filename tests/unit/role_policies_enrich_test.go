@@ -659,7 +659,7 @@ func TestEnrichRolePolicy_NonDetailEnrichmentCtxClients(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for wrong clients type, got nil")
 	}
-	if !strings.Contains(err.Error(), "invalid detail-enrichment context") {
+	if !errors.Is(err, awsclient.ErrDetailContext) {
 		t.Errorf("unexpected error message: %v", err)
 	}
 }
@@ -674,7 +674,7 @@ func TestEnrichRolePolicy_NilDetailEnrichmentCtx(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for nil *DetailEnrichmentCtx, got nil")
 	}
-	if !strings.Contains(err.Error(), "invalid detail-enrichment context") {
+	if !errors.Is(err, awsclient.ErrDetailContext) {
 		t.Errorf("unexpected error message: %v", err)
 	}
 }
@@ -691,7 +691,7 @@ func TestEnrichRolePolicy_DetailEnrichmentCtx_NilClients(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for nil Clients, got nil")
 	}
-	if !strings.Contains(err.Error(), "invalid detail-enrichment context") {
+	if !errors.Is(err, awsclient.ErrDetailContext) {
 		t.Errorf("unexpected error message: %v", err)
 	}
 }
@@ -708,7 +708,7 @@ func TestEnrichRolePolicy_DetailEnrichmentCtx_NilPolicyDocs(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for nil PolicyDocs, got nil")
 	}
-	if !strings.Contains(err.Error(), "invalid detail-enrichment context") {
+	if !errors.Is(err, awsclient.ErrDetailContext) {
 		t.Errorf("unexpected error message: %v", err)
 	}
 }

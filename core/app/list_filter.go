@@ -87,13 +87,14 @@ func listFilterResources(query string, columns []ColumnDef, td *resource.Resourc
 
 // listRowMatches reports whether one row answers the (already lowercased)
 // query on any of the three things an operator can read off it, or on the
-// lifecycle value AWS reported for a type with a state table, whose healthy
-// row shows a blank Status cell an operator still filters by ("running").
+// status value the row stores under its type's status key, which a healthy
+// row does not draw in its Status cell and an operator still filters by
+// ("running", "attached", "healthy").
 func listRowMatches(q string, columns []ColumnDef, td *resource.ResourceTypeDef, r resource.Resource) bool {
 	if strings.Contains(strings.ToLower(r.ID), q) || strings.Contains(strings.ToLower(r.Name), q) {
 		return true
 	}
-	if td != nil && len(td.StateEnum) > 0 && strings.Contains(strings.ToLower(r.Fields[td.StatusKey()]), q) {
+	if td != nil && strings.Contains(strings.ToLower(r.Fields[td.StatusKey()]), q) {
 		return true
 	}
 	for _, col := range columns {

@@ -420,7 +420,7 @@ func TestResourceHandlers_SpeakThroughTheOneFormatter(t *testing.T) {
 			})
 			return in
 		})
-		if want := "related panel: " + cause; got != want {
+		if want := "related panel sg: " + cause; got != want {
 			t.Errorf("flash = %q, want %q", got, want)
 		}
 	})
@@ -433,7 +433,7 @@ func TestResourceHandlers_SpeakThroughTheOneFormatter(t *testing.T) {
 			})
 			return in
 		})
-		if want := "related sg: " + cause; got != want {
+		if want := "related panel sg: " + cause; got != want {
 			t.Errorf("flash = %q, want %q", got, want)
 		}
 	})

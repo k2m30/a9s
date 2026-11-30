@@ -17,7 +17,7 @@ import (
 
 // cb canonical FindingCodes.
 const (
-	cbCodeLatestBuildFailed domain.FindingCode = "cb.latest-build-failed"
+	cbLatestBuild latestItem = "cb.latest-build"
 )
 
 // EnrichCodeBuildStatus runs cbSignals: it judges each project by its newest
@@ -72,7 +72,7 @@ var cbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 	},
 	&Signal[cbBuild]{
 		Name:    "BatchGetBuilds",
-		Codes:   []domain.FindingCode{cbCodeLatestBuildFailed},
+		Codes:   cbLatestBuild.codes(),
 		Fields:  []string{"last_build"},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return r.ID != "" },
 		// BatchGetBuilds names up to 100 builds per call.
@@ -127,7 +127,7 @@ var cbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 				return nil
 			}
 			b := *a.build
-			setLatestItem(out, r.ID, "last_build", "cb_builds", string(b.BuildStatus), cbCodeLatestBuildFailed, func(phrase string) []domain.DetailRow {
+			setLatestItem(out, r.ID, "last_build", "cb_builds", string(b.BuildStatus), cbLatestBuild, func(phrase string) []domain.DetailRow {
 				rows := []domain.DetailRow{
 					{Label: "Status", Value: phrase, Tier: "!"},
 				}

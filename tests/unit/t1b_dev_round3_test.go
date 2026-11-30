@@ -17,6 +17,7 @@ import (
 
 	"github.com/k2m30/a9s/v3/core/app"
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/demo"
 	"github.com/k2m30/a9s/v3/core/demo/fixtures"
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -83,9 +84,10 @@ func t1bDev3Parents() []t1bDev3Parent {
 
 // A parent row that shows its newest item reads that item's Status phrase in
 // the cell that shows it, for every value AWS reports and for one it does
-// not. Only a failed item is a fault of the parent and turns it red; a cb
-// project's Status cell then carries the failed finding's words around the
-// phrase.
+// not, and takes the item's colour when the item is not in a normal state:
+// red when it failed, yellow in flight or unrecognised, grey when it was
+// stopped by hand. A cb project's Status cell carries the failed finding's
+// words around the phrase.
 func TestT1bDev4_ParentCellReadsItsNewestItem(t *testing.T) {
 	for _, p := range t1bDev3Parents() {
 		parent := t1bDemoParent(t, p.short, p.keep)
@@ -108,8 +110,8 @@ func TestT1bDev4_ParentCellReadsItsNewestItem(t *testing.T) {
 				t.Errorf("%s newest %s %q: parent %s cell = %q, want it to read the item's %q", p.short, p.child, v, p.cell, got, want)
 			}
 			wantColour := parentTD.Color(parent)
-			if failed {
-				wantColour = domain.ColorBroken
+			if class, _ := catalog.LifecycleOf(p.child, v); class != catalog.LifecycleNormal {
+				wantColour = childTD.Color(child)
 			}
 			if gc := parentTD.Color(row); gc != wantColour {
 				t.Errorf("%s newest %s %q: parent row colour %v, want %v", p.short, p.child, v, gc, wantColour)

@@ -563,7 +563,7 @@ func menuSweepInFlight(ms *MenuState) bool {
 // them is ever in flight.
 func menuProgressIndicator(ms *MenuState) string {
 	if ms.EnrichTotal > 0 && ms.EnrichChecked < ms.EnrichTotal {
-		return "[enriching " + strconv.Itoa(ms.EnrichChecked) + "/" + strconv.Itoa(ms.EnrichTotal) + "]"
+		return "[background check " + strconv.Itoa(ms.EnrichChecked) + "/" + strconv.Itoa(ms.EnrichTotal) + "]"
 	}
 	if menuSweepInFlight(ms) {
 		return "[verifying " + strconv.Itoa(ms.AvailChecked) + "/" + strconv.Itoa(ms.AvailTotal) + "]"

@@ -84,23 +84,29 @@ func StateFinding(shortName, raw string, slots ...string) (domain.Finding, bool)
 
 // latestItemState is a parent's newest child item as the item kind's own
 // table words it: the phrase the item's Status cell shows, "" for a normal
-// value, and whether the item failed. A parent's latest-item cell and its
-// latest-failed finding are this one answer.
+// value, and whether the item failed.
 func latestItemState(childShort, raw string) (phrase string, failed bool) {
 	f, _ := StateFinding(childShort, raw)
 	return f.Phrase, LifecycleClassOf(childShort, raw) == catalog.LifecycleFailedLive
 }
 
 // setLatestItem writes a parent's newest-item cell with the item's own Status
-// phrase and raises failed on the parent when the item failed. An item still
-// running, ended by hand or unknown to the table is not a fault of the
-// parent, which keeps the colour its other findings give it. failedRows
-// details an item that failed; it is called with the phrase.
-func setLatestItem(result *IssueEnricherResult, key, field, childShort, raw string, failed domain.FindingCode, failedRows func(phrase string) []domain.DetailRow) {
-	phrase, itemFailed := latestItemState(childShort, raw)
+// phrase, "" for an item in a normal state, and raises on the parent the
+// finding of the item's class: failed (detailed by failedRows, called with
+// the phrase), in flight (a status the table does not know included, which
+// it classes transitional), or ended by hand. The parent's
+// Status cell is then the item's phrase through the one finding rule.
+func setLatestItem(result *IssueEnricherResult, key, field, childShort, raw string, item latestItem, failedRows func(phrase string) []domain.DetailRow) {
+	phrase, _ := latestItemState(childShort, raw)
 	result.FieldUpdates[key] = map[string]string{field: phrase}
-	if itemFailed {
-		setWave2Finding(result, key, failed, failedRows(phrase), phrase)
+	switch LifecycleClassOf(childShort, raw) {
+	case catalog.LifecycleNormal:
+	case catalog.LifecycleFailedLive:
+		setWave2Finding(result, key, item.failed(), failedRows(phrase), phrase)
+	case catalog.LifecycleTransitional:
+		setWave2Finding(result, key, item.inFlight(), nil, phrase)
+	default:
+		setWave2Finding(result, key, item.ended(), nil, phrase)
 	}
 }
 

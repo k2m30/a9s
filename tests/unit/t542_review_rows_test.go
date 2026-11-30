@@ -615,7 +615,7 @@ func TestRunRelatedDef_APanickingCheckerIsThatPivotsError(t *testing.T) {
 			flashes = append(flashes, f.Text)
 		}
 	}
-	if len(flashes) != 1 || !strings.HasPrefix(flashes[0], "related lambda:") || strings.Contains(flashes[0], "related-fetch") {
-		t.Errorf("error flashes = %q, want one naming the pivot (\"related lambda: …\")", flashes)
+	if len(flashes) != 1 || !strings.HasPrefix(flashes[0], "related panel lambda:") || strings.Contains(flashes[0], "related-fetch") {
+		t.Errorf("error flashes = %q, want one naming the pivot (\"related panel lambda: …\")", flashes)
 	}
 }

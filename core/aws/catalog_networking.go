@@ -907,7 +907,7 @@ var networkingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 		StateEnum:    enumValues[elbv2types.TargetHealthStateEnum](),
 		NormalStates: stateValues(elbv2types.TargetHealthStateEnumHealthy),
 		UnknownState: CodeTGHealthUnrecognised,
-		FieldKeys:    []string{"target_id", "port", "az", "health", "reason", "reason_human", "description", "target_group_arn"},
+		FieldKeys:    []string{"target_id", "port", "az", "health", "reason", "description", "target_group_arn"},
 		Findings: []catalog.FindingDef{
 			{Code: CodeTGHealthUnhealthy, Phrase: "<unhealthy check reason>", SlotDefault: "unhealthy", Severity: domain.SevBroken, Source: "wave1", Detail: "This target is failing the group's health check, so the load balancer stops sending it requests while other targets are still passing. If every target in the group is failing, the load balancer routes to all of them rather than serving nothing, so a whole group in this state is already taking traffic it cannot serve. Fix the reported reason, or the check's path, port and matcher if the target is actually well.", States: stateValues(elbv2types.TargetHealthStateEnumUnhealthy, elbv2types.TargetHealthStateEnumUnhealthyDraining), Class: catalog.LifecycleFailedLive},
 			{Code: CodeTGHealthUnavailable, Phrase: "<unavailable check reason>", SlotDefault: "target unavailable", Severity: domain.SevDim, Source: "wave1", States: stateValues(elbv2types.TargetHealthStateEnumUnavailable), Class: catalog.LifecyclePaused},
