@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.60.1] - 2026-11-30
+
 ### Fixed
 
 - A row that could not be inspected names each cause once. An IAM user whose
@@ -4464,6 +4466,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Pre-existing lint warning in `cmd/preview/main.go` (if-else chain → switch)
 
+[3.60.1]: https://github.com/k2m30/a9s/compare/v3.60.0...v3.60.1
 [3.60.0]: https://github.com/k2m30/a9s/compare/v3.59.0...v3.60.0
 [3.46.0]: https://github.com/k2m30/a9s/compare/v3.45.0...v3.46.0
 [3.45.0]: https://github.com/k2m30/a9s/compare/v3.44.0...v3.45.0
