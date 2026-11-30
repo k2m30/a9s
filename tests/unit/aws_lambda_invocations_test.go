@@ -97,11 +97,11 @@ func TestFetchLambdaInvocations_Basic(t *testing.T) {
 		}
 	})
 
-	// Newest invocation (abcdefab...) has Init Duration → cold_start = "yes"
+	// Newest invocation (abcdefab...) has Init Duration → cold_start = "true"
 	t.Run("invocation_0_cold_start_yes", func(t *testing.T) {
 		r := resources[0]
-		if r.Fields["cold_start"] != "yes" {
-			t.Errorf("Fields[cold_start]: expected %q (has Init Duration), got %q", "yes", r.Fields["cold_start"])
+		if r.Fields["cold_start"] != "true" {
+			t.Errorf("Fields[cold_start]: expected %q (has Init Duration), got %q", "true", r.Fields["cold_start"])
 		}
 	})
 
@@ -160,8 +160,8 @@ func TestFetchLambdaInvocations_ColdStartDetection(t *testing.T) {
 	}
 
 	t.Run("cold_start_yes", func(t *testing.T) {
-		if resources[0].Fields["cold_start"] != "yes" {
-			t.Errorf("Fields[cold_start]: expected %q, got %q", "yes", resources[0].Fields["cold_start"])
+		if resources[0].Fields["cold_start"] != "true" {
+			t.Errorf("Fields[cold_start]: expected %q, got %q", "true", resources[0].Fields["cold_start"])
 		}
 	})
 

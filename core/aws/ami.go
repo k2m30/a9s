@@ -110,13 +110,8 @@ func imageResource(img ec2types.Image) resource.Resource {
 
 	rootDeviceType := string(img.RootDeviceType)
 
-	creationDate := ""
-	if img.CreationDate != nil {
-		creationDate = *img.CreationDate
-		if t, err := time.Parse(time.RFC3339, creationDate); err == nil {
-			creationDate = domain.TimeValue(t)
-		}
-	}
+	creationDate := stringTimeValue(aws.ToString(img.CreationDate))
+	deprecationTime := stringTimeValue(aws.ToString(img.DeprecationTime))
 
 	public := "false"
 	if img.Public != nil && *img.Public {
@@ -154,6 +149,7 @@ func imageResource(img ec2types.Image) resource.Resource {
 			"creation_date":    creationDate,
 			"public":           public,
 			"deprecated":       deprecated,
+			"deprecation_time": deprecationTime,
 		},
 		RawStruct: img,
 	}

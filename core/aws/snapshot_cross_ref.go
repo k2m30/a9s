@@ -303,7 +303,7 @@ func snapshotCrossRef(cfg SnapshotCrossRefConfig, p SignalPass) map[string]snaps
 			verdicts[res.ID] = snapshotVerdict{code: code, values: []string{strconv.Itoa(ageD - retentionD)}, rows: []domain.DetailRow{
 				{Label: cfg.ParentRowLabel, Value: parent.ID, Tier: tierOf(code)},
 				{Label: "Retention", Value: fmt.Sprintf("%d days", retention), Tier: tierOf(code)},
-				{Label: "Created", Value: createdAt.UTC().Format(domain.TimeLayout), Tier: tierOf(code)},
+				{Label: "Created", Value: domain.FormatTime(createdAt), Tier: tierOf(code)},
 			}}
 		}
 	}

@@ -209,7 +209,7 @@ func TestNoDemoDetailRowIsARawConstant(t *testing.T) {
 					continue
 				}
 				seen[key] = true
-				if _, ok := verbatimDetailPaths[key]; ok {
+				if td.Verbatim(f.Path) {
 					continue
 				}
 				if _, ok := rawEnumDetailDebt[key]; ok {

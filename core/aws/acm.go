@@ -99,7 +99,7 @@ func FetchACMCertificatesPage(ctx context.Context, api ACMListCertificatesAPI, c
 
 		notAfter := ""
 		if cert.NotAfter != nil {
-			notAfter = cert.NotAfter.UTC().Format(time.RFC3339)
+			notAfter = domain.TimeValue(*cert.NotAfter)
 		}
 
 		inUse := "false"

@@ -38,19 +38,15 @@ func (d ResourceTypeDef) PathKind(path string) domain.Kind {
 }
 
 // ColumnKind is the kind of the value a column keyed key with path shows: the
-// Kind the type's column of that key declares, else, for a column that reads
-// its path, the kind of the SDK leaf. An enum on VerbatimPaths is text. A nil
-// d is a column set no type owns, whose kind is text.
+// kind FieldKinds declares for the key, else, for a column that reads its
+// path, the kind of the SDK leaf. An enum on VerbatimPaths is text. A nil d
+// is a column set no type owns, whose kind is text.
 func (d *ResourceTypeDef) ColumnKind(key, path string) domain.Kind {
 	if d == nil {
 		return domain.KindText
 	}
-	if key != "" {
-		for _, c := range d.Columns {
-			if c.Key == key && c.Kind != domain.KindText {
-				return c.Kind
-			}
-		}
+	if k, ok := d.FieldKinds[key]; ok && key != "" {
+		return k
 	}
 	if !d.ReadsPath(key, path) {
 		return domain.KindText
@@ -61,7 +57,7 @@ func (d *ResourceTypeDef) ColumnKind(key, path string) domain.Kind {
 // VerbatimKind is k for a value read at path, except that an enum
 // VerbatimPaths names is text.
 func (d *ResourceTypeDef) VerbatimKind(path string, k domain.Kind) domain.Kind {
-	if _, verbatim := VerbatimPaths[d.ShortName+"/"+path]; verbatim && k == domain.KindEnum {
+	if k == domain.KindEnum && d.Verbatim(path) {
 		return domain.KindText
 	}
 	return k

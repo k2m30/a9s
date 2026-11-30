@@ -77,6 +77,12 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.RDSFamily(r.Fields["engine"], consolelink.RDSInstance, r.ID, region)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"multi_az":            domain.KindBool,
+			"deletion_protection": domain.KindBool,
+			"publicly_accessible": domain.KindBool,
+			"storage_encrypted":   domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "db_identifier", Title: "DB Identifier", Width: 28},
 			{Key: "engine", Title: "Engine", Width: 12},
@@ -84,7 +90,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "status", Title: "Status", Width: 28},
 			{Key: "class", Title: "Class", Width: 16},
 			{Key: "endpoint", Title: "Endpoint", Width: 40},
-			{Key: "multi_az", Title: "Multi-AZ", Width: 10, Kind: domain.KindBool},
+			{Key: "multi_az", Title: "Multi-AZ", Width: 10},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "dbi_events",
@@ -175,10 +181,13 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Global(region, "s3/buckets/"+url.PathEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"creation_date": domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Bucket Name", Width: 36},
 			{Title: "Region", Path: "BucketRegion", Width: 14},
-			{Key: "creation_date", Title: "Creation Date", Width: 22, Kind: domain.KindTime},
+			{Key: "creation_date", Title: "Creation Date", Width: 22},
 			{Key: "status", Title: "Status", Width: 32},
 		},
 		Children: []domain.ChildViewDef{{
@@ -239,8 +248,11 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		},
 	},
 	{
-		Name:          "ElastiCache Redis",
-		ShortName:     "redis",
+		Name:      "ElastiCache Redis",
+		ShortName: "redis",
+		FieldKinds: map[string]domain.Kind{
+			"nodes": domain.KindCount,
+		},
 		RowTypes:      []reflect.Type{reflect.TypeFor[elasticachetypes.ReplicationGroup]()},
 		Aliases:       []string{"redis", "elasticache"},
 		Category:      "DATABASES & STORAGE",
@@ -296,8 +308,14 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		},
 	},
 	{
-		Name:          "DB Clusters",
-		ShortName:     "dbc",
+		Name:      "DB Clusters",
+		ShortName: "dbc",
+		FieldKinds: map[string]domain.Kind{
+			"deletion_protection": domain.KindBool,
+			"has_writer":          domain.KindBool,
+			"storage_encrypted":   domain.KindBool,
+			"instances":           domain.KindCount,
+		},
 		RowTypes:      []reflect.Type{reflect.TypeFor[docdbtypes.DBCluster](), reflect.TypeFor[rdstypes.DBCluster]()},
 		RefToID:       dbcRefToID,
 		Aliases:       []string{"dbc", "docdb", "clusters", "db-clusters"},
@@ -374,23 +392,26 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		},
 	},
 	{
-		Name:           "DynamoDB Tables",
-		ShortName:      "ddb",
-		RowTypes:       []reflect.Type{reflect.TypeFor[*ddbtypes.TableDescription]()},
-		HumanizeFields: []string{"TableStatus"},
-		RefToID:        ddbRefToID,
-		Aliases:        []string{"ddb", "dynamodb", "dynamo"},
-		Category:       "DATABASES & STORAGE",
-		CloudTrailKey:  "ResourceName:ID",
-		LifecycleKey:   "status",
+		Name:          "DynamoDB Tables",
+		ShortName:     "ddb",
+		RowTypes:      []reflect.Type{reflect.TypeFor[*ddbtypes.TableDescription]()},
+		RefToID:       ddbRefToID,
+		Aliases:       []string{"ddb", "dynamodb", "dynamo"},
+		Category:      "DATABASES & STORAGE",
+		CloudTrailKey: "ResourceName:ID",
+		LifecycleKey:  "status",
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "dynamodbv2/home?region="+region+"#table?name="+url.QueryEscape(r.ID))
+		},
+		FieldKinds: map[string]domain.Kind{
+			"item_count": domain.KindCount,
+			"size_bytes": domain.KindBytes,
 		},
 		Columns: []domain.Column{
 			{Key: "table_name", Title: "Table Name", Width: 36},
 			{Key: "status", Title: "Status", Width: 32},
-			{Key: "item_count", Title: "Items", Width: 12, Kind: domain.KindCount},
-			{Key: "size_bytes", Title: "Size", Width: 14, Kind: domain.KindBytes},
+			{Key: "item_count", Title: "Items", Width: 12},
+			{Key: "size_bytes", Title: "Size", Width: 14},
 			{Key: "billing_mode", Title: "Billing", Width: 16},
 		},
 		Color:          colorDDB,
@@ -435,8 +456,20 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Policy: &catalog.PolicyDecl{Noun: "resource", Subject: "table", Public: ddbCodePublicPolicy, Cross: ddbCodeCrossAccountPolicy, PublicSeverity: domain.SevBroken, Source: "wave2", Required: true},
 	},
 	{
-		Name:           "OpenSearch Domains",
-		ShortName:      "opensearch",
+		Name:      "OpenSearch Domains",
+		ShortName: "opensearch",
+		FieldKinds: map[string]domain.Kind{
+			"deleted":                           domain.KindBool,
+			"encryption_at_rest_enabled":        domain.KindBool,
+			"enforce_https":                     domain.KindBool,
+			"node_to_node_encryption_enabled":   domain.KindBool,
+			"processing":                        domain.KindBool,
+			"service_software_update_available": domain.KindBool,
+			"upgrade_processing":                domain.KindBool,
+			"vpc_enabled":                       domain.KindBool,
+			"automated_update_date":             domain.KindTime,
+			"instance_count":                    domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[opensearchtypes.DomainStatus]()},
 		LifecycleKey:   "status",
 		HumanizeFields: []string{"domain_processing_status"},
@@ -513,8 +546,14 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Policy: &catalog.PolicyDecl{Noun: "access", Subject: "domain", Unread: opensearchCodePolicyUnread, Source: "wave1"},
 	},
 	{
-		Name:          "Redshift Clusters",
-		ShortName:     "redshift",
+		Name:      "Redshift Clusters",
+		ShortName: "redshift",
+		FieldKinds: map[string]domain.Kind{
+			"encrypted":           domain.KindBool,
+			"publicly_accessible": domain.KindBool,
+			"create_time":         domain.KindTime,
+			"num_nodes":           domain.KindCount,
+		},
 		RowTypes:      []reflect.Type{reflect.TypeFor[redshifttypes.Cluster]()},
 		Aliases:       []string{"redshift", "redshift-clusters"},
 		Category:      "DATABASES & STORAGE",
@@ -608,12 +647,17 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "efs/home?region="+region+"#/file-systems/"+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"encrypted":        domain.KindBool,
+			"mount_targets":    domain.KindCount,
+			"performance_mode": domain.KindEnum,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 28},
 			{Key: "file_system_id", Title: "File System ID", Width: 22},
 			{Key: "status", Title: "Status", Width: 24},
 			{Key: "performance_mode", Title: "Perf Mode", Width: 16},
-			{Key: "encrypted", Title: "Encrypted", Width: 10, Kind: domain.KindBool},
+			{Key: "encrypted", Title: "Encrypted", Width: 10},
 			{Key: "mount_targets", Title: "Mounts", Width: 8},
 		},
 		Color:          colorEFS,
@@ -670,13 +714,17 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.RDSFamily(r.Fields["engine"], consolelink.RDSInstanceSnapshot, r.ID, region)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"created":   domain.KindTime,
+			"encrypted": domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "snapshot_id", Title: "Snapshot ID", Width: 36},
 			{Key: "db_instance", Title: "DB Instance", Width: 28},
 			{Key: "status", Title: "Status", Width: 32},
 			{Key: "engine", Title: "Engine", Width: 12},
 			{Key: "snapshot_type", Title: "Type", Width: 12},
-			{Key: "created", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "created", Title: "Created", Width: 22},
 		},
 		Color:          colorDBISnap,
 		StateEnum:      snapStatuses,
@@ -726,13 +774,17 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.RDSFamily(r.Fields["engine"], consolelink.RDSClusterSnapshot, r.ID, region)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"snapshot_create_time": domain.KindTime,
+			"storage_encrypted":    domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "snapshot_id", Title: "Snapshot ID", Width: 36},
 			{Key: "cluster_id", Title: "Cluster ID", Width: 28},
 			{Key: "status", Title: "Status", Width: 32},
 			{Key: "engine", Title: "Engine", Width: 12},
 			{Key: "snapshot_type", Title: "Type", Width: 12},
-			{Key: "snapshot_create_time", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "snapshot_create_time", Title: "Created", Width: 22},
 			{Key: "storage_type", Title: "Storage", Width: 10},
 		},
 		Color:          colorDBCSnap,
@@ -841,6 +893,9 @@ var databasesChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 				return ""
 			}
 			return consolelink.RDSFamily(r.Parent["engine"], consolelink.RDSInstance, db, region)
+		},
+		FieldKinds: map[string]domain.Kind{
+			"timestamp": domain.KindTime,
 		},
 		Columns:   resource.DbiEventColumns(),
 		CopyField: "message",

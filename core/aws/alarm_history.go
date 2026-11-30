@@ -76,7 +76,7 @@ func convertAlarmHistoryItem(item cwtypes.AlarmHistoryItem, alarmName string) re
 	at := time.Time{}
 	if item.Timestamp != nil {
 		at = *item.Timestamp
-		timestamp = at.UTC().Format(time.RFC3339)
+		timestamp = domain.TimeValue(at)
 	}
 
 	historyItemType := string(item.HistoryItemType)

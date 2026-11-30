@@ -90,7 +90,7 @@ var glueSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 			setLatestItem(out, r.ID, "last_run", "glue_runs", string(run.JobRunState), glueCodeLatestRunFailed, func(string) []domain.DetailRow {
 				var rows []domain.DetailRow
 				if run.CompletedOn != nil {
-					rows = append(rows, domain.DetailRow{Label: "Ended", Value: run.CompletedOn.UTC().Format(domain.TimeLayout)})
+					rows = append(rows, domain.DetailRow{Label: "Ended", Value: domain.FormatTime(*run.CompletedOn)})
 				}
 				if run.ErrorMessage != nil && *run.ErrorMessage != "" {
 					rows = append(rows, domain.DetailRow{Label: "Error", Value: *run.ErrorMessage, Tier: "!"})

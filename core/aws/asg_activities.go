@@ -6,11 +6,11 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -78,7 +78,7 @@ func convertAsgActivity(activity asgtypes.Activity, asgName string) resource.Res
 	startTime := ""
 	name := ""
 	if activity.StartTime != nil {
-		startTime = activity.StartTime.UTC().Format(time.RFC3339)
+		startTime = domain.TimeValue(*activity.StartTime)
 		name = timeText(startTime)
 	}
 

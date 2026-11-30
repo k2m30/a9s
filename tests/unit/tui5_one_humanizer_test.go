@@ -168,7 +168,7 @@ func detailRowMust(t *testing.T, rows map[string]string, label string) string {
 func TestOneHumanizer_DetailRowOffTheStructFollowsTheConventions(t *testing.T) {
 	rows := detailRowsFor(t, resource.Resource{
 		ID: "ami-0abc123def4567890", Name: "acme-base-image", Type: "ami",
-		Fields: map[string]string{"creation_date": "2026-02-15T10:30:00Z"},
+		Fields: map[string]string{"creation_date": "2026-02-15T10:30:00Z", "deprecation_time": "2028-01-01T00:00:00Z"},
 		RawStruct: humanizerAMIRaw{
 			ImageId:      "ami-0abc123def4567890",
 			Name:         "acme-base-image",
@@ -181,7 +181,7 @@ func TestOneHumanizer_DetailRowOffTheStructFollowsTheConventions(t *testing.T) {
 
 	for _, tc := range []struct{ label, want string }{
 		{"CreationDate", "2026-02-15 10:30"},
-		{"DeprecationTime", "2028-01-01T00:00:00Z"},
+		{"DeprecationTime", "2028-01-01 00:00"},
 		{"Public", "No"},
 	} {
 		if got := detailRowMust(t, rows, tc.label); got != tc.want {
@@ -339,7 +339,7 @@ func TestOneHumanizer_DetailRowReadsTheColumnsWords(t *testing.T) {
 		want      string
 	}{
 		{"nat", "nat-0failed111111111d", "FailureCode", "InsufficientFreeAddressesInSubnet"},
-		{"ecs-task", "f6a1b2c3d4e5f60102030405", "StopCode", "task failed to start"},
+		{"ecs-task", "f6a1b2c3d4e5f60102030405", "StopCode", "TaskFailedToStart"},
 	} {
 		t.Run(tc.shortName, func(t *testing.T) {
 			td := resource.FindResourceType(tc.shortName)

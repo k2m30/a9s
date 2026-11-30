@@ -331,17 +331,17 @@ func convertReportEvent(event cwlogstypes.FilteredLogEvent, logGroup string) (re
 
 	ts := ""
 	if event.Timestamp != nil {
-		ts = formatEpochMillis(*event.Timestamp)
+		ts = epochMillisValue(*event.Timestamp)
 	}
 
-	coldStart := "no"
+	coldStart := "false"
 	initDurationMs, restoreDurationMs := "", ""
 	if report.initMs != "" {
-		coldStart = "yes"
+		coldStart = "true"
 		initDurationMs = reportMillis(report.initMs)
 	}
 	if report.restoreMs != "" {
-		coldStart = "yes"
+		coldStart = "true"
 		restoreDurationMs = reportMillis(report.restoreMs)
 	}
 
@@ -368,7 +368,7 @@ func convertReportEvent(event cwlogstypes.FilteredLogEvent, logGroup string) (re
 			"status":              status,
 			"duration_ms":         reportMillis(report.durationMs),
 			"billed_duration_ms":  reportMillis(report.billedMs),
-			"memory_size_mb":      report.memoryMB,
+			"memory_size":         reportMegabytes(report.memoryMB),
 			"memory_used":         reportMegabytes(report.usedMB),
 			"init_duration_ms":    initDurationMs,
 			"restore_duration_ms": restoreDurationMs,

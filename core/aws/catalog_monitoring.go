@@ -37,10 +37,13 @@ var logEventFindingDefs = []catalog.FindingDef{ //nolint:gochecknoglobals // sta
 
 var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static catalog: intentional package-level var
 	{
-		Name:           "CloudWatch Alarms",
-		ShortName:      "alarm",
+		Name:      "CloudWatch Alarms",
+		ShortName: "alarm",
+		FieldKinds: map[string]domain.Kind{
+			"threshold": domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[cwtypes.MetricAlarm]()},
-		HumanizeFields: []string{"state", "StateValue", "ComparisonOperator"},
+		HumanizeFields: []string{"state"},
 		ListTitle:      "alarms",
 		Aliases:        []string{"alarm", "alarms", "cloudwatch", "cw_alarms"},
 		Category:       "MONITORING",
@@ -101,21 +104,26 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		ShortName:      "logs",
 		RowTypes:       []reflect.Type{reflect.TypeFor[cwlogstypes.LogGroup]()},
 		RefToID:        logsRefToID,
-		HumanizeFields: []string{"DataProtectionStatus", "LogGroupClass"},
+		HumanizeFields: []string{"LogGroupClass"},
 		Aliases:        []string{"logs", "loggroups", "log-groups", "cwlogs", "log_groups"},
 		Category:       "MONITORING",
 		CloudTrailKey:  "ResourceName:ID",
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "cloudwatch/home?region="+region+"#logsV2:log-groups/log-group/"+url.PathEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"stored_bytes":  domain.KindBytes,
+			"last_event_at": domain.KindAge,
+			"creation_time": domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "log_group_name", Title: "Log Group Name", Width: 48},
 			{Key: "state", Title: "Status", Width: 12},
-			{Key: "stored_bytes", Title: "Size", Width: 14, Kind: domain.KindBytes},
+			{Key: "stored_bytes", Title: "Size", Width: 14},
 			{Key: "retention", Title: "Retention", Width: 12},
 			{Title: "Metric Filters", Path: "MetricFilterCount", Width: 8},
-			{Key: "last_event_at", Title: "Last Event", Width: 22, Kind: domain.KindAge},
-			{Key: "creation_time", Title: "Created", Width: 16, Kind: domain.KindTime},
+			{Key: "last_event_at", Title: "Last Event", Width: 22},
+			{Key: "creation_time", Title: "Created", Width: 16},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:         "log_streams",
@@ -171,12 +179,19 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 			}
 			return consolelink.Regional(region, "cloudtrailv2/home?region="+region+"#/trails/"+arn)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"multi_region":                domain.KindBool,
+			"is_logging":                  domain.KindBool,
+			"log_file_validation_enabled": domain.KindBool,
+			"org_trail":                   domain.KindBool,
+			"latest_delivery_time":        domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "trail_name", Title: "Trail Name", Width: 28},
 			{Key: "state", Title: "Status", Width: 12},
 			{Key: "s3_bucket", Title: "S3 Bucket", Width: 28},
 			{Key: "home_region", Title: "Home Region", Width: 16},
-			{Key: "multi_region", Title: "Multi-Region", Width: 14, Kind: domain.KindBool},
+			{Key: "multi_region", Title: "Multi-Region", Width: 14},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.CloudTrail} }),
@@ -226,9 +241,15 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		LifecycleKey: "status",
 		Aliases:      []string{"event", "events", "ct-events", "cloudtrail-events"},
 		Category:     "MONITORING",
+		FieldKinds: map[string]domain.Kind{
+			"time":              domain.KindTime,
+			"_ct.cross_account": domain.KindBool,
+			"_ct.is_root":       domain.KindBool,
+			"read_only":         domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "_ct.verb", Title: "V", Width: 1},
-			{Key: "time", Title: "TIME", Width: 16, Kind: domain.KindTime},
+			{Key: "time", Title: "TIME", Width: 16},
 			{Key: "status", Title: "Status", Width: 12},
 			{Key: "_ct.actor", Title: "ACTOR", Width: 36},
 			{Key: "_ct.origin", Title: "ORIGIN", Width: 7},
@@ -286,6 +307,10 @@ var monitoringChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group"], r.Fields["stream_name"])
 		},
+		FieldKinds: map[string]domain.Kind{
+			"last_event":  domain.KindTime,
+			"first_event": domain.KindTime,
+		},
 		Columns:   resource.LogStreamColumns(),
 		FieldKeys: []string{"stream_name", "last_event", "first_event", "log_group"},
 		Children: []domain.ChildViewDef{{
@@ -306,6 +331,10 @@ var monitoringChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group"], r.Fields["log_stream"])
 		},
+		FieldKinds: map[string]domain.Kind{
+			"timestamp":      domain.KindTime,
+			"ingestion_time": domain.KindTime,
+		},
 		Columns:   resource.LogEventColumns(),
 		Color:     colorAnyFindingOrHealthy,
 		FieldKeys: []string{"timestamp", "message", "ingestion_time", "event_id", "log_group", "log_stream", "status"},
@@ -325,6 +354,9 @@ var monitoringChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 				return ""
 			}
 			return consolelink.Regional(region, "cloudwatch/home?region="+region+"#alarmsV2:alarm/"+url.PathEscape(name))
+		},
+		FieldKinds: map[string]domain.Kind{
+			"timestamp": domain.KindTime,
 		},
 		Columns:   resource.AlarmHistoryColumns(),
 		Color:     colorAnyFindingOrHealthy,

@@ -35,12 +35,16 @@ var backupTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "backup/home?region="+region+"#/backupplan/details/"+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"creation_date":  domain.KindTime,
+			"last_execution": domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "plan_name", Title: "Plan Name", Width: 32},
 			{Key: "status", Title: "Status", Width: 40},
 			{Key: "plan_id", Title: "Plan ID", Width: 38},
-			{Key: "creation_date", Title: "Created", Width: 22, Kind: domain.KindTime},
-			{Key: "last_execution", Title: "Last Execution", Width: 22, Kind: domain.KindTime},
+			{Key: "creation_date", Title: "Created", Width: 22},
+			{Key: "last_execution", Title: "Last Execution", Width: 22},
 		},
 		// Wave 2 enricher surfaces plans whose recent backup jobs have
 		// failed — Wave 1 list is declarative config.
@@ -78,6 +82,9 @@ var backupChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // s
 			}
 			return consolelink.Regional(region, "cloudformation/home?region="+region+"#/stacks/events?stackId="+arn)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"timestamp": domain.KindTime,
+		},
 		Columns:      resource.CfnEventColumns(),
 		Color:        colorAnyFindingOrHealthy,
 		StateEnum:    cfnEventStatuses(),
@@ -110,6 +117,9 @@ var backupChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // s
 				return ""
 			}
 			return consolelink.Regional(region, "cloudformation/home?region="+region+"#/stacks/resources?stackId="+arn)
+		},
+		FieldKinds: map[string]domain.Kind{
+			"last_updated": domain.KindTime,
 		},
 		Columns:       resource.CfnResourceColumns(),
 		Color:         colorAnyFindingOrHealthy,

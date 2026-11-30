@@ -86,7 +86,7 @@ func FetchEBSVolumesPage(ctx context.Context, api EC2DescribeVolumesAPI, continu
 
 		created := ""
 		if vol.CreateTime != nil {
-			created = vol.CreateTime.UTC().Format(time.RFC3339)
+			created = domain.TimeValue(*vol.CreateTime)
 		}
 
 		r := resource.Resource{
@@ -243,7 +243,7 @@ func snapshotToResource(snap ec2types.Snapshot) resource.Resource {
 	}
 	started := ""
 	if snap.StartTime != nil {
-		started = snap.StartTime.UTC().Format(time.RFC3339)
+		started = domain.TimeValue(*snap.StartTime)
 	}
 	progress := ""
 	if snap.Progress != nil {

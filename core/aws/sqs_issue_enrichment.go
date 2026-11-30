@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -103,10 +104,8 @@ var sqsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			if attrs == nil {
 				return nil
 			}
-			dlq := "no"
-			if _, ok := attrs["RedrivePolicy"]; ok {
-				dlq = "yes"
-			}
+			_, redrive := attrs["RedrivePolicy"]
+			dlq := strconv.FormatBool(redrive)
 			out.FieldUpdates[r.ID] = map[string]string{"dlq": dlq}
 			// SSE-SQS is encryption. An empty KmsMasterKeyId says only that no
 			// customer key is in use; with SqsManagedSseEnabled the queue is

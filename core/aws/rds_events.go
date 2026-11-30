@@ -70,7 +70,7 @@ func convertRDSEvent(event rdstypes.Event) resource.Resource {
 	at := time.Time{}
 	if event.Date != nil {
 		at = *event.Date
-		timestamp = at.UTC().Format(time.RFC3339)
+		timestamp = domain.TimeValue(at)
 	}
 
 	categories := strings.Join(event.EventCategories, ", ")

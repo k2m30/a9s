@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
@@ -82,21 +81,19 @@ func convertSFNExecution(item sfntypes.ExecutionListItem) resource.Resource {
 
 	startDate := ""
 	if item.StartDate != nil {
-		startDate = item.StartDate.UTC().Format(time.RFC3339)
+		startDate = domain.TimeValue(*item.StartDate)
 	}
 
 	stopDate := ""
 	if item.StopDate != nil {
-		stopDate = item.StopDate.UTC().Format(time.RFC3339)
+		stopDate = domain.TimeValue(*item.StopDate)
 	}
 
-	// An execution still running has run for as long as it has been running
-	// when it was read.
+	// An execution still running has no duration yet; its status says it
+	// runs.
 	duration := ""
 	if item.StopDate != nil && item.StartDate != nil {
 		duration = domain.DurationValue(item.StopDate.Sub(*item.StartDate))
-	} else if item.StartDate != nil {
-		duration = domain.DurationValue(time.Since(*item.StartDate))
 	}
 
 	stateMachineArn := ""
@@ -131,7 +128,7 @@ func convertSFNExecution(item sfntypes.ExecutionListItem) resource.Resource {
 
 	redriveDate := ""
 	if item.RedriveDate != nil {
-		redriveDate = item.RedriveDate.UTC().Format(time.RFC3339)
+		redriveDate = domain.TimeValue(*item.RedriveDate)
 	}
 
 	return withWave1(resource.Resource{

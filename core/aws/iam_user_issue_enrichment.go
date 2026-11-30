@@ -438,7 +438,7 @@ func unusedAccessKeys(ctx context.Context, api IAMGetAccessKeyLastUsedAPI, keys 
 		}
 		since, label := lastUsedAt, "never"
 		if lastUsedAt != nil {
-			label = lastUsedAt.UTC().Format(domain.TimeLayout)
+			label = domain.FormatTime(*lastUsedAt)
 		} else {
 			// Never used: the key has been idle since it was created.
 			since = k.CreateDate

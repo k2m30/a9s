@@ -12,7 +12,7 @@ detail_hashes:
   "key:status": 8935b91881e7ba28
   "key:duration_ms": 7ff8f3ffff69bfec
   "key:billed_duration_ms": aa5f1f3706851103
-  "key:memory_size_mb": 4386899802ee65c8
+  "key:memory_size": bd58c046b02a1abe
   "key:memory_used": d555854ce84785b0
   "key:init_duration_ms": ac179c41ed741e2b
   "key:restore_duration_ms": 2a8b729b3334a12f
@@ -44,7 +44,7 @@ detail:
   - { key: status }
   - { key: duration_ms }
   - { key: billed_duration_ms }
-  - { key: memory_size_mb }
+  - { key: memory_size }
   - { key: memory_used }
   - { key: init_duration_ms }
   - { key: restore_duration_ms }

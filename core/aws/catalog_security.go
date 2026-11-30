@@ -55,13 +55,17 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Global(region, "iam/home#/roles/details/"+url.PathEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"last_used":   domain.KindTime,
+			"create_date": domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "role_name", Title: "Role Name", Width: 36},
 			{Key: "state", Title: "Status", Width: 12},
-			{Key: "last_used", Title: "Last Used", Width: 22, Kind: domain.KindTime},
+			{Key: "last_used", Title: "Last Used", Width: 22},
 			{Key: "trust_summary", Title: "Trust", Width: 12},
 			{Key: "path", Title: "Path", Width: 20},
-			{Key: "create_date", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "create_date", Title: "Created", Width: 22},
 			{Key: "description", Title: "Description", Width: 30},
 		},
 		Children: []domain.ChildViewDef{{
@@ -134,13 +138,18 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 			}
 			return consolelink.Global(region, "iam/home#/policies/details/"+url.QueryEscape(arn))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"create_date":      domain.KindTime,
+			"is_attachable":    domain.KindBool,
+			"attachment_count": domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "policy_name", Title: "Policy Name", Width: 36},
 			{Key: "policy_type", Title: "Type", Width: 10},
 			{Key: "risk", Title: "Status", Width: 14},
 			{Key: "attachment_count", Title: "Attached", Width: 10},
 			{Key: "path", Title: "Path", Width: 20},
-			{Key: "create_date", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "create_date", Title: "Created", Width: 22},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.IAM} }),
@@ -253,14 +262,19 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Global(region, "iam/home#/users/details/"+url.PathEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"create_date":          domain.KindTime,
+			"password_last_used":   domain.KindTime,
+			"has_console_password": domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "user_name", Title: "User Name", Width: 32},
 			{Key: "mfa", Title: "MFA", Width: 5},
 			{Key: "risk", Title: "Status", Width: 14},
 			{Key: "user_id", Title: "User ID", Width: 22},
 			{Key: "path", Title: "Path", Width: 20},
-			{Key: "create_date", Title: "Created", Width: 22, Kind: domain.KindTime},
-			{Key: "password_last_used", Title: "Password Last Used", Width: 22, Kind: domain.KindTime},
+			{Key: "create_date", Title: "Created", Width: 22},
+			{Key: "password_last_used", Title: "Password Last Used", Width: 22},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.IAM} }),
@@ -299,13 +313,17 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Global(region, "iam/home#/groups/details/"+url.PathEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"create_date":  domain.KindTime,
+			"member_count": domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "group_name", Title: "Group Name", Width: 32},
 			{Key: "state", Title: "Status", Width: 12},
 			{Key: "member_count", Title: "Members", Width: 9},
 			{Key: "group_id", Title: "Group ID", Width: 22},
 			{Key: "path", Title: "Path", Width: 20},
-			{Key: "create_date", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "create_date", Title: "Created", Width: 22},
 			{Key: "arn", Title: "ARN", Width: 60},
 		},
 		Children: []domain.ChildViewDef{{
@@ -399,6 +417,10 @@ var securityChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals //
 				return ""
 			}
 			return consolelink.Global(region, "iam/home#/users/details/"+url.PathEscape(user))
+		},
+		FieldKinds: map[string]domain.Kind{
+			"create_date":        domain.KindTime,
+			"password_last_used": domain.KindTime,
 		},
 		Columns:   resource.IAMGroupMemberColumns(),
 		CopyField: "user_name",

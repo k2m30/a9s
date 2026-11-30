@@ -7,9 +7,13 @@ import (
 	"reflect"
 	"strconv"
 	"time"
+
+	"github.com/k2m30/a9s/v3/core/domain"
 )
 
-// FormatValue auto-formats a reflect.Value based on its Go type.
+// FormatValue auto-formats a reflect.Value based on its Go type. A time and a
+// bool read the way domain.FormatValue renders them, so a value read off a
+// struct and the same value read out of Fields read alike.
 func FormatValue(val reflect.Value) string {
 	if !val.IsValid() {
 		return ""
@@ -28,14 +32,11 @@ func FormatValue(val reflect.Value) string {
 		if t.IsZero() {
 			return ""
 		}
-		return t.Format("2006-01-02 15:04")
+		return domain.FormatTime(t)
 	}
 
 	if val.Kind() == reflect.Bool {
-		if val.Bool() {
-			return "Yes"
-		}
-		return "No"
+		return domain.FormatValue(domain.KindBool, strconv.FormatBool(val.Bool()), time.Time{})
 	}
 
 	if val.Kind() == reflect.String {

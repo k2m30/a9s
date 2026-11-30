@@ -30,6 +30,7 @@ import (
 	kintypes "github.com/aws/aws-sdk-go-v2/service/kinesis/types"
 
 	"github.com/k2m30/a9s/v3/core/app"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -104,17 +105,18 @@ func TestRawStructDetailRowReadsAsWords(t *testing.T) {
 	}
 }
 
-// Every dotted declaration the catalog carries is checked, so a second one
-// added later is covered without this test changing.
+// A nested SDK enum reads in words by its leaf's kind, as a dotted
+// declaration would make it; every dotted declaration the catalog carries is
+// checked, so a second one added later is covered without this test changing.
 func TestDottedDeclarationHumanizesTheNestedScalar(t *testing.T) {
-	dotted := dottedDeclarations(t)
-	if len(dotted) == 0 {
-		t.Fatal("no type declares a dotted humanize field, so nothing exercises the nested-scalar path")
+	const kinesisShortName = "kinesis"
+	if k := resource.FindResourceType(kinesisShortName).PathKind("StreamModeDetails.StreamMode"); k != domain.KindEnum {
+		t.Fatalf("kinesis StreamModeDetails.StreamMode resolves to kind %q, not an enum, so nothing exercises the nested-scalar path", k)
 	}
+	dotted := dottedDeclarations(t)
 
 	// kinesis carries the demo case; a dotted declaration on another type is
 	// reported so it gets a demo case of its own.
-	const kinesisShortName = "kinesis"
 	for _, d := range dotted {
 		if d.shortName != kinesisShortName {
 			t.Errorf("%s declares the dotted field %q and has no witness here; the nested-scalar path "+

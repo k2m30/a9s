@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -58,10 +59,7 @@ func FetchTransitGatewaysPage(ctx context.Context, api EC2DescribeTransitGateway
 			description = *tgw.Description
 		}
 
-		autoAccept := "no"
-		if tgw.Options != nil && tgw.Options.AutoAcceptSharedAttachments == ec2types.AutoAcceptSharedAttachmentsValueEnable {
-			autoAccept = "yes"
-		}
+		autoAccept := strconv.FormatBool(tgw.Options != nil && tgw.Options.AutoAcceptSharedAttachments == ec2types.AutoAcceptSharedAttachmentsValueEnable)
 
 		findings := tgwFindings(state, autoAccept)
 
@@ -117,7 +115,7 @@ func FetchTransitGatewaysPage(ctx context.Context, api EC2DescribeTransitGateway
 
 func tgwFindings(state, autoAccept string) []domain.Finding {
 	var posture []domain.Finding
-	if autoAccept == "yes" {
+	if autoAccept == "true" {
 		posture = append(posture, wave1Finding(CodeTGWAutoAccept))
 	}
 	return withState("tgw", state, posture)

@@ -20,23 +20,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `1024.0 GB`. A Lambda invocation's Memory column is the memory used
     (`137 MB`).
   - A duration reads `250ms`, `9s`, `2m 5s`, `1h 4m` or `3d 2h`. A Step
-    Functions execution or a CodeBuild build still running shows how long it
-    had run when it was read, without the `~`.
+    Functions execution or a CodeBuild build still running shows `-` until it
+    ends. A Lambda invocation's billed, init and restore durations read as
+    durations, and a Lambda function's code size as a size.
+  - A yes/no value reads `Yes` or `No` on every type: a Lambda invocation's
+    Cold Start, an SQS queue's DLQ, a VPC's Flow Logs, a subnet's Auto Public
+    IP, a transit gateway's Auto Accept and the CloudFormation flags.
   - A log group's Last Event is worked out from the event's time when the
     list is drawn, so a list replayed from the cache an hour later reads an
     hour older.
   - Sorting a duration, size, count, time or age column orders the rows by
     the value: a 10-minute execution sorts after a 2-minute one, and a 10 GB
-    Athena cost cap before a 2 TB one.
+    Athena cost cap before a 2 TB one. Every numeric column (ports, sizes,
+    capacities, counts of members, targets or versions) sorts by number, and
+    a lower bound such as `150+` sorts just above `150`. A text column sorts
+    as text.
   - A time, size, duration, count or yes/no value that a row does not have
     reads `-`: an S3 prefix's size, a workgroup with no cost cap, a stack
     never updated, a user who never signed in with a password.
 - Text is shown as AWS wrote it: an S3 object key or an SSM parameter named
-  `true`, `false` or like a timestamp, and an AMI's deprecation time, are no
-  longer rewritten.
+  `true`, `false` or like a timestamp is no longer rewritten. An AMI's
+  creation and deprecation times and a Lambda's last modified time read as
+  times.
 - A NAT gateway's failure code reads as AWS wrote it
-  (`InsufficientFreeAddressesInSubnet`), in the list and the detail. An ECS
-  task's Health reads in words (`healthy`).
+  (`InsufficientFreeAddressesInSubnet`), in the list and the detail, and so
+  does an ECS task's stop code (`TaskFailedToStart`). An ECS task's Health
+  reads in words (`healthy`), and every AWS enum in the detail reads in the
+  same words as its list cell.
 - A column an operator adds to a view file with a `path:` reads that value by
   its SDK type: a time as a time and sorted by time, an AWS enum in words.
 - `sort_key` is no longer a view-file column setting; a column sorts by its

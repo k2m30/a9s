@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -67,7 +66,7 @@ func FetchS3BucketsPageWithNotifications(
 
 		creationDate := ""
 		if bucket.CreationDate != nil {
-			creationDate = bucket.CreationDate.UTC().Format(time.RFC3339)
+			creationDate = domain.TimeValue(*bucket.CreationDate)
 		}
 		lambdaArns, sqsArns, snsArns := "", "", ""
 		notificationError, notificationTruncated := "", ""
@@ -236,7 +235,7 @@ func FetchS3Objects(ctx context.Context, api S3ListObjectsV2API, bucket, prefix 
 
 		lastModified := ""
 		if obj.LastModified != nil {
-			lastModified = obj.LastModified.UTC().Format(time.RFC3339)
+			lastModified = domain.TimeValue(*obj.LastModified)
 		}
 
 		storageClass := string(obj.StorageClass)

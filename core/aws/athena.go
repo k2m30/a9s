@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/athena"
@@ -54,7 +53,7 @@ func FetchAthenaWorkgroupsPage(ctx context.Context, api AthenaListWorkGroupsAPI,
 
 		creationTime := ""
 		if wg.CreationTime != nil {
-			creationTime = wg.CreationTime.UTC().Format(time.RFC3339)
+			creationTime = domain.TimeValue(*wg.CreationTime)
 		}
 
 		engineVersion := ""

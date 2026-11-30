@@ -181,6 +181,9 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "ec2/home?region="+region+"#InstanceDetails:instanceId="+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"launch_time": domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 24},
 			{Key: "state", Title: "Status", Width: 12},
@@ -190,7 +193,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "private_ip", Title: "Private IP", Width: 16},
 			{Key: "public_ip", Title: "Public IP", Width: 16},
 			{Key: "instance_id", Title: "Instance ID", Width: 20},
-			{Key: "launch_time", Title: "Launch Time", Width: 22, Kind: domain.KindTime},
+			{Key: "launch_time", Title: "Launch Time", Width: 22},
 		},
 		Color:          colorEC2,
 		StateEnum:      enumValues[ec2types.InstanceStateName](),
@@ -276,11 +279,15 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		},
 	},
 	{
-		Name:           "ECS Services",
-		ShortName:      "ecs-svc",
+		Name:      "ECS Services",
+		ShortName: "ecs-svc",
+		FieldKinds: map[string]domain.Kind{
+			"desired_count": domain.KindCount,
+			"running_count": domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[ecstypes.Service]()},
 		RefToID:        ecsSvcRefToID,
-		HumanizeFields: []string{"launch_type", "status", "SchedulingStrategy"},
+		HumanizeFields: []string{"launch_type", "status"},
 		Aliases:        []string{"ecs-svc", "ecs-services"},
 		Category:       "COMPUTE",
 		CloudTrailKey:  "ResourceName:Fields.service_name",
@@ -376,8 +383,13 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		},
 	},
 	{
-		Name:           "ECS Clusters",
-		ShortName:      "ecs",
+		Name:      "ECS Clusters",
+		ShortName: "ecs",
+		FieldKinds: map[string]domain.Kind{
+			"pending_tasks":  domain.KindCount,
+			"running_tasks":  domain.KindCount,
+			"services_count": domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[ecstypes.Cluster]()},
 		RefToID:        ecsRefToID,
 		HumanizeFields: []string{"status"},
@@ -431,11 +443,17 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		},
 	},
 	{
-		Name:           "ECS Tasks",
-		ShortName:      "ecs-task",
+		Name:      "ECS Tasks",
+		ShortName: "ecs-task",
+		FieldKinds: map[string]domain.Kind{
+			"log_groups_unread":   domain.KindBool,
+			"task_def_join_error": domain.KindBool,
+			"cpu":                 domain.KindCount,
+			"memory":              domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[ecstypes.Task]()},
 		RefToID:        ecsTaskRefToID,
-		HumanizeFields: []string{"stop_code", "launch_type", "status", "LastStatus", "DesiredStatus", "Connectivity"},
+		HumanizeFields: []string{"launch_type", "status", "LastStatus", "DesiredStatus"},
 		Aliases:        []string{"ecs-task", "ecs-tasks", "tasks"},
 		Category:       "COMPUTE",
 		CloudTrailKey:  "ResourceName:ID",
@@ -516,6 +534,12 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "lambda/home?region="+region+"#/functions/"+url.PathEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"last_modified": domain.KindTime,
+			"code_size":     domain.KindBytes,
+			"memory":        domain.KindCount,
+			"timeout":       domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "function_name", Title: "Function Name", Width: 36},
 			{Key: "runtime", Title: "Runtime", Width: 16},
@@ -523,7 +547,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "timeout", Title: "Timeout", Width: 8},
 			{Key: "state", Title: "Status", Width: 10},
 			{Key: "handler", Title: "Handler", Width: 30},
-			{Key: "last_modified", Title: "Last Modified", Width: 22, Kind: domain.KindTime},
+			{Key: "last_modified", Title: "Last Modified", Width: 22},
 		},
 		Children: []domain.ChildViewDef{
 			{
@@ -603,8 +627,14 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Policy: &catalog.PolicyDecl{Noun: "resource", Subject: "function", Public: lambdaCodePublicPolicy, Cross: lambdaCodeCrossAccountPolicy, PublicSeverity: domain.SevBroken, Source: "wave2", Required: true},
 	},
 	{
-		Name:           "Auto Scaling Groups",
-		ShortName:      "asg",
+		Name:      "Auto Scaling Groups",
+		ShortName: "asg",
+		FieldKinds: map[string]domain.Kind{
+			"desired":   domain.KindCount,
+			"instances": domain.KindCount,
+			"max_size":  domain.KindCount,
+			"min_size":  domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[asgtypes.AutoScalingGroup]()},
 		RefToID:        asgRefToID,
 		HumanizeFields: []string{"HealthCheckType"},
@@ -683,6 +713,12 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "ec2/home?region="+region+"#VolumeDetails:volumeId="+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"encrypted": domain.KindBool,
+			"created":   domain.KindTime,
+			"iops":      domain.KindCount,
+			"size":      domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 24},
 			{Key: "volume_id", Title: "Volume ID", Width: 22},
@@ -690,12 +726,12 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "size", Title: "Size (GiB)", Width: 10},
 			{Key: "type", Title: "Type", Width: 8},
 			{Key: "iops", Title: "IOPS", Width: 8},
-			{Key: "encrypted", Title: "Encrypted", Width: 10, Kind: domain.KindBool},
+			{Key: "encrypted", Title: "Encrypted", Width: 10},
 			// Wide enough for the two instance ids a Multi-Attach volume
 			// commonly carries; the related panel counts them all.
 			{Key: "attached_to", Title: "Attached To", Width: 40},
 			{Key: "az", Title: "AZ", Width: 16},
-			{Key: "created", Title: "Created", Width: 18, Kind: domain.KindTime},
+			{Key: "created", Title: "Created", Width: 18},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		StateEnum:      enumValues[ec2types.VolumeState](),
@@ -743,15 +779,20 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "ec2/home?region="+region+"#Snapshots:snapshotId="+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"encrypted": domain.KindBool,
+			"started":   domain.KindTime,
+			"size":      domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 24},
 			{Key: "snapshot_id", Title: "Snapshot ID", Width: 24},
 			{Key: "state", Title: "Status", Width: 12},
 			{Key: "volume_id", Title: "Volume ID", Width: 22},
 			{Key: "size", Title: "Size (GiB)", Width: 10},
-			{Key: "encrypted", Title: "Encrypted", Width: 10, Kind: domain.KindBool},
+			{Key: "encrypted", Title: "Encrypted", Width: 10},
 			{Key: "description", Title: "Description", Width: 30},
-			{Key: "started", Title: "Started", Width: 18, Kind: domain.KindTime},
+			{Key: "started", Title: "Started", Width: 18},
 			{Key: "progress", Title: "Progress", Width: 10},
 		},
 		Color:          colorAnyFindingOrHealthy,
@@ -801,6 +842,11 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "ec2/home?region="+region+"#ImageDetails:imageId="+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"creation_date":    domain.KindTime,
+			"public":           domain.KindBool,
+			"deprecation_time": domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 32},
 			{Key: "image_id", Title: "Image ID", Width: 22},
@@ -809,8 +855,8 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "architecture", Title: "Arch", Width: 10},
 			{Key: "platform", Title: "Platform", Width: 16},
 			{Key: "root_device_type", Title: "Root Device", Width: 14},
-			{Key: "creation_date", Title: "Created", Width: 22, Kind: domain.KindTime},
-			{Key: "public", Title: "Public", Width: 8, Kind: domain.KindBool},
+			{Key: "creation_date", Title: "Created", Width: 22},
+			{Key: "public", Title: "Public", Width: 8},
 		},
 		StubCreator: func(id string) domain.Resource {
 			return domain.Resource{
@@ -835,7 +881,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		}),
 		FieldKeys: []string{
 			"image_id", "name", "state", "architecture", "platform",
-			"root_device_type", "creation_date", "public", "deprecated",
+			"root_device_type", "creation_date", "public", "deprecated", "deprecation_time",
 		},
 		Related: []domain.RelatedDef{
 			{TargetType: "ec2", DisplayName: "EC2 Instances", Checker: checkAMIEC2, NeedsTargetCache: true, Truncated: true, Mirror: true},
@@ -873,13 +919,18 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "ec2/home?region="+region+"#LaunchTemplateDetails:launchTemplateId="+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"created":         domain.KindTime,
+			"default_version": domain.KindCount,
+			"latest_version":  domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 32},
 			{Key: "status", Title: "Status", Width: 32},
 			{Key: "default_version", Title: "Default", Width: 10},
 			{Key: "latest_version", Title: "Latest", Width: 10},
 			{Key: "created_by", Title: "Created By", Width: 24},
-			{Key: "created", Title: "Created", Width: 18, Kind: domain.KindTime},
+			{Key: "created", Title: "Created", Width: 18},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.EC2} }),
@@ -921,11 +972,21 @@ var computeChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // 
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group"], r.Fields["log_stream"])
 		},
+		FieldKinds: map[string]domain.Kind{
+			"timestamp":           domain.KindTime,
+			"duration_ms":         domain.KindDuration,
+			"memory_used":         domain.KindBytes,
+			"billed_duration_ms":  domain.KindDuration,
+			"init_duration_ms":    domain.KindDuration,
+			"restore_duration_ms": domain.KindDuration,
+			"memory_size":         domain.KindBytes,
+			"cold_start":          domain.KindBool,
+		},
 		Columns: resource.LambdaInvocationColumns(),
 		Color:   colorAnyFindingOrHealthy,
 		FieldKeys: []string{
 			"request_id", "timestamp", "status", "duration_ms",
-			"billed_duration_ms", "memory_size_mb",
+			"billed_duration_ms", "memory_size",
 			"memory_used", "init_duration_ms", "restore_duration_ms", "cold_start",
 			"error_type", "xray_trace_id", "log_group", "log_stream", "report_ms",
 		},
@@ -951,6 +1012,9 @@ var computeChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // 
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group"], r.Fields["log_stream"])
 		},
+		FieldKinds: map[string]domain.Kind{
+			"timestamp": domain.KindTime,
+		},
 		Columns:   resource.LambdaInvocationLogColumns(),
 		Color:     colorAnyFindingOrHealthy,
 		FieldKeys: []string{"timestamp", "message", "log_group", "log_stream", "status"},
@@ -973,6 +1037,9 @@ var computeChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // 
 				return ""
 			}
 			return consolelink.Regional(region, "ec2/home?region="+region+"#AutoScalingGroupDetails:id="+url.PathEscape(name)+";view=activity")
+		},
+		FieldKinds: map[string]domain.Kind{
+			"start_time": domain.KindTime,
 		},
 		Columns:       resource.AsgActivityColumns(),
 		Color:         colorAnyFindingOrHealthy,

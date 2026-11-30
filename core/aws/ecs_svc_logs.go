@@ -111,12 +111,12 @@ func FetchEcsSvcLogs(
 
 		timestamp := ""
 		if event.Timestamp != nil {
-			timestamp = formatEpochMillis(*event.Timestamp)
+			timestamp = epochMillisValue(*event.Timestamp)
 		}
 
 		ingestionTime := ""
 		if event.IngestionTime != nil {
-			ingestionTime = epochMillisText(*event.IngestionTime)
+			ingestionTime = epochMillisValue(*event.IngestionTime)
 		}
 
 		streamShort := ""

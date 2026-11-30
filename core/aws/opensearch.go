@@ -195,7 +195,7 @@ func openSearchDomainRow(domain opensearchtypes.DomainStatus, now time.Time) res
 			updateAvailable = "true"
 		}
 		if sso.AutomatedUpdateDate != nil {
-			updateDate = sso.AutomatedUpdateDate.UTC().Format(time.RFC3339)
+			updateDate = domainpkg.TimeValue(*sso.AutomatedUpdateDate)
 		}
 		currentVersion = aws.ToString(sso.CurrentVersion)
 		newVersion = aws.ToString(sso.NewVersion)
@@ -236,7 +236,7 @@ func openSearchDomainRow(domain opensearchtypes.DomainStatus, now time.Time) res
 	if updateAvailable == "true" {
 		var rows []domainpkg.DetailRow
 		if updateDate != "" {
-			rows = append(rows, domainpkg.DetailRow{Label: "Automated Update", Value: updateDate, Tier: "~"})
+			rows = append(rows, domainpkg.DetailRow{Label: "Automated Update", Value: domainpkg.FormatValue(domainpkg.KindTime, updateDate, time.Time{}), Tier: "~"})
 		}
 		if currentVersion != "" {
 			rows = append(rows, domainpkg.DetailRow{Label: "Current Version", Value: currentVersion})

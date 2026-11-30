@@ -243,11 +243,11 @@ func TestT576Dev_VPCUnreadSubnetsStillAskTheVPC(t *testing.T) {
 		v := got.res.FieldUpdates[r.ID]["flow_logs"]
 		check := got.res.TruncatedIDs[r.ID]
 		switch {
-		case v == "yes":
+		case v == "true":
 			yes++
 		case v == "" && check == "subnet list incomplete":
 		default:
-			t.Errorf("%s: flow_logs = %q, mark %q; want yes, or no value and the subnet mark", r.ID, v, check)
+			t.Errorf("%s: flow_logs = %q, mark %q; want true, or no value and the subnet mark", r.ID, v, check)
 		}
 	}
 	if yes == 0 {

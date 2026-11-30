@@ -5,11 +5,11 @@ package aws
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -44,7 +44,7 @@ func FetchKinesisStreamsPage(ctx context.Context, api KinesisListStreamsAPI, con
 
 		creationTime := ""
 		if stream.StreamCreationTimestamp != nil {
-			creationTime = stream.StreamCreationTimestamp.UTC().Format(time.RFC3339)
+			creationTime = domain.TimeValue(*stream.StreamCreationTimestamp)
 		}
 
 		streamMode := ""

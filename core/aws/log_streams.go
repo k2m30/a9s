@@ -73,12 +73,12 @@ func convertLogStream(s cwlogstypes.LogStream, logGroupName string) resource.Res
 
 	lastEvent := ""
 	if s.LastEventTimestamp != nil {
-		lastEvent = formatEpochMillis(*s.LastEventTimestamp)
+		lastEvent = epochMillisValue(*s.LastEventTimestamp)
 	}
 
 	firstEvent := ""
 	if s.FirstEventTimestamp != nil {
-		firstEvent = formatEpochMillis(*s.FirstEventTimestamp)
+		firstEvent = epochMillisValue(*s.FirstEventTimestamp)
 	}
 
 	return resource.Resource{
@@ -94,9 +94,19 @@ func convertLogStream(s cwlogstypes.LogStream, logGroupName string) resource.Res
 	}
 }
 
-// formatEpochMillis is the machine form of an instant in epoch milliseconds.
-func formatEpochMillis(ms int64) string {
+// epochMillisValue is the machine form of an instant in epoch milliseconds.
+func epochMillisValue(ms int64) string {
 	return domain.TimeValue(time.UnixMilli(ms))
+}
+
+// stringTimeValue is the machine form of a timestamp an SDK models as a
+// string (an AMI's CreationDate, a Lambda's LastModified); a string that is
+// no timestamp is kept as AWS wrote it.
+func stringTimeValue(s string) string {
+	if t, ok := lambdaTime(s); ok {
+		return domain.TimeValue(t)
+	}
+	return s
 }
 
 // timeText is a machine-form instant as text in the one time layout, for a
@@ -106,10 +116,4 @@ func timeText(v string) string {
 		return ""
 	}
 	return domain.FormatValue(domain.KindTime, v, time.Time{})
-}
-
-// epochMillisText is an instant in epoch milliseconds as text in the one time
-// layout, for a key no column declares a kind for.
-func epochMillisText(ms int64) string {
-	return domain.FormatTime(time.UnixMilli(ms))
 }

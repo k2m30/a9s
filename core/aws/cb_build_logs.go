@@ -37,12 +37,12 @@ func FetchCBBuildLogs(
 		tsVal := int64(0)
 		if event.Timestamp != nil {
 			tsVal = *event.Timestamp
-			ts = formatEpochMillis(tsVal)
+			ts = epochMillisValue(tsVal)
 		}
 
 		ingestionTime := ""
 		if event.IngestionTime != nil {
-			ingestionTime = epochMillisText(*event.IngestionTime)
+			ingestionTime = epochMillisValue(*event.IngestionTime)
 		}
 
 		id := ids.at(tsVal, message)

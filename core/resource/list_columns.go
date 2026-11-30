@@ -53,8 +53,8 @@ func ResolveListColumnCascade(vc *config.ViewsConfig, typeName string, td *Resou
 	}
 	// The catalog owns what the cell reads: its Key wins wherever it declares
 	// one. The view owns the title, the width and the order, because the view
-	// is the file an operator edits, and it keeps its own Path and SortKey — a
-	// built-in view carries the catalog's, an operator's file carries theirs.
+	// is the file an operator edits, and it keeps its own Path — a built-in
+	// view carries the catalog's, an operator's file carries theirs.
 	cols := make([]config.ListColumn, len(view.List))
 	for i, lc := range view.List {
 		cols[i] = lc
@@ -66,9 +66,9 @@ func ResolveListColumnCascade(vc *config.ViewsConfig, typeName string, td *Resou
 }
 
 // copyListColumns copies a view definition's columns whole. Every field a
-// column carries decides something downstream — Path what the cell shows and
-// SortKey what the comparator reads — so a branch
-// that copies field by field is a branch that silently drops one.
+// column carries decides something downstream — Key and Path what the cell
+// shows and what the comparator reads — so a branch that copies field by
+// field is a branch that silently drops one.
 func copyListColumns(src []config.ListColumn) []config.ListColumn {
 	if len(src) == 0 {
 		return nil

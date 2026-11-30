@@ -2,6 +2,11 @@
 
 package catalog
 
+import (
+	"strings"
+	"sync"
+)
+
 // VerbatimPaths names, as "<shortName>/<path>", each value that reaches the
 // screen exactly as AWS wrote it, with the reason. Every entry is a value a
 // person types back or searches for (an access key, a role id, an API
@@ -23,6 +28,7 @@ var VerbatimPaths = map[string]string{
 	"ct-events/RAW EVENT.eventType":     "verbatim: the raw event view reproduces the event type as AWS sent it",
 	"ecs-task/Attention":                "identifier by design: the task's stop_code IS the thing an operator searches for",
 	"ecs-task/stop_code":                "identifier by design: the stop code IS the thing to search for",
+	"ecs_tasks/stop_code":               "identifier by design: the stop code IS the thing to search for",
 	"iam-group/Attention":               "identifier: the attached policy's PolicyName",
 	"iam-group/group_id":                "identifier: the IAM group id",
 	"iam-user/Attention":                "identifier: the attached policy's PolicyName",
@@ -40,6 +46,9 @@ var VerbatimPaths = map[string]string{
 	"ami/UsageOperation":                          "identifier: UsageOperation, the billing code the AMI's usage is charged under",
 	"cf/ViewerCertificate.MinimumProtocolVersion": "identifier: MinimumProtocolVersion, the CloudFront security policy name (TLSv1.2_2021) a distribution's configuration quotes back",
 	"cf/Id":                     "identifier: the CloudFront distribution id",
+	"cf/PriceClass":             "identifier: PriceClass, the CloudFront price class name (PriceClass_100) a distribution's configuration quotes back",
+	"glue/WorkerType":           "identifier: WorkerType, the Glue worker type name (G.1X) a job definition quotes back",
+	"ng/AmiType":                "identifier: AmiType, the EKS node group AMI type name (AL2_x86_64) a node group definition quotes back",
 	"elb/CanonicalHostedZoneId": "identifier: CanonicalHostedZoneId, the Route 53 hosted zone id an alias record to the load balancer names",
 	"iam-group/GroupId":         "identifier: the IAM group id",
 	"iam-user/UserId":           "identifier: the IAM user id",
@@ -50,4 +59,31 @@ var VerbatimPaths = map[string]string{
 	"role/RoleId":               "identifier: the IAM role id",
 	"role/RoleName":             "identifier: the role's own name",
 	"sns-sub/SubscriptionArn":   "verbatim: SNS puts the literal \"PendingConfirmation\" in the ARN field of an unconfirmed subscription; the field holds an ARN a person copies, so its contents are never reworded",
+}
+
+// verbatimFolded is VerbatimPaths keyed by type and HumanizeFieldKey, so an
+// entry answers every spelling of its field, the way HumanizeFields does.
+var verbatimFolded = sync.OnceValue(func() map[string]bool {
+	out := make(map[string]bool, len(VerbatimPaths))
+	for entry := range VerbatimPaths {
+		short, path, _ := strings.Cut(entry, "/")
+		out[short+"/"+HumanizeFieldKey(path)] = true
+	}
+	return out
+})
+
+// Verbatim reports whether VerbatimPaths names any of the spellings of one
+// field of this type: a value it names is never reworded, in the list or the
+// detail. A nil d names none.
+func (d *ResourceTypeDef) Verbatim(names ...string) bool {
+	if d == nil {
+		return false
+	}
+	set := verbatimFolded()
+	for _, n := range names {
+		if n != "" && set[d.ShortName+"/"+HumanizeFieldKey(n)] {
+			return true
+		}
+	}
+	return false
 }

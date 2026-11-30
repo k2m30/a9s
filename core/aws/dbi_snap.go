@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
@@ -76,7 +75,7 @@ func FetchDBISnapshotsPage(ctx context.Context, api RDSDescribeDBSnapshotsAPI, c
 
 		created := ""
 		if snap.SnapshotCreateTime != nil {
-			created = snap.SnapshotCreateTime.UTC().Format(time.RFC3339)
+			created = domain.TimeValue(*snap.SnapshotCreateTime)
 		}
 
 		snapARN := ""

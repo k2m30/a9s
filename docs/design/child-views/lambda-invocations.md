@@ -47,8 +47,8 @@ lambda_invocations:
     - status
     - duration_ms
     - billed_duration_ms
-    - memory_size_mb
-    - memory_used_mb
+    - memory_size
+    - memory_used
     - init_duration_ms
     - restore_duration_ms
     - error_type
@@ -73,7 +73,7 @@ A function on the JSON log format (`LoggingConfig.LogFormat = JSON`) writes a `p
 - **Window and limit:** the newest 50 REPORT lines of the 24 hours before the list opened, newest first; the window's oldest millisecond is fixed when the list opens and travels in the Load More token. `FilterLogEvents` answers oldest-first, so the group is read back from now in windows of doubling width (5 minutes first), each window whole, until 50 are held.
 - **Latency warning:** Can take 1-3 seconds depending on log group size. The filter pattern is server-side, so only matching events are returned.
 - **Status:** read from the report itself; there is no second call. `timeout` reads `TIMEOUT` and `error` or `failure` reads `ERROR`, each with a broken finding (`timed out`, `failed`); the error type is its own field. A report with no status, or `success`, reads `OK`.
-- **Cold start:** `yes` when the report carries an init duration or, for SnapStart, a restore duration; each is shown in its own field.
+- **Cold start:** `true` (shown `Yes`) when the report carries an init duration or, for SnapStart, a restore duration; each is shown in its own field.
 - **Pagination:** Load More continues with the next older 50 in the window. A window that does not fit one read's call budget (100 calls) leaves the page marked partial, and Load More retries it narrowed, or continues a single busy millisecond from its `nextToken`.
 
 ### ASCII Wireframe
@@ -82,13 +82,13 @@ A function on the JSON log format (`LoggingConfig.LogFormat = JSON`) writes a `p
  a9s v0.5.0  prod:us-east-1                                              ? for help
 ┌──────────── lambda-invocations(25) — payment-processor ────────────────────────┐
 │ TIMESTAMP              REQ ID       STATUS   DURATION   MEMORY         COLD     │
-│ 2026-03-22 02:47       a1b2c3d4     ERROR    2103 ms    128/256 MB     no       │
-│ 2026-03-22 02:45       f7e8d9c0     OK       187 ms     89/256 MB      no       │
-│ 2026-03-22 02:31       3c4d5e6f     OK       203 ms     91/256 MB      no       │
-│ 2026-03-22 02:15       9a8b7c6d     OK       195 ms     88/256 MB      no       │
-│ 2026-03-22 01:47       2d3e4f5a     TIMEOUT  30000 ms   256/256 MB     no       │
-│ 2026-03-22 01:45       6b7c8d9e     OK       201 ms     90/256 MB      yes      │
-│ 2026-03-22 01:31       1e2f3a4b     OK       189 ms     87/256 MB      no       │
+│ 2026-03-22 02:47       a1b2c3d4     ERROR    2s         128 MB         No       │
+│ 2026-03-22 02:45       f7e8d9c0     OK       187ms      89 MB          No       │
+│ 2026-03-22 02:31       3c4d5e6f     OK       203ms      91 MB          No       │
+│ 2026-03-22 02:15       9a8b7c6d     OK       195ms      88 MB          No       │
+│ 2026-03-22 01:47       2d3e4f5a     TIMEOUT  30s        256 MB         No       │
+│ 2026-03-22 01:45       6b7c8d9e     OK       201ms      90 MB          Yes      │
+│ 2026-03-22 01:31       1e2f3a4b     OK       189ms      87 MB          No       │
 │   · · · (18 more)                                                               │
 └─────────────────────────────────────────────────────────────────────────────────┘
 ```

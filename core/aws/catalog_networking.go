@@ -97,12 +97,15 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		},
 	},
 	{
-		Name:           "Target Groups",
-		ShortName:      "tg",
+		Name:      "Target Groups",
+		ShortName: "tg",
+		FieldKinds: map[string]domain.Kind{
+			"port": domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[elbv2types.TargetGroup]()},
 		RefToID:        tgRefToID,
 		LifecycleKey:   "health_summary",
-		HumanizeFields: []string{"protocol", "ProtocolVersion", "HealthCheckProtocol"},
+		HumanizeFields: []string{"protocol", "ProtocolVersion"},
 		Aliases:        []string{"tg", "targetgroups", "target-groups"},
 		Category:       "NETWORKING",
 		CloudTrailKey:  "ResourceName:ID",
@@ -160,8 +163,11 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		},
 	},
 	{
-		Name:          "Security Groups",
-		ShortName:     "sg",
+		Name:      "Security Groups",
+		ShortName: "sg",
+		FieldKinds: map[string]domain.Kind{
+			"wide_open": domain.KindBool,
+		},
 		RowTypes:      []reflect.Type{reflect.TypeFor[ec2types.SecurityGroup]()},
 		RefToID:       sgRefToID,
 		LifecycleKey:  "risk_summary",
@@ -216,12 +222,17 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "vpc/home?region="+region+"#VpcDetails:VpcId="+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"is_default":        domain.KindBool,
+			"flow_logs":         domain.KindBool,
+			"subnet_ids_unread": domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 24},
 			{Key: "vpc_id", Title: "VPC ID", Width: 24},
 			{Key: "cidr_block", Title: "CIDR Block", Width: 18},
 			{Key: "state", Title: "Status", Width: 12},
-			{Key: "is_default", Title: "Default", Width: 9, Kind: domain.KindBool},
+			{Key: "is_default", Title: "Default", Width: 9},
 			{Key: "flow_logs", Title: "Flow Logs", Width: 10},
 		},
 		Color:          colorAnyFindingOrHealthy,
@@ -257,8 +268,12 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		},
 	},
 	{
-		Name:          "Subnets",
-		ShortName:     "subnet",
+		Name:      "Subnets",
+		ShortName: "subnet",
+		FieldKinds: map[string]domain.Kind{
+			"auto_public_ip": domain.KindBool,
+			"available_ips":  domain.KindCount,
+		},
 		RowTypes:      []reflect.Type{reflect.TypeFor[ec2types.Subnet]()},
 		RefToID:       subnetRefToID,
 		Aliases:       []string{"subnet", "subnets"},
@@ -313,8 +328,14 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		},
 	},
 	{
-		Name:          "Route Tables",
-		ShortName:     "rtb",
+		Name:      "Route Tables",
+		ShortName: "rtb",
+		FieldKinds: map[string]domain.Kind{
+			"is_main":                domain.KindBool,
+			"associations_count":     domain.KindCount,
+			"blackhole_routes_count": domain.KindCount,
+			"routes_count":           domain.KindCount,
+		},
 		RowTypes:      []reflect.Type{reflect.TypeFor[ec2types.RouteTable]()},
 		Aliases:       []string{"rtb", "routetables", "route-tables"},
 		Category:      "NETWORKING",
@@ -507,8 +528,11 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		},
 	},
 	{
-		Name:           "VPC Endpoints",
-		ShortName:      "vpce",
+		Name:      "VPC Endpoints",
+		ShortName: "vpce",
+		FieldKinds: map[string]domain.Kind{
+			"type": domain.KindEnum,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[ec2types.VpcEndpoint]()},
 		HumanizeFields: []string{"state"},
 		Aliases:        []string{"vpce", "vpc-endpoints", "vpcendpoints"},
@@ -566,8 +590,11 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Policy: &catalog.PolicyDecl{Kind: catalog.PolicyEndpoint, Noun: "endpoint", Subject: "endpoint", Public: CodeVPCEPolicyOpen, PublicSeverity: domain.SevWarn, Unread: CodeVPCEPolicyUnread, Source: "wave1"},
 	},
 	{
-		Name:          "Transit Gateways",
-		ShortName:     "tgw",
+		Name:      "Transit Gateways",
+		ShortName: "tgw",
+		FieldKinds: map[string]domain.Kind{
+			"auto_accept": domain.KindBool,
+		},
 		RowTypes:      []reflect.Type{reflect.TypeFor[ec2types.TransitGateway]()},
 		RefToID:       tgwRefToID,
 		Aliases:       []string{"tgw", "transit-gateways", "transitgateways"},
@@ -614,8 +641,12 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		},
 	},
 	{
-		Name:          "Network Interfaces",
-		ShortName:     "eni",
+		Name:      "Network Interfaces",
+		ShortName: "eni",
+		FieldKinds: map[string]domain.Kind{
+			"requester_managed": domain.KindBool,
+			"type":              domain.KindEnum,
+		},
 		RowTypes:      []reflect.Type{reflect.TypeFor[ec2types.NetworkInterface]()},
 		Aliases:       []string{"eni", "network-interfaces", "nis"},
 		Category:      "NETWORKING",
@@ -672,8 +703,11 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		},
 	},
 	{
-		Name:           "Transfer Family",
-		ShortName:      "transfer",
+		Name:      "Transfer Family",
+		ShortName: "transfer",
+		FieldKinds: map[string]domain.Kind{
+			"user_count": domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[*transfertypes.DescribedServer](), reflect.TypeFor[*transfertypes.ListedServer]()},
 		HumanizeFields: []string{"endpoint_type", "identity_provider_type", "domain", "status"},
 		Aliases:        []string{"transfer", "sftp", "as2", "ftps"},
@@ -753,6 +787,9 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "vpc/home?region="+region+"#PeeringConnectionDetails:VpcPeeringConnectionId="+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"expires": domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "pcx_id", Title: "Pcx Id", Width: 24},
 			{Key: "status", Title: "Status", Width: 34},
@@ -760,7 +797,7 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 			{Key: "requester_owner", Title: "Requester Owner", Width: 14},
 			{Key: "accepter_vpc", Title: "Accepter VPC", Width: 22},
 			{Key: "accepter_owner", Title: "Accepter Owner", Width: 14},
-			{Key: "expires", Title: "Expires", Width: 17, Kind: domain.KindTime},
+			{Key: "expires", Title: "Expires", Width: 17},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		StateEnum:      enumValues[ec2types.VpcPeeringConnectionStateReasonCode](),
@@ -798,7 +835,10 @@ var networkingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 	{
 		Name:      "ELB Listeners",
 		ShortName: "elb_listeners",
-		RowTypes:  []reflect.Type{reflect.TypeFor[elbv2types.Listener]()},
+		FieldKinds: map[string]domain.Kind{
+			"port": domain.KindCount,
+		},
+		RowTypes: []reflect.Type{reflect.TypeFor[elbv2types.Listener]()},
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			if r.ID == "" {
 				return ""
@@ -846,7 +886,10 @@ var networkingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 	{
 		Name:      "Target Health",
 		ShortName: "tg_health",
-		RowTypes:  []reflect.Type{reflect.TypeFor[elbv2types.TargetHealthDescription]()},
+		FieldKinds: map[string]domain.Kind{
+			"port": domain.KindCount,
+		},
+		RowTypes: []reflect.Type{reflect.TypeFor[elbv2types.TargetHealthDescription]()},
 		ReplayKeys: map[string]string{
 			"Target.Id": "target_id", "Target.Port": "port", "Target.AvailabilityZone": "az",
 			"TargetHealth.State": "health", "TargetHealth.Reason": "reason", "TargetHealth.Description": "description",

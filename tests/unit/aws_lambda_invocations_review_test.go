@@ -263,8 +263,8 @@ func TestLambdaInvocations_SnapStartRestoreIsColdStart(t *testing.T) {
 	for fn, pair := range map[string][2]string{"acme-pricing": {tCold, tWarm}, "acme-pricing-json": {jCold, jWarm}} {
 		rows, _ := openInvocations(t, world, fns, fn)
 		cold, hot := rowByRequestID(t, rows, pair[0]), rowByRequestID(t, rows, pair[1])
-		if cold.Fields["cold_start"] != "yes" {
-			t.Errorf("%s restored invocation: cold_start %q, want yes", fn, cold.Fields["cold_start"])
+		if cold.Fields["cold_start"] != "true" {
+			t.Errorf("%s restored invocation: cold_start %q, want true", fn, cold.Fields["cold_start"])
 		}
 		if cold.Fields["init_duration_ms"] != "" {
 			t.Errorf("%s restored invocation: init_duration_ms %q, want none (SnapStart reports no init duration)", fn, cold.Fields["init_duration_ms"])
@@ -272,8 +272,8 @@ func TestLambdaInvocations_SnapStartRestoreIsColdStart(t *testing.T) {
 		if cold.Fields["restore_duration_ms"] != "474" {
 			t.Errorf("%s restored invocation shows no restore duration of 474 ms (fields %v)", fn, cold.Fields)
 		}
-		if hot.Fields["cold_start"] != "no" {
-			t.Errorf("%s warm invocation: cold_start %q, want no", fn, hot.Fields["cold_start"])
+		if hot.Fields["cold_start"] != "false" {
+			t.Errorf("%s warm invocation: cold_start %q, want false", fn, hot.Fields["cold_start"])
 		}
 		if v := hot.Fields["restore_duration_ms"]; v != "" {
 			t.Errorf("%s warm invocation carries a restore duration %q", fn, v)

@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/codebuild"
 	cbtypes "github.com/aws/aws-sdk-go-v2/service/codebuild/types"
@@ -111,21 +110,18 @@ func convertCBBuild(build cbtypes.Build) resource.Resource {
 
 	startTime := ""
 	if build.StartTime != nil {
-		startTime = build.StartTime.UTC().Format(time.RFC3339)
+		startTime = domain.TimeValue(*build.StartTime)
 	}
 
 	endTime := ""
 	if build.EndTime != nil {
-		endTime = build.EndTime.UTC().Format(time.RFC3339)
+		endTime = domain.TimeValue(*build.EndTime)
 	}
 
-	// A build still running has run for as long as it has been running when
-	// it was read.
+	// A build still running has no duration yet; its status says it runs.
 	duration := ""
 	if build.EndTime != nil && build.StartTime != nil {
 		duration = domain.DurationValue(build.EndTime.Sub(*build.StartTime))
-	} else if build.StartTime != nil {
-		duration = domain.DurationValue(time.Since(*build.StartTime))
 	}
 
 	sourceVersion := ""

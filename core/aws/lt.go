@@ -135,14 +135,14 @@ func ltResource(tpl ec2types.LaunchTemplate, ver ec2types.LaunchTemplateVersion)
 			"default_version": strconv.FormatInt(aws.ToInt64(tpl.DefaultVersionNumber), 10),
 			"latest_version":  strconv.FormatInt(aws.ToInt64(tpl.LatestVersionNumber), 10),
 			"created_by":      aws.ToString(tpl.CreatedBy),
-			"created":         ltFormatTime(tpl.CreateTime),
+			"created":         ltTimeValue(tpl.CreateTime),
 		},
 		RawStruct: raw,
 	}
 }
 
-// ltFormatTime is the machine form of *time.Time, "" for nil.
-func ltFormatTime(t *time.Time) string {
+// ltTimeValue is the machine form of *time.Time, "" for nil.
+func ltTimeValue(t *time.Time) string {
 	if t == nil {
 		return ""
 	}

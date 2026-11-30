@@ -27,6 +27,7 @@ import (
 	awscfg "github.com/aws/aws-sdk-go-v2/config"
 
 	"github.com/k2m30/a9s/v3/core/cache"
+	"github.com/k2m30/a9s/v3/core/domain"
 )
 
 // captureFunc downloads the raw facts for one resource type. Implementations
@@ -90,7 +91,7 @@ func main() {
 
 	snap := snapshotFile{
 		Region:      cfg.Region,
-		CollectedAt: time.Now().UTC().Format(time.RFC3339),
+		CollectedAt: domain.TimeValue(time.Now()),
 		Types:       make(map[string]any, len(selected)),
 		Errors:      make(map[string]string),
 	}

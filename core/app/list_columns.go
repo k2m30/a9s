@@ -95,7 +95,7 @@ func resolveListColumnsForBuild(vc *config.ViewsConfig, typeName string, td *res
 	for i, lc := range lcs {
 		cols[i] = ColumnDef{
 			Key: lc.Key, Title: lc.Title, Width: lc.Width, Path: lc.Path,
-			Humanize: catalog.Humanizes(humanized, lc.Key, lc.Path),
+			Humanize: catalog.Humanizes(humanized, lc.Key, lc.Path) && !td.Verbatim(lc.Key, lc.Path),
 			Kind:     td.ColumnKind(lc.Key, lc.Path),
 		}
 	}
@@ -283,11 +283,11 @@ func cellValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Resource)
 	}
 
 	if readsPath {
+		// The kind was resolved once, onto the column. A column set no type
+		// owns has no declaration to resolve it from, and reads its leaf's.
 		val, kind := projection.PathValue(r.RawStruct, col.Path)
-		if col.Kind != domain.KindText {
+		if td != nil {
 			kind = col.Kind
-		} else if td != nil {
-			kind = td.VerbatimKind(col.Path, kind)
 		}
 		if val != "" {
 			return val, kind
