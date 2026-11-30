@@ -181,8 +181,8 @@ func TestEKSPublicEndpoint_OpenIsDecidedByThePrefixNotTheSpelling(t *testing.T) 
 	// A cluster with no public endpoint at all carries no exposure finding,
 	// so the rule above is reporting a real difference between clusters.
 	private := parseEKSCluster(t, false, nil)
-	if private.Fields["public_endpoint"] != "no" {
-		t.Errorf("Fields[public_endpoint] = %q, want %q", private.Fields["public_endpoint"], "no")
+	if private.Fields["public_endpoint"] != "private" {
+		t.Errorf("Fields[public_endpoint] = %q, want %q", private.Fields["public_endpoint"], "private")
 	}
 	w4AssertNoCode(t, private.Findings, openCode)
 	w4AssertNoCode(t, private.Findings, scopedCode)

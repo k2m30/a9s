@@ -32,6 +32,7 @@ func cellFor(t *testing.T, shortName, title string, r resource.Resource) string 
 		}
 		return app.ExtractCellValue(app.ColumnDef{
 			Title: col.Title, Key: col.Key, Path: col.Path, Width: col.Width,
+			Kind: td.ColumnKind(col.Key, col.Path),
 		}, td, r)
 	}
 	t.Fatalf("%s has no %q column", shortName, title)
@@ -75,17 +76,18 @@ func TestSNSSubConfirmedColumnShowsTheConfirmationState(t *testing.T) {
 		// from the ARN: the ARN field is empty when AWS sent a state word in its
 		// place, so the ARN is not evidence of anything and a test that reads it
 		// is reading a second truth source.
+		// The field is the machine bool and the cell reads it Yes or No; the
+		// state of an unconfirmed subscription is its Status phrase.
 		switch r.Fields["confirmed"] {
-		case "pending":
+		case "false":
 			sawPending = true
-			if got != "pending" {
-				t.Errorf("Confirmed = %q for an unconfirmed subscription, want %q", got, "pending")
+			if got != "No" {
+				t.Errorf("Confirmed = %q for an unconfirmed subscription, want %q", got, "No")
 			}
-		case "deleted", "unknown":
 		default:
 			sawConfirmed = true
-			if got != "yes" {
-				t.Errorf("Confirmed = %q for a confirmed subscription, want %q", got, "yes")
+			if got != "Yes" {
+				t.Errorf("Confirmed = %q for a confirmed subscription, want %q", got, "Yes")
 			}
 		}
 	}

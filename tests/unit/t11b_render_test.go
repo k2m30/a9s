@@ -126,9 +126,16 @@ func t11bSubscriptionRows(t *testing.T) map[string]resource.Resource {
 	if err != nil {
 		t.Fatalf("FetchSNSSubscriptionsPage: %v", err)
 	}
+	// Each subscription is told apart by its endpoint; Confirmed is a bool
+	// that does not separate pending from deleted.
+	stateOf := map[string]string{
+		"arn:aws:sqs:us-east-1:123456789012:acme-alerts-queue": "yes",
+		"oncall@example.com": "pending",
+		"former@example.com": "deleted",
+	}
 	rows := map[string]resource.Resource{}
 	for _, r := range res.Resources {
-		rows[r.Fields["confirmed"]] = r
+		rows[stateOf[r.Fields["endpoint"]]] = r
 	}
 	for _, state := range []string{"yes", "pending", "deleted"} {
 		if _, ok := rows[state]; !ok {

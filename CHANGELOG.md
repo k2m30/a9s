@@ -53,13 +53,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Interfaces panel of a DB instance, an Elastic IP and a NAT gateway loads
   there too.
 - An IAM user's MFA reads `Yes` or `No`, and `-` for a user with no console
-  password; it read `true`, `false` and `n/a`.
+  password; it read `true`, `false` and `n/a`. An SNS subscription's
+  Confirmed reads `Yes` or `No`; it read `yes`, or the state word (`pending`)
+  the Status cell already gives. An EKS cluster's private endpoint is stored
+  as `private`, no longer as a lowercase `no`.
 - An Attention row that states yes or no reads `Yes` or `No` like the list
   column of the same fact: a DB instance's `Multi-AZ: No`, a public AMI's or
   EBS snapshot's `Public: Yes`.
 - A value the background check read and found absent reads `-`, where it
   read blank like a value not yet read: the Last Used of a role never used,
-  the Last Event of a log group with no streams.
+  the Last Event of a log group with no streams. A value it has not read is
+  blank in the list and in the detail alike, and the row's not-inspected
+  mark says why: a role whose GetRole was refused read blank in the list and
+  `-` in the detail's RoleLastUsed row.
 - A failed background check or related-panel read names the work in plain
   words: `background check of ec2 i-0123456789abcdef0: …` and `related panel
   sg: …`, where it read `enrich ec2 …`, `related-fetch: …` and `related sg:

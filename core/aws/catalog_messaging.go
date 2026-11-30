@@ -312,6 +312,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Category:      "MESSAGING",
 		CloudTrailKey: "ResourceName:Fields.subscription_arn",
 		ConsoleURL:    snsSubscriptionConsoleURL,
+		FieldKinds:    map[string]domain.Kind{"confirmed": domain.KindBool},
 		Columns: []domain.Column{
 			{Key: "topic_arn", Title: "Topic ARN", Width: 48},
 			{Key: "state", Title: "Status", Width: 12},
