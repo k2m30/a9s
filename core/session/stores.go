@@ -49,7 +49,7 @@ var clientStores = []struct {
 		wire:       func(s *Session, c *awsclient.ServiceClients) { c.SetRegionLists(s.RegionLists) },
 	},
 	{
-		refreshedBy: []string{"s3", "trail", "ebs-snap", "ec2", "lt"},
+		refreshedBy: []string{"s3", "trail", "ebs-snap", "ec2", "lt", "asg", "ecs-task"},
 		reset:       func(s *Session) { s.ExposureSettings = awsclient.NewExposureSettingsStore() },
 		wire:        func(s *Session, c *awsclient.ServiceClients) { c.SetExposureSettings(s.ExposureSettings) },
 	},
