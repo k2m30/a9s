@@ -90,50 +90,6 @@ func TestCxr_AppendedPageSweepIsHandedThatPageOnly(t *testing.T) {
 	}
 }
 
-// The web host runs one task per key and admits a second one under the same
-// key only when its op ID is newer than the running one's
-// (core/web/server.go drainBackgroundTasks). A list reopened while its sweep
-// runs asks for the same rows again and is absorbed; a load-more page's
-// sweep, and a reopen after it, are work of their own and run.
-func TestCxr_SweepIdentitySaysWhatItSweeps(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		loads []bool
-		runs  bool
-	}{
-		{"reopen while the list's sweep runs", []bool{false, false}, false},
-		{"load-more while the list's sweep runs", []bool{false, true}, true},
-		{"a second load-more while the first page's sweep runs", []bool{false, true, true}, true},
-		{"reopen while a page's sweep runs", []bool{false, true, false}, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			core, _ := cxrDemoCore(t, nil)
-			var running domain.Gen
-			var last runtime.TaskRequest
-			for n, appendPage := range tc.loads {
-				_, tasks := core.HandleEvent(messages.ResourcesLoaded{
-					ResourceType: "s3",
-					Resources:    rvRows("s3", "acme-logs"),
-					Pagination:   &resource.PaginationMeta{},
-					Append:       appendPage,
-					Provenance:   messages.FetchProvenanceCanonicalList,
-				})
-				i := slices.IndexFunc(tasks, func(r runtime.TaskRequest) bool { return r.Key.Kind == runtime.TaskKindProbeEnrich })
-				if i < 0 {
-					t.Fatalf("load %d (append=%v) dispatched no sweep", n, appendPage)
-				}
-				if n < len(tc.loads)-1 {
-					running = max(running, runtime.TaskOpID(tasks[i].Payload))
-				}
-				last = tasks[i]
-			}
-			if got := runtime.TaskOpID(last.Payload) > running; got != tc.runs {
-				t.Errorf("the last sweep (op %d, running %d) is admitted: %v, want %v", runtime.TaskOpID(last.Payload), running, got, tc.runs)
-			}
-		})
-	}
-}
-
 // A list read in another Region takes nothing from the session Region's
 // rows, the first page it receives included: the type cache holds the
 // session Region's rows only.

@@ -1155,7 +1155,7 @@ func TestCX_DemoBenchRendersEachTopFinding(t *testing.T) {
 	byType, cache := buildVisibilityTypeCache(t)
 	clients := demo.NewServiceClients()
 	multi := 0
-	for _, short := range []string{"eks", "ecs-task", "backup", "lt", "asg", "sns", "sqs", "sg", "iam-user", "iam-group", "ebs-snap", "dbi", "glue", "transfer", "redshift"} {
+	for _, short := range []string{"ec2", "lambda", "eks", "ecs-task", "backup", "lt", "asg", "sns", "sqs", "sg", "iam-user", "iam-group", "ebs-snap", "dbi", "glue", "transfer", "redshift"} {
 		t.Run(short, func(t *testing.T) {
 			td := resource.FindResourceType(short)
 			if td == nil {
