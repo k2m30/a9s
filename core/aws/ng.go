@@ -40,17 +40,23 @@ func resolveNGImageID(ctx context.Context, api EC2DescribeLaunchTemplateVersions
 	return aws.ToString(data.ImageId), nil
 }
 
+// ngNamesLaunchTemplate reports whether a node group names a launch template
+// of its own: DescribeLaunchTemplateVersions takes its id or its name.
+func ngNamesLaunchTemplate(lt *ekstypes.LaunchTemplateSpecification) bool {
+	return lt != nil && (aws.ToString(lt.Id) != "" || aws.ToString(lt.Name) != "")
+}
+
 // ngLaunchTemplateData reads the version of the launch template a node group
-// names: nil for a node group that names none by id, which runs the template
-// EKS generates from its own settings.
+// names by id or by name: nil for a node group that names none, which runs
+// the template EKS generates from its own settings.
 func ngLaunchTemplateData(ctx context.Context, api EC2DescribeLaunchTemplateVersionsAPI, lt *ekstypes.LaunchTemplateSpecification) (*ec2types.ResponseLaunchTemplateData, error) {
-	if lt == nil || aws.ToString(lt.Id) == "" {
+	if !ngNamesLaunchTemplate(lt) {
 		return nil, nil
 	}
 	if api == nil {
 		return nil, errClientMissing
 	}
-	versions, err := launchTemplateVersions(ctx, api, lt.Id, lt.Version)
+	versions, err := launchTemplateVersions(ctx, api, lt.Id, lt.Name, lt.Version)
 	if err != nil {
 		return nil, err
 	}

@@ -103,8 +103,8 @@ func TestFetchEBSVolumes_ParsesMultipleVolumes(t *testing.T) {
 	if orphanFinding.Source != "wave1" {
 		t.Errorf("resource[1].Findings[0].Source = %q, want %q", orphanFinding.Source, "wave1")
 	}
-	if !strings.HasPrefix(orphanFinding.Phrase, "orphan: unattached ") || !strings.HasSuffix(orphanFinding.Phrase, "d") {
-		t.Errorf("resource[1].Findings[0].Phrase = %q, want shape %q", orphanFinding.Phrase, "orphan: unattached <N>d")
+	if !strings.HasPrefix(orphanFinding.Phrase, "orphan: unattached, created ") || !strings.HasSuffix(orphanFinding.Phrase, "d ago") {
+		t.Errorf("resource[1].Findings[0].Phrase = %q, want shape %q", orphanFinding.Phrase, "orphan: unattached, created <N>d ago")
 	}
 }
 

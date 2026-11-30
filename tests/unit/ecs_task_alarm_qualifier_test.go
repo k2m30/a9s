@@ -10,6 +10,7 @@ package unit_test
 
 import (
 	"context"
+	"path"
 	"slices"
 	"testing"
 
@@ -38,7 +39,7 @@ func ecsTaskRow(id, clusterARN, group string) resource.Resource {
 	return resource.Resource{
 		ID:     id,
 		Name:   id,
-		Fields: map[string]string{"cluster": clusterARN},
+		Fields: map[string]string{"cluster": path.Base(clusterARN)},
 		RawStruct: ecstypes.Task{
 			TaskArn:    aws.String("arn:aws:ecs:us-east-1:123456789012:task/acme-services/" + id),
 			ClusterArn: aws.String(clusterARN),

@@ -95,10 +95,7 @@ func fetchECSTasksPageWithJoin(ctx context.Context, listClustersAPI ECSListClust
 					taskID, _ = ecsTaskRefToID(taskArn, domain.RefContext{})
 				}
 
-				clusterName := ""
-				if task.ClusterArn != nil {
-					clusterName = *task.ClusterArn
-				}
+				clusterName, _ := ecsRefToID(cmp.Or(aws.ToString(task.ClusterArn), clusterArn), domain.RefContext{})
 
 				status := ""
 				if task.LastStatus != nil {
@@ -183,7 +180,8 @@ func fetchECSTasksPageWithJoin(ctx context.Context, listClustersAPI ECSListClust
 			rows, batchFailures := keepListed("DescribeTasks", taskArns, ecsTaskRowID, ans, err, func(arn string, err error) resource.Resource {
 				taskID := ecsTaskRowID(arn)
 				r := degradedRow(taskID, err)
-				r.Fields["task_id"], r.Fields["cluster"], r.Fields["arn"] = taskID, clusterArn, arn
+				clusterName, _ := ecsRefToID(clusterArn, domain.RefContext{})
+				r.Fields["task_id"], r.Fields["cluster"], r.Fields["arn"] = taskID, clusterName, arn
 				return r
 			})
 			failures = append(failures, batchFailures...)

@@ -273,8 +273,8 @@ func TestFetchSFNExecutionHistory_Pagination(t *testing.T) {
 		if result1.Pagination == nil {
 			t.Fatal("Pagination must not be nil")
 		}
-		if result1.Pagination.NextToken != "page2-token" {
-			t.Errorf("page 1: NextToken expected %q, got %q", "page2-token", result1.Pagination.NextToken)
+		if result1.Pagination.NextToken != "ProcessOrder\npage2-token" {
+			t.Errorf("page 1: NextToken expected %q, got %q", "ProcessOrder\npage2-token", result1.Pagination.NextToken)
 		}
 	})
 
@@ -379,8 +379,8 @@ func TestFetchSFNExecutionHistory_MaxCap(t *testing.T) {
 		if resultSFN.Pagination == nil {
 			t.Fatal("Pagination must not be nil")
 		}
-		if resultSFN.Pagination.NextToken != "token-page-1" {
-			t.Errorf("NextToken expected %q, got %q", "token-page-1", resultSFN.Pagination.NextToken)
+		if _, awsToken, _ := strings.Cut(resultSFN.Pagination.NextToken, "\n"); awsToken != "token-page-1" {
+			t.Errorf("NextToken %q, want it to carry the AWS token %q", resultSFN.Pagination.NextToken, "token-page-1")
 		}
 	})
 

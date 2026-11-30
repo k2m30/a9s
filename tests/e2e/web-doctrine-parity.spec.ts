@@ -176,7 +176,7 @@ test.describe("presentation doctrine — web parity (demo fixtures)", () => {
     await expect(
       orphan.locator("td").nth(statusCol),
       "orphan witness must render the orphan phrase in Status",
-    ).toHaveText(/^orphan: unattached \d+d$/);
+    ).toHaveText(/^orphan: unattached, created \d+d ago$/);
     await expect(orphan).toHaveClass(/row-warning/);
   });
 

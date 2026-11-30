@@ -14,7 +14,6 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -188,8 +187,15 @@ func enrichTransferAgreement(ctx context.Context, clients any, res resource.Reso
 	} else {
 		return res, fmt.Errorf("unexpected RawStruct type: %T", res.RawStruct)
 	}
-	localAs2ID, localCertFindings, localErr := resolveTransferProfile(ctx, transferAPI, localProfileID)
-	partnerAs2ID, partnerCertFindings, partnerErr := resolveTransferProfile(ctx, transferAPI, partnerProfileID)
+	var profileFailures, certFailures []Failure
+	localAs2ID, localCertFindings, localCerts := resolveTransferProfile(ctx, transferAPI, localProfileID, &profileFailures, &certFailures)
+	partnerAs2ID, partnerCertFindings, partnerCerts := resolveTransferProfile(ctx, transferAPI, partnerProfileID, &profileFailures, &certFailures)
+	profiles := 0
+	for _, id := range []string{localProfileID, partnerProfileID} {
+		if id != "" {
+			profiles++
+		}
+	}
 
 	enriched := res
 	enriched.Fields = make(map[string]string, len(res.Fields))
@@ -209,7 +215,11 @@ func enrichTransferAgreement(ctx context.Context, clients any, res resource.Reso
 	// resolve must not blank the agreement. The error travels with it so the
 	// operator is told a certificate check did not run, rather than reading an
 	// agreement with no expiry warning as one with no expiring certificate.
-	if err := errors.Join(localErr, partnerErr); err != nil {
+	err := JoinAggregates(
+		AggregateFailures("DescribeProfile", profileFailures, profiles),
+		AggregateFailures("DescribeCertificate", certFailures, localCerts+partnerCerts),
+	)
+	if err != nil {
 		return enriched, domain.PartialDetailErr{Err: err}
 	}
 	return enriched, nil
@@ -221,33 +231,36 @@ func enrichTransferAgreement(ctx context.Context, clients any, res resource.Reso
 //
 // A resolution failure must not break the agreement detail it is enriching, so
 // the As2Id and the findings come back empty and the caller renders what it
-// has. It is carried out as an error all the same: the certificate checks that
-// did not run are the difference between "no certificate is expiring" and "a9s
-// did not look", and only the second one is true here.
-func resolveTransferProfile(ctx context.Context, api TransferAPI, profileID string) (string, []domain.Finding, error) {
+// has. It is recorded in profileFailures or certFailures all the same, naming
+// the profile or certificate: the certificate checks that did not run are the
+// difference between "no certificate is expiring" and "a9s did not look", and
+// only the second one is true here.
+func resolveTransferProfile(ctx context.Context, api TransferAPI, profileID string, profileFailures, certFailures *[]Failure) (as2ID string, findings []domain.Finding, certs int) {
 	// no finding: an agreement that names no profile has none to resolve.
 	if profileID == "" {
-		return "", nil, nil
+		return "", nil, 0
 	}
 	out, err := api.DescribeProfile(ctx, &transfer.DescribeProfileInput{ProfileId: aws.String(profileID)})
+	if err == nil && out.Profile == nil {
+		err = UnusableAnswerErr{Call: "DescribeProfile", Field: "profile"}
+	}
 	if err != nil {
-		return "", nil, err
+		*profileFailures = append(*profileFailures, FailedCall(profileID, err))
+		return "", nil, 0
 	}
-	if out.Profile == nil {
-		return "", nil, UnusableAnswerErr{Call: "DescribeProfile", Field: "profile"}
-	}
-	as2ID := aws.ToString(out.Profile.As2Id)
-
-	var certErrs []error
-	var findings []domain.Finding
 	for _, certID := range out.Profile.CertificateIds {
+		if certID != "" {
+			certs++
+		}
 		f, ok, certErr := transferCertificateFinding(ctx, api, certID)
-		certErrs = append(certErrs, certErr)
+		if certErr != nil {
+			*certFailures = append(*certFailures, FailedCall(certID, certErr))
+		}
 		if ok {
 			findings = append(findings, f)
 		}
 	}
-	return as2ID, findings, errors.Join(certErrs...)
+	return aws.ToString(out.Profile.As2Id), findings, certs
 }
 
 // transferCertificateFinding evaluates one certificate for expiry via

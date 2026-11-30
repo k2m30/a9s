@@ -406,7 +406,7 @@ func TestResourceHandlers_SpeakThroughTheOneFormatter(t *testing.T) {
 			in, _ := core.HandleEnrichDetailResult(runtime.EnrichDetailResultEvent{ResourceType: "ec2", ResourceID: "i-0abc", Err: denial})
 			return in
 		})
-		if want := "enrich ec2: " + cause; got != want {
+		if want := "enrich ec2 i-0abc: " + cause; got != want {
 			t.Errorf("flash = %q, want %q", got, want)
 		}
 	})

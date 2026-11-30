@@ -741,7 +741,7 @@ func (m Model) handleToggleRelated() (tea.Model, tea.Cmd) {
 		defs := resource.GetRelated(rt)
 		rs.rightCol = views.NewRightColumn(defs, srcRes, rt)
 		m.ctrl.SetDetailRelatedVisible(true, false)
-		_, tasks := m.ctrl.BeginDetailWorkload(rt, srcRes, false, false)
+		tasks := m.ctrl.RecheckDetailRelated(rt, srcRes, false)
 		if len(tasks) == 0 {
 			return m, nil
 		}

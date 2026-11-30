@@ -549,23 +549,25 @@ func TestStory_B3_AlarmHistory_LoadMore(t *testing.T) {
 	})
 }
 
-// TestStory_B3_ECRImages_LoadMore verifies the two-call Load More flow
-// for ECR images. Each fetcher invocation makes exactly one API call and
-// returns one page of items (single-page pagination contract).
+// TestStory_B3_ECRImages_LoadMore verifies the two-call Load More flow for
+// ECR images: each call reads every DescribeImages page, and the screens of
+// 100 images together hold every image once, newest first.
 func TestStory_B3_ECRImages_LoadMore(t *testing.T) {
-	const pageSize = 50
 	pushTime := time.Date(2024, 3, 22, 10, 0, 0, 0, time.UTC)
 
 	var pages []*ecr.DescribeImagesOutput
+	var all []string
 	for page := range 2 {
 		var images []ecrtypes.ImageDetail
-		for i := range 50 {
-			pt := pushTime.Add(time.Duration(-(page*50 + i)) * time.Second)
+		for i := range 75 {
+			pt := pushTime.Add(time.Duration(-(page*75 + i)) * time.Second)
+			digest := fmt.Sprintf("sha256:p%d-img%02d", page, i)
+			all = append(all, digest)
 			images = append(images, ecrtypes.ImageDetail{
-				ImageDigest:      aws.String(fmt.Sprintf("sha256:p%d-img%d", page, i)),
+				ImageDigest:      aws.String(digest),
 				ImageTags:        []string{fmt.Sprintf("v%d.%d", page, i)},
 				ImagePushedAt:    &pt,
-				ImageSizeInBytes: aws.Int64(int64((page*50 + i + 1) * 1024)),
+				ImageSizeInBytes: aws.Int64(int64((page*75 + i + 1) * 1024)),
 			})
 		}
 		out := &ecr.DescribeImagesOutput{ImageDetails: images}
@@ -580,54 +582,29 @@ func TestStory_B3_ECRImages_LoadMore(t *testing.T) {
 		"repository_uri":  "123456789012.dkr.ecr.us-east-1.amazonaws.com/test-repo",
 	}
 
-	mock := &mockECRDescribeImagesClient{pages: pages}
-	result1, err := awsclient.FetchECRImages(context.Background(), mock, parentCtx, "")
+	result1, err := awsclient.FetchECRImages(context.Background(), &mockECRDescribeImagesClient{pages: pages}, parentCtx, "")
 	if err != nil {
 		t.Fatalf("call 1: unexpected error: %v", err)
 	}
+	if len(result1.Resources) != 100 || result1.Pagination == nil || !result1.Pagination.IsTruncated {
+		t.Fatalf("call 1: %d rows, pagination %+v, want 100 rows and more to load", len(result1.Resources), result1.Pagination)
+	}
 
-	t.Run("call1_count", func(t *testing.T) {
-		if len(result1.Resources) != pageSize {
-			t.Errorf("call 1: expected %d resources, got %d", pageSize, len(result1.Resources))
-		}
-	})
-
-	t.Run("call1_truncated", func(t *testing.T) {
-		if result1.Pagination == nil {
-			t.Fatal("call 1: Pagination is nil")
-		}
-		if !result1.Pagination.IsTruncated {
-			t.Error("call 1: expected IsTruncated=true")
-		}
-	})
-
-	mock2 := &mockECRDescribeImagesClient{pages: pages[1:]}
-	result2, err := awsclient.FetchECRImages(context.Background(), mock2, parentCtx, result1.Pagination.NextToken)
+	result2, err := awsclient.FetchECRImages(context.Background(), &mockECRDescribeImagesClient{pages: pages}, parentCtx, result1.Pagination.NextToken)
 	if err != nil {
 		t.Fatalf("call 2: unexpected error: %v", err)
 	}
+	if len(result2.Resources) != 50 || result2.Pagination == nil || result2.Pagination.IsTruncated {
+		t.Fatalf("call 2: %d rows, pagination %+v, want the last 50 rows", len(result2.Resources), result2.Pagination)
+	}
 
-	t.Run("call2_count", func(t *testing.T) {
-		if len(result2.Resources) != pageSize {
-			t.Errorf("call 2: expected %d resources, got %d", pageSize, len(result2.Resources))
-		}
-	})
-
-	t.Run("call2_not_truncated", func(t *testing.T) {
-		if result2.Pagination == nil {
-			t.Fatal("call 2: Pagination is nil")
-		}
-		if result2.Pagination.IsTruncated {
-			t.Error("call 2: expected IsTruncated=false")
-		}
-	})
-
-	t.Run("total_items", func(t *testing.T) {
-		total := len(result1.Resources) + len(result2.Resources)
-		if total != 100 {
-			t.Errorf("expected total 100 items across 2 calls, got %d", total)
-		}
-	})
+	var got []string
+	for _, r := range append(result1.Resources, result2.Resources...) {
+		got = append(got, r.ID)
+	}
+	if !slices.Equal(got, all) {
+		t.Errorf("rows across both calls = %v, want every image once, newest first: %v", got, all)
+	}
 }
 
 // TestStory_B3_EcsSvcLogs_LoadMore verifies the two-call Load More flow

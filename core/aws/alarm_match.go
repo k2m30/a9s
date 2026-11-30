@@ -319,11 +319,11 @@ func ecsClusterField(res resource.Resource) (string, bool) {
 }
 
 // ecsTaskAlarmValues: Container Insights dimensions a task's metrics by the
-// cluster it runs in, and by the task's own id in the enhanced set. A task
-// carries its cluster as an ARN, while the dimension carries the name.
+// cluster it runs in, and by the task's own id in the enhanced set; the
+// dimension carries the cluster name.
 func ecsTaskAlarmValues(res resource.Resource) ([]string, bool) {
 	cluster, _ := ecsClusterField(res)
-	return nonEmpty(lastSegment(cluster, "/"), res.ID), true
+	return nonEmpty(cluster, res.ID), true
 }
 
 // ecsTaskServiceName is the service a task belongs to, which ECS writes into

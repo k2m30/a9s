@@ -437,7 +437,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Code: CodeECSStateFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "The cluster could not be brought up, so nothing can be scheduled on it at all. Check the capacity provider and the underlying Auto Scaling group or Fargate configuration for the error, then recreate the cluster.", States: []string{"FAILED"}, Class: catalog.LifecycleFailedLive},
 			{Code: CodeECSStateInactive, Phrase: "inactive (cluster deleted)", Severity: domain.SevBroken, Source: "wave1", Detail: "The cluster has been deleted; AWS keeps returning it while old task records exist, but it can host nothing. Point any service or scheduled task that still references it at a live cluster.", States: []string{"INACTIVE"}, Class: catalog.LifecycleEnded, SeverityDeviates: true},
 			unrecognisedStateDef(CodeECSStateUnrecognised, "<status>", "wave1", "Amazon ECS reports a cluster status a9s does not recognise, so a9s cannot tell whether tasks can be placed on it. Check the cluster in the ECS console before relying on it."),
-			{Code: ecsCodeClusterIssue, Phrase: "tasks pending or not running", Severity: domain.SevWarn, Source: "wave2", Detail: "The cluster has tasks stuck pending, or fewer running than the services on it asked for, which usually means it has run out of processor, memory or network-interface capacity. Check the capacity provider's scaling and the placement constraints of the services that are short.", AppliesIn: []catalog.LifecycleClass{catalog.LifecycleNormal}},
+			{Code: ecsCodeClusterIssue, Phrase: "tasks pending or not running", Severity: domain.SevWarn, Source: "wave2", Detail: "The cluster has tasks waiting in the pending state, or has registered container instances with no task running on any of them. A task stays pending while the scheduler cannot place it on the cluster's capacity; an idle container instance is billed for no workload. Check the capacity provider's scaling and the placement constraints of the pending tasks, and drain or remove container instances nothing uses.", AppliesIn: []catalog.LifecycleClass{catalog.LifecycleNormal}},
 			DetailsDeniedFindingDef("ecs", ""),
 			DetailsUnavailableFindingDef("ecs"),
 		},
@@ -458,13 +458,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Category:       "COMPUTE",
 		CloudTrailKey:  "ResourceName:ID",
 		LifecycleKey:   "status",
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			arn := r.Fields["arn"]
-			if arn == "" {
-				return ""
-			}
-			return consolelink.Regional(region, "ecs/v2/redirect?arn="+url.QueryEscape(arn)+"&region="+region)
-		},
+		ConsoleURL:     ecsTaskConsoleURL,
 		Columns: []domain.Column{
 			{Key: "task_id", Title: "Task ID", Width: 38},
 			{Key: "cluster", Title: "Cluster", Width: 24},
@@ -762,7 +756,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Code: CodeEBSStateError, Phrase: "error", Severity: domain.SevBroken, Source: "wave1", Detail: "AWS has marked this volume as failed, so its data is not reachable and it cannot be attached. Restore the most recent snapshot into a new volume — the failed one will not recover.", States: []string{"error"}, Class: catalog.LifecycleFailedLive},
 			{Code: CodeEBSStateDeleted, Phrase: "deleted", Severity: domain.SevDim, Source: "wave1", States: []string{"deleted"}, Class: catalog.LifecycleEnded},
 			unrecognisedStateDef(CodeEBSUnrecognisedState, "<state>", "wave1", "EC2 reports a volume state a9s does not recognise, so a9s cannot tell whether the volume can be attached. Check the volume in the AWS console before relying on it."),
-			{Code: CodeEBSOrphanUnattached, Phrase: "orphan: unattached <N>d", Severity: domain.SevWarn, Source: "wave1", Detail: "The volume has been unattached since it was created, so it is billed hourly for no workload; the age is in the status. Snapshot it if the data matters, then delete it.", AppliesIn: []catalog.LifecycleClass{catalog.LifecycleNormal}},
+			{Code: CodeEBSOrphanUnattached, Phrase: "orphan: unattached, created <N>d ago", Severity: domain.SevWarn, Source: "wave1", Detail: "The volume is attached to no instance, so it is billed hourly for no workload. The age in the status is the volume's own: EC2 reports when a volume was created, not when it was detached. Snapshot it if the data matters, then delete it.", AppliesIn: []catalog.LifecycleClass{catalog.LifecycleNormal}},
 			{Code: CodeEBSUnencrypted, Phrase: "unencrypted", Severity: domain.SevWarn, Source: "wave1", Detail: "The volume's data is written to disk unencrypted, and encryption cannot be turned on in place. Snapshot it, copy the snapshot with a KMS key, and restore that copy over the volume at the next window you can take."},
 			{Code: ebsCodeVolumeIODegraded, Phrase: "volume I/O degraded", Severity: domain.SevBroken, Source: "wave2", Detail: "AWS reports this volume's I/O as degraded or its data as potentially inconsistent, so reads may return stale or corrupt blocks. Take a snapshot while you still can, then restore onto a fresh volume and check the filesystem before trusting it."},
 			{Code: CodeEBSNotInBackupPlan, Phrase: "not covered by a backup plan", Severity: domain.SevWarn, Source: "wave2", Detail: "No backup plan backs up this volume, so nothing is scheduled to copy it and a deletion is final. Add it to a plan by its ARN or by the EBS volume resource type; a plan that takes it in only by tag, by service name or by selecting everything backs it up only once EBS is opted in under this Region's AWS Backup service opt-in."},
@@ -969,9 +963,7 @@ var computeChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // 
 		ShortName:    "lambda_invocations",
 		RowTypes:     []reflect.Type{reflect.TypeFor[cwlogstypes.FilteredLogEvent]()},
 		LifecycleKey: "status",
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group"], r.Fields["log_stream"])
-		},
+		ConsoleURL:   logEventConsoleURL,
 		FieldKinds: map[string]domain.Kind{
 			"timestamp":           domain.KindTime,
 			"duration_ms":         domain.KindDuration,
@@ -1009,9 +1001,7 @@ var computeChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // 
 		ShortName:    "lambda_invocation_logs",
 		RowTypes:     []reflect.Type{reflect.TypeFor[cwlogstypes.FilteredLogEvent]()},
 		TitleOmitsID: true,
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group"], r.Fields["log_stream"])
-		},
+		ConsoleURL:   logEventConsoleURL,
 		FieldKinds: map[string]domain.Kind{
 			"timestamp": domain.KindTime,
 		},

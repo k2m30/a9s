@@ -28,8 +28,8 @@ func checkECSTaskService(_ context.Context, clients any, res resource.Resource, 
 }
 
 // checkECSTaskCluster returns the ECS cluster this task belongs to (Pattern F):
-// ClusterArn, falling back to Fields["cluster"] (the fetcher stores the full
-// ClusterArn there) when the RawStruct carries none.
+// ClusterArn, falling back to Fields["cluster"] (the cluster name) when the
+// RawStruct carries none.
 func checkECSTaskCluster(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster := res.Fields["cluster"]
 	if raw, ok := assertStruct[ecstypes.Task](res.RawStruct); ok && raw.ClusterArn != nil && *raw.ClusterArn != "" {

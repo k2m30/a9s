@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -144,7 +145,10 @@ func ebRuleBuses(ctx context.Context, api any) ([]string, bool, error) {
 }
 
 // ebRulesOnBuses returns every rule on each of buses, in bus order. An empty
-// bus name asks for the rules ListRules answers with when no bus is named. A
+// bus name asks for the rules ListRules answers with when no bus is named.
+// ListRules answers for the bus it was asked about, so a rule the answer
+// leaves without an EventBusName is given that bus here, once, for the row
+// and every targets read after it. A
 // bus whose rules could not be listed costs its own rules, recorded as a
 // failure, and leaves the list a lower bound; a bus reported gone has none.
 func ebRulesOnBuses(ctx context.Context, api EventBridgeListRulesAPI, buses []string) (rules []eventbridgetypes.Rule, complete bool, err error) {
@@ -164,7 +168,13 @@ func ebRulesOnBuses(ctx context.Context, api EventBridgeListRulesAPI, buses []st
 			if err != nil {
 				return nil, nil, err
 			}
-			return out.Rules, out.NextToken, nil
+			page := slices.Clone(out.Rules)
+			for i := range page {
+				if aws.ToString(page[i].EventBusName) == "" && bus != "" {
+					page[i].EventBusName = aws.String(bus)
+				}
+			}
+			return page, out.NextToken, nil
 		})
 		rules = append(rules, onBus...)
 		complete = complete && busComplete

@@ -268,7 +268,7 @@ func nodegroupLaunchTemplateAMIs(ctx context.Context, c *ServiceClients, ngs []e
 	read := 0
 	ec2API, ec2OK := serviceClient(c, func(c *ServiceClients) EC2API { return c.EC2 })
 	for _, ng := range ngs {
-		if ng.LaunchTemplate == nil || aws.ToString(ng.LaunchTemplate.Id) == "" {
+		if !ngNamesLaunchTemplate(ng.LaunchTemplate) {
 			continue
 		}
 		if !ec2OK {
@@ -276,7 +276,7 @@ func nodegroupLaunchTemplateAMIs(ctx context.Context, c *ServiceClients, ngs []e
 			continue
 		}
 		read++
-		versions, ltErr := launchTemplateVersions(ctx, ec2API, ng.LaunchTemplate.Id, ng.LaunchTemplate.Version)
+		versions, ltErr := launchTemplateVersions(ctx, ec2API, ng.LaunchTemplate.Id, ng.LaunchTemplate.Name, ng.LaunchTemplate.Version)
 		if ltErr != nil {
 			// Soft-skip when the launch template has been deleted upstream:
 			// AWS returns InvalidLaunchTemplateId.NotFound, which is a true

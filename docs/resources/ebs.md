@@ -143,7 +143,7 @@ One row per signal from §3:
 | `State == creating` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `creating` |
 | `State == deleting` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `deleting` |
 | `State == error` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `error` |
-| `State == available` & age > 7d | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `orphan: unattached <N>d` |
+| `State == available` & age > 7d | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `orphan: unattached, created <N>d ago` |
 | `Encrypted == false` (row in-use) | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `unencrypted` |
 | `VolumeStatus.Status == impaired` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `volume I/O degraded` |
 | `VolumeStatus.Status == warning` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `volume I/O degraded` |
@@ -159,7 +159,7 @@ Notes on rows omitted:
 
 ## 4.1 UX review (two sentences)
 
-At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every non-healthy row carries a cause in S4 (`orphan: unattached <N>d`, `volume I/O degraded`, `unencrypted`) and the colour is already the attention signal; the operator can triage "delete me", "AWS broke it", or "security debt" at a glance without opening detail.
+At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every non-healthy row carries a cause in S4 (`orphan: unattached, created <N>d ago`, `volume I/O degraded`, `unencrypted`) and the colour is already the attention signal; the operator can triage "delete me", "AWS broke it", or "security debt" at a glance without opening detail.
 
 ## 5. Out of Scope
 
@@ -205,7 +205,7 @@ ebs — COMPUTE. Status key: `state` — the key the status cell reads, and the 
 | ebs.state.error | error | broken | wave1 | AWS has marked this volume as failed, so its data is not reachable and it cannot be attached. Restore the most recent snapshot into a new volume — the failed one will not recover. |
 | ebs.state.deleted | deleted | dim | wave1 | — |
 | ebs.state.unrecognised | <state> (unrecognised) | warn | wave1 | EC2 reports a volume state a9s does not recognise, so a9s cannot tell whether the volume can be attached. Check the volume in the AWS console before relying on it. |
-| ebs.orphan-unattached | orphan: unattached <N>d | warn | wave1 | The volume has been unattached since it was created, so it is billed hourly for no workload; the age is in the status. Snapshot it if the data matters, then delete it. |
+| ebs.orphan-unattached | orphan: unattached, created <N>d ago | warn | wave1 | The volume is attached to no instance, so it is billed hourly for no workload. The age in the status is the volume's own: EC2 reports when a volume was created, not when it was detached. Snapshot it if the data matters, then delete it. |
 | ebs.encryption.disabled | unencrypted | warn | wave1 | The volume's data is written to disk unencrypted, and encryption cannot be turned on in place. Snapshot it, copy the snapshot with a KMS key, and restore that copy over the volume at the next window you can take. |
 | ebs.volume-io-degraded | volume I/O degraded | broken | wave2 | AWS reports this volume's I/O as degraded or its data as potentially inconsistent, so reads may return stale or corrupt blocks. Take a snapshot while you still can, then restore onto a fresh volume and check the filesystem before trusting it. |
 | ebs.not-in-backup-plan | not covered by a backup plan | warn | wave2 | No backup plan backs up this volume, so nothing is scheduled to copy it and a deletion is final. Add it to a plan by its ARN or by the EBS volume resource type; a plan that takes it in only by tag, by service name or by selecting everything backs it up only once EBS is opted in under this Region's AWS Backup service opt-in. |

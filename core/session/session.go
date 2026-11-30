@@ -390,14 +390,20 @@ type Session struct {
 	// must match to be accepted. Bumped by Rotate() like every sibling gen so
 	// a profile/region switch makes every in-flight detail-op result stale.
 	DetailOpGen domain.Gen
+	// DetailOpKey is the resource key (runtime.RelatedCacheKey format) of the
+	// operation DetailOpGen names, "" when none began since the last Rotate.
+	DetailOpKey string
+	// DetailEnrichDone holds the resource keys whose detail enrichment has
+	// reported since its last dispatch, as a success or as a failure.
+	DetailEnrichDone map[string]bool
 
 	// PendingDetailRefresh records, per resource key (runtime.RelatedCacheKey
 	// format), the DetailOperation ID of the most recent explicit refresh
 	// (Ctrl+R) requested for that resource whose enrichment has not yet
 	// folded successfully. An explicit refresh is a demand on the resource,
 	// not on the one operation that happened to carry it: a later
-	// non-refresh operation for the same resource (panel toggle, related-row
-	// retry) beginning before the refresh's own result lands must inherit its
+	// non-refresh operation for the same resource (a YAML or JSON open)
+	// beginning before the refresh's own result lands must inherit its
 	// SkipCache semantics too, or the fresh fetch the user asked for is
 	// silently replaced by a stale cached document. Cleared only when an
 	// EnrichDetailResult for the key folds SUCCESSFULLY with an operation ID
@@ -499,6 +505,7 @@ func New() *Session {
 		AvailabilityGen:          1,
 		DetailOpGen:              1,
 		PendingDetailRefresh:     make(map[string]domain.Gen),
+		DetailEnrichDone:         make(map[string]bool),
 		DetailDocCache:           &awsclient.DetailDocCache{},
 	}
 	s.resetClientStores()
@@ -987,7 +994,9 @@ func (s *Session) Rotate() {
 	s.EnrichmentGen.Bump()
 	s.ConnectGen.Bump()
 	s.DetailOpGen.Bump()
+	s.DetailOpKey = ""
 	s.PendingDetailRefresh = make(map[string]domain.Gen)
+	s.DetailEnrichDone = make(map[string]bool)
 
 	// Session-identity / rollback-latch / fetch-latch fields. Profile/Region/
 	// Clients/PreSuppliedClients/Command/NoCache are deliberately NOT cleared

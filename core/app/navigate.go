@@ -477,9 +477,9 @@ func (c *Controller) BeginDetailWorkload(rt string, res resource.Resource, refre
 //
 // forceRelated deletes the resource's RelatedCache entry before checking
 // coverage above, so a caller whose entire purpose is recomputing a row the
-// user is already looking at (resolve-in-place Enter/click, and the
-// reveal-on-Back recompute) can never have that recompute silently
-// swallowed by its own stale-but-complete cached result. It is the only
+// user is already looking at (recheckDetailRelatedLocked for resolve-in-place
+// Enter/click and the reveal-on-Back recompute) can never have that recompute
+// silently swallowed by its own stale-but-complete cached result. It is the only
 // way to force relatedCacheCoverage to read "incomplete" for a resource
 // whose cache is already fully (but stalely) populated, since completeness
 // alone drives suppression. It leaves refresh (enrich cache SkipCache) untouched: these
@@ -489,7 +489,7 @@ func (c *Controller) BeginDetailWorkload(rt string, res resource.Resource, refre
 // Sticky refresh: an explicit refresh (refresh=true) is a demand on the
 // RESOURCE, not on the one operation that happened to carry it — a
 // non-refresh operation for the same resource beginning before the refresh's
-// enrichment has folded (a panel toggle, a related-row retry) must not
+// enrichment has folded (a YAML or JSON open) must not
 // silently downgrade back to cached enrichment. effectiveRefresh inherits any
 // still-pending refresh recorded for this resource key
 // (session.PendingDetailRefresh, cleared only by a successful
@@ -525,12 +525,7 @@ func (c *Controller) beginDetailWorkloadLocked(rt string, res resource.Resource,
 		return op, built
 	}
 
-	if forceRelated {
-		c.core.RelatedCacheDelete(key)
-	}
-	cached, complete := c.relatedCacheCoverage(rt, region, res)
-	c.mergeRelatedCacheIntoDetail(rt, res, cached)
-	if complete {
+	if c.relatedCachedLocked(rt, region, res, forceRelated) {
 		tasks := make([]runtime.TaskRequest, 0, len(built)-1)
 		for _, t := range built {
 			if t.Key.Kind != runtime.KindRelatedCheck {
@@ -540,6 +535,46 @@ func (c *Controller) beginDetailWorkloadLocked(rt string, res resource.Resource,
 		return op, tasks
 	}
 	return op, built
+}
+
+// relatedCachedLocked replays res's cached related results into its detail
+// and reports whether they cover every registered def, after deleting them
+// first when forceRelated (see beginDetailWorkloadLocked). Callers must hold
+// c.mu (write).
+func (c *Controller) relatedCachedLocked(rt, region string, res resource.Resource, forceRelated bool) bool {
+	if forceRelated {
+		c.core.RelatedCacheDelete(runtime.RelatedCacheKeyIn(rt, region, res.ID))
+	}
+	cached, complete := c.relatedCacheCoverage(rt, region, res)
+	c.mergeRelatedCacheIntoDetail(rt, res, cached)
+	return complete
+}
+
+// RecheckDetailRelated is the locked form of recheckDetailRelatedLocked for
+// the TUI adapter, which holds no Controller lock of its own.
+func (c *Controller) RecheckDetailRelated(rt string, res resource.Resource, forceRelated bool) []runtime.TaskRequest {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.stampDispatchSnapshotLocked(c.recheckDetailRelatedLocked(rt, res, forceRelated))
+}
+
+// recheckDetailRelatedLocked is the workload of a path whose purpose is the
+// related panel of an open detail: Back onto it, resolving a blank related
+// row in place, toggling the panel on. A return to a detail is not a reopen,
+// so it re-dispatches the related checks only and leaves the detail's
+// enrichment as it reported; Ctrl+R is the retry. A detail still owed its
+// enrichment (core/runtime's DetailEnrichOwed) gets its full workload.
+// Callers must hold c.mu (write).
+func (c *Controller) recheckDetailRelatedLocked(rt string, res resource.Resource, forceRelated bool) []runtime.TaskRequest {
+	region := c.topRegionLocked()
+	if c.core.DetailEnrichOwed(rt, res, region) {
+		_, tasks := c.beginDetailWorkloadLocked(rt, res, false, forceRelated)
+		return tasks
+	}
+	if len(resource.GetRelated(rt)) == 0 || c.relatedCachedLocked(rt, region, res, forceRelated) {
+		return nil
+	}
+	return []runtime.TaskRequest{c.core.RelatedRecheck(rt, res, region)}
 }
 
 // openRelatedDetail pushes a detail screen for the already-fetched resource

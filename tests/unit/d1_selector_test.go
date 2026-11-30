@@ -348,7 +348,7 @@ func TestD1_ChildTaskRowsCarryTheSameFindingsAsTheParentType(t *testing.T) {
 	}
 
 	for _, row := range child.Resources {
-		want, ok := parentByARN[row.Fields["task_arn"]]
+		want, ok := parentByARN[row.Fields["arn"]]
 		if !ok {
 			t.Errorf("task %s is in the child view but not in the ecs-task list", row.ID)
 			continue

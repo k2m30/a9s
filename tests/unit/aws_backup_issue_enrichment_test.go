@@ -332,7 +332,7 @@ func TestBackup_Enricher_PartialOnly_IsWarning(t *testing.T) {
 	if finding.Severity != domain.SevWarn {
 		t.Fatalf("PARTIAL-only must produce Severity '~' (Warning, not Broken): got %v", finding.Severity)
 	}
-	if finding.Phrase != "partial: 1 of 3 resources skipped" {
+	if finding.Phrase != "partial: 1 of 3 jobs" {
 		t.Fatalf("Phrase must match spec §4 S4 phrase exactly: got %q", finding.Phrase)
 	}
 
@@ -340,7 +340,7 @@ func TestBackup_Enricher_PartialOnly_IsWarning(t *testing.T) {
 	if !hasUpdates {
 		t.Fatalf("FieldUpdates must have entry for plan %s", planID)
 	}
-	if updates["status"] != "partial: 1 of 3 resources skipped" {
+	if updates["status"] != "partial: 1 of 3 jobs" {
 		t.Fatalf("FieldUpdates[status] must equal the S4 phrase: got %q", updates["status"])
 	}
 
@@ -834,11 +834,11 @@ func TestBackup_Enricher_U11_SummaryNeverContainsRowValues(t *testing.T) {
 	}
 }
 
-// TestBackup_Enricher_PartialOfOne_ReadsAsOneResource: the partial phrase and
+// TestBackup_Enricher_PartialOfOne_ReadsAsOneJob: the partial phrase and
 // the status cell come from the code's own declaration, and the declaration
 // agrees its noun with the total it names — one job in the window is "of 1
-// resource skipped", not "of 1 resources skipped".
-func TestBackup_Enricher_PartialOfOne_ReadsAsOneResource(t *testing.T) {
+// job", not "of 1 jobs".
+func TestBackup_Enricher_PartialOfOne_ReadsAsOneJob(t *testing.T) {
 	const planID = "plan-partial-of-one"
 	fake := &backupJobsOnlyFake{
 		jobs: []backuptypes.BackupJob{
@@ -854,7 +854,7 @@ func TestBackup_Enricher_PartialOfOne_ReadsAsOneResource(t *testing.T) {
 	if !ok || len(findings) == 0 {
 		t.Fatalf("expected a finding for plan %s", planID)
 	}
-	const want = "partial: 1 of 1 resource skipped"
+	const want = "partial: 1 of 1 job"
 	if findings[0].Phrase != want {
 		t.Errorf("Phrase = %q, want %q", findings[0].Phrase, want)
 	}

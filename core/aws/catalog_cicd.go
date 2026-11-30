@@ -476,16 +476,14 @@ var cicdChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		ShortName:    "cb_build_logs",
 		RowTypes:     []reflect.Type{reflect.TypeFor[cwlogstypes.OutputLogEvent]()},
 		TitleOmitsID: true,
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group_name"], r.Fields["log_stream_name"])
-		},
+		ConsoleURL:   logEventConsoleURL,
 		FieldKinds: map[string]domain.Kind{
 			"timestamp":      domain.KindTime,
 			"ingestion_time": domain.KindTime,
 		},
 		Columns:   resource.CBBuildLogColumns(),
 		CopyField: "message",
-		FieldKeys: []string{"timestamp", "message", "ingestion_time", "event_id", "log_group_name", "log_stream_name", "status"},
+		FieldKeys: []string{"timestamp", "message", "ingestion_time", "event_id", "log_group", "log_stream", "status"},
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchCBBuildLogs(ctx, c.CloudWatchLogs, parentCtx["log_group_name"], parentCtx["log_stream_name"], continuationToken)
 		}),

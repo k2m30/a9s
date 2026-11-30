@@ -20,18 +20,23 @@ func failureLine(subject string, err error, region string) string {
 	// writes a newline between them. This is one line — a flash, a status bar,
 	// a log entry — so the passes are separated the way causes are.
 	cause := strings.ReplaceAll(awsclient.CauseInRegion(err, region), "\n", "; ")
-	// Three callers build the subject as a prefix plus a resource type, and
-	// the type can be empty: an unregistered fetch, a detail enrichment whose
-	// event carries none, a related result with no target.
-	if subject = strings.TrimSpace(subject); subject == "" {
+	// Three callers build the subject as a prefix plus a resource type, a
+	// detail enrichment the resource id after it, and the type can be empty:
+	// an unregistered fetch, a detail enrichment whose event carries none, a
+	// related result with no target. Joining the words drops the space an
+	// empty part leaves.
+	if subject = strings.Join(strings.Fields(subject), " "); subject == "" {
 		return cause
 	}
 	// A partial-batch cause is labelled with the resource type by the fetcher
-	// that built it, and the subject the handler passes ends with that same
-	// type: "availability ec2: ec2: DescribeInstances failed for ...". The
-	// qualifier is what the subject adds; the type is already said.
-	if qualifier, typ, ok := strings.Cut(subject, " "); ok && strings.HasPrefix(cause, typ+":") {
-		return qualifier + " " + cause
+	// that built it, and the subject the handler passes names that same type
+	// second: "availability ec2: ec2: DescribeInstances failed for ...". The
+	// type is said once, by the subject.
+	if _, rest, ok := strings.Cut(subject, " "); ok {
+		typ, _, _ := strings.Cut(rest, " ")
+		if after, found := strings.CutPrefix(cause, typ+":"); found {
+			return subject + ": " + strings.TrimSpace(after)
+		}
 	}
 	if strings.HasPrefix(cause, subject+":") {
 		return cause

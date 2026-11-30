@@ -7,6 +7,7 @@ package unit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -440,37 +441,47 @@ func (m *mockECRDescribeImagesAPIChildPaginated) DescribeImages(_ context.Contex
 }
 
 func TestQA_ChildPagination_FetchECRImages_FirstPage(t *testing.T) {
-	pushedAt := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+	older := time.Date(2025, 1, 10, 12, 0, 0, 0, time.UTC)
+	newer := older.Add(time.Hour)
 	mock := &mockECRDescribeImagesAPIChildPaginated{
-		PageFunc: func(_ int) (*ecr.DescribeImagesOutput, error) {
+		PageFunc: func(call int) (*ecr.DescribeImagesOutput, error) {
+			if call == 1 {
+				return &ecr.DescribeImagesOutput{
+					ImageDetails: []ecrtypes.ImageDetail{{ImageDigest: aws.String("sha256:abcdef123456"), ImageTags: []string{"v1.1"}, ImagePushedAt: &older}},
+					NextToken:    aws.String("ecr-next-token-2"),
+				}, nil
+			}
 			return &ecr.DescribeImagesOutput{
-				ImageDetails: []ecrtypes.ImageDetail{
-					{ImageDigest: aws.String("sha256:abcdef123456"), ImageTags: []string{"latest"}, ImagePushedAt: &pushedAt},
-				},
-				NextToken: aws.String("ecr-next-token-2"),
+				ImageDetails: []ecrtypes.ImageDetail{{ImageDigest: aws.String("sha256:fedcba654321"), ImageTags: []string{"latest"}, ImagePushedAt: &newer}},
 			}, nil
 		},
 	}
 	parentCtx := map[string]string{"repository_name": "my-app-repo", "repository_uri": "123456789012.dkr.ecr.us-east-1.amazonaws.com/my-app-repo"}
 	result, err := awsclient.FetchECRImages(context.Background(), mock, parentCtx, "")
-	assertFirstPage(t, result, err, "ecr-next-token-2", []string{"sha256:abcdef123456"})
+	assertContinuation(t, result, err, []string{"sha256:fedcba654321", "sha256:abcdef123456"})
+	if mock.calls != 2 {
+		t.Errorf("DescribeImages calls = %d, want every page read", mock.calls)
+	}
 }
 
 func TestQA_ChildPagination_FetchECRImages_Continuation(t *testing.T) {
-	pushedAt := time.Date(2025, 1, 11, 12, 0, 0, 0, time.UTC)
+	base := time.Date(2025, 1, 11, 12, 0, 0, 0, time.UTC)
+	var images []ecrtypes.ImageDetail
+	for i := range 101 {
+		images = append(images, ecrtypes.ImageDetail{ImageDigest: aws.String(fmt.Sprintf("sha256:%012x", i)), ImagePushedAt: aws.Time(base.Add(-time.Duration(i) * time.Second))})
+	}
 	mock := &mockECRDescribeImagesAPIChildPaginated{
-		PageFunc: func(_ int) (*ecr.DescribeImagesOutput, error) {
-			return &ecr.DescribeImagesOutput{
-				ImageDetails: []ecrtypes.ImageDetail{
-					{ImageDigest: aws.String("sha256:fedcba654321"), ImageTags: []string{"v1.2"}, ImagePushedAt: &pushedAt},
-				},
-				NextToken: nil,
-			}, nil
+		PageFunc: func(int) (*ecr.DescribeImagesOutput, error) {
+			return &ecr.DescribeImagesOutput{ImageDetails: images}, nil
 		},
 	}
 	parentCtx := map[string]string{"repository_name": "my-app-repo", "repository_uri": "123456789012.dkr.ecr.us-east-1.amazonaws.com/my-app-repo"}
-	result, err := awsclient.FetchECRImages(context.Background(), mock, parentCtx, "ecr-next-token-2")
-	assertContinuation(t, result, err, []string{"sha256:fedcba654321"})
+	first, err := awsclient.FetchECRImages(context.Background(), mock, parentCtx, "")
+	if err != nil || first.Pagination == nil || first.Pagination.NextToken == "" {
+		t.Fatalf("first screen: err %v, pagination %+v, want a continuation", err, first.Pagination)
+	}
+	result, err := awsclient.FetchECRImages(context.Background(), mock, parentCtx, first.Pagination.NextToken)
+	assertContinuation(t, result, err, []string{aws.ToString(images[100].ImageDigest)})
 }
 
 func TestQA_ChildPagination_FetchECRImages_Empty(t *testing.T) {
@@ -1099,7 +1110,9 @@ func TestQA_ChildPagination_FetchSFNExecutionHistory_FirstPage(t *testing.T) {
 	}
 	parentCtx := map[string]string{"execution_arn": "arn:aws:states:us-east-1:111122223333:execution:my-sm:exec-001"}
 	result, err := awsclient.FetchSFNExecutionHistory(context.Background(), mock, parentCtx, "")
-	assertFirstPage(t, result, err, "sfn-hist-next-2", []string{"1"})
+	// No state was entered on the page: the token carries an empty state name
+	// before the AWS token.
+	assertFirstPage(t, result, err, "\nsfn-hist-next-2", []string{"1"})
 }
 
 func TestQA_ChildPagination_FetchSFNExecutionHistory_Continuation(t *testing.T) {
@@ -1115,7 +1128,7 @@ func TestQA_ChildPagination_FetchSFNExecutionHistory_Continuation(t *testing.T) 
 		},
 	}
 	parentCtx := map[string]string{"execution_arn": "arn:aws:states:us-east-1:111122223333:execution:my-sm:exec-001"}
-	result, err := awsclient.FetchSFNExecutionHistory(context.Background(), mock, parentCtx, "sfn-hist-next-2")
+	result, err := awsclient.FetchSFNExecutionHistory(context.Background(), mock, parentCtx, "\nsfn-hist-next-2")
 	assertContinuation(t, result, err, []string{"2"})
 }
 

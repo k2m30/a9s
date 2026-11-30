@@ -181,11 +181,11 @@ func (c *Controller) applyDetailActions(a Action) (ViewState, []runtime.TaskRequ
 			ds.RelatedFocus = false
 			return c.snapshot(), nil, true
 		}
-		// Toggling the panel ON dispatches the full detail workload, same as
-		// the TUI's handleToggleRelated: the builder's cache replay serves an
+		// Toggling the panel ON re-checks the related panel, same as the
+		// TUI's handleToggleRelated: the cache replay serves an
 		// already-populated panel without a network task, so this fetches only
 		// when the panel has nothing to show (e.g. after an earlier error).
-		_, tasks := c.beginDetailWorkloadLocked(ds.ResourceType, ds.Resource, false, false)
+		tasks := c.recheckDetailRelatedLocked(ds.ResourceType, ds.Resource, false)
 		return c.snapshot(), tasks, true
 
 	case ActionToggleFocus:

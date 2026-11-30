@@ -372,14 +372,15 @@ func (c *Core) HandleEnrichDetailResult(ev EnrichDetailResultEvent) ([]UIIntent,
 	if errors.Is(ev.Err, awsclient.ErrDetailEnrichSkipped) {
 		return nil, nil
 	}
+	key := RelatedCacheKeyIn(ev.ResourceType, ev.Region, ev.ResourceID)
+	c.session.DetailEnrichDone[key] = true
 	if ev.Err != nil {
 		_, region := c.session.CurrentPair()
 		return []UIIntent{FlashIntent{
-			Text:    failureLine("enrich "+ev.ResourceType, ev.Err, region),
+			Text:    failureLine("enrich "+ev.ResourceType+" "+ev.ResourceID, ev.Err, region),
 			IsError: true,
 		}}, nil
 	}
-	key := RelatedCacheKeyIn(ev.ResourceType, ev.Region, ev.ResourceID)
 	if recorded, ok := c.PendingDetailRefreshGet(key); ok && ev.OperationID >= recorded {
 		c.PendingDetailRefreshClear(key)
 	}
