@@ -614,16 +614,19 @@ Wave 1 probes complete
       and the controller's alike, and `foldSessionMarks` for the session's
       marks, which also drops the mark of a row the type no longer has), and
       the appended page dispatches a sweep handed that page's rows alone
-      (`ProbeEnrichPayload`). Every sweep task is built by `Core.sweepTask`,
-      whose dispatch number is the task's op ID, new for every dispatch, so
-      the web host's dedup by task key never drops a sweep. The executor
-      admits a sweep by its work (`Core.sweeps`): a sweep whose work (pair,
-      enrichment epoch, type, whole or page, the handed rows with the
-      fields a judge reads) is already running is not started again, so a
-      list reopened mid-sweep over unchanged rows asks AWS about them once,
-      a reload that changed a row's fields is swept again, and a page's
-      sweep, which is other work, runs beside the whole one. A partial load
-      (an error beside the rows it delivered) dispatches its sweep too.
+      (`ProbeEnrichPayload`, built by `Core.sweepTask`). The web host never
+      drops a sweep by task key; the executor alone admits a sweep, by its
+      work (`Core.sweeps`): a sweep whose work (pair, enrichment epoch,
+      type, whole or page, the handed rows with the fields a judge reads)
+      is already running is not started again, so a list reopened mid-sweep
+      over unchanged rows asks AWS about them once, a reload that changed a
+      row's fields is swept again, and a page's sweep, which is other work,
+      runs beside the whole one. A result is folded only for the handed rows
+      the store still holds as they were judged
+      (`EnrichmentChecked.Judged`, `Core.withoutReplacedRows`), so an older
+      sweep that finishes after a newer one never lands on rows a later
+      load replaced. A partial load (an error beside the rows it delivered)
+      dispatches its sweep too.
       A result replaces the Wave-2 state of the rows it answered for. A row it
       reports as uninspected (`TruncatedIDs`) takes every finding the result
       did prove for it and keeps its other Wave-2 findings; for a type that

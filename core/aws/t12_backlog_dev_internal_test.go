@@ -208,18 +208,26 @@ func TestT12Backlog_DependentVerdictOfACodelessWriterCarriesItsBound(t *testing.
 }
 
 // A judge that calls a field unknown which no signal left unanswered is a
-// slip in the judge: in a test binary it panics, never a mark with no cause.
+// slip in the judge, recorded the way a panicking judge is: the row is
+// marked with the fault and the failure is reported, never a mark with no
+// cause. The rows are judged on the pass's worker goroutines.
 func TestT12Backlog_UnknownFieldNoSignalLeftIsASlip(t *testing.T) {
+	faultsPanic = false
+	t.Cleanup(func() { faultsPanic = true })
 	reader := &Signal[int]{
 		Name:  "reader",
 		Codes: []domain.FindingCode{"x.reader"},
 		Read:  func(context.Context, SignalPass, resource.Resource) (int, error) { return 0, nil },
 		Judge: func(*IssueEnricherResult, resource.Resource, int) error { return fieldUnknown("state") },
 	}
-	defer func() {
-		if recover() == nil {
-			t.Error("a judge's unknown field with no writer left unanswered did not panic in a test binary")
+	rows := []resource.Resource{{ID: "r-0", Type: "x"}, {ID: "r-1", Type: "x"}, {ID: "r-2", Type: "x"}}
+	res, err := runSignals(context.Background(), &ServiceClients{}, rows, nil, reader)
+	if err == nil || !strings.Contains(err.Error(), signalFaultPrefix+"reader") {
+		t.Errorf("error = %v, want the slip recorded as a fault", err)
+	}
+	for _, r := range rows {
+		if cause := res.Marks[r.ID]["reader"]; !isSignalFault(cause) {
+			t.Errorf("%s reader mark = %q, want the fault", r.ID, cause)
 		}
-	}()
-	_, _ = runSignals(context.Background(), &ServiceClients{}, []resource.Resource{{ID: "r-0", Type: "x"}}, nil, reader) //nolint:errcheck // the panic is the subject
+	}
 }

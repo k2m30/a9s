@@ -64,11 +64,8 @@ func (EnrichRowPayload) isTaskPayload() {}
 
 // ProbeEnrichPayload is the TaskPayload of every TaskKindProbeEnrich. Rows
 // are the IDs the sweep is handed, nil for every row the store holds.
-// Dispatch numbers the dispatch (Core.sweepTask), so a host's dedup by task
-// key never stands in for the executor's admission by work (sweepAdmission).
 type ProbeEnrichPayload struct {
-	Rows     []string
-	Dispatch domain.Gen
+	Rows []string
 }
 
 func (ProbeEnrichPayload) isTaskPayload() {}
@@ -76,11 +73,7 @@ func (ProbeEnrichPayload) isTaskPayload() {}
 // sweepTask is the one constructor of a Wave 2 sweep's task: rt's rows named
 // in rows, every retained row when rows is nil.
 func (c *Core) sweepTask(rt string, rows []string) TaskRequest {
-	c.session.EnrichSweepDispatch++
-	return TaskRequest{
-		Key:     TaskKey{Kind: TaskKindProbeEnrich, Scope: rt},
-		Payload: ProbeEnrichPayload{Rows: rows, Dispatch: c.session.EnrichSweepDispatch},
-	}
+	return TaskRequest{Key: TaskKey{Kind: TaskKindProbeEnrich, Scope: rt}, Payload: ProbeEnrichPayload{Rows: rows}}
 }
 
 // sweepWork is what a Wave 2 sweep asks AWS: one type's rows, as their
@@ -98,17 +91,23 @@ func newSweepWork(snap DispatchSnapshot, shortName string, whole bool, rows []re
 	rows = slices.SortedFunc(slices.Values(rows), func(a, b resource.Resource) int { return strings.Compare(a.ID, b.ID) })
 	var b strings.Builder
 	for _, r := range rows {
-		b.WriteString(r.ID)
-		for _, k := range slices.Sorted(maps.Keys(r.Fields)) {
-			b.WriteString("\x01" + k + "\x02" + r.Fields[k])
-		}
-		b.WriteString("\x00")
+		b.WriteString(r.ID + judgedAs(r) + "\x00")
 	}
 	return sweepWork{
 		profile: snap.Profile, region: snap.Region, shortName: shortName,
 		gen: snap.EnrichmentGen, typeGen: snap.EnrichmentTypeGen[shortName],
 		whole: whole, rows: b.String(),
 	}
+}
+
+// judgedAs is r as a judge reads it, its fields; a row the store holds with
+// other fields is not the row an answer judged as this one was judged.
+func judgedAs(r resource.Resource) string {
+	var b strings.Builder
+	for _, k := range slices.Sorted(maps.Keys(r.Fields)) {
+		b.WriteString("\x01" + k + "\x02" + r.Fields[k])
+	}
+	return b.String()
 }
 
 // sweepAdmission is the one admission of Wave 2 sweeps for every host: a

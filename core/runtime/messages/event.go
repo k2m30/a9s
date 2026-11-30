@@ -460,7 +460,11 @@ type EnrichmentChecked struct {
 	// Handed is the IDs of the rows the enricher was given. The result speaks
 	// for them alone: a row the store gained since the dispatch keeps its
 	// state. Nil speaks for every row of the type.
-	Handed  []string
+	Handed []string
+	// Judged is each handed row as the enricher judged it (its fields): the
+	// fold applies the answer only to a row the store still holds that way.
+	// Nil judges nothing out.
+	Judged  map[string]string
 	Err     error      // enrichment error (nil on success)
 	Gen     domain.Gen // session-wide generation counter (stale probe protection; profile/region switch)
 	TypeGen domain.Gen // per-type generation counter; bumped on every rerun for that type. Stale

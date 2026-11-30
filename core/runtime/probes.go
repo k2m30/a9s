@@ -62,9 +62,10 @@ type ProbeEnrichmentResult struct {
 	// only for a type that declares signals.
 	Marks    map[string]map[string]string
 	Answered map[string][]domain.FindingCode
-	// Handed is the IDs of the rows the sweep was given
-	// (messages.EnrichmentChecked.Handed).
+	// Handed is the IDs of the rows the sweep was given, and Judged each
+	// one as it was judged (messages.EnrichmentChecked.Handed, .Judged).
 	Handed []string
+	Judged map[string]string
 	Err    error
 }
 
@@ -1026,8 +1027,10 @@ func (c *Core) handedRows(shortName string, ids []string) []resource.Resource {
 func (c *Core) probeEnrichmentOver(ctx context.Context, clients *awsclient.ServiceClients, shortName string, resources []resource.Resource) ProbeEnrichmentResult {
 	r := c.probeEnrichmentRows(ctx, clients, shortName, resources, false, nil)
 	r.Handed = make([]string, 0, len(resources))
+	r.Judged = make(map[string]string, len(resources))
 	for _, row := range resources {
 		r.Handed = append(r.Handed, row.ID)
+		r.Judged[row.ID] = judgedAs(row)
 	}
 	return r
 }
