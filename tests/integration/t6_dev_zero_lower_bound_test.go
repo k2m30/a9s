@@ -9,12 +9,15 @@ import (
 	"unicode"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
 // The demo fixtures cannot hold a lower bound over zero counted rows: every
 // type that can raise a "!" Wave-2 finding keeps an issue witness, so the
-// state comes from the s3 answer alone.
+// state comes from the s3 answer alone. The canned signal owns s3.public, a
+// broken code, because only a signal that can raise a counted finding marks
+// a row.
 func TestT6Dev_DemoZeroLowerBoundIsRendered(t *testing.T) {
 	awsclient.SetWave2EnricherForTest(t, "s3", awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(func(_ context.Context, _ *awsclient.ServiceClients, rows []resource.Resource, _ resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
 		res := awsclient.IssueEnricherResult{TruncatedIDs: map[string]string{}}
@@ -22,7 +25,7 @@ func TestT6Dev_DemoZeroLowerBoundIsRendered(t *testing.T) {
 			res.TruncatedIDs[rows[0].ID] = "GetBucketPolicy"
 		}
 		return res, nil
-	})})
+	}, domain.FindingCode("s3.public"))})
 	s := t6SettledDemo(t)
 	name := resource.FindResourceType("s3").Name
 
