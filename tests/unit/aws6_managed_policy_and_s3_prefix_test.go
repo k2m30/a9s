@@ -201,39 +201,35 @@ func TestS3PrefixRowWritesNoEmptyString(t *testing.T) {
 	}
 }
 
-// TestS3PrefixSizeReadsTheSameOnEveryPrefixRow pins the wording: whatever the
-// not-applicable size reads as, every prefix says it the same way, and no
-// object row borrows it.
-//
-// The assertion is on the value the fetcher hands the column, not on a rendered
-// child-list cell: a child view has no top-level list screen to drive, and the
-// Size column reads this value verbatim.
+// TestS3PrefixSizeReadsTheSameOnEveryPrefixRow pins the wording: a prefix has
+// no size, so Fields holds none, and the Size cell shows the one
+// not-applicable placeholder on every prefix row and on no object row.
 func TestS3PrefixSizeReadsTheSameOnEveryPrefixRow(t *testing.T) {
 	folders, files := demoS3ObjectRows(t, demo.NewServiceClients())
 	if len(folders) < 2 || len(files) == 0 {
 		t.Fatalf("need at least two prefix rows and one object row; got %d and %d", len(folders), len(files))
 	}
+	for _, f := range folders {
+		if v, ok := f.Fields["size"]; ok {
+			t.Errorf("prefix row %q stores Fields[size] = %q; a prefix has no byte count", f.ID, v)
+		}
+	}
 
-	want := folders[0].Fields["size"]
+	cells := t10Cells(t, "s3_objects", append(append([]resource.Resource{}, folders...), files...), "Size")
+	want := cells[folders[0].ID]
 	if want == "" {
-		t.Errorf("prefix row %q has an empty size; a prefix's size is not applicable and the row says so",
-			folders[0].ID)
+		t.Errorf("prefix row %q has a blank Size cell; a prefix's size is not applicable and the row says so", folders[0].ID)
 	}
 	for _, f := range folders[1:] {
-		if f.Fields["size"] != want {
-			t.Errorf("prefix rows disagree on the not-applicable size: %q says %q, %q says %q — "+
-				"one fact, one wording", folders[0].ID, want, f.ID, f.Fields["size"])
+		if cells[f.ID] != want {
+			t.Errorf("prefix rows disagree on the not-applicable size: %q reads %q, %q reads %q — "+
+				"one fact, one wording", folders[0].ID, want, f.ID, cells[f.ID])
 		}
 	}
-
-	// The negative case: a row that HAS a size still shows it.
 	for _, f := range files {
-		if f.Fields["size_raw"] == "" || f.Fields["size_raw"] == "0" {
-			continue
-		}
-		if f.Fields["size"] == want {
-			t.Errorf("object row %q carries the prefix's not-applicable size %q despite holding %s bytes",
-				f.ID, want, f.Fields["size_raw"])
+		if cells[f.ID] == want {
+			t.Errorf("object row %q shows the prefix's not-applicable size %q despite holding %s bytes",
+				f.ID, want, f.Fields["size"])
 		}
 	}
 }

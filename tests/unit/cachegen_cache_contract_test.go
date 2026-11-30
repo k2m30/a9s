@@ -554,7 +554,7 @@ func TestAliasNamedTypeFile_SuppliesRowsUnderCanonicalName(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatalf("MkdirAll(%q): %v", dir, err)
 	}
-	body := "version: 2\nhas_resources: true\ncount: 3\nexact: true\nrows:\n  - id: db-alias-1\n    name: alias-db\nsaved_at: 2026-01-01T00:00:00Z\n"
+	body := fmt.Sprintf("version: %d\n", cache.SchemaVersion) + "has_resources: true\ncount: 3\nexact: true\nrows:\n  - id: db-alias-1\n    name: alias-db\nsaved_at: 2026-01-01T00:00:00Z\n"
 	if err := os.WriteFile(filepath.Join(dir, "rds.yaml"), []byte(body), 0o600); err != nil {
 		t.Fatalf("WriteFile: %v", err)
 	}

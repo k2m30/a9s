@@ -912,25 +912,24 @@ func TestListRawStruct_ChildViews(t *testing.T) {
 	}
 }
 
-// s3_objects's Size column sorts by SortKey size_raw, the byte count the
-// fetcher stores: the display string ("1 KB" vs "900 B") sorts wrong
-// lexicographically, and a warm-cache frame has no AWS struct.
+// s3_objects's Size column sorts by the byte count the fetcher stores, so a
+// warm-cache frame with no AWS struct sorts the same way as a live one.
 
 func TestListRawStruct_S3ObjectSort_UsesNumericByteOrder(t *testing.T) {
 	objects := []resource.Resource{
 		{
 			ID: "medium.bin", Name: "medium.bin",
-			Fields:    map[string]string{"key": "medium.bin", "size_raw": "1024", "size": "1 KB", "last_modified": "2025-01-02"},
+			Fields:    map[string]string{"key": "medium.bin", "size": "1024", "last_modified": "2025-01-02T00:00:00Z"},
 			RawStruct: s3types.Object{Key: wave3StrPtr("medium.bin"), Size: wave3Int64Ptr(1024)},
 		},
 		{
 			ID: "small.bin", Name: "small.bin",
-			Fields:    map[string]string{"key": "small.bin", "size_raw": "900", "size": "900 B", "last_modified": "2025-01-01"},
+			Fields:    map[string]string{"key": "small.bin", "size": "900", "last_modified": "2025-01-01T00:00:00Z"},
 			RawStruct: s3types.Object{Key: wave3StrPtr("small.bin"), Size: wave3Int64Ptr(900)},
 		},
 		{
 			ID: "large.bin", Name: "large.bin",
-			Fields:    map[string]string{"key": "large.bin", "size_raw": "2048", "size": "2 KB", "last_modified": "2025-01-03"},
+			Fields:    map[string]string{"key": "large.bin", "size": "2048", "last_modified": "2025-01-03T00:00:00Z"},
 			RawStruct: s3types.Object{Key: wave3StrPtr("large.bin"), Size: wave3Int64Ptr(2048)},
 		},
 	}

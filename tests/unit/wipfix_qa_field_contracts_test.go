@@ -177,9 +177,9 @@ func (f *cwlogsReportFake) FilterLogEvents(
 }
 
 // TestFetchLambdaInvocations_MemoryUsedIsOneField: "memory used
-// in MB" is one fact. Writing it under two keys leaves the list column's
-// SortKey pointing at whichever copy survives the next edit, and a SortKey
-// naming a key no row carries sorts every row equal.
+// in MB" is one fact, written under one key, and every list column reads a
+// key the row carries; a column naming a key no row carries sorts every row
+// equal.
 func TestFetchLambdaInvocations_MemoryUsedIsOneField(t *testing.T) {
 	res, err := awsclient.FetchLambdaInvocations(context.Background(), &cwlogsReportFake{at: time.Now().Add(-10 * time.Minute)},
 		"example-fn", "/aws/lambda/example-fn", "")
@@ -200,10 +200,7 @@ func TestFetchLambdaInvocations_MemoryUsedIsOneField(t *testing.T) {
 	}
 
 	for _, col := range config.DefaultViewDef("lambda_invocations").List {
-		key := col.SortKey
-		if key == "" {
-			key = col.Key
-		}
+		key := col.Key
 		if key == "" {
 			continue
 		}

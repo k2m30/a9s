@@ -329,47 +329,8 @@ func TestCols_SaveColumnsAreAProjectionOfTheResolvedSet(t *testing.T) {
 	}
 }
 
-// A size rendered "1.2 GB" and a timestamp rendered "Mar 28 14:30" sort wrongly
-// as text, so the built-in view declares the raw Fields key to compare instead.
-// Those declarations must reach the column the comparator reads with the
-// shipped view files loaded, the branch a real session takes.
-func TestCols_SortOverridesSurviveOntoTheResolvedColumn(t *testing.T) {
-	loaded := colsLoadedViewConfig(t)
-	ctrl := newTestController(t)
-	ctrl.SetViewConfig(loaded)
-
-	checked := 0
-	for _, name := range colsAllShortNames() {
-		defaults := config.GetViewDef(nil, name).List
-		resolved := ctrl.ResolveColumnsForType(name)
-		byTitle := make(map[string]app.ColumnDef, len(resolved))
-		for _, c := range resolved {
-			byTitle[c.Title] = c
-		}
-		for _, def := range defaults {
-			if def.SortKey == "" {
-				continue
-			}
-			checked++
-			got, ok := byTitle[def.Title]
-			if !ok {
-				t.Errorf("%s: the built-in view declares a sort override on %q but no resolved column carries that title", name, def.Title)
-				continue
-			}
-			if got.SortKey != def.SortKey {
-				t.Errorf("%s: column %q resolves SortKey %q, want %q — the comparator falls back to sorting the displayed text",
-					name, def.Title, got.SortKey, def.SortKey)
-			}
-		}
-	}
-	if checked == 0 {
-		t.Fatal("no built-in column declares a sort override — the gate would pass vacuously")
-	}
-}
-
-// A CloudTrail event's time cell reads "Mar 28 14:30:15", so sorting those
-// cells as text puts April before March. The built-in view declares the
-// RFC3339 field to compare instead.
+// Sorting CloudTrail events by their time column orders them by the instant
+// of the event, never by the text of the cell.
 func TestCols_SortingCloudTrailByTimeIsChronological(t *testing.T) {
 	const shortName = "ct-events"
 	var td resource.ResourceTypeDef
