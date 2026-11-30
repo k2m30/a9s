@@ -38,8 +38,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exception`), its OUTCOME column the same code, an Airflow environment's last
   update Error Code row, an ECS task's `stopped: TaskFailedToStart`, the
   EKS cluster and node group health issue codes, a target's health reason
-  (`Target.FailedHealthChecks`, it read `failed health checks`) and a Lambda
-  function's state reason codes in the detail.
+  in its Reason column (`Target.FailedHealthChecks`, it read `failed health
+  checks`) and a Lambda function's state reason codes in the detail. A
+  target's Health cell reads its state (`unhealthy`, `draining`) and no longer
+  repeats the reason.
 - A row the time limit stopped reads `not inspected: stopped at the time
   limit`; it read `stopped at the Wave 2 deadline`.
 - The network interface list loads in a Region that does not know
