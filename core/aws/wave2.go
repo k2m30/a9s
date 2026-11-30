@@ -165,7 +165,6 @@ type cannedSignal struct {
 func (s cannedSignal) declared() (string, []domain.FindingCode, []string) {
 	return "canned", s.codes, nil
 }
-func (cannedSignal) fieldOnly() bool       { return false }
 func (cannedSignal) afterRows() bool       { return false }
 func (cannedSignal) declarationErr() error { return nil }
 

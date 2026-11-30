@@ -69,12 +69,11 @@ var roleSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 	// A role no finding can stand on (a service-linked role) is read for its
 	// last use only, so it spends no part of the cap the verdicts need.
 	&Signal[*iamtypes.Role]{
-		Name:      "GetRole",
-		Fields:    []string{"last_used"},
-		FieldOnly: true,
-		Applies:   func(_ SignalPass, r resource.Resource) bool { return !roleHasFindings(r) },
-		Read:      roleGet,
-		Judge:     roleLastUsed,
+		Name:    "GetRole",
+		Fields:  []string{"last_used"},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return !roleHasFindings(r) },
+		Read:    roleGet,
+		Judge:   roleLastUsed,
 	},
 	// The policy verdict is judged within the permissions boundary GetRole
 	// returns; without it the role's effective permissions are unknown.

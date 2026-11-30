@@ -113,6 +113,7 @@ const (
 func TestFetchEcsSvcTasks_TaskIDColumnKeyCarriesTheShortID(t *testing.T) {
 	fake := &ecsSvcTasksFake{}
 	res, err := awsclient.FetchEcsSvcTasks(context.Background(), fake, fake,
+		nil,
 		"example-cluster", "example-web", "")
 	if err != nil {
 		t.Fatalf("FetchEcsSvcTasks: %v", err)

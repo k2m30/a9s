@@ -56,6 +56,8 @@ One bullet per distinct signal.
 `ListPackages(repository=Name, domain=DomainName, domainOwner=DomainOwner,
 maxResults=1)` runs once per repository and fills the package count the detail
 view shows. It raises no finding: an empty registry is not reported (see §5).
+A refused read blanks the count and marks nothing, since none of the
+repository's checks went unrun; the refusal is reported.
 
 - **Signal**: the repository permissions policy has an Allow statement that grants to any principal with no restrictive condition → **`repository policy open to anyone`**. The policy is parsed and evaluated, not string-matched, so a wildcard principal written any legal way is caught and one scoped by a condition is not — `core/iampolicy/evaluate.go`.
   - **Explicit Deny**: a Deny statement that takes the grant from every caller on every granted resource clears the signal, and so do Deny statements that together fence both AWS service principals and every other caller to an account, organisation, VPC endpoint, address range or the principals a NotPrincipal block names. A conditional Deny that spares AWS service principals, or that names only part of the granted resources, does not clear it and is shown in the `Deny when` row. A condition that holds for a request without the key (a `ForAllValues:` operator), or that names the resource being called (`aws:ResourceAccount`, `aws:ResourceOrgID`, `aws:ResourceOrgPaths`, `s3:ResourceAccount`), scopes nobody. A policy that does not parse leaves the row not inspected, never flagged. A grant conditioned on `aws:PrincipalIsAWSService` being true admits every AWS service acting for any account and is public; the Attention block's Condition row shows that condition.

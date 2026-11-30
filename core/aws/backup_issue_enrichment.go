@@ -70,8 +70,10 @@ func backupPlanJobsLast24h(ctx context.Context, p SignalPass) (map[string]backup
 		}
 		return out.BackupJobs, out.NextToken, nil
 	})
+	// ListBackupJobs filters by no plan, so an on-demand check walks the same
+	// pages and stops at the same page.
 	if err == nil && !complete {
-		err = errWalkCap
+		err = errPageCap
 	}
 	cut := ""
 	if err != nil {

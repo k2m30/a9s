@@ -57,6 +57,7 @@ func w6bFetchECSTasks(t *testing.T, tasks ...ecstypes.Task) []resource.Resource 
 	}
 	out, err := awsclient.FetchEcsSvcTasks(context.Background(),
 		&w6bECSTaskListFake{arns: arns}, &w6bECSTaskDescribeFake{tasks: tasks},
+		nil,
 		"arn:aws:ecs:us-east-1:123456789012:cluster/acme-cluster", "acme-web", "")
 	if err != nil {
 		t.Fatalf("FetchEcsSvcTasks: %v", err)

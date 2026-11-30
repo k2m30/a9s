@@ -16,6 +16,7 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3control"
 	s3controltypes "github.com/aws/aws-sdk-go-v2/service/s3control/types"
+	"github.com/aws/smithy-go"
 )
 
 type S3ControlAPI interface {
@@ -42,11 +43,11 @@ type EC2VPCBlockPublicAccessAPI interface {
 }
 
 // ExposureSettingsStore holds each account and Region setting read for the
-// session, read the first time a row needs it. A failed read is kept beside
+// session, read the first time a row needs it. A refused read is kept beside
 // the successful ones, so every row that needs the setting in the session is
-// marked with the same cause and the call is not repeated per row; a read the
-// context cut off is not kept. The session owns one (core/session/stores.go),
-// replaced on rotate and on a refresh of a type that reads it.
+// marked with the same cause and the call is not repeated per row
+// (settingKept). The session owns one (core/session/stores.go), replaced on
+// rotate and on a refresh of a type that reads it.
 type ExposureSettingsStore struct {
 	mu    sync.Mutex
 	reads map[string]*settingRead
@@ -86,11 +87,25 @@ func readSetting[T any](ctx context.Context, c *ServiceClients, key string, read
 		return a.val, a.err
 	}
 	v, err := read(ctx)
-	if err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) {
+	if !settingKept(err) {
 		return v, err
 	}
 	r.done, r.answer = true, settingAnswer[T]{v, err}
 	return v, err
+}
+
+// settingKept reports whether a setting read's outcome holds for the session:
+// an answer, a refusal AWS gave (isAWSRefusal), or an error of a9s's own. An
+// AWS call that failed any other way (a throttle, a server fault, a transport
+// failure) or a cut context says nothing about the setting, so the next
+// reader asks again.
+func settingKept(err error) bool {
+	if err == nil || isAWSRefusal(err) {
+		return true
+	}
+	_, apiErr := errors.AsType[smithy.APIError](err)
+	_, opErr := errors.AsType[*smithy.OperationError](err)
+	return !apiErr && !opErr && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded)
 }
 
 // errOwnAccountUnknown is what a read keyed by the caller's account returns

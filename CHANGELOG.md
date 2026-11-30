@@ -316,10 +316,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   confirmed subscriber is marked not inspected instead of passing, and keeps
   the lower-bound count.
 - A backup plan the session holds that selects a resource clears "not covered
-  by a backup plan" even while the plan list is incomplete.
+  by a backup plan" even while the plan list is incomplete, a plan that
+  selects it by its tags included.
 - An ECS task's failure is stated once, as "task failed": a one-shot task
   whose essential containers exit 0 no longer shows two red findings, and a
   task that failed to start is no longer counted twice.
+- An ECS task stopped by a deployment, scale-in, Spot reclaim or a user is no
+  longer reported failed for the exit code ECS's own SIGTERM or SIGKILL gave
+  it, and a non-essential sidecar that exited non-zero no longer fails the
+  service task list's row. A task whose definition could not be read is not
+  inspected only when the definition is what decides it, and "task failed"
+  shows the stop code for every stop code that fails a task.
+- A task definition or account setting read that was throttled or failed in
+  transit is read again by the next list load instead of being kept for the
+  session; a refused read is still kept.
+- An IAM user's Risk column names the first finding whose reads answered,
+  instead of going blank when any one of the user's reads was refused, and is
+  read again when the detail of a user past the inspection cap opens, like a
+  log group's last event.
+- A CodeArtifact repository whose packages could not be listed shows a blank
+  Packages count without a "not inspected" mark; the count decides no finding.
+- A backup plan whose job walk stops at the page limit says so ("stopped at
+  the page limit"), and opening its detail no longer repeats a walk that stops
+  at the same place.
 - Rows past the inspection cap that share an answered read (RDS engine
   versions, Glue security configurations, Transfer security policies,
   Redshift parameter groups) get the answer instead of a cap mark.
@@ -414,7 +433,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     rule's target count and an SNS topic's subscription count are no longer
     blanked when their read is refused.
   - A resource whose own page walk stopped at the page limit reads "stopped
-    at the page limit for one resource" for every type that walks pages per
+    at the page limit" for every type that walks pages per
     resource (Transit Gateway attachments, Auto Scaling launch configurations,
     ECR images, IAM group members and policies, Route 53 record sets), where
     some read "stopped at the inspection cap". Opening its detail does not
@@ -723,7 +742,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Athena, CodeBuild, CodeArtifact policy, DynamoDB backup, ECS cluster and
   IAM role reads retry when throttled, like the other reads of their checks.
 - A list check that stops at a9s's own page limit reads `not inspected:
-  stopped at the page limit for one resource` and is no longer reported as a
+  stopped at the page limit` and is no longer reported as a
   failed AWS call; opening its detail does not start a check that would walk
   the same pages. A Route 53 record page that comes back truncated with no next record
   names the missing field instead of the page limit.

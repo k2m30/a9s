@@ -74,10 +74,9 @@ func t576RenderList(t *testing.T, shortName string, rows []resource.Resource, ru
 	return *body
 }
 
-// A repository whose packages could not be listed has an unknown package
-// count. Its row says so, and the refusal reaches the caller; an empty
-// Packages cell next to a clean status reads as a repository nobody checked
-// being fine.
+// A repository whose packages could not be listed has a blank Packages cell
+// and no mark: the count fills a column and decides no finding, so none of
+// the repository's checks went unrun. The refusal reaches the caller.
 func TestT576_CodeArtifactDeniedListPackagesMarksTheRepository(t *testing.T) {
 	_, rows, cache := t576Bench(t, "codeartifact")
 
@@ -96,18 +95,11 @@ func TestT576_CodeArtifactDeniedListPackagesMarksTheRepository(t *testing.T) {
 		t.Error("ListPackages refused for every repository, enricher returned no error")
 	}
 	for _, r := range rows {
-		if check := got.res.TruncatedIDs[r.ID]; check != "ListPackages" {
-			t.Errorf("%s: not-inspected check = %q, want %q", r.ID, check, "ListPackages")
+		if check, marked := got.res.TruncatedIDs[r.ID]; marked {
+			t.Errorf("%s: package count unread, marked not inspected (%q)", r.ID, check)
 		}
-	}
-
-	body := t576RenderList(t, "codeartifact", rows, got)
-	for _, r := range rows {
-		if domain.StatusPhrase(got.res.Findings[r.ID]) != "" {
-			continue
-		}
-		if cell := statusCellFor(t, body, r.ID); cell != domain.NotInspectedPhrase {
-			t.Errorf("%s Status cell = %q, want %q", r.ID, cell, domain.NotInspectedPhrase)
+		if v, written := got.res.FieldUpdates[r.ID]["package_count"]; !written || v != "" {
+			t.Errorf("%s: package_count written %v as %q, want it blank", r.ID, written, v)
 		}
 	}
 }

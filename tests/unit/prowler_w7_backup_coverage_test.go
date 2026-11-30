@@ -663,21 +663,29 @@ func TestW7Tags_NoCallWhenTagsCannotChangeTheAnswer(t *testing.T) {
 }
 
 // TestW7Tags_NoCallWhenThePlanListIsUnusable pins the same guard against the
-// two unknown cache states: with no plan list, or a cut-short one, the join
-// reports nothing whatever the tags say, so reading them is pure API traffic.
+// unknown cache states. With no plan list the session holds no plan whose tag
+// clause the tags could meet, so reading them is pure API traffic. A cut-short
+// list still holds plans: one whose tag clause the tags meet covers the table
+// whatever the unread pages hold, so the tags are read.
 func TestW7Tags_NoCallWhenThePlanListIsUnusable(t *testing.T) {
-	for name, cache := range map[string]resource.ResourceCache{
-		"never fetched": {},
-		"cut short": {"backup": resource.ResourceCacheEntry{
+	for name, tc := range map[string]struct {
+		cache    resource.ResourceCache
+		wantRead bool
+	}{
+		"never fetched": {cache: resource.ResourceCache{}},
+		"cut short": {cache: resource.ResourceCache{"backup": resource.ResourceCacheEntry{
 			Resources:   []resource.Resource{w7Plan("", "", "backup=nightly")},
 			IsTruncated: true,
-		}},
+		}}, wantRead: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := &w7DDBTagFake{tags: map[string]string{"backup": "nightly"}}
-			res := w7EnrichDDBWith(t, fake, []resource.Resource{w7Row("acme-orders", w7TableARN)}, cache)
-			if n := fake.callCount(); n != 0 {
-				t.Errorf("%d tag call(s) made against a plan list that cannot report anything", n)
+			res := w7EnrichDDBWith(t, fake, []resource.Resource{w7Row("acme-orders", w7TableARN)}, tc.cache)
+			if read := fake.callCount() > 0; read != tc.wantRead {
+				t.Errorf("tag read made = %v, want %v", read, tc.wantRead)
+			}
+			if _, marked := res.TruncatedIDs["acme-orders"]; marked && tc.wantRead {
+				t.Error("the table the held plan's tag clause covers is marked not inspected")
 			}
 			w4AssertNoCode(t, res.Findings["acme-orders"], awsclient.CodeDDBNotInBackupPlan)
 		})

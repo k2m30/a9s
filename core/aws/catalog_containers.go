@@ -301,7 +301,7 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 		NormalStates: []string{"RUNNING"},
 		UnknownState: CodeECSTaskStateUnrecognised,
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
-			return FetchEcsSvcTasks(ctx, c.ECS, c.ECS, parentCtx["cluster"], parentCtx["service_name"], continuationToken)
+			return FetchEcsSvcTasks(ctx, c.ECS, c.ECS, ecsTaskDefinitions(c), parentCtx["cluster"], parentCtx["service_name"], continuationToken)
 		}),
 		Findings: slices.Concat(ecsTaskFindingDefs, []catalog.FindingDef{
 			ecsTaskStopCodeFailedDef,

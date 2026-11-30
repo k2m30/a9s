@@ -338,7 +338,7 @@ func TestD1_ChildTaskRowsCarryTheSameFindingsAsTheParentType(t *testing.T) {
 		parentByARN[r.Fields["arn"]] = fs
 	}
 
-	child, err := awsclient.FetchEcsSvcTasks(context.Background(), fake, fake, d1ClusterARN, "acme-app", "")
+	child, err := awsclient.FetchEcsSvcTasks(context.Background(), fake, fake, nil, d1ClusterARN, "acme-app", "")
 	if err != nil {
 		t.Fatalf("child fetch: %v", err)
 	}

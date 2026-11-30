@@ -30,12 +30,8 @@ const (
 // EnrichECSTasks runs ecsTaskSignals: DescribeTasks per task, to surface
 // failures that Wave 1 status coloring cannot detect, and then
 // DescribeTaskDefinition per distinct definition those answers name, for the
-// posture of the containers.
-//
-// Findings raised by DescribeTasks (severity "!"):
-//   - StopCode == TaskFailedToStart → task never launched
-//   - StopCode == EssentialContainerExited → essential container died
-//   - Any container with a non-zero ExitCode → container crash detected
+// posture of the containers. DescribeTasks raises task-failed from the
+// task's termination verdict (ecsTaskVerdict).
 func EnrichECSTasks(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
 	return runSignals(ctx, clients, resources, cache, ecsTaskSignals...)
 }
@@ -52,16 +48,17 @@ type ecsTaskDescribe struct {
 	err    error
 }
 
-// ecsTaskLive is the pass's DescribeTasks answer for one task and whether its
-// termination verdict is task-failed, with the exit rows that show it.
+// ecsTaskLive is the pass's DescribeTasks answer for one task and its
+// termination verdict (ecsTaskVerdict).
 type ecsTaskLive struct {
 	ecsAnswer[ecstypes.Task]
 	failed bool
 	rows   []domain.DetailRow
+	err    error
 }
 
 var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
-	// task-failed is the task's one termination verdict (ecsTaskFailed), on
+	// task-failed is the task's one termination verdict (ecsTaskVerdict), on
 	// the task as this describe shows it.
 	&Signal[ecsTaskLive]{
 		Name:  "DescribeTasks",
@@ -82,16 +79,10 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 					continue
 				}
 				l := ecsTaskLive{ecsAnswer: a}
-				if a.item != nil && a.item.StopCode != "" {
-					// A definition that cannot be read leaves every container
-					// essential, the verdict's own default.
-					var def *ecstypes.TaskDefinition
-					if arn := aws.ToString(a.item.TaskDefinitionArn); arn != "" {
-						def, _ = ecsTaskDefinitionOf(ctx, p.Clients, arn)
-					}
-					if ecsTaskFailed(*a.item, def) {
-						l.failed, l.rows = true, ecsTaskExitRows(*a.item, def)
-					}
+				if a.item != nil {
+					l.failed, l.rows, l.err = ecsTaskVerdict(ctx, *a.item, func(ctx context.Context, arn string) (*ecstypes.TaskDefinition, error) {
+						return ecsTaskPassDefinition(ctx, p, arn)
+					})
 				}
 				live[r.ID] = l
 			}
@@ -107,15 +98,9 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 				return notInspected("DescribeTasks")
 			}
 			if a.failed {
-				// The row is where the stop code's identifier is stated, once.
-				var rows []domain.DetailRow
-				switch a.item.StopCode {
-				case ecstypes.TaskStopCodeTaskFailedToStart, ecstypes.TaskStopCodeEssentialContainerExited:
-					rows = append(rows, domain.DetailRow{Label: "Stop Code", Value: string(a.item.StopCode), Tier: "!"})
-				}
-				setWave2Finding(out, r.ID, ecsTaskCodeTaskFailed, append(rows, a.rows...))
+				setWave2Finding(out, r.ID, ecsTaskCodeTaskFailed, a.rows)
 			}
-			return nil
+			return a.err
 		},
 	},
 	// The posture is the definition the describe names, gated on the status
@@ -146,10 +131,7 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 			case aws.ToString(task.TaskDefinitionArn) == "" || !appliesAny("ecs-task", aws.ToString(task.LastStatus), ecsTaskDefinitionCodes...):
 				return nil, nil
 			}
-			arn := aws.ToString(got.answer.item.TaskDefinitionArn)
-			return passOnce(p, "ecs-task/definition/"+arn, func() (*ecstypes.TaskDefinition, error) {
-				return ecsTaskDefinitionOf(ctx, p.Clients, arn)
-			})
+			return ecsTaskPassDefinition(ctx, p, aws.ToString(got.answer.item.TaskDefinitionArn))
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, td *ecstypes.TaskDefinition) error {
 			if td != nil {
@@ -158,6 +140,14 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 			return nil
 		},
 	},
+}
+
+// ecsTaskPassDefinition is the pass's one read of a revision, shared by the
+// verdict and the posture, so a failed read is reported once.
+func ecsTaskPassDefinition(ctx context.Context, p SignalPass, arn string) (*ecstypes.TaskDefinition, error) {
+	return passOnce(p, "ecs-task/definition/"+arn, func() (*ecstypes.TaskDefinition, error) {
+		return ecsTaskDefinitionOf(ctx, p.Clients, arn)
+	})
 }
 
 func ecsTaskDescribedKey(id string) string { return "ecs-task/described/" + id }

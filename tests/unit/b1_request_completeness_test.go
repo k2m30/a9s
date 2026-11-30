@@ -167,7 +167,7 @@ func (f *b1SvcTasksAPI) DescribeTasks(_ context.Context, in *ecs.DescribeTasksIn
 func TestB1FetchEcsSvcTasks_AsksForTags(t *testing.T) {
 	fake := &b1SvcTasksAPI{}
 
-	if _, err := awsclient.FetchEcsSvcTasks(context.Background(), fake, fake, testClusterARN, "web", ""); err != nil {
+	if _, err := awsclient.FetchEcsSvcTasks(context.Background(), fake, fake, nil, testClusterARN, "web", ""); err != nil {
 		t.Fatalf("FetchEcsSvcTasks: %v", err)
 	}
 	if len(fake.describes) != 1 {

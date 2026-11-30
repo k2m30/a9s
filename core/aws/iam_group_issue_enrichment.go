@@ -81,9 +81,10 @@ var groupSignals = []signal{ //nolint:gochecknoglobals // static declaration, re
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a iamGroupPolicies) error {
 			errs := append([]error{a.listErr}, a.verdict.errs...)
-			// An administrator policy seen on the pages read is the finding;
-			// a walk stopped at the page cap before one leaves it open.
-			if (!a.lists.attachedComplete || !a.lists.inlineComplete) && a.verdict.admin == nil && errors.Join(errs...) == nil {
+			// A list walk stopped at the page cap leaves both verdicts open
+			// (principalPolicyVerdict): a policy on a page not read may deny
+			// what the pages read allow.
+			if (!a.lists.attachedComplete || !a.lists.inlineComplete) && errors.Join(errs...) == nil {
 				errs = append(errs, errPageCap)
 			}
 			if a.verdict.admin != nil {

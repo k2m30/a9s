@@ -10,6 +10,8 @@ import (
 	"maps"
 	"slices"
 
+	backuptypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
+
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -86,8 +88,10 @@ func scratchVerdicts(rows []resource.Resource, join func(*IssueEnricherResult) e
 // backupCoverageSignal is the backup coverage signal of a type whose rows
 // carry an ARN but no tags: the join over the cached backup list, row by row,
 // reading a row's tags through tagReader (nil when the type's own client
-// cannot read them) only where a plan's tag clause can change the answer.
-// The rows that need no tag read are Free, so the cap is spent on tag reads
+// cannot read them) only where a held plan's tag clause can change the
+// answer, on a plan list cut short too: a held plan the tags match covers the
+// row whatever the rest of the list holds. The rows that need no tag read are
+// Free, so the cap is spent on tag reads
 // alone; a row whose tags were not read names op as its unread check. The tag
 // read names the row's own ARN, so its not-found answer is the row gone.
 func backupCoverageSignal(code domain.FindingCode, targetOf func(resource.Resource) backupTarget, op string, tagReader func(*ServiceClients) backupTagReader) signal {
@@ -99,14 +103,15 @@ func backupCoverageSignal(code domain.FindingCode, targetOf func(resource.Resour
 		return t
 	}
 	readTags := func(p SignalPass, r resource.Resource) backupTagReader {
-		if p.Clients == nil || r.ID == "" || untagged(r).arn == "" {
+		t := untagged(r)
+		if p.Clients == nil || r.ID == "" || t.arn == "" {
 			return nil
 		}
 		plans := backupPlansOf(p)
-		if plans.check != "" || plans.incomplete {
-			return nil
-		}
-		if ids, undecided := backupPlansCovering(plans.rows, untagged(r)); len(ids) > 0 || undecided == "" {
+		if ids, _ := backupPlansCovering(plans, t); len(ids) > 0 || !slices.ContainsFunc(plans, func(plan resource.Resource) bool {
+			sels, _ := BackupPlanSelections(plan)
+			return slices.ContainsFunc(sels, func(sel backuptypes.BackupSelection) bool { return backupSelectionNeedsTags(sel, t.arn) })
+		}) {
 			return nil
 		}
 		return tagReader(p.Clients)
@@ -135,18 +140,12 @@ func backupCoverageSignal(code domain.FindingCode, targetOf func(resource.Resour
 	}
 }
 
-// backupPlans is read once per pass: every row's coverage joins the same
-// list.
-type backupPlans struct {
-	rows       []resource.Resource
-	check      string
-	incomplete bool
-}
-
-func backupPlansOf(p SignalPass) backupPlans {
-	plans, _ := passOnce(p, "backup/plans", func() (backupPlans, error) {
-		rows, check := completeList(p.Cache, "backup")
-		return backupPlans{rows: rows, check: check, incomplete: backupPlansIncomplete(rows)}, nil
+// backupPlansOf is the held backup plans, read once per pass: every row's
+// coverage joins the same list.
+func backupPlansOf(p SignalPass) []resource.Resource {
+	plans, _ := passOnce(p, "backup/plans", func() ([]resource.Resource, error) {
+		rows, _ := completeList(p.Cache, "backup")
+		return rows, nil
 	})
 	return plans
 }
@@ -168,15 +167,6 @@ func judgeScratchVerdict(out *IssueEnricherResult, r resource.Resource, v scratc
 // backupTagReader answers one resource's tags from its own service, for the
 // types whose list call does not return them.
 type backupTagReader func(ctx context.Context, arn string) (map[string]string, error)
-
-// backupPlansIncomplete reports whether any plan's selections were not all
-// read. Such a plan may select anything, so it cannot support "not covered".
-func backupPlansIncomplete(plans []resource.Resource) bool {
-	return slices.ContainsFunc(plans, func(plan resource.Resource) bool {
-		_, complete := BackupPlanSelections(plan)
-		return !complete
-	})
-}
 
 // backupTargetFromFields is targetOf for every type whose fetcher puts the
 // ARN, and for a cluster the engine, on the row; describe is the call that
