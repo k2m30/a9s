@@ -41,10 +41,15 @@ var VerbatimPaths = map[string]string{
 
 	// The same identifiers reached by the SDK path the detail projector reads
 	// off RawStruct, which the flat Fields pass never saw.
-	"alarm/MetricName":                            "identifier: the CloudWatch metric's own name",
-	"alarm/Namespace":                             "identifier: the CloudWatch namespace",
-	"ami/UsageOperation":                          "identifier: UsageOperation, the billing code the AMI's usage is charged under",
-	"cf/ViewerCertificate.MinimumProtocolVersion": "identifier: MinimumProtocolVersion, the CloudFront security policy name (TLSv1.2_2021) a distribution's configuration quotes back",
+	"alarm/MetricName":                                                "identifier: the CloudWatch metric's own name",
+	"alarm/Namespace":                                                 "identifier: the CloudWatch namespace",
+	"ami/UsageOperation":                                              "identifier: UsageOperation, the billing code the AMI's usage is charged under",
+	"cf/ViewerCertificate.MinimumProtocolVersion":                     "identifier: MinimumProtocolVersion, the CloudFront security policy name (TLSv1.2_2021) a distribution's configuration quotes back",
+	"cb/Environment.ComputeType":                                      "identifier: ComputeType, the CodeBuild compute type name (BUILD_GENERAL1_SMALL) a project's environment quotes back",
+	"ddb/SSEDescription.SSEType":                                      "identifier: SSEType, the DynamoDB server-side encryption type (KMS, AES256), an encryption scheme's name",
+	"ecr/EncryptionConfiguration.EncryptionType":                      "identifier: EncryptionType, the ECR repository encryption type (KMS, AES256), an encryption scheme's name",
+	"lambda/LoggingConfig.LogFormat":                                  "identifier: LogFormat, the Lambda log format name (JSON, Text) a function's logging configuration quotes back",
+	"msk/Provisioned.EncryptionInfo.EncryptionInTransit.ClientBroker": "identifier: ClientBroker, the MSK client-broker protocol setting (TLS, TLS_PLAINTEXT, PLAINTEXT), a protocol's name",
 	"cf/Id":                     "identifier: the CloudFront distribution id",
 	"cf/PriceClass":             "identifier: PriceClass, the CloudFront price class name (PriceClass_100) a distribution's configuration quotes back",
 	"glue/WorkerType":           "identifier: WorkerType, the Glue worker type name (G.1X) a job definition quotes back",
