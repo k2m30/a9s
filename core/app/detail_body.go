@@ -394,7 +394,9 @@ func sectionsToFieldItemsDetail(sections []domain.Section, td *resource.Resource
 		}
 		quoted := quotedSections[sec.Title]
 		for _, it := range sec.Items {
-			it = redactCredential(it)
+			if detailKind(td, it.Path) == domain.KindText {
+				it = redactCredential(it)
+			}
 			if !quoted {
 				if it.Kind == domain.ItemSubfield {
 					if detailHumanizes(td, humanized, it) {
@@ -451,6 +453,19 @@ func detailValue(td *resource.ResourceTypeDef, r resource.Resource, path, v stri
 		return domain.FormatValue(k, v, Now())
 	}
 	return v
+}
+
+// detailKind is the kind of a detail row's value: the kind its key declares,
+// else the kind of its SDK leaf. A value of any kind but text is never a
+// credential, so the scanner reads text only.
+func detailKind(td *resource.ResourceTypeDef, path string) domain.Kind {
+	if td == nil {
+		return domain.KindText
+	}
+	if k := td.ColumnKind(path, ""); k != domain.KindText {
+		return k
+	}
+	return td.PathKind(path)
 }
 
 func formattedKind(k domain.Kind) bool {

@@ -44,13 +44,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   times.
 - A NAT gateway's failure code reads as AWS wrote it
   (`InsufficientFreeAddressesInSubnet`), in the list and the detail, and so
-  does an ECS task's stop code (`TaskFailedToStart`). An ECS task's Health
+  does an ECS task's stop code (`TaskFailedToStart`), a CodeBuild compute
+  type, and an encryption, protocol or log-format name (`KMS`, `TLS`,
+  `JSON`). An ECS task's Health
   reads in words (`healthy`), and every AWS enum in the detail reads in the
   same words as its list cell.
 - A column an operator adds to a view file with a `path:` reads that value by
   its SDK type: a time as a time and sorted by time, an AWS enum in words.
 - `sort_key` is no longer a view-file column setting; a column sorts by its
   own value.
+- An IAM user's Password Last Used shows its time in the detail; it was
+  masked as if it were a password.
 - The disk cache is fetched again once after the upgrade: files of the
   earlier format are not read.
 
