@@ -17,6 +17,7 @@ import (
 	smithy "github.com/aws/smithy-go"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/demo/fakes"
 	"github.com/k2m30/a9s/v3/core/demo/fixtures"
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -187,7 +188,7 @@ func TestFetchVpcPeeringConnectionsPage_StatePhrase_Expired(t *testing.T) {
 	if f.Severity != domain.SevWarn {
 		t.Errorf("Severity = %v, want SevWarn", f.Severity)
 	}
-	const wantDetail = "The peering request was never answered and has lapsed, so no traffic crosses and the connection cannot be accepted now. Delete it and raise a new request once the other account is ready to accept."
+	wantDetail := catalog.Detail(f.Code)
 	if f.Detail != wantDetail {
 		t.Errorf("Detail = %q, want %q", f.Detail, wantDetail)
 	}
@@ -212,7 +213,7 @@ func TestFetchVpcPeeringConnectionsPage_StatePhrase_Rejected(t *testing.T) {
 	}
 	// Detail is the static sentence FindingDef declares for vpcPeerCodeRejected;
 	// the accepter's status message is its own "Status message" row.
-	const wantDetail = "The accepter rejected this peering request, so nothing will ever route across it; AWS keeps the record listed for a while. Delete it and request again once the other side agrees."
+	wantDetail := catalog.Detail(f.Code)
 	if f.Detail != wantDetail {
 		t.Errorf("Detail = %q, want %q", f.Detail, wantDetail)
 	}
@@ -250,7 +251,7 @@ func TestFetchVpcPeeringConnectionsPage_StatePhrase_Failed(t *testing.T) {
 	}
 	// Detail is the static sentence FindingDef declares for vpcPeerCodeFailed;
 	// the status message is its own "Status message" row.
-	const wantDetail = "The peering connection failed to establish and will not recover on its own; the status message is listed below. Delete it and request a new one."
+	wantDetail := catalog.Detail(f.Code)
 	if f.Detail != wantDetail {
 		t.Errorf("Detail = %q, want %q", f.Detail, wantDetail)
 	}
@@ -365,7 +366,7 @@ func TestFetchVpcPeeringConnectionsPage_StatePhrase_InitiatingRequest(t *testing
 	if f.Severity != domain.SevWarn {
 		t.Errorf("Severity = %v, want SevWarn", f.Severity)
 	}
-	const wantDetail = "The request has been made and the other VPC's owner has not accepted it yet, so nothing crosses between the two. Have the accepter approve it, then add routes on both sides — an accepted peering with no routes still carries nothing."
+	wantDetail := catalog.Detail(f.Code)
 	if f.Detail != wantDetail {
 		t.Errorf("Detail = %q, want %q", f.Detail, wantDetail)
 	}

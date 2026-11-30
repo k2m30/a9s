@@ -11,98 +11,85 @@
 package unit
 
 import (
-	"math"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/k2m30/a9s/v3/core/app"
 	"github.com/k2m30/a9s/v3/core/domain"
+	"github.com/k2m30/a9s/v3/core/resource"
+	"github.com/k2m30/a9s/v3/core/runtime"
 	"github.com/k2m30/a9s/v3/core/runtime/messages"
 )
 
-// wipfixWarmController returns a controller holding n absorbed rows, with the
-// list body memo already built.
-func wipfixWarmController(t *testing.T, n int) *app.Controller {
-	t.Helper()
-	c := newTestController(t)
-	_, _ = c.Apply(app.Action{Kind: app.ActionCommand, Arg: "ec2"})
-	_, _ = handlePage(c, messages.ResourcesLoaded{
-		ResourceType: "ec2",
-		Resources:    wipfixEC2Rows(n),
-		Pagination:   &domain.PaginationMeta{IsTruncated: false},
-		Provenance:   messages.FetchProvenanceCanonicalList,
-	})
-	c.Snapshot() // build the memo, so every snapshot below is a warm one
-	return c
-}
-
-// wipfixSnapshotOverlapRatio returns the wall time of two goroutines each
-// taking iters warm snapshots, divided by the wall time of one goroutine
-// taking iters of them. Readers that overlap keep the ratio near 1; readers
-// that serialise on a write lock double it.
-func wipfixSnapshotOverlapRatio(t *testing.T, c *app.Controller, iters int) (ratio float64, serial, parallel time.Duration) {
-	t.Helper()
-	start := time.Now()
-	for range iters {
-		c.Snapshot()
-	}
-	serial = time.Since(start)
-
-	start = time.Now()
-	var wg sync.WaitGroup
-	for range 2 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for range iters {
-				c.Snapshot()
-			}
-		}()
-	}
-	wg.Wait()
-	parallel = time.Since(start)
-	return float64(parallel) / float64(serial), serial, parallel
-}
-
-// wipfixSnapshotOverlapCeiling is how much slower two concurrent readers may
-// be than one. With 6000 warm rows, two readers that queue behind a write
-// lock cost about 2.15x one, and two that overlap about 1.1x; 1.5 sits far
-// from both.
-const wipfixSnapshotOverlapCeiling = 1.5
-
-// TestWarmSnapshot_TwoReadersOverlap: building a warm screen reads
-// state it does not change, so two web requests against one session must not
-// take turns.
+// TestWarmSnapshot_TwoReadersOverlap: building a warm screen reads state it
+// does not change, so two web requests against one session must not take
+// turns. The first reader is held inside its snapshot, at the console-link
+// lookup every list snapshot makes, until the second has returned: a reader
+// that takes the write lock cannot return while the first still holds it.
+// The deadline is only how long the test waits for a reader that is blocked;
+// an overlapping one returns at once on any machine.
 func TestWarmSnapshot_TwoReadersOverlap(t *testing.T) {
-	if os.Getenv("CI") != "" {
-		t.Skip("a shared runner's timing says nothing about the lock")
-	}
-	c := wipfixWarmController(t, 6000)
+	const child = "wipfix_gated_child"
+	var armed atomic.Bool
+	entered, release := make(chan struct{}), make(chan struct{})
+	resource.SetChildTypeForTest(resource.ResourceTypeDef{
+		Name:      "Gated Child",
+		ShortName: child,
+		Columns:   []resource.Column{{Key: "id", Title: "ID", Width: 20}},
+		ConsoleURL: func(domain.Resource, string, string) string {
+			if armed.CompareAndSwap(true, false) {
+				close(entered)
+				<-release
+			}
+			return ""
+		},
+	})
+	t.Cleanup(func() { resource.CleanupChildTypeForTest(child) })
 
-	// Best of three. The measure is wall clock, so anything else running on
-	// the machine inflates it — but a read that queues behind a write lock
-	// inflates every attempt, and this one has been seen at 1.59, 2.00 and
-	// 2.65 on a busy machine while passing at ~1.1 on an idle one. Taking the
-	// lowest ratio keeps the serialising implementation failing (it has no
-	// fast attempt to offer) without failing the gate on a neighbour's build.
-	best, serial, parallel := math.Inf(1), time.Duration(0), time.Duration(0)
-	for range 3 {
-		ratio, s, p := wipfixSnapshotOverlapRatio(t, c, 200)
-		if ratio < best {
-			best, serial, parallel = ratio, s, p
-		}
-		if best <= wipfixSnapshotOverlapCeiling {
-			return
-		}
+	c := newTestController(t)
+	c.ApplyIntents([]runtime.UIIntent{runtime.PushScreen{ID: runtime.ScreenChildList, Context: runtime.ScreenContext{ResourceType: child}}})
+	c.EnsureListState()
+	c.ApplyResourcesLoaded(child, []resource.Resource{
+		{ID: "acme-item-1", Name: "acme-item-1", Fields: map[string]string{"id": "acme-item-1"}},
+		{ID: "acme-item-2", Name: "acme-item-2", Fields: map[string]string{"id": "acme-item-2"}},
+	}, &domain.PaginationMeta{}, false)
+	if body := c.Snapshot().Body.List; body == nil || len(body.Rows) != 2 {
+		t.Fatalf("precondition: the child list renders %v, want its 2 rows", body)
 	}
-	t.Errorf("two concurrent warm snapshots cost %v against %v for one goroutine "+
-		"(best ratio of 3 attempts %.2f, ceiling %.2f) — they are serialising, so reading "+
-		"a screen that changes nothing takes the write lock", parallel, serial, best, wipfixSnapshotOverlapCeiling)
+
+	armed.Store(true)
+	firstDone := make(chan struct{})
+	go func() {
+		defer close(firstDone)
+		c.Snapshot()
+	}()
+	select {
+	case <-entered:
+	case <-time.After(20 * time.Second):
+		close(release)
+		t.Fatal("the first warm snapshot never asked for the console link")
+	}
+
+	secondDone := make(chan struct{})
+	go func() {
+		defer close(secondDone)
+		c.Snapshot()
+	}()
+	select {
+	case <-secondDone:
+	case <-time.After(20 * time.Second):
+		t.Error("a second warm snapshot did not return while the first was still inside its own — " +
+			"reading a screen that changes nothing takes the write lock")
+	}
+	close(release)
+	<-firstDone
+	<-secondDone
 }
 
 // TestColdSnapshot_ConcurrentFirstReadsAreWellFormed is the negative half:
