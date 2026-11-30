@@ -70,7 +70,7 @@ sleep 3
 tmux capture-pane -t "$SESSION" -p > "$CAPDIR/ng_detail.txt"
 expect ng_detail.txt "health issue" "ng health issue is readable in the detail body"
 page_until ng_detail.txt "~ Health issue" "ng detail carries the health issue as its own row"
-page_until ng_detail.txt "Issue: insufficient free addresses" "ng detail carries the reported code as a row under the finding"
+page_until ng_detail.txt "Issue: InsufficientFreeAddresses" "ng detail carries the reported code as a row under the finding"
 
 # Menu: full catalog present, the synthetic Cost Explorer entry included.
 expect menu.txt "resource-types($(demo_count resource-types))" "menu shows the full catalog"
