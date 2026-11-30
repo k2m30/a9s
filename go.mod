@@ -16,7 +16,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/athena v1.68.2
 	github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.2
 	github.com/aws/aws-sdk-go-v2/service/backup v1.72.0
-	github.com/aws/aws-sdk-go-v2/service/cloudformation v1.86.2
+	github.com/aws/aws-sdk-go-v2/service/cloudformation v1.87.0
 	github.com/aws/aws-sdk-go-v2/service/cloudfront v1.78.2
 	github.com/aws/aws-sdk-go-v2/service/cloudtrail v1.65.14
 	github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.77.0
@@ -28,7 +28,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/docdb v1.59.3
 	github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.3
 	github.com/aws/aws-sdk-go-v2/service/ec2 v1.351.0
-	github.com/aws/aws-sdk-go-v2/service/ecr v1.69.2
+	github.com/aws/aws-sdk-go-v2/service/ecr v1.70.0
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.106.2
 	github.com/aws/aws-sdk-go-v2/service/efs v1.52.0
 	github.com/aws/aws-sdk-go-v2/service/eks v1.105.8

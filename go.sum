@@ -34,8 +34,8 @@ github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.2 h1:CGAZ5KnPklNZt+Y2jLX5
 github.com/aws/aws-sdk-go-v2/service/autoscaling v1.82.2/go.mod h1:ywIBa2BpWNMNp9Ns+r2lhqv8Zda4trLMOfwgtqSMYJM=
 github.com/aws/aws-sdk-go-v2/service/backup v1.72.0 h1:TCVGmzz3QgWljqH5C5OT4Xy11sHRLSOBGWW2rKM261Y=
 github.com/aws/aws-sdk-go-v2/service/backup v1.72.0/go.mod h1:L84i3PZPeae/CASL6Gy0DQTQkeeQ9xITGujgJ0vl0js=
-github.com/aws/aws-sdk-go-v2/service/cloudformation v1.86.2 h1:Z8u6eXTEc9NNV0xPikp8BVwQgNlz45vDVQVf49I7Kjc=
-github.com/aws/aws-sdk-go-v2/service/cloudformation v1.86.2/go.mod h1:hTbn+IS677x+hj1VUv7tT3qyWDorcBb0ZTw0G8OpKVc=
+github.com/aws/aws-sdk-go-v2/service/cloudformation v1.87.0 h1:BkQeqLj6ClnqRAM/ufrwGcXrRW3mNiHuw30ehCxznbg=
+github.com/aws/aws-sdk-go-v2/service/cloudformation v1.87.0/go.mod h1:hTbn+IS677x+hj1VUv7tT3qyWDorcBb0ZTw0G8OpKVc=
 github.com/aws/aws-sdk-go-v2/service/cloudfront v1.78.2 h1:mgEU1mggYFOITEv8RsbpSyQzVmdl7uE+DrVhfz5nQYU=
 github.com/aws/aws-sdk-go-v2/service/cloudfront v1.78.2/go.mod h1:gPVvGDJnwfn9O/gdxiCwne5y+d35syPHGsYdvwsNwGE=
 github.com/aws/aws-sdk-go-v2/service/cloudtrail v1.65.14 h1:PQCOeVpPhgZGknfywBb1P6A7uMZb/zRK8m89LkZbimw=
@@ -58,8 +58,8 @@ github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.3 h1:7YEvuHU19xA8Ikc8r9uegbo
 github.com/aws/aws-sdk-go-v2/service/dynamodb v1.74.3/go.mod h1:jYPx4d1dVRRoLIqcTiwhsusN4CqE/PLh516bn/LEhWw=
 github.com/aws/aws-sdk-go-v2/service/ec2 v1.351.0 h1:TnUgBWOrZDV3Uw44f7nMrv0GwU3bF2+mnmnPLUiNKSI=
 github.com/aws/aws-sdk-go-v2/service/ec2 v1.351.0/go.mod h1:JbB+shRXmk18Y4V+GnOzGWFkIjA8ZfGSgtPUgs4X+7E=
-github.com/aws/aws-sdk-go-v2/service/ecr v1.69.2 h1:ivDdjL0eqQ9DZIc0tDz6g6q8BHjvDOIypD288ePUPN4=
-github.com/aws/aws-sdk-go-v2/service/ecr v1.69.2/go.mod h1:2vvhwechC5E5R1y7ZYD3EEvD8zEMKIJJ4rAGf/fAeG4=
+github.com/aws/aws-sdk-go-v2/service/ecr v1.70.0 h1:6i9PA2TYOIisNtKppgFex85YyMzWSi7GjyYJ7T7Z+dg=
+github.com/aws/aws-sdk-go-v2/service/ecr v1.70.0/go.mod h1:2vvhwechC5E5R1y7ZYD3EEvD8zEMKIJJ4rAGf/fAeG4=
 github.com/aws/aws-sdk-go-v2/service/ecs v1.106.2 h1:PXz4oW9ZDyZWSrxQMkBXIPQc93R0uTwuWAlTIMYzYjs=
 github.com/aws/aws-sdk-go-v2/service/ecs v1.106.2/go.mod h1:OeD4i3cIrBVypIdOex3gZ167FeXXZQH3cDdmQSg7h4o=
 github.com/aws/aws-sdk-go-v2/service/efs v1.52.0 h1:DuH+viKC8GUJD2psxLIHA5hVska1zMg2pmsNRiN2oOo=
