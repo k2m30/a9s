@@ -101,10 +101,10 @@ func w2AssertFindingDef(t *testing.T, shortName, code, phrase string, sev domain
 func w2Enricher(t *testing.T, shortName string) awsclient.IssueEnricherFunc {
 	t.Helper()
 	e, ok := awsclient.Wave2EnricherFor(shortName)
-	if !ok || e.Fn == nil {
+	if !ok || len(e.Signals) == 0 {
 		t.Fatalf("no Wave2 enricher registered for %q", shortName)
 	}
-	return e.Fn
+	return wave2Sweep(e)
 }
 
 // w2Rows returns the AttentionDetail rows attached to one (resource, code)

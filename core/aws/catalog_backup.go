@@ -49,7 +49,7 @@ var backupTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchBackupPlansPage(ctx, c.Backup, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichBackupJobs, Priority: 100, Signals: backupSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: backupSignals},
 		FieldKeys: []string{"plan_name", "plan_id", "creation_date", "last_execution"},
 		Related: []domain.RelatedDef{
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkBackupRole, Truncated: true},

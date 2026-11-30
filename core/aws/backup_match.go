@@ -158,22 +158,38 @@ func backupPlansCovering(plans []resource.Resource, t backupTarget) (ids []strin
 
 // backupPivot is every backup related-panel answer: the covering plans, a
 // lower bound when some plan cannot be decided, and unknown when nothing is
-// known to cover the resource and something might. An empty ARN decides
-// nothing unless there is no plan to decide against.
+// known to cover the resource and something might.
 func backupPivot(plans []resource.Resource, truncated bool, t backupTarget) resource.RelatedCheckResult {
 	// A nil list is a list nobody read: whether a plan covers the target is
 	// unanswered, not answered "none".
 	if plans == nil {
 		return NotRead("backup")
 	}
-	if t.arn == "" && len(plans) > 0 {
+	m := backupMatch(plans, t)
+	if m.open && len(m.ids) == 0 {
 		return NotRead("backup")
+	}
+	return relatedResultTrunc("backup", m.ids, truncated || m.open)
+}
+
+// backupMatchResult is which held plans cover a target: the covering plan
+// IDs, and open when a plan could still be found to cover it, with the check
+// that could decide it.
+type backupMatchResult struct {
+	ids       []string
+	open      bool
+	undecided string
+}
+
+// backupMatch is the one match of a target against the held backup plans,
+// which the coverage finding and the backup pivot both read. An empty ARN
+// decides nothing unless there is no plan to decide against.
+func backupMatch(plans []resource.Resource, t backupTarget) backupMatchResult {
+	if t.arn == "" && len(plans) > 0 {
+		return backupMatchResult{open: true, undecided: t.unread}
 	}
 	ids, undecided := backupPlansCovering(plans, t)
-	if undecided != "" && len(ids) == 0 {
-		return NotRead("backup")
-	}
-	return relatedResultTrunc("backup", ids, truncated || undecided != "")
+	return backupMatchResult{ids: ids, open: undecided != "", undecided: undecided}
 }
 
 // backupNeedsOptIn reports whether AWS Backup includes the target only while

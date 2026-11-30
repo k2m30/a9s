@@ -56,9 +56,9 @@ func t581LoadAndEnrich(t *testing.T, shortName string, clients *awsclient.Servic
 		t.Fatalf("%s has no fetcher", shortName)
 	}
 	var result awsclient.IssueEnricherResult
-	if enricher, ok := awsclient.Wave2EnricherFor(shortName); ok && enricher.Fn != nil {
+	if enricher, ok := awsclient.Wave2EnricherFor(shortName); ok && len(enricher.Signals) > 0 {
 		var err error
-		result, err = enricher.Fn(context.Background(), clients, rows, cache)
+		result, err = enricher.Run(context.Background(), clients, rows, cache, false, nil)
 		if err != nil {
 			t.Logf("%s enricher error: %v", shortName, err)
 		}
@@ -678,10 +678,15 @@ func t581AMI(id string, imds ec2types.ImdsSupportValues) ec2types.Image {
 	}
 }
 
-// The ami list is loaded and complete, so the deprecated-AMI scan has nothing
-// to mark: a template is not inspected only when its own AMI read fails.
+// The ami list is loaded and complete and holds the account's own images the
+// templates use, none deprecated, so the deprecated-AMI verdict has nothing to
+// mark or read: a template is not inspected only when its IMDS read fails.
 func t581LoadedAMICache() resource.ResourceCache {
-	return resource.ResourceCache{"ami": {Resources: []resource.Resource{}, IsTruncated: false}}
+	var owned []resource.Resource
+	for _, id := range []string{t581AMIv2, t581AMIDefault, t581AMIGone} {
+		owned = append(owned, resource.Resource{ID: id, Name: id, Fields: map[string]string{"image_id": id}, RawStruct: t581AMI(id, "")})
+	}
+	return resource.ResourceCache{"ami": {Resources: owned, IsTruncated: false}}
 }
 
 const (

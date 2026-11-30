@@ -89,17 +89,30 @@ func TestT7b_RefusedReadCostsOnlyItsSignal(t *testing.T) {
 					}
 					return nil
 				})
-				named := map[string]bool{}
-				for _, c := range got.calls {
-					if !c.Failed {
-						continue
-					}
-					leaves := t576Leaves(c.In)
-					for _, r := range rows {
-						if t576Names(leaves, r) {
-							named[r.ID] = true
+				namedBy := func(calls []t576Call) map[string]bool {
+					named := map[string]bool{}
+					for _, c := range calls {
+						if !c.Failed {
+							continue
+						}
+						leaves := t576Leaves(c.In)
+						for _, r := range rows {
+							if t576Names(leaves, r) {
+								named[r.ID] = true
+							}
 						}
 					}
+					return named
+				}
+				named := namedBy(got.calls)
+				columnNamed := map[string]bool{}
+				if columns, ok := t7bColumnSignals(t, w); ok {
+					columnNamed = namedBy(t7bRun(t, columns, rows, reads, func(service, name string, _ any) error {
+						if service == o.service && name == o.name {
+							return t576Denied(service, name)
+						}
+						return nil
+					}).calls)
 				}
 				for _, r := range rows {
 					marks := got.res.Marks[r.ID]
@@ -113,7 +126,7 @@ func TestT7b_RefusedReadCostsOnlyItsSignal(t *testing.T) {
 							}
 						}
 					}
-					if named[r.ID] && !fieldOnly && !slices.ContainsFunc(signals, func(s t7aSignalDecl) bool {
+					if named[r.ID] && !fieldOnly && !columnNamed[r.ID] && !slices.ContainsFunc(signals, func(s t7aSignalDecl) bool {
 						return strings.Contains(marks[s.name], o.name)
 					}) {
 						t.Errorf("%s: row %s: its %s was refused, no signal is marked with the call (marks %v)", pair, r.ID, o.name, marks)
@@ -153,4 +166,18 @@ func TestT7b_RefusedReadCostsOnlyItsSignal(t *testing.T) {
 			}
 		})
 	}
+}
+
+// t7bColumnSignals is w's enricher reduced to the signals that decide no
+// finding: a refused call such a signal makes marks no row, since none of the
+// row's checks went unrun.
+func t7bColumnSignals(t *testing.T, w awsclient.Wave2Entry) (awsclient.IssueEnricher, bool) {
+	t.Helper()
+	var columns awsclient.IssueEnricher
+	for i, s := range t7aSignalsOf(t, w.ShortName) {
+		if len(s.codes) == 0 {
+			columns.Signals = append(columns.Signals, w.Enricher.Signals[i])
+		}
+	}
+	return columns, len(columns.Signals) > 0
 }

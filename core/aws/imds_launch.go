@@ -43,63 +43,90 @@ type imdsVerdict struct {
 // (HttpTokensEnforced) fails every launch that resolves to optional, so no
 // instance it starts answers IMDSv1.
 //
-// The account defaults are one read, made only when a spec leaves a setting
-// they could decide; a failed read leaves every such row not inspected. Every
-// AMI a spec leaving HttpTokens unset names is read in one DescribeImages
-// walk. A row whose AMI that walk does not return, or whose image is chosen at
-// launch (a resolve:ssm: reference, or none), is not inspected. With no EC2
-// client every such row is not inspected; a client without
-// GetInstanceMetadataDefaults reads the account as stating no preference.
-func imdsVerdicts(ctx context.Context, api EC2DescribeImagesAPI, launches []imdsLaunch) map[string]imdsVerdict {
-	disabled := string(ec2types.InstanceMetadataEndpointStateDisabled)
-	var open []imdsLaunch
-	for _, l := range launches {
-		if l.Endpoint != disabled && l.Tokens != string(ec2types.HttpTokensStateRequired) {
-			open = append(open, l)
-		}
-	}
+// The account defaults are one read for the session (imdsAccountOf), made
+// only when a spec leaves a setting they could decide; a failed read leaves
+// every such row not inspected. images is asked once, for the AMIs of the
+// launches the spec and the defaults leave undecided (imdsImagesNeeded). A
+// row whose AMI it does not return, or whose image is chosen at launch (a
+// resolve:ssm: reference, or none), is not inspected. With no EC2 client every
+// such row is not inspected; a client without GetInstanceMetadataDefaults
+// reads the account as stating no preference.
+func imdsVerdicts(ctx context.Context, clients *ServiceClients, launches []imdsLaunch, images func(ids []string) imageFacts) map[string]imdsVerdict {
+	open := imdsOpen(launches)
 	verdicts := make(map[string]imdsVerdict, len(open))
 	if len(open) == 0 {
 		return verdicts
 	}
-	if api == nil {
+	if clients == nil || clients.EC2 == nil {
 		for _, l := range open {
 			verdicts[l.ID] = imdsVerdict{unread: notInspected(imdsCheckNoClient)}
 		}
 		return verdicts
 	}
-	account := readIMDSAccount(ctx, api)
-	var amis []string
+	account := imdsAccountOf(ctx, clients)
+	facts := images(imdsImagesNeeded(account, open))
 	for _, l := range open {
-		if l.Tokens == "" && strings.HasPrefix(l.ImageID, "ami-") && !slices.Contains(amis, l.ImageID) {
-			amis = append(amis, l.ImageID)
+		if v, decided := imdsByAccount(account, l); decided {
+			if v != (imdsVerdict{}) {
+				verdicts[l.ID] = v
+			}
+			continue
 		}
-	}
-	slices.Sort(amis)
-	imds, unreadErr := imdsAMIDefaults(ctx, api, amis)
-
-	for _, l := range open {
-		support, read := imds[l.ImageID]
+		img, read := facts.images[l.ImageID]
 		switch {
-		case account.err != nil:
-			verdicts[l.ID] = imdsVerdict{unread: account.err}
-		case account.defaults.HttpTokensEnforced == ec2types.HttpTokensEnforcedStateEnabled:
-		case cmp.Or(l.Endpoint, string(account.defaults.HttpEndpoint)) == disabled:
-		case l.Tokens != "", account.defaults.HttpTokens == ec2types.HttpTokensStateOptional:
-			verdicts[l.ID] = imdsVerdict{raise: true}
-		case account.defaults.HttpTokens == ec2types.HttpTokensStateRequired:
-		case read && support == ec2types.ImdsSupportValuesV20:
+		case read && img.ImdsSupport == ec2types.ImdsSupportValuesV20:
 		case read:
 			verdicts[l.ID] = imdsVerdict{raise: true}
 		case !strings.HasPrefix(l.ImageID, "ami-"):
 			verdicts[l.ID] = imdsVerdict{unread: notInspected(imdsCheckAMIAtLaunch)}
-		case unreadErr[l.ImageID] != nil:
-			verdicts[l.ID] = imdsVerdict{unread: unreadErr[l.ImageID]}
+		case facts.unread[l.ImageID] != nil:
+			verdicts[l.ID] = imdsVerdict{unread: facts.unread[l.ImageID]}
 		default:
 			verdicts[l.ID] = imdsVerdict{unread: notInspected(imdsCheckAMINotFound)}
 		}
 	}
 	return verdicts
+}
+
+// imdsOpen is the launches whose own spec leaves IMDSv1 possible.
+func imdsOpen(launches []imdsLaunch) []imdsLaunch {
+	var open []imdsLaunch
+	for _, l := range launches {
+		if l.Endpoint != string(ec2types.InstanceMetadataEndpointStateDisabled) && l.Tokens != string(ec2types.HttpTokensStateRequired) {
+			open = append(open, l)
+		}
+	}
+	return open
+}
+
+// imdsByAccount is an open launch's verdict from its spec and the Region's
+// defaults; decided is false when only the AMI's ImdsSupport can decide it.
+func imdsByAccount(account imdsAccount, l imdsLaunch) (v imdsVerdict, decided bool) {
+	switch {
+	case account.err != nil:
+		return imdsVerdict{unread: account.err}, true
+	case account.defaults.HttpTokensEnforced == ec2types.HttpTokensEnforcedStateEnabled:
+	case cmp.Or(l.Endpoint, string(account.defaults.HttpEndpoint)) == string(ec2types.InstanceMetadataEndpointStateDisabled):
+	case l.Tokens != "", account.defaults.HttpTokens == ec2types.HttpTokensStateOptional:
+		return imdsVerdict{raise: true}, true
+	case account.defaults.HttpTokens == ec2types.HttpTokensStateRequired:
+	default:
+		return imdsVerdict{}, false
+	}
+	return imdsVerdict{}, true
+}
+
+// imdsImagesNeeded is the AMIs of the open launches only their image can
+// decide, sorted.
+func imdsImagesNeeded(account imdsAccount, open []imdsLaunch) []string {
+	var amis []string
+	for _, l := range open {
+		if _, decided := imdsByAccount(account, l); !decided && strings.HasPrefix(l.ImageID, "ami-") && !slices.Contains(amis, l.ImageID) {
+			amis = append(amis, l.ImageID)
+		}
+	}
+	slices.Sort(amis)
+	return amis
 }
 
 // imdsAccount is the Region's account-level instance metadata defaults, or
@@ -109,32 +136,42 @@ type imdsAccount struct {
 	err      error
 }
 
-// readIMDSAccount reads the Region's account-level instance metadata
-// defaults. imdsVerdicts reads them only when a launch spec leaves a setting
-// they could decide. A client without the call reads no preference.
-func readIMDSAccount(ctx context.Context, api EC2DescribeImagesAPI) imdsAccount {
-	defaultsAPI, ok := api.(EC2GetInstanceMetadataDefaultsAPI)
-	if !ok {
-		return imdsAccount{}
-	}
-	out, err := defaultsAPI.GetInstanceMetadataDefaults(ctx, &ec2.GetInstanceMetadataDefaultsInput{})
-	if err != nil {
-		return imdsAccount{err: err}
-	}
-	if out.AccountLevel == nil {
-		// no finding: an answer without account-level settings states no
-		// preference, which is what an empty value says.
-		return imdsAccount{}
-	}
-	return imdsAccount{defaults: *out.AccountLevel}
+// imdsAccountOf is the Region's account-level instance metadata defaults,
+// read once for the session: every launch spec of every type the Region
+// serves answers to the same setting. A client without the call reads no
+// preference.
+func imdsAccountOf(ctx context.Context, c *ServiceClients) imdsAccount {
+	defaults, err := readSetting(ctx, c, "imds-defaults/"+c.Region, func(ctx context.Context) (ec2types.InstanceMetadataDefaultsResponse, error) {
+		api, ok := c.EC2.(EC2GetInstanceMetadataDefaultsAPI)
+		if !ok {
+			return ec2types.InstanceMetadataDefaultsResponse{}, nil
+		}
+		out, err := api.GetInstanceMetadataDefaults(ctx, &ec2.GetInstanceMetadataDefaultsInput{})
+		if err != nil {
+			return ec2types.InstanceMetadataDefaultsResponse{}, err
+		}
+		if out.AccountLevel == nil {
+			// no finding: an answer without account-level settings states no
+			// preference, which is what an empty value says.
+			return ec2types.InstanceMetadataDefaultsResponse{}, nil
+		}
+		return *out.AccountLevel, nil
+	})
+	return imdsAccount{defaults: defaults, err: err}
 }
 
-// imdsAMIDefaults reads the ImdsSupport of every AMI in ids, sorted, in one
-// DescribeImages walk per imdsImageFilterValues ids. An AMI a refused or
-// capped request asked about is in unread with that request's error.
-func imdsAMIDefaults(ctx context.Context, api EC2DescribeImagesAPI, ids []string) (imds map[string]ec2types.ImdsSupportValues, unread map[string]error) {
-	imds = make(map[string]ec2types.ImdsSupportValues, len(ids))
-	unread = map[string]error{}
+// imageFacts is what one DescribeImages walk returned by image ID: an image
+// a refused or capped request asked about is in unread with that request's
+// error, one value for every image the request named.
+type imageFacts struct {
+	images map[string]ec2types.Image
+	unread map[string]error
+}
+
+// imagesByID reads every image in ids, sorted, in one DescribeImages walk per
+// imdsImageFilterValues ids, deprecated and disabled ones included.
+func imagesByID(ctx context.Context, api EC2DescribeImagesAPI, ids []string) imageFacts {
+	facts := imageFacts{images: make(map[string]ec2types.Image, len(ids)), unread: map[string]error{}}
 	for chunk := range slices.Chunk(ids, imdsImageFilterValues) {
 		// The image-id filter answers an id it cannot find with nothing,
 		// where ImageIds fails the whole call on it.
@@ -154,16 +191,17 @@ func imdsAMIDefaults(ctx context.Context, api EC2DescribeImagesAPI, ids []string
 			err = errPageCap
 		}
 		if err != nil {
+			shared := &sharedErr{err}
 			for _, id := range chunk {
-				unread[id] = err
+				facts.unread[id] = shared
 			}
 			continue
 		}
 		for _, img := range images {
-			imds[aws.ToString(img.ImageId)] = img.ImdsSupport
+			facts.images[aws.ToString(img.ImageId)] = img
 		}
 	}
-	return imds, unread
+	return facts
 }
 
 // imdsImageFilterValues is the most values one DescribeImages request is

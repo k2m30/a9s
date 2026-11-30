@@ -20,20 +20,12 @@ import (
 
 // fetchECSTasksPageWithJoin fetches one page of ECS tasks: ListClusters,
 // every ListTasks page of each cluster, and DescribeTasks for at most 100
-// tasks a call, through parentChildWalk. describeTaskDefAPI may be nil; in
-// that case the EFS volume join is skipped and Fields["efs_file_system_ids"]
-// is always "". This is the full implementation registered as the ecs-task
-// catalog Fetcher (see catalog_compute.go).
-func fetchECSTasksPageWithJoin(
-	ctx context.Context,
-	listClustersAPI ECSListClustersAPI,
-	listTasksAPI ECSListTasksAPI,
-	describeTasksAPI ECSDescribeTasksAPI,
-	describeTaskDefAPI ECSDescribeTaskDefinitionAPI,
-	continuationToken string,
-) (resource.FetchResult, error) {
-	// Memoize DescribeTaskDefinition results across every cluster of the page.
-	seenTaskDefs := make(map[string]taskDefRead)
+// tasks a call, through parentChildWalk, and joins each task's definition,
+// read once for the session (ecsTaskDefinitionOf). This is the full
+// implementation registered as the ecs-task catalog Fetcher (see
+// catalog_compute.go).
+func fetchECSTasksPageWithJoin(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
+	listClustersAPI, listTasksAPI, describeTasksAPI := ECSListClustersAPI(c.ECS), ECSListTasksAPI(c.ECS), ECSDescribeTasksAPI(c.ECS)
 	keptTasks := make(map[string]bool)
 	var joinFailures, failures []Failure
 	attempted, joined := 0, 0
@@ -151,8 +143,8 @@ func fetchECSTasksPageWithJoin(
 				// (e.g. checkEFSECSTask) can report Truncated without the
 				// fetcher lying about pagination truncation (which would
 				// misleadingly surface "m: load more").
-				taskDefJoin, joinErr := ecsJoinTaskDefinition(ctx, task, seenTaskDefs, describeTaskDefAPI)
-				if describeTaskDefAPI != nil && taskDefinition != "" {
+				taskDefJoin, joinErr := ecsJoinTaskDefinition(ctx, c, task)
+				if c.ECS != nil && taskDefinition != "" {
 					joined++
 				}
 
@@ -183,7 +175,7 @@ func fetchECSTasksPageWithJoin(
 					joinFailures = append(joinFailures, FailedCall(taskID, joinErr))
 				}
 
-				findings := ecsTaskFindings("ecs-task", status, stopCode, healthStatus)
+				findings := ecsTaskFindings("ecs-task", status, healthStatus)
 
 				r := withWave1(resource.Resource{
 					ID:        taskID,
@@ -251,64 +243,51 @@ type taskDefJoinFields struct {
 	logGroupsUnread bool
 }
 
-// taskDefRead is one DescribeTaskDefinition answer, kept for every task of
-// the page that runs the definition: a failure is theirs as much as the
-// first task's.
-type taskDefRead struct {
-	def *ecstypes.TaskDefinition
-	err error
-}
-
 // readTaskDefinition keeps every answer that is not a definition as the
 // read's error, so the task is marked unjoined and reverse-scan checkers
 // report Truncated: ClientException covers a caller
 // not permitted the definition as well as one AWS deleted while a task still
 // runs it, and neither says the definition has no volumes or secrets.
-func readTaskDefinition(ctx context.Context, api ECSDescribeTaskDefinitionAPI, arn string) taskDefRead {
+func readTaskDefinition(ctx context.Context, api ECSDescribeTaskDefinitionAPI, arn string) (*ecstypes.TaskDefinition, error) {
 	out, err := api.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{
 		TaskDefinition: &arn,
 	})
 	switch {
 	case err != nil:
-		return taskDefRead{err: fmt.Errorf("describing task definition %s: %w", arn, err)}
+		return nil, fmt.Errorf("describing task definition %s: %w", arn, err)
 	case out == nil || out.TaskDefinition == nil:
-		return taskDefRead{err: UnusableAnswerErr{Call: "DescribeTaskDefinition", Field: "task definition"}}
+		return nil, UnusableAnswerErr{Call: "DescribeTaskDefinition", Field: "task definition"}
 	}
-	return taskDefRead{def: out.TaskDefinition}
+	return out.TaskDefinition, nil
 }
 
-// ecsJoinTaskDefinition resolves the task definition for a task (using the
-// memoized seenTaskDefs map) and extracts the fields required by the
-// ecs-task related-panel pivots: EFS file-system IDs, the task/execution IAM
-// role ARNs, and the Secrets Manager / SSM references injected via
+// ecsTaskDefinitionOf is the session's one DescribeTaskDefinition of a
+// revision: a revision ARN is immutable, so the read the list load makes for
+// the join answers the Wave 2 posture too, and a failed read marks every task
+// on the revision with the same cause.
+func ecsTaskDefinitionOf(ctx context.Context, c *ServiceClients, arn string) (*ecstypes.TaskDefinition, error) {
+	return readSetting(ctx, c, "ecs-task-definition/"+arn, func(ctx context.Context) (*ecstypes.TaskDefinition, error) {
+		return readTaskDefinition(ctx, c.ECS, arn)
+	})
+}
+
+// ecsJoinTaskDefinition resolves the task definition for a task
+// (ecsTaskDefinitionOf) and extracts the fields required by the ecs-task
+// related-panel pivots: EFS file-system IDs, the task/execution IAM role
+// ARNs, and the Secrets Manager / SSM references injected via
 // ContainerDefinitions[].Secrets[]. Returns a zero-value taskDefJoinFields and
 // an error when DescribeTaskDefinition failed. The caller surfaces the error
 // as pagination truncation so downstream reverse-scan checkers (e.g.
 // checkEFSECSTask) report Truncated rather than a silently-wrong definite
 // zero.
-func ecsJoinTaskDefinition(
-	ctx context.Context,
-	task ecstypes.Task,
-	seenTaskDefs map[string]taskDefRead,
-	api ECSDescribeTaskDefinitionAPI,
-) (taskDefJoinFields, error) {
-	if api == nil {
+func ecsJoinTaskDefinition(ctx context.Context, c *ServiceClients, task ecstypes.Task) (taskDefJoinFields, error) {
+	if c.ECS == nil || aws.ToString(task.TaskDefinitionArn) == "" {
 		return taskDefJoinFields{}, nil
 	}
-	if task.TaskDefinitionArn == nil || *task.TaskDefinitionArn == "" {
-		return taskDefJoinFields{}, nil
+	td, err := ecsTaskDefinitionOf(ctx, c, *task.TaskDefinitionArn)
+	if err != nil {
+		return taskDefJoinFields{}, err
 	}
-	arn := *task.TaskDefinitionArn
-
-	read, cached := seenTaskDefs[arn]
-	if !cached {
-		read = readTaskDefinition(ctx, api, arn)
-		seenTaskDefs[arn] = read
-	}
-	if read.err != nil || read.def == nil {
-		return taskDefJoinFields{}, read.err
-	}
-	td := read.def
 
 	var out taskDefJoinFields
 

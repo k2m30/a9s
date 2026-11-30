@@ -31,7 +31,7 @@ var devPhrase7Witnesses = []struct {
 		"a flow log on a subnet writes the same records as one on the VPC"},
 	{"cf", "cf.insecure-protocol", fixtures.CFS3WebsiteOrigin,
 		"an S3 website endpoint serves HTTP only, so http-only is the only policy it accepts"},
-	{"ecs-task", "ecs-task.stop-code.failed", fixtures.ECSTaskSpotReclaimed,
+	{"ecs-task", "ecs-task.task-failed", fixtures.ECSTaskSpotReclaimed,
 		"Spot reclaiming capacity it warned about is the platform working"},
 }
 

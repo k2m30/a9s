@@ -67,7 +67,7 @@ func uninspectedDenied(op string) error {
 // uninspectedResultFor builds the result a Wave 2 pass whose per-row read was
 // refused returns for ids.
 func uninspectedResultFor(ids ...string) awsclient.IssueEnricherResult {
-	result, _ := awsclient.InFetcherWave2Sentinel(context.Background(), nil, nil, nil)
+	result, _ := noopWave2(context.Background(), nil, nil, nil)
 	for _, id := range ids {
 		t7bDevMarkRefused(&result, id, uninspectedDenied(uninspectedCheck))
 	}

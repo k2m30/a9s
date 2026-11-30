@@ -63,7 +63,7 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchHostedZonesPage(ctx, c.Route53, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichRoute53Zone, Priority: 100, Reads: []string{"ec2", "eip"}, Signals: r53Signals},
+		Wave2:     IssueEnricher{Priority: 100, Reads: []string{"ec2", "eip"}, Signals: r53Signals},
 		FieldKeys: []string{"zone_id", "name", "record_count", "private_zone", "comment", "alias_targets", "s3website_alias_names", "records_truncated"},
 		Related: []domain.RelatedDef{
 			{TargetType: "elb", DisplayName: "Load Balancers", Checker: checkR53ELB, NeedsTargetCache: true, Truncated: true},
@@ -115,7 +115,7 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCloudFrontDistributionsPage(ctx, c.CloudFront, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichCloudFrontDistribution, Priority: 100, Signals: cfSignals, Reads: []string{"s3"}},
+		Wave2: IssueEnricher{Priority: 100, Signals: cfSignals, Reads: []string{"s3"}},
 		// checkLambdaCF (the lambda:cf pivot) matches on lambda_function_arns
 		// read off cf rows replayed from the disk cache, which carries Fields
 		// but no RawStruct.
@@ -226,7 +226,7 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 		Kinds:                  apigwKinds,
 		FetcherClients:         clientsOf(func(c *ServiceClients) []any { return []any{c.APIGatewayV2} }),
 		Fetcher:                fetcherWithClients(FetchAPIGatewaysPageMerged),
-		Wave2:                  IssueEnricher{Fn: EnrichAPIGatewayStage, Priority: 100, Signals: apigwSignals},
+		Wave2:                  IssueEnricher{Priority: 100, Signals: apigwSignals},
 		FieldKeys:              []string{"api_id", "name", "protocol", "endpoint", "description"},
 		IssueEnricherFieldKeys: signalFields(apigwSignals...),
 		Related: []domain.RelatedDef{

@@ -734,7 +734,7 @@ const rowStoreControllerPinSentinelWave2Type = "rowstore-ctrl-pin-sentinel-wave2
 // carry the merged FieldUpdates values.
 func TestRowStoreControllerPin_EnrichmentChecked_FieldUpdates_FoldsIntoRowStore(t *testing.T) {
 	awsclient.SetWave2EnricherForTest(t, rowStoreControllerPinSentinelWave2Type, awsclient.IssueEnricher{
-		Fn:       awsclient.InFetcherWave2Sentinel,
+		Signals:  awsclient.CannedSignalsForTest(noopWave2),
 		Priority: 100,
 	})
 

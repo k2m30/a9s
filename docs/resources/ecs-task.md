@@ -113,14 +113,7 @@ Transcribed from `docs/attention-signals.md § Signals § COMPUTE` row `ecs-task
 
 One bullet per distinct signal. Keep AWS field names verbatim.
 
-- **Signal**: container `exitCode` non-zero with `essential=true` → Broken.
-  - **State bucket**: Broken.
-  - **API call**: `DescribeTasks` gives `Task.Containers[].ExitCode`; the `essential` flag lives on the task definition, so a paired `DescribeTaskDefinition(taskDefinition=Task.TaskDefinitionArn)` is needed to confirm essentiality.
-  - **Cost shape**: per-resource (one `DescribeTaskDefinition` per distinct `TaskDefinitionArn` in the list — task definitions are immutable per revision, so a per-session cache collapses this to roughly one call per unique revision).
-
-- **Signal**: `lastStatus==STOPPED`, `StopCode==TaskFailedToStart`.
-  - **State bucket**: Broken.
-  - **How obtained**: read off what the fetcher already holds for the row, with no extra call.
+- **Signal**: none of the termination verdict — a task's failure is one Wave 2 finding (§3.2), never a Wave 1 one beside it. The `ecs_tasks` child kind, which has no Wave 2 pass, states the same verdict as `stopped: <reason>`.
 
 - **Signal**: `lastStatus==STOPPED`, `StopCode==SpotInterruption`.
   - **State bucket**: Dim. Spot reclaims capacity it warned about; the task did not fail.
@@ -188,10 +181,10 @@ A task `DescribeTasks` did not describe is KEPT with its id and cluster: `detail
 
 One bullet per distinct signal.
 
-- **Signal**: `DescribeTasks`: `StopCode` in `TaskFailedToStart`/`EssentialContainerExited` → Broken.
+- **Signal**: the task's one termination verdict, `task failed`, from its `StopCode` and the `ExitCode` of its essential containers: `StopCode==TaskFailedToStart`, or an essential container whose `ExitCode` is non-zero whatever stopped the task, or `StopCode==EssentialContainerExited` with no essential container or no exit code shown, or a stop code that is not routine. `EssentialContainerExited` alone is not a failure: AWS stops a task once an essential container exits for any reason, so a one-shot task whose essential containers all exit 0 completed and raises nothing. A container the task definition does not mark `essential=false` is essential.
   - **State bucket**: Broken.
-  - **API call**: `DescribeTasks` (same call as list-mode; no additional network call — this is the same data surfaced again with a stricter rule on the StopCode value).
-  - **Cost shape**: per-resource (already paid in list-mode).
+  - **API call**: `DescribeTasks` (batched, 100 tasks a call), and the task definition, read once for the session by revision ARN and shared with the list load's join.
+  - **Cost shape**: per-resource (batched), the definition per revision.
 
 - **Signal**: any container `privileged` (task definition).
   - **State bucket**: Broken.
@@ -231,8 +224,6 @@ One row per signal from §3:
 |---|---|---|---|---|---|
 | `DescribeTasks` was denied for this task | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `details denied` |
 | `DescribeTasks` did not answer for this task | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `details unavailable` |
-| `lastStatus==STOPPED`, `StopCode==EssentialContainerExited` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `stopped: <reason>` |
-| `lastStatus==STOPPED`, `StopCode==TaskFailedToStart` | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `stopped: <reason>` |
 | `lastStatus==STOPPED`, `StopCode==SpotInterruption` | 1 | Dim | n/a | S2, S4 | `stopped (task exited)` |
 | `lastStatus==STOPPED`, `StopCode==ServiceSchedulerInitiated` | 1 | Dim | n/a | S2, S4 | `stopped (task exited)` |
 | `lastStatus==STOPPED`, `StopCode==TerminationNotice` | 1 | Dim | n/a | S2, S4 | `stopped (task exited)` |
@@ -244,7 +235,7 @@ One row per signal from §3:
 | `lastStatus == DEACTIVATING` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `deactivating` |
 | `lastStatus == STOPPING` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `stopping` |
 | `lastStatus == DEPROVISIONING` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `deprovisioning` |
-| `ExitCode != 0` on an essential container of a stopped task | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `task failed` |
+| the termination verdict: `TaskFailedToStart`, an essential container's `ExitCode != 0`, or `EssentialContainerExited` with no exit code shown | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `task failed` |
 | any container `privileged` (task definition) | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `privileged container` |
 | `networkMode == host` or `pidMode == host` | 2 | Warning | `~` | S2, S3, S4, S5 | `shares the host network or process namespace` |
 | any container without `readonlyRootFilesystem` | 2 | Warning | `~` | S2, S3, S4, S5 | `writable root filesystem` |
@@ -262,7 +253,7 @@ Rules for filling list and detail text:
 
 ## 4.1 UX review (two sentences)
 
-At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes for every non-healthy state: a red row carries the stop code translated into plain words as `stopped: <reason>`, or reads `task failed` or `unhealthy`, so the operator can triage from the list alone; detail is only needed when they want the specific container name and its `Reason` text. A task stopped for no fault greys out to `stopped (task exited)`, and the transitional words (`provisioning`, `pending`, `activating`, `deactivating`, `stopping`, `deprovisioning`) stand on their own — the implementation never shows a bare state word without its cause where a cause exists.
+At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes for every non-healthy state: a red row reads `task failed` or `unhealthy` (the service's task drill states the failure as the stop reason in plain words), so the operator can triage from the list alone; detail is only needed when they want the specific container name and its `Reason` text. A task stopped for no fault greys out to `stopped (task exited)`, and the transitional words (`provisioning`, `pending`, `activating`, `deactivating`, `stopping`, `deprovisioning`) stand on their own — the implementation never shows a bare state word without its cause where a cause exists.
 
 ## 5. Out of Scope
 
@@ -310,7 +301,6 @@ ecs-task — COMPUTE. Status key: `status` — the key the status cell reads, an
 | ecs-task.state.stopped | stopped (task exited) | dim | wave1 | — |
 | ecs-task.state.deleted | deleted | dim | wave1 | — |
 | ecs-task.state.unrecognised | <status> (unrecognised) | warn | wave1 | Amazon ECS reports a task status a9s does not recognise, so a9s cannot tell whether the task is running its containers. Check the task in the ECS console before relying on it. |
-| ecs-task.stop-code.failed | stopped: <reason> | broken | wave1 | The task stopped because something went wrong rather than because the scheduler or the platform stopped it, so whatever it was serving stopped with it. The stop reason names the cause: an essential container exiting, a task that never started, or the host it was placed on going unhealthy are the common ones. |
 | ecs-task.health.unhealthy | unhealthy | broken | wave1 | The container health check inside this task is failing. A task run by a service is replaced by the scheduler under its deployment settings, and a load balancer stops routing to it only if its target group also marks it unhealthy; a task started on its own is neither replaced nor drained. Read the container logs from when the check started failing, and confirm the check command and its grace period suit the application's startup. |
 | ecs-task.task-failed | task failed | broken | wave2 | This task ended in a failure rather than a clean stop, so the work it was doing did not complete. Read its containers' exit codes and stopped reasons to see which one went and why. |
 | ecs-task.privileged | privileged container | broken | wave2 | A container in this task runs privileged, so it holds the host's full device and kernel-capability set and a container escape becomes a host compromise. Drop the privileged flag and grant only the specific Linux capabilities the workload needs. |

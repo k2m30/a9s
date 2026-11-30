@@ -82,10 +82,10 @@ func demoWrittenKeys(t *testing.T) (fetched, enriched map[string]map[string]bool
 		fetched[shortName] = set
 
 		enricher, ok := awsclient.Wave2EnricherFor(shortName)
-		if !ok || enricher.Fn == nil || len(rs) == 0 {
+		if !ok || len(enricher.Signals) == 0 || len(rs) == 0 {
 			continue
 		}
-		result, err := enricher.Fn(context.Background(), clients, rs, cache)
+		result, err := enricher.Run(context.Background(), clients, rs, cache, false, nil)
 		if err != nil {
 			t.Fatalf("%s: Wave-2 enricher on the demo account: %v", shortName, err)
 		}
@@ -673,8 +673,15 @@ func TestCheckerAndEnricherFieldsReadsNameWrittenKeys(t *testing.T) {
 				fns = append(fns, rd.Checker)
 			}
 		}
-		if e, ok := awsclient.Wave2EnricherFor(td.ShortName); ok && e.Fn != nil {
-			fns = append(fns, e.Fn)
+		if e, ok := awsclient.Wave2EnricherFor(td.ShortName); ok {
+			for _, sig := range e.Signals {
+				v := reflect.ValueOf(sig).Elem()
+				for i := range v.NumField() {
+					if f := v.Field(i); f.Kind() == reflect.Func && !f.IsNil() && f.CanInterface() {
+						fns = append(fns, f.Interface())
+					}
+				}
+			}
 		}
 		if de := resource.GetDetailEnricher(td.ShortName); de != nil {
 			fns = append(fns, de)

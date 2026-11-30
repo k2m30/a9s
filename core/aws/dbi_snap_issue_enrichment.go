@@ -100,11 +100,6 @@ var dbiSnapSignals = snapshotCrossRefSignals(SnapshotCrossRefConfig{
 	PublicCode:        dbiSnapPublicCode,
 })
 
-// enrichDBISnapCrossRef is the IssueEnricherFunc registered for dbi-snap.
-func enrichDBISnapCrossRef(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	return runSignals(ctx, clients, resources, cache, dbiSnapSignals...)
-}
-
 // dbiSnapShareAttributes reads one DB snapshot's share attributes.
 func dbiSnapShareAttributes(ctx context.Context, clients *ServiceClients, snap resource.Resource) ([]snapshotAttribute, error) {
 	if clients.RDS == nil {

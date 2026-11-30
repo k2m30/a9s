@@ -22,10 +22,10 @@ func dbcSnapEnricher(t *testing.T) awsclient.IssueEnricherFunc {
 	if !ok {
 		t.Fatal("awsclient.Wave2EnricherFor(\"dbc-snap\") not registered (catalog Wave2 field missing)")
 	}
-	if e.Fn == nil {
-		t.Fatal("Wave2EnricherFor(\"dbc-snap\").Fn is nil")
+	if len(e.Signals) == 0 {
+		t.Fatal("Wave2EnricherFor(\"dbc-snap\")declares no signals")
 	}
-	return e.Fn
+	return wave2Sweep(e)
 }
 
 func TestDBCSnap_Orphan_DocDB(t *testing.T) {

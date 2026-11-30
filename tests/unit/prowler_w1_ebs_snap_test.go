@@ -95,10 +95,10 @@ func pw1EBSCache(volumeIDs ...string) resource.ResourceCache {
 func pw1EBSSnapEnricher(t *testing.T) awsclient.IssueEnricherFunc {
 	t.Helper()
 	e, ok := awsclient.Wave2EnricherFor("ebs-snap")
-	if !ok || e.Fn == nil {
+	if !ok || len(e.Signals) == 0 {
 		t.Fatal("no Wave 2 enricher registered for ebs-snap")
 	}
-	return e.Fn
+	return wave2Sweep(e)
 }
 
 func pw1EnrichEBSSnap(t *testing.T, fake *pw1EBSSnapFake, cache resource.ResourceCache, snaps ...ec2types.Snapshot) awsclient.IssueEnricherResult {

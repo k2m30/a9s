@@ -2,11 +2,13 @@ package unit
 
 // The four eks posture signals.
 //
-// All four are wave 1: FetchEKSClustersPage already calls DescribeCluster per
-// cluster, so the endpoint configuration, the control-plane log setup, the
-// encryption configuration and the version all arrive with the row.
+// Three are wave 1: FetchEKSClustersPage already calls DescribeCluster per
+// cluster, so the endpoint configuration, the control-plane log setup and the
+// encryption configuration arrive with the row.
 //
-// eks.version-unsupported is the exception worth spelling out. AWS publishes
+// eks.version-unsupported is the Wave 2 pass's, as the dbi and msk version
+// verdicts are: one catalogue read carries the field, the finding, whether
+// the catalogue was read in full, and the error. AWS publishes
 // the support state of every Kubernetes minor through DescribeClusterVersions,
 // so the check asks AWS rather than comparing against a floor constant
 // compiled into the binary. A constant is wrong the day AWS moves the
@@ -151,14 +153,28 @@ func w6bEKSSupportedVersions() map[string]w6bEKSVersionInfo {
 	}
 }
 
+// w6bFetchEKS is each cluster as the list shows it: the fetched row with the
+// type's Wave 2 pass, run on the same clients, folded on. The version-support
+// verdict is the Wave 2 pass's, so a row read before it knows no support
+// state.
 func w6bFetchEKS(t *testing.T, fake *w6bEKSFake) []resource.Resource {
 	t.Helper()
-	out, err := BindPage("eks")(awsclient.FetchEKSClustersPage(context.Background(),
-		&awsclient.ServiceClients{EKS: fake}, ""))
+	clients := &awsclient.ServiceClients{EKS: fake}
+	out, err := BindPage("eks")(awsclient.FetchEKSClustersPage(context.Background(), clients, ""))
 	if err != nil {
 		t.Fatalf("FetchEKSClustersPage: %v", err)
 	}
-	return out.Resources
+	e, ok := awsclient.Wave2EnricherFor("eks")
+	if !ok {
+		t.Fatal("eks has no Wave 2 enricher")
+	}
+	res, _ := e.Run(context.Background(), clients, out.Resources, nil, false, nil) //nolint:errcheck // a refused catalogue is an input; its rows are asserted
+	listed := t8Fold(t, "eks", out.Resources, res)
+	rows := make([]resource.Resource, len(out.Resources))
+	for i, r := range out.Resources {
+		rows[i] = listed[r.ID]
+	}
+	return rows
 }
 
 // w6bEKSFetchOne is the common single-cluster path: one cluster, the standard
@@ -349,7 +365,7 @@ func TestW6BEKS_VersionUnsupported_ExtendedSupportIsFlagged(t *testing.T) {
 	r := w6bEKSFetchOne(t, c)
 
 	f := pw1RequireFinding(t, r.Findings, w6bEKSCodeVersionOld,
-		w6bEKSVersionPhrase("1.28"), domain.SevBroken, "wave1")
+		w6bEKSVersionPhrase("1.28"), domain.SevBroken, "wave2:eks")
 	rows := w6bWave1Rows(r, w6bEKSCodeVersionOld)
 	// Two facts the phrase leaves out. "Out of standard support" does not say
 	// whether the cluster still receives patches at all, and it does not say
@@ -370,7 +386,7 @@ func TestW6BEKS_VersionUnsupported_UnsupportedRowIsWordsAndDate(t *testing.T) {
 	r := w6bEKSFetchOne(t, w6bEKSCluster("acme-ancient", "1.26"))
 
 	f := pw1RequireFinding(t, r.Findings, w6bEKSCodeVersionOld,
-		w6bEKSVersionPhrase("1.26"), domain.SevBroken, "wave1")
+		w6bEKSVersionPhrase("1.26"), domain.SevBroken, "wave2:eks")
 	rows := w6bWave1Rows(r, w6bEKSCodeVersionOld)
 	w6bRequireRowValueContains(t, rows, "unsupported")
 	w6bRequireRowValueContains(t, rows, "2024-06-11")
@@ -398,7 +414,7 @@ func TestW6BEKS_VersionCatalogue_ReadFromVersionStatusNotDeprecatedStatus(t *tes
 		}
 	}
 	pw1RequireFinding(t, pw1ResourceByID(t, rs, name).Findings, w6bEKSCodeVersionOld,
-		w6bEKSVersionPhrase("1.28"), domain.SevBroken, "wave1")
+		w6bEKSVersionPhrase("1.28"), domain.SevBroken, "wave2:eks")
 }
 
 // w6bCatalogueEntries returns what the fake would answer, so the guard above
@@ -439,7 +455,7 @@ func TestW6BEKS_VersionCatalogue_ReadOncePerPage(t *testing.T) {
 	rs := w6bFetchEKS(t, fake)
 	for _, n := range fake.order {
 		pw1RequireFinding(t, pw1ResourceByID(t, rs, n).Findings, w6bEKSCodeVersionOld,
-			w6bEKSVersionPhrase("1.28"), domain.SevBroken, "wave1")
+			w6bEKSVersionPhrase("1.28"), domain.SevBroken, "wave2:eks")
 	}
 	if fake.versionCalls > 1 {
 		t.Errorf("DescribeClusterVersions called %d times for one page of %d clusters; the catalogue is per-version, not per-cluster",
@@ -486,7 +502,7 @@ func TestW6BEKS_AllFourConditions_ProduceFourFindings(t *testing.T) {
 	pw1RequireFinding(t, r.Findings, w6bEKSCodePublicEndpoint, w6bEKSPhrasePublicEndpoint, domain.SevBroken, "wave1")
 	pw1RequireFinding(t, r.Findings, w6bEKSCodeLoggingOff, w6bEKSPhraseLoggingOff, domain.SevWarn, "wave1")
 	pw1RequireFinding(t, r.Findings, w6bEKSCodeSecretsNotKMS, w6bEKSPhraseSecretsNotKMS, domain.SevWarn, "wave1")
-	pw1RequireFinding(t, r.Findings, w6bEKSCodeVersionOld, w6bEKSVersionPhrase("1.26"), domain.SevBroken, "wave1")
+	pw1RequireFinding(t, r.Findings, w6bEKSCodeVersionOld, w6bEKSVersionPhrase("1.26"), domain.SevBroken, "wave2:eks")
 }
 
 // A cluster being deleted has no posture to fix.
@@ -524,7 +540,7 @@ func TestW6BEKS_UnknownSupportStatus_RendersAsWordsNotEmpty(t *testing.T) {
 	r := pw1ResourceByID(t, rs, name)
 
 	f := pw1RequireFinding(t, r.Findings, w6bEKSCodeVersionOld,
-		w6bEKSVersionPhrase("1.30"), domain.SevBroken, "wave1")
+		w6bEKSVersionPhrase("1.30"), domain.SevBroken, "wave2:eks")
 	rows := w6bWave1Rows(r, w6bEKSCodeVersionOld)
 	w6bRequireRowValueContains(t, rows, "deprecated support")
 	w6bRequireNoRawEnum(t, f, rows)

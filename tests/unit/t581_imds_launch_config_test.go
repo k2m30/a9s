@@ -139,7 +139,8 @@ func TestT581IMDS_OrderOfPrecedence(t *testing.T) {
 }
 
 // A refused account-defaults read answers nothing about an unset or optional
-// HttpTokens, so the template is not inspected; the AMI read is still made.
+// HttpTokens, so the template is not inspected whatever its image says, and
+// the image is not read.
 func TestT581IMDS_RefusedAccountDefaultsLeaveTemplateNotInspected(t *testing.T) {
 	const id = "lt-0a1b2c3d4e5f6000a"
 	fake := &t581AccountIMDSEC2{
@@ -157,7 +158,7 @@ func TestT581IMDS_RefusedAccountDefaultsLeaveTemplateNotInspected(t *testing.T) 
 	if _, marked := result.TruncatedIDs[id]; !marked {
 		t.Errorf("a refused GetInstanceMetadataDefaults left %s inspected", id)
 	}
-	if fake.imageCalls != 1 {
-		t.Errorf("DescribeImages called %d times, want 1 whatever the account read answered", fake.imageCalls)
+	if fake.imageCalls != 0 {
+		t.Errorf("DescribeImages called %d times for a template the refused account read leaves not inspected, want 0", fake.imageCalls)
 	}
 }

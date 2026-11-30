@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- An ECS task definition revision is read once for the task list and its
+  background check, and the Region's instance metadata defaults once for
+  launch templates and Auto Scaling groups; image metadata is read only for
+  launches those defaults leave undecided.
+
 - IAM roles, users and groups are judged "administrator" from the policy
   documents they hold, not from the name of one AWS-managed policy:
   - A role, user or group holding a customer-managed or inline policy that
@@ -295,6 +300,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shown.
 - The web UI no longer reads a list's findings while a row check writes
   them.
+- An IAM user's MFA, console use, access keys and policy posture are checked
+  as separate reads: a refused policy read no longer keeps a resolved "console
+  user without MFA" or old-key finding. IAM groups split the member read from
+  the policy reads the same way.
+- EKS version support is decided by the background check alone: a cluster
+  whose first catalogue read failed gets its real verdict once the catalogue
+  answers, a catalogue cut at its page limit no longer reads "version not
+  listed by AWS", and a refused catalogue read is reported. A cluster whose
+  version was not decided shows no support word.
+- A launch template on a shared or Marketplace image is judged on that image:
+  a deprecated one raises "deprecated AMI", one EC2 does not return is marked
+  not inspected.
+- An SNS topic whose subscription walk stops at its page limit with no
+  confirmed subscriber is marked not inspected instead of passing, and keeps
+  the lower-bound count.
+- A backup plan the session holds that selects a resource clears "not covered
+  by a backup plan" even while the plan list is incomplete.
+- An ECS task's failure is stated once, as "task failed": a one-shot task
+  whose essential containers exit 0 no longer shows two red findings, and a
+  task that failed to start is no longer counted twice.
+- Rows past the inspection cap that share an answered read (RDS engine
+  versions, Glue security configurations, Transfer security policies,
+  Redshift parameter groups) get the answer instead of a cap mark.
+- AWS Backup job counts from a walk cut short read as lower bounds ("2+ jobs
+  failed in last 24h").
+- A security group usage scan or an SQS dead-letter source scan stopped at its
+  fan-out limit says so ("stopped at the fan-out limit"), and opening the
+  detail no longer repeats a scan that stops at the same place.
+- A service-linked role whose GetRole is refused is no longer marked not
+  inspected for a column no finding reads; its last-used column reads blank.
 
 - A read that answers now clears its own finding even when another read of
   the same resource is refused. Every Wave 2 check reads, answers and marks

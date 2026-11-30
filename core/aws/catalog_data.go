@@ -64,7 +64,7 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchGlueJobsPage(ctx, c.Glue, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichGlueJobStatus, Priority: 10, Signals: glueSignals},
+		Wave2:     IssueEnricher{Priority: 10, Signals: glueSignals},
 		FieldKeys: []string{"job_name", "glue_version", "worker_type", "num_workers", "last_modified", "command", "created_on", "max_retries", "role"},
 		Related: []domain.RelatedDef{
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkGlueRole, Mirror: true},
@@ -114,7 +114,7 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchAthenaWorkgroupsPage(ctx, c.Athena, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichAthenaWorkGroup, Priority: 100, Signals: athenaSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: athenaSignals},
 		FieldKeys: []string{"workgroup_name", "state", "description", "engine_version", "result_output_location", "creation_time", "cost_cap", "degraded_finding", "result_config_unread"},
 		Related: []domain.RelatedDef{
 			{TargetType: "s3", DisplayName: "S3 Buckets (results)", Checker: checkAthenaS3, Mirror: true},

@@ -200,7 +200,7 @@ func TestEBSSnapPublic_CutWalkMarksTheUnansweredSnapshot(t *testing.T) {
 	fake := &codex2SnapFake{}
 
 	e, ok := awsclient.Wave2EnricherFor("ebs-snap")
-	if !ok || e.Fn == nil {
+	if !ok || len(e.Signals) == 0 {
 		t.Fatal("no Wave 2 enricher registered for ebs-snap")
 	}
 	rows := []resource.Resource{{
@@ -209,8 +209,8 @@ func TestEBSSnapPublic_CutWalkMarksTheUnansweredSnapshot(t *testing.T) {
 		RawStruct: snap,
 		Fields:    map[string]string{"snapshot_id": aws.ToString(snap.SnapshotId), "volume_id": aws.ToString(snap.VolumeId)},
 	}}
-	res, _ := e.Fn(context.Background(), &awsclient.ServiceClients{EC2: fake}, rows,
-		pw1EBSCache("vol-0aaaa1111bbbb2222"))
+	res, _ := e.Run(context.Background(), &awsclient.ServiceClients{EC2: fake}, rows,
+		pw1EBSCache("vol-0aaaa1111bbbb2222"), false, nil)
 
 	if _, marked := res.TruncatedIDs[aws.ToString(snap.SnapshotId)]; !marked {
 		t.Fatalf("snapshot %s is not in TruncatedIDs after a cut walk (%d pages read)\n"+

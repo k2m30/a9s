@@ -182,11 +182,11 @@ func TestEveryEmittedFindingCarriesItsCodesPhraseAndSeverity(t *testing.T) {
 		}
 
 		enricher, ok := awsclient.Wave2EnricherFor(td.ShortName)
-		if !ok || enricher.Fn == nil {
+		if !ok || len(enricher.Signals) == 0 {
 			continue
 		}
 		first := map[string]saying{}
-		for _, e := range observeWave2Emissions(t, td.ShortName, enricher.Fn, clients, rows, cache) {
+		for _, e := range observeWave2Emissions(t, td.ShortName, wave2Sweep(enricher), clients, rows, cache) {
 			check(td.ShortName, e.resourceID, e.f)
 
 			key := e.resourceID + "\x00" + string(e.f.Code)

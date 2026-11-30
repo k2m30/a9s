@@ -10,7 +10,7 @@
 //     and no registered AMI is created from it.
 //
 // ec2.Volume carries no retention-period concept, so RetentionEnabled is
-// false — only the orphan rule of EnrichSnapshotCrossRef fires.
+// false — only the orphan rule of snapshotCrossRefSignals fires.
 package aws
 
 import (
@@ -31,27 +31,10 @@ import (
 // "all" group, so every AWS account can restore a volume from it.
 const ebsSnapCodePublic domain.FindingCode = "ebs-snap.public"
 
-// enrichEBSSnapCrossRef is the IssueEnricherFunc registered for ebs-snap: it
-// runs ebsSnapSignals, the cache-only orphan and aged-automated scans and the
+// ebsSnapSignals are the cache-only orphan and aged-automated scans and the
 // one account-wide DescribeSnapshots call that names the snapshots restorable
 // by every AWS account.
-func enrichEBSSnapCrossRef(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
-	return runSignals(ctx, clients, resources, cache, ebsSnapSignals...)
-}
-
-var ebsSnapSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
-	&Signal[scratchVerdict]{
-		Name:  "orphan cross-reference",
-		Codes: []domain.FindingCode{CodeEBSSnapOrphan},
-		Account: func(ctx context.Context, p SignalPass) (map[string]scratchVerdict, error) {
-			return scratchVerdicts(p.Rows, func(result *IssueEnricherResult) error {
-				var err error
-				*result, err = ebsSnapOrphanCrossRef(ctx, p.Clients, p.Rows, p.Cache)
-				return err
-			})
-		},
-		Judge: judgeScratchVerdict,
-	},
+var ebsSnapSignals = append(snapshotCrossRefSignals(ebsSnapCrossRef), //nolint:gochecknoglobals // static declaration, read by the catalog literal
 	&Signal[ebsSnapAged]{
 		Name:    "aged automated snapshots",
 		Codes:   []domain.FindingCode{CodeEBSSnapAgedAutomated},
@@ -74,7 +57,7 @@ var ebsSnapSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 			return s.unread
 		},
 	},
-}
+)
 
 // ebsSnapShare is one snapshot's answer from the account-wide walk: public
 // says every AWS account can restore from it, unread what left that open.
@@ -145,19 +128,27 @@ func ebsSnapPublicShares(ctx context.Context, p SignalPass) (map[string]ebsSnapS
 
 // ebsSnapImageBacked is the snapshots a registered AMI of the complete ami
 // list is created from (amiSnapshotIDs), and the list's check when it is not
-// complete. AWS refuses to delete such a snapshot until the AMI is
-// deregistered, so neither finding that advises deleting one is raised on it.
-func ebsSnapImageBacked(cache resource.ResourceCache) (map[string]bool, string) {
-	images, check := completeList(cache, "ami")
-	backed := make(map[string]bool)
-	for _, r := range images {
-		if img, ok := assertStruct[ec2types.Image](r.RawStruct); ok {
-			for _, id := range amiSnapshotIDs(img) {
-				backed[id] = true
+// complete, read once for the pass. AWS refuses to delete such a snapshot
+// until the AMI is deregistered, so neither finding that advises deleting
+// one is raised on it.
+func ebsSnapImageBacked(p SignalPass) (map[string]bool, string) {
+	type imageBacked struct {
+		backed map[string]bool
+		check  string
+	}
+	got, _ := passOnce(p, "ebs-snap/image-backed", func() (imageBacked, error) {
+		images, check := completeList(p.Cache, "ami")
+		backed := make(map[string]bool)
+		for _, r := range images {
+			if img, ok := assertStruct[ec2types.Image](r.RawStruct); ok {
+				for _, id := range amiSnapshotIDs(img) {
+					backed[id] = true
+				}
 			}
 		}
-	}
-	return backed, check
+		return imageBacked{backed, check}, nil
+	})
+	return got.backed, got.check
 }
 
 // ebsSnapLifecyclePolicy is the Data Lifecycle Manager policy that took the
@@ -181,7 +172,7 @@ type ebsSnapAged struct {
 // AMI is created from. Encryption is judged apart, so an unencrypted aged
 // snapshot carries both findings.
 func ebsSnapAgedAutomated(_ context.Context, p SignalPass) (map[string]ebsSnapAged, error) {
-	backed, check := ebsSnapImageBacked(p.Cache)
+	backed, check := ebsSnapCrossRef.Held(p)
 	answers := make(map[string]ebsSnapAged)
 	for _, r := range p.Rows {
 		snap, ok := assertStruct[ec2types.Snapshot](r.RawStruct)
@@ -208,9 +199,10 @@ func ebsSnapAgedAutomated(_ context.Context, p SignalPass) (map[string]ebsSnapAg
 	return answers, nil
 }
 
-// ebsSnapOrphanCrossRef is the SnapshotCrossRef helper instantiated with
-// ec2types.Snapshot / ec2types.Volume extractors.
-var ebsSnapOrphanCrossRef = EnrichSnapshotCrossRef(SnapshotCrossRefConfig{
+// ebsSnapCrossRef is the snapshot cross-reference configured with
+// ec2types.Snapshot / ec2types.Volume extractors; its holders are the image
+// membership the aged rule reads too.
+var ebsSnapCrossRef = SnapshotCrossRefConfig{ //nolint:gochecknoglobals // static declaration, read by ebsSnapSignals
 	ShortName:       "ebs-snap",
 	ParentShortName: "ebs",
 	GetParentID: func(raw any) (string, bool) {
@@ -225,7 +217,7 @@ var ebsSnapOrphanCrossRef = EnrichSnapshotCrossRef(SnapshotCrossRefConfig{
 	ParentRowLabel:   "Source Volume",
 	RetentionEnabled: false,
 	OrphanCode:       CodeEBSSnapOrphan,
-})
+}
 
 // ebsSnapParentIsLocal reports whether the snapshot names a real volume, not
 // the one a copied snapshot carries.

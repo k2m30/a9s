@@ -124,14 +124,14 @@ func t561NewECRFake() *t561ECRFake {
 // through runtime.ApplyWave2ToRow, FieldUpdates merged into Fields.
 func TestT561_ECRRepositoryCountsReadFromScanFindings(t *testing.T) {
 	enricher, ok := awsclient.Wave2EnricherFor("ecr")
-	if !ok || enricher.Fn == nil {
+	if !ok || len(enricher.Signals) == 0 {
 		t.Fatal("ecr has no wave-2 enricher")
 	}
 	var repos []resource.Resource
 	for _, name := range []string{"acme/payments-api", "acme/web-frontend", "acme/batch-worker"} {
 		repos = append(repos, resource.Resource{ID: name, Name: name, Fields: map[string]string{"repository_name": name}})
 	}
-	res, _ := enricher.Fn(context.Background(), &awsclient.ServiceClients{ECR: t561NewECRFake()}, repos, nil) //nolint:errcheck // one repository's failed read is part of the scenario; its row is asserted instead
+	res, _ := enricher.Run(context.Background(), &awsclient.ServiceClients{ECR: t561NewECRFake()}, repos, nil, false, nil) //nolint:errcheck // one repository's failed read is part of the scenario; its row is asserted instead
 	td := resource.FindResourceType("ecr")
 	for i := range repos {
 		maps.Copy(repos[i].Fields, res.FieldUpdates[repos[i].ID])

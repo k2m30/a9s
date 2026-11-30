@@ -32,7 +32,7 @@ import (
 // wave1 finding on the same resource survives.
 func TestRefreshListEnrichment_EnricherRegisteredType_TokenAdvancesTruncatedClearedWave2Stripped(t *testing.T) {
 	const rt = "test-refresh-enrich-src"
-	awsclient.SetWave2EnricherForTest(t, rt, awsclient.IssueEnricher{Fn: awsclient.InFetcherWave2Sentinel, Priority: 100})
+	awsclient.SetWave2EnricherForTest(t, rt, awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(noopWave2), Priority: 100})
 
 	c := newExecutorCore(t)
 
@@ -114,7 +114,7 @@ func TestRefreshListEnrichment_NonEnricherType_ReturnsZeroNoMutation(t *testing.
 // BEFORE bumping — a bump under the alias key would never match the
 // canonical-keyed read HandleResourcesLoaded's rerun-match check performs.
 func TestRefreshListEnrichment_AliasInput_CanonicalTypeGenBumped(t *testing.T) {
-	awsclient.SetWave2EnricherForTest(t, "ec2", awsclient.IssueEnricher{Fn: awsclient.InFetcherWave2Sentinel, Priority: 100})
+	awsclient.SetWave2EnricherForTest(t, "ec2", awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(noopWave2), Priority: 100})
 
 	c := newExecutorCore(t)
 	genBefore := c.EnrichmentTypeGen("ec2")
@@ -142,7 +142,7 @@ func TestRefreshListEnrichment_AliasInput_CanonicalTypeGenBumped(t *testing.T) {
 // mutation happening without the token reaching the refetch task, or vice
 // versa).
 func TestApply_ActionRefresh_ListScreen_FetchTaskCarriesBumpedTypeGen(t *testing.T) {
-	awsclient.SetWave2EnricherForTest(t, "ec2", awsclient.IssueEnricher{Fn: awsclient.InFetcherWave2Sentinel, Priority: 100})
+	awsclient.SetWave2EnricherForTest(t, "ec2", awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(noopWave2), Priority: 100})
 
 	c, core := newDetailParityHeadlessController(t)
 	c.Apply(app.Action{Kind: app.ActionCommand, Arg: "ec2"})

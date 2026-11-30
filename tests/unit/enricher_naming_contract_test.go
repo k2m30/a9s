@@ -32,15 +32,15 @@ func TestNamingContract_DetailEnricher_IsFunc(t *testing.T) {
 	}
 }
 
-// TestNamingContract_IssueEnricher_IsStructWithFnAndPriority pins the Wave 2
-// issue enricher as a struct carrying an IssueEnricherFunc plus Priority.
-func TestNamingContract_IssueEnricher_IsStructWithFnAndPriority(t *testing.T) {
+// TestNamingContract_IssueEnricher_IsStructWithSignalsAndPriority pins the
+// Wave 2 issue enricher as a struct carrying its signals plus Priority.
+func TestNamingContract_IssueEnricher_IsStructWithSignalsAndPriority(t *testing.T) {
 	rt := reflect.TypeOf(awsclient.IssueEnricher{})
 	if rt.Kind() != reflect.Struct {
 		t.Fatalf("awsclient.IssueEnricher must be a struct type, got %v", rt.Kind())
 	}
-	if _, ok := rt.FieldByName("Fn"); !ok {
-		t.Fatal("awsclient.IssueEnricher must expose an Fn field")
+	if _, ok := rt.FieldByName("Signals"); !ok {
+		t.Fatal("awsclient.IssueEnricher must expose a Signals field")
 	}
 	if _, ok := rt.FieldByName("Priority"); !ok {
 		t.Fatal("awsclient.IssueEnricher must expose a Priority field")
@@ -85,22 +85,15 @@ func TestNamingContract_Wave2Accessors_Shape(t *testing.T) {
 	}
 }
 
-// TestNamingContract_InFetcherWave2Sentinel_ReturnsEmptyResult pins the
-// in-fetcher Wave 2 sentinel used for resource types whose Wave 2 work is
-// performed by the fetcher itself (e.g. EKS DescribeCluster, EKS Node Group
-// DescribeNodegroup, CloudTrail GetTrailStatus). The sentinel marks those
-// catalog entries as Wave-2-covered while its Fn returns zero findings, so
-// the background enrichment pass for them is a no-op. See the sentinel's doc
-// comment in core/aws/issue_enrichment.go for what guards that wiring.
-func TestNamingContract_InFetcherWave2Sentinel_ReturnsEmptyResult(t *testing.T) {
-	res, err := awsclient.InFetcherWave2Sentinel(context.Background(), nil, nil, nil)
-	if err != nil {
-		t.Fatalf("InFetcherWave2Sentinel must not error, got %v", err)
+// An enricher is its signals: one that declares none runs nothing, answers
+// no row and says so, so no registration can stand for a pass that is not
+// made.
+func TestNamingContract_EnricherWithoutSignalsAnswersNothing(t *testing.T) {
+	res, err := awsclient.IssueEnricher{Priority: 100}.Run(context.Background(), nil, []resource.Resource{{ID: "i-0a1b2c3d4e5f60001"}}, nil, false, nil)
+	if err == nil {
+		t.Error("an enricher with no signals ran and returned no error")
 	}
-	if len(res.TruncatedIDs) != 0 {
-		t.Errorf("rows marked not inspected: %v", res.TruncatedIDs)
-	}
-	if len(res.Findings) != 0 {
-		t.Errorf("Findings must be empty, got %d entries", len(res.Findings))
+	if len(res.TruncatedIDs) != 0 || len(res.Findings) != 0 || len(res.Answered) != 0 {
+		t.Errorf("an enricher with no signals answered %+v", res)
 	}
 }

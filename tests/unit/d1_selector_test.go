@@ -20,6 +20,7 @@ import (
 	"github.com/k2m30/a9s/v3/core/demo"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
+	"github.com/k2m30/a9s/v3/core/runtime"
 )
 
 // d1BatchTypes are the seven raw-field classifiers, opensearch's own phrase
@@ -252,7 +253,9 @@ func (f *d1ECSFake) DescribeTasks(_ context.Context, in *ecs.DescribeTasksInput,
 	}
 	var out []ecstypes.Task
 	for _, task := range f.tasks {
-		if len(want) == 0 || want[aws.ToString(task.TaskArn)] {
+		// DescribeTasks names a task by its ARN or its ID.
+		arn := aws.ToString(task.TaskArn)
+		if len(want) == 0 || want[arn] || want[arn[strings.LastIndex(arn, "/")+1:]] {
 			out = append(out, task)
 		}
 	}
@@ -308,10 +311,31 @@ func TestD1_ChildTaskRowsCarryTheSameFindingsAsTheParentType(t *testing.T) {
 		t.Fatalf("ecs-task fetch: %v", err)
 	}
 	// The child kind classifies a task through the ecs-task state table, so
-	// both lists carry the same state, stop-code and health findings.
+	// both lists carry the same state and health findings, and the same
+	// termination verdict: the child kind, which has no Wave 2 pass, states
+	// it as its stop-code finding, ecs-task as the task-failed its Wave 2
+	// describe gives.
+	e, ok := awsclient.Wave2EnricherFor("ecs-task")
+	if !ok {
+		t.Fatal("ecs-task has no Wave 2 enricher")
+	}
+	res, err := e.Run(context.Background(), clients, parentPage.Resources, nil, false, nil)
+	if err != nil {
+		t.Fatalf("ecs-task Wave 2: %v", err)
+	}
 	parentByARN := map[string][]domain.Finding{}
 	for _, r := range parentPage.Resources {
-		parentByARN[r.Fields["arn"]] = r.Findings
+		runtime.ApplyWave2ToRow(&r, *parentTD, res.Findings, res.AttentionDetails)
+		var fs []domain.Finding
+		for _, f := range r.Findings {
+			if f.Code == "ecs-task.task-failed" {
+				f.Code = awsclient.CodeECSTaskStopCodeFailed
+			}
+			if f.Source == "wave1" || f.Code == awsclient.CodeECSTaskStopCodeFailed {
+				fs = append(fs, f)
+			}
+		}
+		parentByARN[r.Fields["arn"]] = fs
 	}
 
 	child, err := awsclient.FetchEcsSvcTasks(context.Background(), fake, fake, d1ClusterARN, "acme-app", "")

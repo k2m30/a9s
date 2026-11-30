@@ -4,15 +4,18 @@
 //
 // Wave 2 enricher registrations live as the catalog.ResourceTypeDef.Wave2
 // field. This file provides the read-side API (Wave2EnricherFor, AllWave2)
-// plus a test override map so test packages can inject sentinel enrichers
-// without mutating the immutable catalog.
+// plus a test override map so test packages can inject enrichers without
+// mutating the immutable catalog.
 package aws
 
 import (
+	"context"
+	"maps"
 	"sort"
 	"sync"
 
 	"github.com/k2m30/a9s/v3/core/catalog"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -40,14 +43,13 @@ var testWave2Overrides = map[string]IssueEnricher{} //nolint:gochecknoglobals //
 //     the child registry and the catalog, so a child type's enricher is
 //     dispatched rather than silently absent
 //
-// ok is false when neither source has an enricher with signals or an Fn for
-// the name.
+// ok is false when neither source has an enricher with signals for the name.
 func Wave2EnricherFor(shortName string) (IssueEnricher, bool) {
 	testWave2Mu.RLock()
 	override, hasOverride := testWave2Overrides[shortName]
 	testWave2Mu.RUnlock()
 	if hasOverride {
-		if !override.runnable() {
+		if len(override.Signals) == 0 {
 			return IssueEnricher{}, false
 		}
 		return override, true
@@ -57,7 +59,7 @@ func Wave2EnricherFor(shortName string) (IssueEnricher, bool) {
 		return IssueEnricher{}, false
 	}
 	e, ok := ct.Wave2.(IssueEnricher)
-	if !ok || !e.runnable() {
+	if !ok || len(e.Signals) == 0 {
 		return IssueEnricher{}, false
 	}
 	return e, true
@@ -69,8 +71,8 @@ func Wave2EnricherFor(shortName string) (IssueEnricher, bool) {
 // because the queue, the declared-reads gate and the detail bench all read
 // this one enumeration.
 //
-// Test overrides win on name collision; a test override with neither Fn nor
-// Signals deletes the catalog entry from the returned slice for the duration
+// Test overrides win on name collision; a test override with no Signals
+// deletes the catalog entry from the returned slice for the duration
 // of the test.
 func AllWave2() []Wave2Entry {
 	seen := make(map[string]Wave2Entry)
@@ -79,14 +81,14 @@ func AllWave2() []Wave2Entry {
 			continue
 		}
 		e, ok := ct.Wave2.(IssueEnricher)
-		if !ok || !e.runnable() {
+		if !ok || len(e.Signals) == 0 {
 			continue
 		}
 		seen[ct.ShortName] = Wave2Entry{ShortName: ct.ShortName, Enricher: e}
 	}
 	testWave2Mu.RLock()
 	for name, e := range testWave2Overrides {
-		if !e.runnable() {
+		if len(e.Signals) == 0 {
 			delete(seen, name)
 			continue
 		}
@@ -146,4 +148,41 @@ func SetWave2EnricherForTest(t wave2TestHelper, shortName string, e IssueEnriche
 func DeleteWave2EnricherForTest(t wave2TestHelper, shortName string) {
 	t.Helper()
 	SetWave2EnricherForTest(t, shortName, IssueEnricher{})
+}
+
+// CannedSignalsForTest is a test override's signals: one signal that raises
+// codes, whose read is fn over the pass's rows and whose answer is fn's
+// result, each row fn marks in TruncatedIDs marked under the signal.
+func CannedSignalsForTest(fn IssueEnricherFunc, codes ...domain.FindingCode) []signal {
+	return []signal{cannedSignal{fn, codes}}
+}
+
+type cannedSignal struct {
+	fn    IssueEnricherFunc
+	codes []domain.FindingCode
+}
+
+func (s cannedSignal) declared() (string, []domain.FindingCode, []string) {
+	return "canned", s.codes, nil
+}
+func (cannedSignal) fieldOnly() bool       { return false }
+func (cannedSignal) afterRows() bool       { return false }
+func (cannedSignal) declarationErr() error { return nil }
+
+func (s cannedSignal) start(ctx context.Context, p *signalPass) (signalRead, map[string]bool, func()) {
+	return nil, nil, func() {
+		res, err := s.fn(ctx, p.Clients, p.Rows, p.Cache)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		maps.Copy(p.result.Findings, res.Findings)
+		maps.Copy(p.result.AttentionDetails, res.AttentionDetails)
+		maps.Copy(p.result.FieldUpdates, res.FieldUpdates)
+		for id := range res.Unreached {
+			markUnreached(&p.result, id)
+		}
+		for id, cause := range res.TruncatedIDs {
+			p.markLocked("canned", id, cause)
+		}
+		p.errs = append(p.errs, err)
+	}
 }

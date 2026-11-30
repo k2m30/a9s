@@ -87,10 +87,10 @@ func enricherFindingFingerprint(t *testing.T, shortName string, clients *awsclie
 		return ""
 	}
 	e, ok := awsclient.Wave2EnricherFor(shortName)
-	if !ok || e.Fn == nil {
+	if !ok || len(e.Signals) == 0 {
 		return ""
 	}
-	res, err := e.Fn(context.Background(), clients, rows, cache)
+	res, err := e.Run(context.Background(), clients, rows, cache, false, nil)
 	if err != nil {
 		t.Fatalf("demo %s Wave2Enricher: %v", shortName, err)
 	}

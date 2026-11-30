@@ -2,7 +2,6 @@ package unit
 
 import (
 	"context"
-	"errors"
 	"go/ast"
 	"path/filepath"
 	"slices"
@@ -294,9 +293,13 @@ func TestT8Dev_EKSUnknownVersionIsNotInspected(t *testing.T) {
 		t.Errorf("acme-current is on a listed version, yet it is marked not inspected (%v)", res.TruncatedIDs)
 	}
 
-	refusing := &w6bEKSFake{order: order, clusters: clusters, versionsErr: errors.New("AccessDeniedException: not authorized to perform eks:DescribeClusterVersions")}
+	refusing := &w6bEKSFake{order: order, clusters: clusters, versionsErr: cxEKSDenied()}
 	failed := w6bFetchEKS(t, refusing)
-	res = t8Enrich(t, "eks", &awsclient.ServiceClients{EKS: refusing}, failed, nil)
+	e, _ := awsclient.Wave2EnricherFor("eks")
+	res, err := e.Run(context.Background(), &awsclient.ServiceClients{EKS: refusing}, failed, nil, false, nil)
+	if err == nil {
+		t.Error("the refused DescribeClusterVersions is not reported as the pass's failure")
+	}
 	for _, name := range order {
 		if got := res.TruncatedIDs[name]; got != "DescribeClusterVersions" {
 			t.Errorf("%s TruncatedIDs after a refused read = %q, want %q", name, got, "DescribeClusterVersions")

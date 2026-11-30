@@ -208,10 +208,10 @@ func spFindings(t *testing.T, typ string, rows []resource.Resource, cache resour
 func spEnrich(t *testing.T, typ string, rows []resource.Resource, cache resource.ResourceCache) awsclient.IssueEnricherResult {
 	t.Helper()
 	e, ok := awsclient.Wave2EnricherFor(typ)
-	if !ok || e.Fn == nil {
+	if !ok || len(e.Signals) == 0 {
 		t.Fatalf("no Wave 2 enricher registered for %s", typ)
 	}
-	res, err := e.Fn(context.Background(), spSessionClients(), rows, cache)
+	res, err := e.Run(context.Background(), spSessionClients(), rows, cache, false, nil)
 	if err != nil {
 		t.Fatalf("%s enricher: %v", typ, err)
 	}

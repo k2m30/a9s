@@ -102,7 +102,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchRDSInstancesPage(ctx, c.RDS, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichDBIMaintenance, Priority: 10, Reads: []string{"backup"}, Signals: dbiSignals},
+		Wave2: IssueEnricher{Priority: 10, Reads: []string{"backup"}, Signals: dbiSignals},
 		FieldKeys: []string{
 			"db_identifier", "engine", "engine_version", "status", "status_raw", "class", "endpoint",
 			"multi_az", "arn", "publicly_accessible", "storage_encrypted",
@@ -199,7 +199,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			// for having the notification pivots actually work.
 			return FetchS3BucketsPageWithNotifications(ctx, s3PerBucket{c}, s3PerBucket{c}, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichS3Posture, Priority: 100, Signals: s3Signals},
+		Wave2: IssueEnricher{Priority: 100, Signals: s3Signals},
 		FieldKeys: []string{
 			"name",
 			"creation_date",
@@ -322,7 +322,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchDBClustersPageMerged(ctx, c.RDS, c.DocDB, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichDBCMaintenance, Priority: 100, Reads: []string{"backup"}, Signals: dbcSignals},
+		Wave2: IssueEnricher{Priority: 100, Reads: []string{"backup"}, Signals: dbcSignals},
 		FieldKeys: []string{
 			"cluster_id", "engine", "engine_version", "status", "status_raw", "instances", "endpoint", "arn",
 			"has_writer", "writer_count", "deletion_protection", "storage_encrypted",
@@ -401,7 +401,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchDynamoDBTablesPage(ctx, c.DynamoDB, c.DynamoDB, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichDynamoDBPITR, Priority: 100, Reads: []string{"backup"}, Signals: ddbSignals},
+		Wave2:     IssueEnricher{Priority: 100, Reads: []string{"backup"}, Signals: ddbSignals},
 		FieldKeys: []string{"table_name", "status", "item_count", "size_bytes", "size_bytes_raw", "billing_mode", "arn", "degraded_finding", "name"},
 		Related: []domain.RelatedDef{
 			{TargetType: "kms", DisplayName: "KMS Key", Checker: checkDdbKMS},
@@ -536,7 +536,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		StateEnum:      redshiftClusterStatuses,
 		NormalStates:   []string{"available"},
 		UnknownState:   CodeRedshiftUnrecognisedStatus,
-		Wave2:          IssueEnricher{Fn: EnrichRedshiftPosture, Priority: 100, Signals: redshiftSignals},
+		Wave2:          IssueEnricher{Priority: 100, Signals: redshiftSignals},
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.Redshift} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchRedshiftClustersPage(ctx, c.Redshift, continuationToken)
@@ -624,7 +624,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchEFSFileSystemsPage(ctx, c.EFS, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichEFSMountTargets, Priority: 100, Signals: efsSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: efsSignals},
 		FieldKeys: []string{"file_system_id", "name", "status", "performance_mode", "throughput_mode", "encrypted", "mount_targets", "access_point_ids"},
 		Related: []domain.RelatedDef{
 			{TargetType: "kms", DisplayName: "KMS Keys", Checker: checkEFSKMS},
@@ -688,7 +688,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchDBISnapshotsPage(ctx, c.RDS, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: enrichDBISnapCrossRef, Priority: 100, Reads: []string{"dbi"}, Signals: dbiSnapSignals},
+		Wave2:     IssueEnricher{Priority: 100, Reads: []string{"dbi"}, Signals: dbiSnapSignals},
 		FieldKeys: []string{"snapshot_id", "db_instance", "status", "engine", "snapshot_type", "created", "arn", "encrypted"},
 		Related: []domain.RelatedDef{
 			{TargetType: "dbi", DisplayName: "DB Instances", Checker: checkDBISnapDBI, NeedsTargetCache: true, Truncated: true, Mirror: true},
@@ -795,7 +795,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 				},
 			}, nil
 		}),
-		Wave2: IssueEnricher{Fn: enrichDBCSnapCrossRef, Priority: 100, Reads: []string{"dbc"}, Signals: dbcSnapSignals},
+		Wave2: IssueEnricher{Priority: 100, Reads: []string{"dbc"}, Signals: dbcSnapSignals},
 		FieldKeys: []string{
 			"snapshot_id", "cluster_id", "status", "engine", "snapshot_type",
 			"snapshot_create_time", "storage_type", "storage_encrypted",

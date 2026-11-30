@@ -63,7 +63,7 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchLoadBalancersPage(ctx, c.ELBv2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichELBAttributes, Priority: 100, Signals: elbSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: elbSignals},
 		FieldKeys: []string{"name", "dns_name", "type", "scheme", "state", "vpc_id", "load_balancer_arn"},
 		Related: []domain.RelatedDef{
 			{TargetType: "tg", DisplayName: "Target Groups", Checker: checkELBTargetGroups, NeedsTargetCache: true, Truncated: true, Mirror: true},
@@ -133,7 +133,7 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchTargetGroupsPage(ctx, c.ELBv2, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichTargetGroupHealth, Priority: 10, Signals: tgSignals},
+		Wave2:                  IssueEnricher{Priority: 10, Signals: tgSignals},
 		IssueEnricherFieldKeys: signalFields(tgSignals...),
 		// checkLambdaTG (the lambda:tg pivot) calls DescribeTargetHealth with
 		// target_group_arn read off tg rows replayed from the disk cache,
@@ -183,7 +183,7 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchSecurityGroupsPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichSGUsage, Priority: 100, Reads: []string{"eni", "lt", "sg"}, Signals: sgSignals},
+		Wave2:     IssueEnricher{Priority: 100, Reads: []string{"eni", "lt", "sg"}, Signals: sgSignals},
 		FieldKeys: []string{"group_id", "group_name", "vpc_id", "description", "dangerous_open_count", "wide_open", "open_ports"},
 		Related: []domain.RelatedDef{
 			{TargetType: "vpc", DisplayName: "VPC", Checker: checkSGVPC, NeedsTargetCache: false, Mirror: true},
@@ -232,7 +232,7 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchVPCsPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichVPCFlowLogs, Priority: 100, Signals: vpcSignals},
+		Wave2:                  IssueEnricher{Priority: 100, Signals: vpcSignals},
 		IssueEnricherFieldKeys: signalFields(vpcSignals...),
 		FieldKeys:              []string{"vpc_id", "name", "cidr_block", "state", "is_default", "subnet_ids", "subnet_ids_unread"},
 		Related: []domain.RelatedDef{
@@ -593,7 +593,7 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchTransitGatewaysPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichTGWAttachments, Priority: 100, Signals: tgwSignals},
+		Wave2:                  IssueEnricher{Priority: 100, Signals: tgwSignals},
 		IssueEnricherFieldKeys: signalFields(tgwSignals...),
 		FieldKeys:              []string{"tgw_id", "name", "state", "owner_id", "description", "auto_accept"},
 		Related: []domain.RelatedDef{
@@ -704,7 +704,7 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		UnknownState:   transferCodeUnrecognised,
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.Transfer} }),
 		Fetcher:        fetcherWithClients(FetchTransferServersPage),
-		Wave2:          IssueEnricher{Fn: EnrichTransferSecurityPolicy, Priority: 100, Signals: transferSignals},
+		Wave2:          IssueEnricher{Priority: 100, Signals: transferSignals},
 		FieldKeys: []string{
 			"server_id", "status", "domain", "endpoint_type",
 			"identity_provider_type", "user_count", "arn", "degraded_finding",
@@ -771,7 +771,7 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchVpcPeeringConnectionsPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichVpcPeerRoutes, Priority: 100, Reads: []string{"rtb"}, Signals: vpcPeerSignals},
+		Wave2:     IssueEnricher{Priority: 100, Reads: []string{"rtb"}, Signals: vpcPeerSignals},
 		FieldKeys: []string{"pcx_id", "status", "requester_vpc", "requester_owner", "accepter_vpc", "accepter_owner", "expires"},
 		Related: []domain.RelatedDef{
 			{TargetType: "rtb", DisplayName: "Route Tables", Checker: checkVpcPeerRTB, NeedsTargetCache: true, Truncated: true},

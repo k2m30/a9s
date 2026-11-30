@@ -22,7 +22,7 @@ func t576Run3(t *testing.T, shortName string, rows []resource.Resource, cache re
 	t.Helper()
 	clients := demo.NewServiceClients()
 	wrap(clients)
-	return t576Enricher(t, shortName).Fn(context.Background(), clients, rows, cache)
+	return t576Enricher(t, shortName).Run(context.Background(), clients, rows, cache, false, nil)
 }
 
 // GetHostedZone answers the private-zone orphan check alone: a public zone

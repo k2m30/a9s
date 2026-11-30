@@ -226,7 +226,14 @@ func convertEcsTask(task ecstypes.Task) resource.Resource {
 
 	stopCode := string(task.StopCode)
 
-	findings := ecsTaskFindings("ecs_tasks", status, stopCode, health)
+	// The child kind has no Wave 2 pass, so it states the task's termination
+	// verdict (ecsTaskFailed) as its stop-code finding; ecs-task states the
+	// same verdict as its Wave 2 task-failed.
+	var stopped []domain.Finding
+	if ecsTaskFailed(task, nil) {
+		stopped = append(stopped, wave1Finding(CodeECSTaskStopCodeFailed, domain.HumanizeStatusPhrase(stopCode)))
+	}
+	findings := ecsTaskFindings("ecs_tasks", status, health, stopped...)
 
 	return withWave1(resource.Resource{
 		ID:   taskIDShort,

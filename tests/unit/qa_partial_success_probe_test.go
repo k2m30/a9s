@@ -117,9 +117,9 @@ func TestProbeEnrichment_PartialSuccess(t *testing.T) {
 	// registry via t.Cleanup.
 	awsclient.SetWave2EnricherForTest(t, shortName, awsclient.IssueEnricher{
 		Priority: 100,
-		Fn: func(_ context.Context, _ *awsclient.ServiceClients, _ []resource.Resource, _ resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
+		Signals: awsclient.CannedSignalsForTest(func(_ context.Context, _ *awsclient.ServiceClients, _ []resource.Resource, _ resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
 			return partialResult, partialErr
-		},
+		}),
 	})
 
 	// WithNoCache(true) makes ClientsReadyMsg set m.clients without triggering

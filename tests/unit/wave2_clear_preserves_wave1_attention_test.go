@@ -32,7 +32,7 @@ const (
 // a wave-1 finding with supporting rows plus a wave-2 finding with its own.
 func seedClearRow(t *testing.T, c *runtime.Core, rt string) {
 	t.Helper()
-	awsclient.SetWave2EnricherForTest(t, rt, awsclient.IssueEnricher{Fn: awsclient.InFetcherWave2Sentinel, Priority: 100})
+	awsclient.SetWave2EnricherForTest(t, rt, awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(noopWave2), Priority: 100})
 
 	c.ObserveRows(rt, []resource.Resource{{
 		ID:   "res-001",

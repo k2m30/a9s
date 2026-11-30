@@ -16,13 +16,13 @@ import (
 // type that can raise a "!" Wave-2 finding keeps an issue witness, so the
 // state comes from the s3 answer alone.
 func TestT6Dev_DemoZeroLowerBoundIsRendered(t *testing.T) {
-	awsclient.SetWave2EnricherForTest(t, "s3", awsclient.IssueEnricher{Fn: func(_ context.Context, _ *awsclient.ServiceClients, rows []resource.Resource, _ resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
+	awsclient.SetWave2EnricherForTest(t, "s3", awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(func(_ context.Context, _ *awsclient.ServiceClients, rows []resource.Resource, _ resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
 		res := awsclient.IssueEnricherResult{TruncatedIDs: map[string]string{}}
 		if len(rows) > 0 {
 			res.TruncatedIDs[rows[0].ID] = "GetBucketPolicy"
 		}
 		return res, nil
-	}})
+	})})
 	s := t6SettledDemo(t)
 	name := resource.FindResourceType("s3").Name
 

@@ -38,63 +38,92 @@ func iamGroupNameOf(r resource.Resource) string {
 	return r.ID
 }
 
-// iamGroupAnswer is what one group's reads returned. The orphan-or-noop
-// finding joins the member list with the policy lists, which the admin and
-// privilege-escalation verdicts also judge, so they are one signal.
-type iamGroupAnswer struct {
-	read            bool
+// iamGroupMembers is a group's member list beside its policy lists, which
+// the orphan-or-noop verdict joins: listErr is the policy lists' failure.
+type iamGroupMembers struct {
 	users           []iamtypes.User
 	membersComplete bool
 	memberErr       error
 	lists           groupPolicyLists
-	verdict         principalVerdict
+	listErr         error
+}
+
+type iamGroupPolicies struct {
+	lists   groupPolicyLists
+	listErr error
+	verdict principalVerdict
 }
 
 var groupSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
-	&Signal[iamGroupAnswer]{
-		Name:   "GetGroup and attached policies",
-		Codes:  []domain.FindingCode{iamGroupCodeOrphanOrNoop, iamGroupCodeAdminAttached, iamGroupCodePrivEsc},
-		Fields: []string{"member_count"},
-		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (iamGroupAnswer, error) {
-			if p.Clients.IAM == nil {
-				return iamGroupAnswer{}, nil
-			}
-			groupName := iamGroupNameOf(r)
-			a := iamGroupAnswer{read: true}
-			a.users, a.membersComplete, a.memberErr = iamGroupUsers(ctx, p.Clients.IAM, groupName)
-			a.lists = groupPolicies(ctx, p.Clients, groupName)
-			a.verdict = principalPolicyVerdict(ctx, p.Clients, []policySet{{kind: holderGroup, holder: groupName, attached: a.lists.attached, inline: a.lists.inline}}, "",
-				a.lists.attachedErr != nil || a.lists.inlineErr != nil || !a.lists.attachedComplete || !a.lists.inlineComplete)
+	&Signal[iamGroupMembers]{
+		Name:    "GetGroup",
+		Codes:   []domain.FindingCode{iamGroupCodeOrphanOrNoop},
+		Fields:  []string{"member_count"},
+		Applies: func(p SignalPass, _ resource.Resource) bool { return p.Clients.IAM != nil },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (iamGroupMembers, error) {
+			a := iamGroupMembers{}
+			a.users, a.membersComplete, a.memberErr = iamGroupUsers(ctx, p.Clients.IAM, iamGroupNameOf(r))
+			a.lists, a.listErr = iamGroupPolicyLists(ctx, p, r)
 			return a, nil
 		},
-		Judge: judgeIAMGroup,
+		Judge: judgeIAMGroupMembers,
+	},
+	&Signal[iamGroupPolicies]{
+		Name:    "attached and inline policies",
+		Codes:   []domain.FindingCode{iamGroupCodeAdminAttached, iamGroupCodePrivEsc},
+		Applies: func(p SignalPass, _ resource.Resource) bool { return p.Clients.IAM != nil },
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (iamGroupPolicies, error) {
+			var a iamGroupPolicies
+			a.lists, a.listErr = iamGroupPolicyLists(ctx, p, r)
+			a.verdict = principalPolicyVerdict(ctx, p.Clients, []policySet{{kind: holderGroup, holder: iamGroupNameOf(r), attached: a.lists.attached, inline: a.lists.inline}}, "",
+				a.listErr != nil || !a.lists.attachedComplete || !a.lists.inlineComplete)
+			return a, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a iamGroupPolicies) error {
+			errs := append([]error{a.listErr}, a.verdict.errs...)
+			// An administrator policy seen on the pages read is the finding;
+			// a walk stopped at the page cap before one leaves it open.
+			if (!a.lists.attachedComplete || !a.lists.inlineComplete) && a.verdict.admin == nil && errors.Join(errs...) == nil {
+				errs = append(errs, errPageCap)
+			}
+			if a.verdict.admin != nil {
+				setWave2Finding(out, r.ID, iamGroupCodeAdminAttached, a.verdict.adminRows())
+			}
+			if len(a.verdict.privEsc) > 0 {
+				setWave2Finding(out, r.ID, iamGroupCodePrivEsc, a.verdict.privEscRows())
+			}
+			return errors.Join(errs...)
+		},
 	},
 }
 
-func judgeIAMGroup(result *IssueEnricherResult, r resource.Resource, a iamGroupAnswer) error {
-	if !a.read {
-		return nil
-	}
+// iamGroupPolicyLists is the pass's one read of the group's policy lists,
+// with their failure as one error however many signals judge it.
+func iamGroupPolicyLists(ctx context.Context, p SignalPass, r resource.Resource) (groupPolicyLists, error) {
+	name := iamGroupNameOf(r)
+	return passOnce(p, "iam-group/lists/"+name, func() (groupPolicyLists, error) {
+		if p.Clients.IAM == nil {
+			return groupPolicyLists{}, nil
+		}
+		g := groupPolicies(ctx, p.Clients, name)
+		return g, errors.Join(g.attachedErr, g.inlineErr)
+	})
+}
+
+func judgeIAMGroupMembers(result *IssueEnricherResult, r resource.Resource, a iamGroupMembers) error {
 	allUsers, allAttached, allInline := a.users, a.lists.attached, a.lists.inline
 	memberTruncated, attachedTruncated, inlineTruncated := !a.membersComplete, !a.lists.attachedComplete, !a.lists.inlineComplete
 
-	// Each walk answers its own question: a failed one leaves only the
-	// signals that read it unevaluated, through its truncated flag, since
-	// PageAll reports an errored walk incomplete.
-	var errs []error
-	for _, err := range append([]error{a.memberErr, a.lists.attachedErr, a.lists.inlineErr}, a.verdict.errs...) {
-		if err != nil {
-			errs = append(errs, err)
-		}
-	}
-	// A walk stopped at the page cap leaves a check open only when the
+	// Each walk answers its own question: a failed one leaves the verdict
+	// unevaluated through its truncated flag, since PageAll reports an
+	// errored walk incomplete.
+	errs := []error{a.memberErr, a.listErr}
+	// A walk stopped at the page cap leaves the check open only when the
 	// pages read did not already decide it: one member rules out an
-	// orphan, one policy rules out a no-op group, and an administrator
-	// policy seen is the admin finding.
+	// orphan, one policy rules out a no-op group.
 	membersOpen := memberTruncated && len(allUsers) == 0
 	policiesOpen := (attachedTruncated || inlineTruncated) && len(allAttached) == 0 && len(allInline) == 0
-	adminOpen := (attachedTruncated || inlineTruncated) && a.verdict.admin == nil
-	if (membersOpen || policiesOpen || adminOpen) && len(errs) == 0 {
+	if (membersOpen || policiesOpen) && errors.Join(errs...) == nil {
 		errs = append(errs, errPageCap)
 	}
 
@@ -132,12 +161,6 @@ func judgeIAMGroup(result *IssueEnricherResult, r resource.Resource, a iamGroupA
 		})
 	}
 
-	if a.verdict.admin != nil {
-		setWave2Finding(result, r.ID, iamGroupCodeAdminAttached, a.verdict.adminRows())
-	}
-	if len(a.verdict.privEsc) > 0 {
-		setWave2Finding(result, r.ID, iamGroupCodePrivEsc, a.verdict.privEscRows())
-	}
 	if len(rows) > 0 {
 		setWave2Finding(result, r.ID, iamGroupCodeOrphanOrNoop, rows)
 	}

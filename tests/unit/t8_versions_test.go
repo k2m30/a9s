@@ -29,8 +29,10 @@ func TestT8_EKSVersionSupportFromDescribeClusterVersions(t *testing.T) {
 
 	rs := w6bFetchEKS(t, &w6bEKSFake{order: order, clusters: clusters, versions: w6bEKSSupportedVersions()})
 	pw1RequireFinding(t, pw1ResourceByID(t, rs, "acme-ended").Findings, w6bEKSCodeVersionOld,
-		w6bEKSVersionPhrase("1.26"), domain.SevBroken, "wave1")
-	for name, support := range map[string]string{"acme-unpublished": "unknown", "acme-current": "standard"} {
+		w6bEKSVersionPhrase("1.26"), domain.SevBroken, "wave2:eks")
+	// A version the catalogue does not list, or a refused catalogue, is not
+	// inspected and writes no support word, as for dbi and msk.
+	for name, support := range map[string]string{"acme-unpublished": "", "acme-current": "standard"} {
 		r := pw1ResourceByID(t, rs, name)
 		pw1RequireNoFinding(t, r.Findings, w6bEKSCodeVersionOld)
 		if got := r.Fields["version_support"]; got != support {
@@ -43,8 +45,8 @@ func TestT8_EKSVersionSupportFromDescribeClusterVersions(t *testing.T) {
 	for _, name := range order {
 		r := pw1ResourceByID(t, failed, name)
 		pw1RequireNoFinding(t, r.Findings, w6bEKSCodeVersionOld)
-		if got := r.Fields["version_support"]; got != "unknown" {
-			t.Errorf("%s version_support after a refused read = %q, want %q", name, got, "unknown")
+		if got := r.Fields["version_support"]; got != "" {
+			t.Errorf("%s version_support after a refused read = %q, want it unwritten", name, got)
 		}
 	}
 }

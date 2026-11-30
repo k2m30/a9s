@@ -53,9 +53,10 @@ var containersTypes = []catalog.ResourceTypeDef{
 		FieldKeys: []string{
 			"cluster_name", "version", "status", "endpoint", "platform_version",
 			"arn", "health_issues_count", "health_issues", "subnet_ids",
-			"control_plane_logging", "degraded_finding", "name", "public_endpoint", "secrets_encryption", "version_support",
+			"control_plane_logging", "degraded_finding", "name", "public_endpoint", "secrets_encryption",
 		},
-		Wave2: IssueEnricher{Fn: EnrichEKSVersionSupport, Priority: 100, Signals: eksSignals},
+		Wave2:                  IssueEnricher{Priority: 100, Signals: eksSignals},
+		IssueEnricherFieldKeys: signalFields(eksSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "ng", DisplayName: "Node Groups", Checker: checkEKSNodeGroups, NeedsTargetCache: true, Truncated: true, Mirror: true},
 			{TargetType: "alarm", DisplayName: "CloudWatch Alarms", Checker: checkEKSAlarms, NeedsTargetCache: true, Truncated: true},
@@ -90,7 +91,7 @@ var containersTypes = []catalog.ResourceTypeDef{
 			{Code: CodeEKSPublicEndpointRestricted, Phrase: "cluster endpoint reachable from listed networks", Severity: domain.SevWarn, Source: "wave1", Detail: "The cluster's Kubernetes endpoint is public but only the listed address ranges may reach it, so the exposure is bounded by a list somebody has to keep correct. Check the ranges are still the ones you meant, and prefer reaching the cluster over the VPC."},
 			{Code: CodeEKSControlPlaneLoggingOff, Phrase: "control plane logging incomplete", Severity: domain.SevWarn, Source: "wave1", Detail: "Some control-plane log types are not being sent to CloudWatch, so an authentication attempt or an admission decision made during an incident leaves no record to investigate. Enable all five control-plane log types on the cluster."},
 			{Code: CodeEKSSecretsNotKMS, Phrase: "secrets not encrypted with KMS", Severity: domain.SevWarn, Source: "wave1", Detail: "This cluster's Kubernetes version does not envelope-encrypt secrets on its own, and no customer managed key is attached, so secrets sit in etcd with only the platform's own protection. Attach a KMS key to the cluster's secrets encryption configuration, or upgrade to a version that encrypts by default and attach a key if you need to control it yourself."},
-			{Code: CodeEKSVersionUnsupported, Phrase: "Kubernetes <version> is out of standard support", Severity: domain.SevBroken, Source: "wave1", Detail: "This Kubernetes minor is past standard support, so it no longer receives the full patch stream and AWS will upgrade it on its own schedule if you do not. Plan an upgrade to a version in standard support before the automatic one lands during business hours."},
+			{Code: CodeEKSVersionUnsupported, Phrase: "Kubernetes <version> is out of standard support", Severity: domain.SevBroken, Source: "wave2", Detail: "This Kubernetes minor is past standard support, so it no longer receives the full patch stream and AWS will upgrade it on its own schedule if you do not. Plan an upgrade to a version in standard support before the automatic one lands during business hours."},
 			DetailsDeniedFindingDef("eks", ""),
 			DetailsUnavailableFindingDef("eks"),
 		},
@@ -303,6 +304,7 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 			return FetchEcsSvcTasks(ctx, c.ECS, c.ECS, parentCtx["cluster"], parentCtx["service_name"], continuationToken)
 		}),
 		Findings: slices.Concat(ecsTaskFindingDefs, []catalog.FindingDef{
+			ecsTaskStopCodeFailedDef,
 			DetailsDeniedFindingDef("ecs_tasks", ""),
 			DetailsUnavailableFindingDef("ecs_tasks"),
 		}),

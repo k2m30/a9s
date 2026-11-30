@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"maps"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -179,11 +178,11 @@ func TestColorIAMUser_ConsoleUserWithoutMFAClassifiesBroken(t *testing.T) {
 	}
 
 	enricher, ok := awsclient.Wave2EnricherFor("iam-user")
-	if !ok || enricher.Fn == nil {
+	if !ok || len(enricher.Signals) == 0 {
 		t.Fatal("iam-user has no registered Wave-2 enricher — expected EnrichIAMUserMFA")
 	}
 	cache := resource.ResourceCache{"iam-user": resource.ResourceCacheEntry{Resources: fetchResult.Resources}}
-	enrichResult, err := enricher.Fn(context.Background(), clients, fetchResult.Resources, cache)
+	enrichResult, err := enricher.Run(context.Background(), clients, fetchResult.Resources, cache, false, nil)
 	if err != nil {
 		t.Fatalf("iam-user Wave-2 enricher returned error: %v", err)
 	}
@@ -397,9 +396,10 @@ func TestColorRedis_NoUnreachableDeletedBranch(t *testing.T) {
 // *_issue_enrichment.go Enrich* top-level function declaration and asserts
 // each one is reachable from at least one registered
 // catalog.ResourceTypeDef.Wave2 field (cast to awsclient.IssueEnricher) via
-// resource.AllResourceTypes() — either directly (its function pointer IS the
-// registered Wave2.Fn) or one level of indirection (it is called by name
-// from inside a registered Wave2.Fn's body, the "combiner" pattern used by
+// the catalog literals — either directly (it runs the signal list a
+// catalog literal registers as its Wave2 Signals) or one level of indirection
+// (it is called by name from inside such a function's body, the "combiner"
+// pattern used by
 // e.g. EnrichCFNCombined, which fans out to EnrichCFNStackEvents and
 // EnrichCFNDrift). This is the source-scan analog of
 // TestNoSingleCallListAPIEnrichers (enrichment_pagination_audit_test.go):
@@ -418,29 +418,6 @@ func TestNoOrphanedIssueEnrichmentFunctions(t *testing.T) {
 	}
 	if len(matches) == 0 {
 		t.Fatal("filepath.Glob returned zero matches for core/aws/*_issue_enrichment.go — check repo layout")
-	}
-
-	// Build the set of directly registered Wave2.Fn names, keyed by bare
-	// function name (e.g. "EnrichDBIMaintenance").
-	registered := make(map[string]bool)
-	for _, td := range resource.AllResourceTypes() {
-		if td.Wave2 == nil {
-			continue
-		}
-		enricher, ok := td.Wave2.(awsclient.IssueEnricher)
-		if !ok || enricher.Fn == nil {
-			continue
-		}
-		ptr := reflect.ValueOf(enricher.Fn).Pointer()
-		fn := runtime.FuncForPC(ptr)
-		if fn == nil {
-			continue
-		}
-		name := fn.Name()
-		if idx := strings.LastIndex(name, "."); idx >= 0 {
-			name = name[idx+1:]
-		}
-		registered[name] = true
 	}
 
 	fset := token.NewFileSet()
@@ -489,6 +466,37 @@ func TestNoOrphanedIssueEnrichmentFunctions(t *testing.T) {
 			})
 			callsByFunc[fn.Name.Name] = calls
 		}
+	}
+
+	registeredSignals := make(map[string]bool)
+	catalogs, err := filepath.Glob(filepath.Join(repoRoot, "core", "aws", "catalog_*.go"))
+	if err != nil {
+		t.Fatalf("filepath.Glob failed: %v", err)
+	}
+	for _, filePath := range catalogs {
+		src, parseErr := parser.ParseFile(fset, filePath, nil, 0)
+		if parseErr != nil {
+			t.Fatalf("parse error in %s: %v", filePath, parseErr)
+		}
+		ast.Inspect(src, func(n ast.Node) bool {
+			if kv, ok := n.(*ast.KeyValueExpr); ok {
+				if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "Signals" {
+					if v, ok := kv.Value.(*ast.Ident); ok {
+						registeredSignals[v.Name] = true
+					}
+				}
+			}
+			return true
+		})
+	}
+	registered := make(map[string]bool)
+	for name, fn := range declByName {
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if ident, ok := n.(*ast.Ident); ok && registeredSignals[ident.Name] {
+				registered[name] = true
+			}
+			return true
+		})
 	}
 
 	reachable := make(map[string]bool, len(registered))

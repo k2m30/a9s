@@ -5,7 +5,6 @@ package aws
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"time"
 
@@ -107,12 +106,18 @@ func backupPlanJobsLast24h(ctx context.Context, p SignalPass) (map[string]backup
 func judgeBackupPlanJobs(out *IssueEnricherResult, r resource.Resource, b backupPlanJobs) error {
 	failedCount := len(b.failed)
 	partialCount := len(b.partial)
+	// A cut walk counted only the jobs it read: every count is a floor.
+	count := resource.FormatExact
+	if b.cut != "" {
+		count = resource.FormatTruncated
+	}
+	failed, partial, total := count(failedCount), count(partialCount), count(b.total)
 	switch {
 	case failedCount >= 1:
 		// The status cell says what the finding says, read off the same
 		// declaration, so the cell and the phrase cannot word the same
 		// fact two ways.
-		summary := fillPhrase(catalog.Phrase(backupCodeJobFailed), strconv.Itoa(failedCount), strconv.Itoa(backupJobLookbackHours))
+		summary := fillPhrase(catalog.Phrase(backupCodeJobFailed), failed, strconv.Itoa(backupJobLookbackHours))
 
 		// The two facts about the whole bucket lead, and the per-job rows
 		// follow, because only the per-job list is unbounded: capRows
@@ -135,7 +140,7 @@ func judgeBackupPlanJobs(out *IssueEnricherResult, r resource.Resource, b backup
 		if partialCount > 0 {
 			rows = append(rows, domain.DetailRow{
 				Label: "Partial jobs",
-				Value: fmt.Sprintf("%d", partialCount),
+				Value: partial,
 				Tier:  "~",
 			})
 		}
@@ -146,20 +151,15 @@ func judgeBackupPlanJobs(out *IssueEnricherResult, r resource.Resource, b backup
 				Tier:  "!",
 			})
 		}
-		setWave2Finding(out, r.ID, backupCodeJobFailed, rows, strconv.Itoa(failedCount), strconv.Itoa(backupJobLookbackHours))
+		setWave2Finding(out, r.ID, backupCodeJobFailed, rows, failed, strconv.Itoa(backupJobLookbackHours))
 		out.FieldUpdates[r.ID] = map[string]string{"status": summary}
 	case partialCount >= 1:
-		// A cut walk counted only the jobs it read: the total is a floor.
-		total := resource.FormatExact(b.total)
-		if b.cut != "" {
-			total = resource.FormatTruncated(b.total)
-		}
-		summary := fillPhrase(catalog.Phrase(backupCodeJobPartial), strconv.Itoa(partialCount), total)
+		summary := fillPhrase(catalog.Phrase(backupCodeJobPartial), partial, total)
 		rows := []domain.DetailRow{
-			{Label: "Partial jobs", Value: fmt.Sprintf("%d", partialCount), Tier: "~"},
+			{Label: "Partial jobs", Value: partial, Tier: "~"},
 			{Label: "Total jobs", Value: total, Tier: "~"},
 		}
-		setWave2Finding(out, r.ID, backupCodeJobPartial, rows, strconv.Itoa(partialCount), total)
+		setWave2Finding(out, r.ID, backupCodeJobPartial, rows, partial, total)
 		out.FieldUpdates[r.ID] = map[string]string{"status": summary}
 	}
 	if b.cut != "" {

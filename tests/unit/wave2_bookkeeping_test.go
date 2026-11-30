@@ -368,8 +368,8 @@ func TestWave2DeniedCalls_NoEnricherRaisesAFindingTheDataRefutes(t *testing.T) {
 			continue
 		}
 		t.Run(w.ShortName, func(t *testing.T) {
-			truth, _ := w.Enricher.Fn(context.Background(), live, rows, cache)     //nolint:errcheck // judged by its findings
-			refused, _ := w.Enricher.Fn(context.Background(), denied, rows, cache) //nolint:errcheck // judged by its findings
+			truth, _ := w.Enricher.Run(context.Background(), live, rows, cache, false, nil)     //nolint:errcheck // judged by its findings
+			refused, _ := w.Enricher.Run(context.Background(), denied, rows, cache, false, nil) //nolint:errcheck // judged by its findings
 			for _, r := range rows {
 				for _, f := range refused.Findings[r.ID] {
 					if bkHasCode(truth.Findings[r.ID], f.Code) {
@@ -450,7 +450,7 @@ func TestEBSSnapPublicWalk_RefusedCallIsNotReportedAsTheCap(t *testing.T) {
 	}
 	fake := &bkEC2Fake{snapErr: bkOpErr("EC2", "DescribeSnapshots", "UnauthorizedOperation")}
 
-	res, err := enricher.Fn(context.Background(), &awsclient.ServiceClients{EC2: fake}, snaps, nil)
+	res, err := enricher.Run(context.Background(), &awsclient.ServiceClients{EC2: fake}, snaps, nil, false, nil)
 
 	if err == nil {
 		t.Error("a refused DescribeSnapshots returned no error")
@@ -761,7 +761,7 @@ func TestDBISnapShareCap_AutomatedSnapshotsDoNotSpendTheCap(t *testing.T) {
 	// The parent instance list is loaded, so a
 	// mark here can only come from the share-attribute cap under test.
 	dbiLoaded := resource.ResourceCache{"dbi": {Resources: []resource.Resource{}}}
-	res, _ := enricher.Fn(context.Background(), &awsclient.ServiceClients{RDS: fake}, rows, dbiLoaded) //nolint:errcheck // judged by its findings and marks
+	res, _ := enricher.Run(context.Background(), &awsclient.ServiceClients{RDS: fake}, rows, dbiLoaded, false, nil) //nolint:errcheck // judged by its findings and marks
 	td := resource.FindResourceType("dbi-snap")
 	if td == nil {
 		t.Fatal("dbi-snap is not registered")

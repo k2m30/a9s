@@ -49,9 +49,9 @@ func TestNilServiceClient_NoReadPanics(t *testing.T) {
 				}
 			}
 		}
-		if e, ok := awsclient.Wave2EnricherFor(td.ShortName); ok && e.Fn != nil {
+		if e, ok := awsclient.Wave2EnricherFor(td.ShortName); ok && len(e.Signals) > 0 {
 			if msg := nilClientPanic(func() {
-				e.Fn(ctx, &awsclient.ServiceClients{}, rows, resource.ResourceCache{}) //nolint:errcheck // only a panic is under test
+				e.Run(ctx, &awsclient.ServiceClients{}, rows, resource.ResourceCache{}, false, nil) //nolint:errcheck // only a panic is under test
 			}); msg != "" {
 				panics = append(panics, fmt.Sprintf("%s wave 2: %s", td.ShortName, msg))
 			}

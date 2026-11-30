@@ -50,7 +50,7 @@ func TestCoreProbeEnrichment_DispatchesRegisteredEnricher(t *testing.T) {
 	sentinelFn := func(_ context.Context, _ *awsclient.ServiceClients, _ []resource.Resource, _ resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
 		return sentinelResult, nil
 	}
-	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Fn: sentinelFn, Priority: 100})
+	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(sentinelFn), Priority: 100})
 
 	sess := session.New()
 	sess.Clients = &awsclient.ServiceClients{}
@@ -94,7 +94,7 @@ func TestCoreProbeEnrichment_NilClients_ReturnsErr(t *testing.T) {
 			},
 		}, nil
 	}
-	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Fn: sentinelFn, Priority: 100})
+	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(sentinelFn), Priority: 100})
 
 	core := runtime.New(session.New(), catalog.All())
 
@@ -136,7 +136,7 @@ func TestCoreProbeEnrichment_CacheSnapshotMergesRowStore(t *testing.T) {
 	}
 	// Dispatch hands an enricher only the caches its Reads declares, so the
 	// sentinel names the one it scans.
-	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Fn: sentinelFn, Priority: 100, Reads: []string{"dbi"}})
+	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(sentinelFn), Priority: 100, Reads: []string{"dbi"}})
 
 	sess := session.New()
 	sess.Clients = &awsclient.ServiceClients{}

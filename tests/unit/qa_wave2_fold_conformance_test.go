@@ -32,6 +32,8 @@ import (
 // Key shape: "<file>:<func>".
 var wave2FoldExempt = map[string]string{
 	"row_identity_demo_bench_test.go:TestDemoRowIdentity_SourcePanelsDoNotDependOnTheIDShape": "the subject is which key the enricher writes a finding under, which folding onto a row would hide",
+	"cx_enrichers_bench_test.go:TestCX_BackupCoverageFromHeldPlansOfAnIncompleteList":         "the subject is the coverage signal's mark and Answered entry beside its finding, which a fold consumes",
+	"cx_enrichers_test.go:TestCX_BackupJobCountsFromACutWalkAreLowerBounds":                   "the subject is the counts a cut walk writes into the phrase, the status field and the supporting rows of one pass",
 }
 
 // TestWave2FoldConformance_BenchHelpersFoldBeforeReading walks every test file
@@ -112,7 +114,7 @@ func TestWave2FoldConformance_BenchHelpersFoldBeforeReading(t *testing.T) {
 // asserting that enricher's contract and is not building a bench.
 func drivesWave2Enricher(body ast.Node) bool {
 	return bodyContainsAny(body, "Wave2EnricherFor") &&
-		(bodyCallsSelector(body, "Fn") || bodyContainsAny(body, "ProbeWave2", "Wave2Result"))
+		(bodyCallsSelector(body, "Run") || bodyContainsAny(body, "ProbeWave2", "Wave2Result"))
 }
 
 // indexesEnricherResultMap reports whether the body indexes a .Findings or

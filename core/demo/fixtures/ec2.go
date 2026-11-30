@@ -3877,7 +3877,7 @@ func buildSnapshots() []ec2types.Snapshot {
 		},
 		// Orphan snap: references a deleted volume (vol-deleted-original does
 		// not appear in buildVolumes) — raises the ebs-snap
-		// cross-ref orphan Finding (enrichEBSSnapCrossRef).
+		// cross-ref orphan Finding (the ebs-snap parent list signal).
 		{
 			SnapshotId: aws.String("snap-orphan00000000c"), State: ec2types.SnapshotStateCompleted,
 			VolumeId: aws.String("vol-deleted-original"), VolumeSize: aws.Int32(200),

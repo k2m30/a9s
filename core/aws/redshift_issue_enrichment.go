@@ -70,6 +70,7 @@ var redshiftSignals = []signal{ //nolint:gochecknoglobals // static declaration,
 		Name:    "DescribeClusterParameters",
 		Codes:   []domain.FindingCode{redshiftCodeRequireSSLOff},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return len(redshiftParamGroupNames(r)) > 0 },
+		Key:     func(r resource.Resource) string { return strings.Join(redshiftParamGroupNames(r), ",") },
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (redshiftRequireSSLAnswer, error) {
 			if p.Clients == nil || p.Clients.Redshift == nil {
 				return redshiftRequireSSLAnswer{}, nil

@@ -217,7 +217,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			}
 			return FetchSQSQueuesPage(ctx, listAPI, c.SQS, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichSQSAttributes, Priority: 100, Signals: sqsSignals, Reads: []string{"sqs", "lambda", "sns-sub", "eb-rule"}},
+		Wave2:                  IssueEnricher{Priority: 100, Signals: sqsSignals, Reads: []string{"sqs", "lambda", "sns-sub", "eb-rule"}},
 		FieldKeys:              []string{"queue_name", "queue_url", "arn", "approx_messages", "approx_not_visible", "delay_seconds", "kms_key_id", "degraded_finding", "name"},
 		IssueEnricherFieldKeys: signalFields(sqsSignals...),
 		Related: []domain.RelatedDef{
@@ -274,7 +274,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			}
 			return FetchSNSTopicsPage(ctx, topicsAPI, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichSNSSubscriptions, Priority: 100, Signals: snsSignals},
+		Wave2:                  IssueEnricher{Priority: 100, Signals: snsSignals},
 		FieldKeys:              []string{"topic_arn", "display_name"},
 		IssueEnricherFieldKeys: signalFields(snsSignals...),
 		Related: []domain.RelatedDef{
@@ -376,7 +376,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchEBEnvironmentsPage(ctx, c.ElasticBeanstalk, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichEBEnvironmentHealth, Priority: 100, Signals: ebSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: ebSignals},
 		FieldKeys: []string{"environment_name", "application_name", "status", "health", "version_label", "environment_arn", "date_created", "endpoint_url", "environment_id", "platform_arn", "solution_stack"},
 		Related: []domain.RelatedDef{
 			{TargetType: "cfn", DisplayName: "CloudFormation Stack", Checker: checkEbCFN, NeedsTargetCache: true, Truncated: true},
@@ -448,7 +448,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchEventBridgeRulesPage(ctx, c.EventBridge, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichEventBridgeRuleTargets, Priority: 100, Signals: ebRuleSignals},
+		Wave2:                  IssueEnricher{Priority: 100, Signals: ebRuleSignals},
 		FieldKeys:              []string{"name", "state", "event_bus", "schedule", "description", "event_pattern"},
 		IssueEnricherFieldKeys: signalFields(ebRuleSignals...),
 		Related: []domain.RelatedDef{
@@ -498,7 +498,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchKinesisStreamsPage(ctx, c.Kinesis, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichKinesisStreamSummary, Priority: 100, Signals: kinesisSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: kinesisSignals},
 		FieldKeys: []string{"stream_name", "status", "stream_mode", "creation_time", "stream_arn", "stream_status"},
 		Related: []domain.RelatedDef{
 			{TargetType: "alarm", DisplayName: "CW Alarms", Checker: checkKinesisAlarms, NeedsTargetCache: true, Truncated: true},
@@ -547,7 +547,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchMSKClustersPage(ctx, c.MSK, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichMSKCluster, Priority: 100, Signals: mskSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: mskSignals},
 		FieldKeys: []string{"cluster_name", "cluster_type", "state", "version", "cluster_arn"},
 		Related: []domain.RelatedDef{
 			{TargetType: "alarm", DisplayName: "CW Alarms", Checker: checkMSKAlarms, NeedsTargetCache: true, Truncated: true},
@@ -622,7 +622,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchStepFunctionsPage(ctx, c.SFN, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichStepFunctionsStatus, Priority: 10, Signals: sfnSignals},
+		Wave2:                  IssueEnricher{Priority: 10, Signals: sfnSignals},
 		FieldKeys:              []string{"name", "type", "arn", "creation_date"},
 		IssueEnricherFieldKeys: signalFields(sfnSignals...),
 		Related: []domain.RelatedDef{
@@ -676,7 +676,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchSESIdentitiesPage(ctx, c.SESv2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichSESAccount, Priority: 100, Signals: sesSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: sesSignals},
 		FieldKeys: []string{"identity_name", "identity_type", "verification_status", "sending_enabled", "status"},
 		Related: []domain.RelatedDef{
 			{TargetType: "r53", DisplayName: "Route 53 (DNS)", Checker: checkSESR53, NeedsTargetCache: true, Truncated: true},

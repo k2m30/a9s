@@ -77,7 +77,7 @@ func TestProbeEnrichment_FetchOriginRows_ReachesRealEnricher(t *testing.T) {
 			},
 		}, nil
 	}
-	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Fn: captureFn, Priority: 100})
+	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(captureFn), Priority: 100})
 
 	result := core.ProbeEnrichment(context.Background(), s.Clients, sentinelType)
 	if result.Err != nil {
@@ -138,7 +138,7 @@ func TestEnrichmentChecked_FetchOriginFindings_SurviveToCompletionSavePayload(t 
 			},
 		}, nil
 	}
-	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Fn: captureFn, Priority: 100})
+	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(captureFn), Priority: 100})
 
 	result := core.ProbeEnrichment(context.Background(), s.Clients, sentinelType)
 	if len(seenRows) != 1 {
@@ -235,7 +235,7 @@ func TestProbeEnrichment_PartialOnlyRows_ExcludedFromEnricherInput(t *testing.T)
 		seenRows = rows
 		return awsclient.IssueEnricherResult{}, nil
 	}
-	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Fn: captureFn, Priority: 100})
+	awsclient.SetWave2EnricherForTest(t, sentinelType, awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(captureFn), Priority: 100})
 
 	result := core.ProbeEnrichment(context.Background(), s.Clients, sentinelType)
 	if result.Err != nil {

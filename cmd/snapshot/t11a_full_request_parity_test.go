@@ -372,7 +372,7 @@ func appRequests(t *testing.T, name string) (fetchLog, laterLog *requestLog) {
 			cache[r] = resource.ResourceCacheEntry{Resources: p.Resources}
 		}
 	}
-	_, _ = e.Fn(ctx, later, page.Resources, cache) //nolint:errcheck // a failed call is in the log
+	_, _ = e.Run(ctx, later, page.Resources, cache, false, nil) //nolint:errcheck // a failed call is in the log
 	return fetchLog, laterLog
 }
 

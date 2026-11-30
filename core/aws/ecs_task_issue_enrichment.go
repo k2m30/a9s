@@ -6,7 +6,6 @@ package aws
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -53,8 +52,18 @@ type ecsTaskDescribe struct {
 	err    error
 }
 
+// ecsTaskLive is the pass's DescribeTasks answer for one task and whether its
+// termination verdict is task-failed, with the exit rows that show it.
+type ecsTaskLive struct {
+	ecsAnswer[ecstypes.Task]
+	failed bool
+	rows   []domain.DetailRow
+}
+
 var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
-	&Signal[ecsAnswer[ecstypes.Task]]{
+	// task-failed is the task's one termination verdict (ecsTaskFailed), on
+	// the task as this describe shows it.
+	&Signal[ecsTaskLive]{
 		Name:  "DescribeTasks",
 		Codes: []domain.FindingCode{ecsTaskCodeTaskFailed},
 		Applies: func(_ SignalPass, r resource.Resource) bool {
@@ -63,14 +72,32 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 		// DescribeTasks names up to 100 tasks of one cluster per call.
 		Key:   func(r resource.Resource) string { return r.Fields["cluster"] },
 		Batch: 100,
-		Account: func(ctx context.Context, p SignalPass) (map[string]ecsAnswer[ecstypes.Task], error) {
+		Account: func(ctx context.Context, p SignalPass) (map[string]ecsTaskLive, error) {
 			answers, err := ecsDescribeTasks(ctx, p)
+			live := make(map[string]ecsTaskLive, len(answers))
 			for _, r := range p.Rows {
 				_, _ = passOnce(p, ecsTaskDescribedKey(r.ID), func() (ecsTaskDescribe, error) { return ecsTaskDescribe{answers[r.ID], err}, nil })
+				a, ok := answers[r.ID]
+				if !ok {
+					continue
+				}
+				l := ecsTaskLive{ecsAnswer: a}
+				if a.item != nil && a.item.StopCode != "" {
+					// A definition that cannot be read leaves every container
+					// essential, the verdict's own default.
+					var def *ecstypes.TaskDefinition
+					if arn := aws.ToString(a.item.TaskDefinitionArn); arn != "" {
+						def, _ = ecsTaskDefinitionOf(ctx, p.Clients, arn)
+					}
+					if ecsTaskFailed(*a.item, def) {
+						l.failed, l.rows = true, ecsTaskExitRows(*a.item, def)
+					}
+				}
+				live[r.ID] = l
 			}
-			return answers, err
+			return live, err
 		},
-		Judge: func(out *IssueEnricherResult, r resource.Resource, a ecsAnswer[ecstypes.Task]) error {
+		Judge: func(out *IssueEnricherResult, r resource.Resource, a ecsTaskLive) error {
 			if !a.read {
 				return nil
 			}
@@ -79,25 +106,14 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 			if a.item == nil {
 				return notInspected("DescribeTasks")
 			}
-			var rows []domain.DetailRow
-			switch a.item.StopCode {
-			case ecstypes.TaskStopCodeTaskFailedToStart, ecstypes.TaskStopCodeEssentialContainerExited:
-				// The plain-English reading of the stop code is the
-				// finding's phrase; the row is where the identifier itself
-				// is stated, once.
-				rows = append(rows, domain.DetailRow{Label: "Stop Code", Value: string(a.item.StopCode), Tier: "!"})
-			}
-			for _, container := range a.item.Containers {
-				if container.ExitCode != nil && *container.ExitCode != 0 {
-					rows = append(rows, domain.DetailRow{
-						Label: "Container",
-						Value: fmt.Sprintf("%s exited with code %d", aws.ToString(container.Name), *container.ExitCode),
-						Tier:  "!",
-					})
+			if a.failed {
+				// The row is where the stop code's identifier is stated, once.
+				var rows []domain.DetailRow
+				switch a.item.StopCode {
+				case ecstypes.TaskStopCodeTaskFailedToStart, ecstypes.TaskStopCodeEssentialContainerExited:
+					rows = append(rows, domain.DetailRow{Label: "Stop Code", Value: string(a.item.StopCode), Tier: "!"})
 				}
-			}
-			if len(rows) > 0 {
-				setWave2Finding(out, r.ID, ecsTaskCodeTaskFailed, rows)
+				setWave2Finding(out, r.ID, ecsTaskCodeTaskFailed, append(rows, a.rows...))
 			}
 			return nil
 		},
@@ -132,14 +148,7 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 			}
 			arn := aws.ToString(got.answer.item.TaskDefinitionArn)
 			return passOnce(p, "ecs-task/definition/"+arn, func() (*ecstypes.TaskDefinition, error) {
-				out, err := p.Clients.ECS.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{TaskDefinition: aws.String(arn)})
-				switch {
-				case err != nil:
-					return nil, err
-				case out == nil || out.TaskDefinition == nil:
-					return nil, UnusableAnswerErr{Call: "DescribeTaskDefinition", Field: "task definition"}
-				}
-				return out.TaskDefinition, nil
+				return ecsTaskDefinitionOf(ctx, p.Clients, arn)
 			})
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, td *ecstypes.TaskDefinition) error {

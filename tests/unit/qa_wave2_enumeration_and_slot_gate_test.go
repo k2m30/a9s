@@ -80,7 +80,7 @@ func TestAChildTypesWave2EnricherIsEnumeratedAndDispatched(t *testing.T) {
 		ShortName: wave2ChildProbeName,
 		Category:  "COMPUTE",
 		Wave2: awsclient.IssueEnricher{
-			Fn:       fn,
+			Signals:  awsclient.CannedSignalsForTest(fn),
 			Priority: 100,
 			Reads:    wave2ChildProbeReads,
 		},
@@ -88,15 +88,15 @@ func TestAChildTypesWave2EnricherIsEnumeratedAndDispatched(t *testing.T) {
 	t.Cleanup(func() { resource.CleanupChildTypeForTest(wave2ChildProbeName) })
 
 	e, ok := awsclient.Wave2EnricherFor(wave2ChildProbeName)
-	if !ok || e.Fn == nil {
+	if !ok || len(e.Signals) == 0 {
 		t.Fatalf("Wave2EnricherFor(%q) found nothing; a child type's enricher is "+
 			"never dispatched, so the type is enriched by nobody", wave2ChildProbeName)
 	}
-	if _, err := e.Fn(context.Background(), nil, nil, nil); err != nil {
+	if _, err := e.Run(context.Background(), nil, nil, nil, false, nil); err != nil {
 		t.Fatalf("probe enricher returned %v", err)
 	}
 	if !called {
-		t.Error("Wave2EnricherFor returned an entry whose Fn is not the registered one")
+		t.Error("Wave2EnricherFor returned an entry whose signals are not the registered ones")
 	}
 
 	var entry awsclient.Wave2Entry
@@ -142,19 +142,9 @@ func declaresWave2Signal(td catalog.ResourceTypeDef) bool {
 // what the fetcher could not decide. Each entry is the input on which the
 // registered pass must set a mark, so a registration listed here that marks
 // nothing, or that emits a finding the docs do not show as Wave 2, fails.
-var markOnlyWave2 = map[string][]resource.Resource{
-	// The fetcher writes version_support "unknown" when DescribeClusterVersions
-	// does not list the version or gave no answer.
-	"eks": {{
-		ID:     "acme-legacy-eks",
-		Name:   "acme-legacy-eks",
-		Fields: map[string]string{"version": "1.19", "version_support": "unknown"},
-	}},
-}
+var markOnlyWave2 = map[string][]resource.Resource{}
 
 func TestTheWave2RegistrationMatchesTheDocsWave2Column(t *testing.T) {
-	sentinel := reflect.ValueOf(awsclient.InFetcherWave2Sentinel).Pointer()
-
 	var missingRegistration, unexplainedRegistration []string
 	for _, td := range append(catalog.All(), catalog.AllChildren()...) {
 		declared := declaresWave2Signal(td)
@@ -170,7 +160,7 @@ func TestTheWave2RegistrationMatchesTheDocsWave2Column(t *testing.T) {
 				"%s declares wave2-sourced findings and registers no Wave2 enricher, "+
 					"so nothing ever emits them", td.ShortName))
 		case !declared && registered && markOnly:
-			res, err := e.Fn(context.Background(), nil, witness, nil)
+			res, err := e.Run(context.Background(), nil, witness, nil, false, nil)
 			if err != nil {
 				t.Errorf("%s mark-only Wave 2 pass: %v", td.ShortName, err)
 				continue
@@ -187,9 +177,6 @@ func TestTheWave2RegistrationMatchesTheDocsWave2Column(t *testing.T) {
 			}
 		case !declared && registered:
 			kind := "a real enricher"
-			if e.Fn != nil && reflect.ValueOf(e.Fn).Pointer() == sentinel {
-				kind = "InFetcherWave2Sentinel"
-			}
 			unexplainedRegistration = append(unexplainedRegistration, fmt.Sprintf(
 				"%s registers %s and declares no wave2-sourced finding, so the docs "+
 					"say this type has no Wave 2 signals while the catalog says it is "+
