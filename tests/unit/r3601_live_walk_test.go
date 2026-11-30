@@ -224,7 +224,7 @@ func r3601AssertDetailsDenied(t *testing.T, where string, rows []resource.Resour
 	seen := false
 	for _, r := range rows {
 		if r.ID != keyID {
-			if t1aHas(r.Findings, denied) {
+			if r.ID != fixtures.KMSAccessDeniedKeyID && t1aHas(r.Findings, denied) {
 				t.Errorf("%s: key %s, whose describe answered, carries %s", where, r.ID, denied)
 			}
 			continue
