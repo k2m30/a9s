@@ -650,22 +650,24 @@ func (b listBodyBuild) run() listBodyMemo {
 		// notation — so applying it on top of an already-stacked cell would
 		// silently drop the "(+N)" suffix and/or clobber a higher-priority
 		// Wave-1 phrase with a same-or-lower-severity Wave-2 one.
-		phrased := domain.StatusPhrase(r.Findings) != ""
+		top, found := domain.TopFinding(r.Findings)
+		issue := found && top.Severity.IsIssue()
 		if statusCol >= 0 && statusCol < len(cells) && !hasWave2Finding(r.Findings) {
 			if fs, ok := b.findings[r.ID]; ok && len(fs) > 0 {
 				if f := domain.WorstSeverityFinding(fs); f.Severity.IsIssue() && f.Phrase != "" {
 					cells[statusCol] = f.Phrase
-					phrased = true
+					issue = true
 				}
 			}
 		}
 		// A row the enricher could not inspect says so, in the one cell an
-		// operator reads for the check's answer. A phrase wins: a row that
-		// already reports something concrete is not "unknown". A row that
-		// would read healthy takes the colour of a posture nobody could read,
-		// the one a Wave 1 unreadable document carries; it stays out of the
-		// issue severity, so it bumps no badge.
-		if _, skipped := b.uninspected[r.ID]; skipped && !phrased {
+		// operator reads for the check's answer. Only an issue phrase wins: a
+		// row that reports a fault is not "unknown", while a routine phrase (a
+		// stopped task, a dim lifecycle state) would read an undecided verdict
+		// as decided. A row that would read healthy takes the colour of a
+		// posture nobody could read, the one a Wave 1 unreadable document
+		// carries; it stays out of the issue severity, so it bumps no badge.
+		if _, skipped := b.uninspected[r.ID]; skipped && !issue {
 			if statusCol >= 0 && statusCol < len(cells) {
 				cells[statusCol] = domain.NotInspectedPhrase
 			}
