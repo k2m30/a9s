@@ -274,6 +274,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A page loaded with "load more" is checked for issues like the first page,
+  and a check that was running when it arrived no longer clears the
+  findings of its rows.
+- A list read in another Region (a pipeline's Lambda in its own Region)
+  no longer shows the session Region's findings, "not inspected" marks or
+  issue badge for resources with the same name.
+- An ECS service or task list that could not list one cluster keeps its
+  "+" after the last page is loaded.
+- A refused check that can only raise a warning (an S3 bucket's logging
+  read) no longer makes the issue badge "0+" or lists the type in the
+  issues-only menu, in this session and after a restart.
+- A user list column with its own key shows its value in the detail after
+  a restart, nested paths included.
+- An on-demand row check that was refused shows the AWS error, also when
+  the row comes back marked "not inspected".
+- The security-group "unused" check keeps the launch templates it could
+  read when one template's versions are refused, so a group a readable
+  template uses is no longer marked "not inspected", and the refusal is
+  shown.
+- The web UI no longer reads a list's findings while a row check writes
+  them.
+
 - A read that answers now clears its own finding even when another read of
   the same resource is refused. Every Wave 2 check reads, answers and marks
   each of its reads on its own:

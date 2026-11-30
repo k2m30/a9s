@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"maps"
 	"sort"
 	"strconv"
 	"strings"
@@ -305,14 +306,32 @@ func (c *Controller) syncEnrichmentBadge(typeName string, issueCount int, trunca
 	}
 }
 
-// listEnrichmentFindings returns the per-resource, slice-valued Wave-2
-// finding map for typeName (every independently-evaluated condition, not
-// just a single worst-severity representative), or nil.
-func (c *Controller) listEnrichmentFindings(typeName string) map[string][]domain.Finding {
-	if c.enrichmentStore == nil {
-		return nil
+// sessionWave2Locked is the session's Wave-2 answer for typeName as a screen
+// read in region ("" for the session's) sees it: the per-resource findings
+// (every independently-evaluated condition) and the rows the enricher could
+// not inspect. A name-keyed type can hold the same ID in two Regions, and the
+// sweep and its marks speak for the session Region only, so a screen read
+// elsewhere sees neither.
+//
+// Both maps are copies. A list build reads them off the lock while a row
+// check, handled on another goroutine in the web lane, writes the originals
+// in place.
+func (c *Controller) sessionWave2Locked(typeName, region string) (map[string][]domain.Finding, map[string]string) {
+	findings, marks := c.liveWave2Locked(typeName, region)
+	return maps.Clone(findings), maps.Clone(marks)
+}
+
+// liveWave2Locked is sessionWave2Locked without the copies, for a caller
+// that reads the maps under the lock and keeps no reference to them.
+//
+// The marks live in the session alone (Core.EnrichmentTruncatedIDs, keyed by
+// ShortName), so a refresh that clears them there cannot leave a stale "not
+// inspected" here.
+func (c *Controller) liveWave2Locked(typeName, region string) (map[string][]domain.Finding, map[string]string) {
+	if c.localRegion(region) != "" {
+		return nil, nil
 	}
-	return c.enrichmentStore[typeName]
+	return c.enrichmentStore[typeName], c.core.EnrichmentTruncatedIDs(resource.CanonicalShortName(typeName))
 }
 
 // listEnrichmentDetails returns the per-resource, per-FindingCode nested

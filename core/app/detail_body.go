@@ -318,13 +318,14 @@ func relocateDetailCursor(was detailLayout, cursor int, built detailItems) int {
 
 // detailNotInspected reports whether the Wave-2 enricher left the row not
 // inspected, and the check it recorded for it. It reads the same session set
-// the list's Status cell reads (Controller.listUninspectedIDs), so the two
+// the list's Status cell reads (Controller.sessionWave2Locked), so the two
 // surfaces can never disagree about whether a row's posture is known.
 func (c *Controller) detailNotInspected(ds *DetailState) (check string, marked bool) {
 	if ds == nil || ds.Resource.ID == "" || ds.ResourceType == "" {
 		return "", false
 	}
-	check, marked = c.listUninspectedIDs(ds.ResourceType)[ds.Resource.ID]
+	_, uninspected := c.liveWave2Locked(ds.ResourceType, c.detailRegionLocked(ds))
+	check, marked = uninspected[ds.Resource.ID]
 	return check, marked
 }
 

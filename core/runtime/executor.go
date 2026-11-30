@@ -191,7 +191,11 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 		gen := snap.EnrichmentGen
 		typeGen := snap.EnrichmentTypeGen[shortName]
 		start := time.Now()
-		r := c.ProbeEnrichment(ctx, snap.Clients, shortName)
+		var rows []string
+		if p, ok := req.Payload.(ProbeEnrichPayload); ok {
+			rows = p.Rows
+		}
+		r := c.probeEnrichmentHanded(ctx, snap.Clients, shortName, rows)
 		return messages.EnrichmentChecked{
 			ResourceType:     shortName,
 			Findings:         r.Findings,
@@ -200,6 +204,7 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 			TruncatedIDs:     r.TruncatedIDs,
 			Marks:            r.Marks,
 			Answered:         r.Answered,
+			Handed:           r.Handed,
 			Gen:              gen,
 			TypeGen:          typeGen,
 			Err:              r.Err,
@@ -244,14 +249,15 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 		saveGens := c.rowStoreGens()
 		var wave2Answered map[string]bool
 		var uninspected map[string]map[string]string
+		var warnOnly map[string]map[string]bool
 		if p, ok := req.Payload.(*SaveCachePayload); ok && p != nil {
 			saveResources, saveTruncated, saveGens = p.Resources, p.Truncated, p.Gens
-			wave2Answered, uninspected = p.Wave2Answered, p.Uninspected
+			wave2Answered, uninspected, warnOnly = p.Wave2Answered, p.Uninspected, p.WarnOnly
 		}
 		// A nil-Payload dispatch answers for no type: only
 		// handleEnrichmentChecked's "all done" branch names Wave-2-answered
 		// types, and it always carries a SaveCachePayload.
-		if err := c.saveProbeResourcesToTypeFiles(dispatchPair, saveResources, saveTruncated, wave2Answered, uninspected, saveGens); err != nil {
+		if err := c.saveProbeResourcesToTypeFiles(dispatchPair, saveResources, saveTruncated, wave2Answered, uninspected, warnOnly, saveGens); err != nil {
 			flashErr = err
 		}
 		if err := c.SaveAvailabilityFromRows(dispatchPair); err != nil && flashErr == nil {
@@ -748,11 +754,12 @@ func (c *Core) typeIssueBadge(rt string, rows []resource.Resource, pageTruncated
 // carry forward the Wave-2 data the on-disk rows already have
 // (reconcileTypeFile's carry step).
 // uninspected is the per-type set of rows the enricher could not inspect,
-// frozen with the rows; a Wave-2-answered type writes it to its file.
+// frozen with the rows; a Wave-2-answered type writes it to its file, and
+// warnOnly with it.
 // gens carries the row-store observation generation each type's rows were
 // frozen at, so a snapshot this save was queued behind cannot overwrite a
 // newer observation that landed while it waited.
-func (c *Core) saveProbeResourcesToTypeFiles(pair session.Pair, probeResources map[string][]resource.Resource, probeTruncated map[string]bool, wave2Answered map[string]bool, uninspected map[string]map[string]string, gens map[string]domain.Gen) error {
+func (c *Core) saveProbeResourcesToTypeFiles(pair session.Pair, probeResources map[string][]resource.Resource, probeTruncated map[string]bool, wave2Answered map[string]bool, uninspected map[string]map[string]string, warnOnly map[string]map[string]bool, gens map[string]domain.Gen) error {
 	if len(probeResources) == 0 {
 		return nil
 	}
@@ -770,6 +777,7 @@ func (c *Core) saveProbeResourcesToTypeFiles(pair session.Pair, probeResources m
 				IssuesTruncated:    issuesLower,
 				Wave2Authoritative: wave2Answered[shortName],
 				Uninspected:        uninspected[shortName],
+				WarnOnly:           warnOnly[shortName],
 			},
 		)
 		if err != nil && firstErr == nil {
@@ -930,19 +938,10 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 	if def.NeedsTargetCache {
 		if _, inMain := mainCacheKeys[def.TargetType]; !inMain {
 			if resource.GetPaginatedFetcher(def.TargetType) != nil {
-				fr, err := awsclient.FirstPage(checkCtx, op.Clients, def.TargetType)
+				entry, ok, err := prefetchFirstPage(checkCtx, op.Clients, def.TargetType)
 				switch {
-				case err == nil || len(fr.Resources) > 0:
-					// Partial success: rows may arrive alongside a composite
-					// error (listed-but-denied resources). Seed whatever rows
-					// came — a partially-visible target cache beats an unknown
-					// "?" row.
-					isTrunc := awsclient.FetchIsPartial(fr, err)
-					entry := resource.ResourceCacheEntry{
-						Resources:   fr.Resources,
-						IsTruncated: isTrunc,
-						Pagination:  fr.Pagination,
-					}
+				case ok:
+					// A partially-visible target cache beats an unknown "?" row.
 					enriched := make(resource.ResourceCache, len(localCache)+1)
 					maps.Copy(enriched, localCache)
 					enriched[def.TargetType] = entry

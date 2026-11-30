@@ -194,7 +194,7 @@ func (c *Controller) applyIntentsLocked(intents []runtime.UIIntent) {
 				if v.Enrichment.RowIDs != nil {
 					c.mergeEnrichmentRows(v.ResourceType, issueCount, issueTruncated, v.Enrichment.Findings, v.Enrichment.AttentionDetails, v.Enrichment.RowIDs, issuesAuthoritative)
 					c.applyListFieldUpdates(v.ResourceType, v.Enrichment.FieldUpdates)
-					c.applyRowFindingsFor(v.ResourceType, v.Enrichment.Findings, v.Enrichment.AttentionDetails, v.Enrichment.RowIDs)
+					c.applyRowFindingsFor(v.ResourceType, v.Enrichment.Findings, v.Enrichment.AttentionDetails, v.Enrichment.TruncatedIDs, v.Enrichment.Answered, v.Enrichment.RowIDs)
 					break
 				}
 				c.applyEnrichmentState(v.ResourceType, issueCount, issueTruncated, v.Enrichment.Findings, v.Enrichment.AttentionDetails, issuesAuthoritative)

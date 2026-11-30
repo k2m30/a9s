@@ -741,11 +741,12 @@ func ToSnakeCase(s string) string {
 //     is not read: a value only the fetcher computes is a key-form detail
 //     field, which the caller reads from Fields itself.
 //  2. When obj is nil (a cache-replayed or degraded row), the fields map is
-//     read: case-insensitive, then snake_case; a dotted leaf path such as
-//     "State.Name" then reads the key pathKeys (the type's list columns, Path
-//     to Key) declares for it; then dotted sub-keys. pathKeys answers dotted
-//     paths only: a top-level column path can sit beside a key that holds a
-//     different fact (secrets' status column names the path Name).
+//     read: case-insensitive, then snake_case; then the key pathKeys maps
+//     the path to (the type's ReplayKeys, and the key the save wrote a list
+//     column's struct value under, projection.StorageKey); then dotted
+//     sub-keys. pathKeys holds only columns that read their path from the
+//     struct, so a column whose key a fetcher fills with a different fact
+//     (secrets' status column names the path Name) is not in it.
 //  3. If still empty, set Value = "-"
 //
 // If the extracted value contains "\n" (multi-line — struct/slice/map from ExtractSubtree):
@@ -783,7 +784,7 @@ func ExtractFieldList(obj any, fields map[string]string, paths []string, navigab
 					val = v
 				}
 			}
-			if key, ok := pathKeys[path]; ok && val == "" && strings.Contains(path, ".") {
+			if key, ok := pathKeys[path]; ok && val == "" {
 				val = fields[key]
 			}
 			if nested := extractNestedFieldLines(fields, path); len(nested) > 0 {

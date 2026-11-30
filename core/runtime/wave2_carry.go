@@ -211,21 +211,21 @@ func wave2FindingsOf(findings []domain.Finding) []domain.Finding {
 // truncated one) was not looked at, and keeps its mark. Any other save learned
 // nothing about Wave-2 and carries each row's stored mark forward by id, the
 // way carryWave2ForRows carries its findings.
-func stampUninspected(oldRows, newRows []cache.Row, asked map[string]bool, uninspected map[string]string, wave2Authoritative bool) []cache.Row {
-	oldByID := make(map[string]*string, len(oldRows))
+func stampUninspected(oldRows, newRows []cache.Row, asked map[string]bool, uninspected map[string]string, warnOnly map[string]bool, wave2Authoritative bool) []cache.Row {
+	oldByID := make(map[string]cache.Row, len(oldRows))
 	for _, r := range oldRows {
-		oldByID[r.ID] = r.Uninspected
+		oldByID[r.ID] = r
 	}
 	out := make([]cache.Row, len(newRows))
 	for i, row := range newRows {
 		switch {
 		case wave2Authoritative && asked[row.ID]:
-			row.Uninspected = nil
+			row.Uninspected, row.UninspectedWarnOnly = nil, false
 			if check, ok := uninspected[row.ID]; ok {
-				row.Uninspected = &check
+				row.Uninspected, row.UninspectedWarnOnly = &check, warnOnly[row.ID]
 			}
 		default:
-			row.Uninspected = oldByID[row.ID]
+			row.Uninspected, row.UninspectedWarnOnly = oldByID[row.ID].Uninspected, oldByID[row.ID].UninspectedWarnOnly
 		}
 		out[i] = row
 	}

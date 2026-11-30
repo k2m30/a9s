@@ -109,6 +109,10 @@ type Row struct {
 	// did not verify them. Written only by a Wave-2-authoritative save; every
 	// other save carries it forward.
 	Uninspected *string `yaml:"uninspected,omitempty"`
+	// UninspectedWarnOnly is set on a row marked Uninspected whose refused
+	// checks own no code the issue badge counts, so the mark leaves the badge
+	// exact (runtime's warnOnlyMarks). Written and carried with Uninspected.
+	UninspectedWarnOnly bool `yaml:"uninspected_warn_only,omitempty"`
 }
 
 // deepCopyRows returns a copy of rows in which every element's Fields and

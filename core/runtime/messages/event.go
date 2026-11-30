@@ -457,9 +457,13 @@ type EnrichmentChecked struct {
 	// row's Answered codes.
 	Marks    map[string]map[string]string
 	Answered map[string][]domain.FindingCode
-	Err      error      // enrichment error (nil on success)
-	Gen      domain.Gen // session-wide generation counter (stale probe protection; profile/region switch)
-	TypeGen  domain.Gen // per-type generation counter; bumped on every rerun for that type. Stale
+	// Handed is the IDs of the rows the enricher was given. The result speaks
+	// for them alone: a row the store gained since the dispatch keeps its
+	// state. Nil speaks for every row of the type.
+	Handed  []string
+	Err     error      // enrichment error (nil on success)
+	Gen     domain.Gen // session-wide generation counter (stale probe protection; profile/region switch)
+	TypeGen domain.Gen // per-type generation counter; bumped on every rerun for that type. Stale
 	// results whose TypeGen doesn't match the current per-type gen are discarded.
 	// Duration is the wall time ExecuteTaskAt spent inside ProbeEnrichment for
 	// this probe (runtime.ProbeStatus.Duration) — summed onto the

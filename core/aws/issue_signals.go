@@ -108,6 +108,19 @@ func (e IssueEnricher) ProjectMarks(marks map[string]string) string {
 	return projectMarks(e.Signals, marks)
 }
 
+// MarkedCodes is the codes the marked signals of marks own: what a row with
+// these per-signal marks was not answered for.
+func (e IssueEnricher) MarkedCodes(marks map[string]string) []domain.FindingCode {
+	var codes []domain.FindingCode
+	for _, s := range e.Signals {
+		name, own, _ := s.declared()
+		if _, marked := marks[name]; marked {
+			codes = append(codes, own...)
+		}
+	}
+	return codes
+}
+
 // signalFields is the IssueEnricherFieldKeys of a type that declares signals.
 func signalFields(signals ...signal) []string {
 	var keys []string

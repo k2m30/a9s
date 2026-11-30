@@ -15,6 +15,7 @@ import (
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/cache"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/logging"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -123,8 +124,9 @@ func (c *Core) handleAvailabilityCacheLoaded(msg messages.AvailabilityCacheLoade
 				// them: a row that sweep could not inspect is still not
 				// inspected, and its detail says so until a sweep this
 				// session answers for the type.
-				if uninspected := uninspectedFromCacheRows(cr); len(uninspected) > 0 {
+				if uninspected, warnOnly := uninspectedFromCacheRows(cr); len(uninspected) > 0 {
 					c.session.EnrichmentTruncatedIDs[shortName] = uninspected
+					c.session.EnrichmentWarnOnlyMarks[shortName] = warnOnly
 				}
 			}
 			// Only real per-type disk row data
@@ -604,6 +606,67 @@ func (c *Core) finishEnrichmentSweepIfDone(intents []UIIntent, tasks []TaskReque
 	return intents, tasks
 }
 
+// foldSessionMarks folds a sweep result's marks over the session's three
+// per-row mark maps. The rows the result was handed take its entries,
+// present or absent. Every other stored entry survives only while its row is
+// still a row of the type, held by the row store: a row gone from AWS is
+// handed to no later sweep, so nothing else would ever take its mark away. A
+// nil Handed replaces the maps.
+func (c *Core) foldSessionMarks(msg messages.EnrichmentChecked) {
+	rt := msg.ResourceType
+	var keep map[string]bool
+	if msg.Handed != nil {
+		rows, _ := c.ProbeResources(rt)
+		keep = make(map[string]bool, len(rows))
+		for _, r := range rows {
+			keep[r.ID] = true
+		}
+		for _, id := range msg.Handed {
+			delete(keep, id)
+		}
+	}
+	if c.session.EnrichmentTruncatedIDs == nil {
+		c.session.EnrichmentTruncatedIDs = make(map[string]map[string]string)
+	}
+	if c.session.EnrichmentMarks == nil {
+		c.session.EnrichmentMarks = make(map[string]map[string]map[string]string)
+	}
+	if c.session.EnrichmentWarnOnlyMarks == nil {
+		c.session.EnrichmentWarnOnlyMarks = make(map[string]map[string]bool)
+	}
+	c.session.EnrichmentTruncatedIDs[rt] = foldKept(c.session.EnrichmentTruncatedIDs[rt], msg.TruncatedIDs, keep)
+	c.session.EnrichmentMarks[rt] = foldKept(c.session.EnrichmentMarks[rt], msg.Marks, keep)
+	c.session.EnrichmentWarnOnlyMarks[rt] = foldKept(c.session.EnrichmentWarnOnlyMarks[rt], warnOnlyMarks(rt, msg.TruncatedIDs, msg.Marks), keep)
+}
+
+// foldKept is result over the stored entries of the rows in keep; a nil keep
+// keeps none.
+func foldKept[V any](stored, result map[string]V, keep map[string]bool) map[string]V {
+	if keep == nil {
+		return result
+	}
+	out := make(map[string]V, len(result))
+	for id, v := range stored {
+		if keep[id] {
+			out[id] = v
+		}
+	}
+	maps.Copy(out, result)
+	return out
+}
+
+// enrichFailure is the operator's line for an enrichment call that failed,
+// nil when it did not. Both the sweep and the on-demand row check show it,
+// whatever else the call answered: a mark names the refused check, only the
+// error says why.
+func (c *Core) enrichFailure(typeName string, err error) []UIIntent {
+	if err == nil {
+		return nil
+	}
+	_, region := c.session.CurrentPair()
+	return []UIIntent{FlashIntent{Text: failureLine("enrich "+typeName, err, region), IsError: true}}
+}
+
 // handleEnrichmentChecked processes a single Wave-2 enrichment result.
 func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIIntent, []TaskRequest) {
 	originalType := msg.ResourceType
@@ -675,6 +738,7 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 	nobody := answeredNobody(awsclient.IssueEnricherResult{Findings: msg.Findings, FieldUpdates: msg.FieldUpdates, TruncatedIDs: msg.TruncatedIDs}, msg.Err)
 	if !nobody {
 		msg = c.keepRowAnswers(msg)
+		c.foldSessionMarks(msg)
 	}
 
 	prevStatus, _ := c.session.GetProbeStatus(msg.ResourceType)
@@ -685,7 +749,7 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 	}
 	c.setProbeStatus(
 		msg.ResourceType,
-		degradeForEnrichment(ProbeOutcome(prevStatus.AvailOutcome), msg.Err != nil, len(msg.TruncatedIDs) > 0),
+		degradeForEnrichment(ProbeOutcome(prevStatus.AvailOutcome), msg.Err != nil, len(c.session.EnrichmentTruncatedIDs[msg.ResourceType]) > 0),
 		prevStatus.AvailDuration+msg.Duration,
 		aggErr,
 		time.Now(),
@@ -693,16 +757,8 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 		msg.Err != nil,
 	)
 
-	var intents []UIIntent
+	intents := c.enrichFailure(originalType, msg.Err)
 	tasks := refillTasks
-
-	if msg.Err != nil {
-		_, region := c.session.CurrentPair()
-		intents = append(intents, FlashIntent{
-			Text:    failureLine("enrich "+originalType, msg.Err, region),
-			IsError: true,
-		})
-	}
 
 	if nobody {
 		intents = append(intents, PatchMenuEnrichProgress{
@@ -714,15 +770,6 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 
 	{
 		c.session.EnrichmentRanSet(msg.ResourceType)
-
-		if c.session.EnrichmentTruncatedIDs == nil {
-			c.session.EnrichmentTruncatedIDs = make(map[string]map[string]string)
-		}
-		c.session.EnrichmentTruncatedIDs[msg.ResourceType] = msg.TruncatedIDs
-		if c.session.EnrichmentMarks == nil {
-			c.session.EnrichmentMarks = make(map[string]map[string]map[string]string)
-		}
-		c.session.EnrichmentMarks[msg.ResourceType] = msg.Marks
 
 		// allFindings is the full per-resource slice this call folds onto rows
 		// and counts from — every independently-evaluated Wave-2 condition per
@@ -737,7 +784,7 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 		// it proved for them lands and their other Wave-2 findings stand. The same
 		// set rides out on the ListEnrichmentPatch below, so the rows on
 		// screen keep exactly what the stored rows keep.
-		c.applyEnrichment(msg.ResourceType, allFindings, msg.AttentionDetails, msg.TruncatedIDs, msg.Answered)
+		c.applyEnrichment(msg.ResourceType, allFindings, msg.AttentionDetails, msg.TruncatedIDs, msg.Answered, msg.Handed)
 
 		// Merge FieldUpdates into RowStore: a type's rows live in exactly one
 		// RowStore entry, so AmendRows' copy-on-write fold below is this
@@ -782,6 +829,7 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 			AttentionDetails: msg.AttentionDetails,
 			TruncatedIDs:     msg.TruncatedIDs,
 			Answered:         msg.Answered,
+			RowIDs:           msg.Handed,
 		}
 		if len(msg.FieldUpdates) > 0 {
 			enrichPatch.FieldUpdates = msg.FieldUpdates
@@ -859,7 +907,11 @@ func (c *Core) snapshotRowStoreForSave(wave2Answered map[string]bool) *SaveCache
 	for rt, ids := range c.session.EnrichmentTruncatedIDs {
 		uninspected[rt] = maps.Clone(ids)
 	}
-	return &SaveCachePayload{Resources: resources, Truncated: truncated, Gens: c.rowStoreGens(), Wave2Answered: wave2Answered, Uninspected: uninspected}
+	warnOnly := make(map[string]map[string]bool, len(c.session.EnrichmentWarnOnlyMarks))
+	for rt, ids := range c.session.EnrichmentWarnOnlyMarks {
+		warnOnly[rt] = maps.Clone(ids)
+	}
+	return &SaveCachePayload{Resources: resources, Truncated: truncated, Gens: c.rowStoreGens(), Wave2Answered: wave2Answered, Uninspected: uninspected, WarnOnly: warnOnly}
 }
 
 // rowStoreResourcesAndTruncated converts RowStore.SnapshotAll(false) into
@@ -923,20 +975,26 @@ func (c *Core) rowStoreResourcesAndTruncated() (map[string][]resource.Resource, 
 // function produces — an aliased Fields/Findings would let those writes
 // corrupt the in-memory Store the next save reads from.
 // uninspectedFromCacheRows is the persisted "not inspected" set of one type
-// file in the shape Session.EnrichmentTruncatedIDs holds it: row id to the
-// check that refused.
-func uninspectedFromCacheRows(rows []cache.Row) map[string]string {
-	var out map[string]string
+// file in the shapes Session.EnrichmentTruncatedIDs and
+// Session.EnrichmentWarnOnlyMarks hold it: row id to the check that refused,
+// and the marked rows whose mark cannot make the badge short.
+func uninspectedFromCacheRows(rows []cache.Row) (marks map[string]string, warnOnly map[string]bool) {
 	for _, row := range rows {
 		if row.Uninspected == nil {
 			continue
 		}
-		if out == nil {
-			out = make(map[string]string)
+		if marks == nil {
+			marks = make(map[string]string)
 		}
-		out[row.ID] = *row.Uninspected
+		marks[row.ID] = *row.Uninspected
+		if row.UninspectedWarnOnly {
+			if warnOnly == nil {
+				warnOnly = make(map[string]bool)
+			}
+			warnOnly[row.ID] = true
+		}
 	}
-	return out
+	return marks, warnOnly
 }
 
 func rowsFromCacheRows(shortName string, rows []cache.Row) []resource.Resource {
@@ -960,8 +1018,9 @@ func rowsFromCacheRows(shortName string, rows []cache.Row) []resource.Resource {
 
 // uncountedMarks counts the rows marked not inspected that the badge does not
 // already count: a check left unrun on a row the badge counts cannot make the
-// count short. A mark naming no row in rows is counted.
-func uncountedMarks(shortName string, rows []resource.Resource, marks map[string]string) int {
+// count short, and neither can a mark in warnOnly. A mark naming no row in
+// rows is counted.
+func uncountedMarks(shortName string, rows []resource.Resource, marks map[string]string, warnOnly map[string]bool) int {
 	td := resource.FindResourceType(shortName)
 	if td == nil {
 		return len(marks)
@@ -974,11 +1033,42 @@ func uncountedMarks(shortName string, rows []resource.Resource, marks map[string
 	}
 	n := 0
 	for id := range marks {
-		if !counted[id] {
+		if !counted[id] && !warnOnly[id] {
 			n++
 		}
 	}
 	return n
+}
+
+// warnOnlyMarks is the rows of truncated whose mark cannot make the badge
+// short (warnOnlyMark), read from their per-signal marks.
+func warnOnlyMarks(shortName string, truncated map[string]string, marks map[string]map[string]string) map[string]bool {
+	var out map[string]bool
+	for id := range truncated {
+		if !warnOnlyMark(shortName, marks[id]) {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]bool)
+		}
+		out[id] = true
+	}
+	return out
+}
+
+// warnOnlyMark reports whether a row with these per-signal marks can hide no
+// code the badge counts: every marked signal owns warnings at most. A row
+// with no per-signal marks (a cap, a recorder with no signal) may hide
+// anything. The sweep and the on-demand row check both decide it here, from
+// the row's marks as they stand.
+func warnOnlyMark(shortName string, rowMarks map[string]string) bool {
+	e, ok := awsclient.Wave2EnricherFor(shortName)
+	td := resource.FindResourceType(shortName)
+	if !ok || td == nil || len(rowMarks) == 0 {
+		return false
+	}
+	hidden := e.MarkedCodes(rowMarks)
+	return !slices.ContainsFunc(td.Findings, func(f catalog.FindingDef) bool { return wave2Issue(f) && slices.Contains(hidden, f.Code) })
 }
 
 // issueLowerBound is the one rule for whether a type's issue badge may be
@@ -1010,7 +1100,7 @@ func (c *Core) issueBadge(canon string) (issues int, lowerBound bool) {
 	if td := resource.FindResourceType(canon); td != nil {
 		issues = IssueCount(*td, rows)
 	}
-	return issues, issueLowerBound(canon, c.pageTruncated(canon), uncountedMarks(canon, rows, c.session.EnrichmentTruncatedIDs[canon]))
+	return issues, issueLowerBound(canon, c.pageTruncated(canon), uncountedMarks(canon, rows, c.session.EnrichmentTruncatedIDs[canon], c.session.EnrichmentWarnOnlyMarks[canon]))
 }
 
 // pageTruncated reports whether the row store holds only part of the type's

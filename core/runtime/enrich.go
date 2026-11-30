@@ -10,6 +10,7 @@ package runtime
 import (
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/domain"
+	"github.com/k2m30/a9s/v3/core/session"
 )
 
 // KindEnrichDetail is the TaskKind the runtime emits to ask the adapter
@@ -55,3 +56,33 @@ type EnrichRowPayload struct {
 }
 
 func (EnrichRowPayload) isTaskPayload() {}
+
+// ProbeEnrichPayload is the TaskPayload of a list load's TaskKindProbeEnrich.
+// Rows are the IDs the sweep is handed, nil for every row the store holds.
+// Seq is the sweep's identity (Core.sweepSeq): equal for two whole-type
+// sweeps of a type, so a host's same-key dedup keeps one running, and new
+// for each page's sweep, which is a different unit of work.
+type ProbeEnrichPayload struct {
+	Rows []string
+	Seq  domain.Gen
+}
+
+func (ProbeEnrichPayload) isTaskPayload() {}
+
+// sweepSeq is the op ID of a list load's sweep of rt (TaskOpID). A page's
+// sweep takes the next sequence. A whole-type sweep repeats the last one's
+// sequence while that was a whole-type sweep too, so a list reopened while
+// its sweep runs does not sweep the same rows twice; after a page's sweep it
+// takes the next one, so the page's running sweep does not absorb it.
+func (c *Core) sweepSeq(rt string, whole bool) domain.Gen {
+	if c.session.EnrichSweepSeq == nil {
+		c.session.EnrichSweepSeq = make(map[string]session.SweepSeq)
+	}
+	last := c.session.EnrichSweepSeq[rt]
+	if whole && last.Whole {
+		return last.Seq
+	}
+	next := session.SweepSeq{Seq: last.Seq + 1, Whole: whole}
+	c.session.EnrichSweepSeq[rt] = next
+	return next.Seq
+}

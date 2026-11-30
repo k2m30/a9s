@@ -50,6 +50,11 @@ import (
 // messages.APIError/ClearActiveListLoadingIntent instead.
 func (c *Controller) applyResourcesLoaded(ls *ListState, typeName string, resources []resource.Resource, pagination *resource.PaginationMeta, appendPage bool, loadingMore bool, topLevelCanonical bool, fetchErr error, listSeq domain.Gen) {
 	resources = c.materializeListFieldsForType(typeName, resources)
+	region := ""
+	if ls != nil {
+		region = c.listRegionLocked(ls)
+	}
+	known, uninspected := c.liveWave2Locked(typeName, region)
 
 	// One page, one row per ID: the rows below this line are keyed by ID, so
 	// a page carrying an ID twice loses a resource whichever lane it lands
@@ -65,13 +70,18 @@ func (c *Controller) applyResourcesLoaded(ls *ListState, typeName string, resour
 	// findings-less on a brand-new session (the Wave-2 enrichment store is
 	// empty until the sweep re-enriches this session), so the existing
 	// re-apply-from-enrichment-store step below (which only reads
-	// c.listEnrichmentFindings) is a no-op on that very first swap. Capture
+	// the session's Wave-2 findings) is a no-op on that very first swap. Capture
 	// the OUTGOING rows' own findings (r.Findings — what a cache-seeded row
 	// carries from disk, or what an earlier live enrichment already wrote
 	// onto this screen) BEFORE they are overwritten, keyed by resource ID, so
 	// they can be carried onto the incoming replacement rows for any ID that
 	// survives the swap.
+	// The type cache holds the session Region's rows, which are not the rows
+	// of a screen read elsewhere.
 	priorFindings, priorDetails, priorFields := outgoingRowFindingsByID(ls, func() []resource.Resource {
+		if region != "" {
+			return nil
+		}
 		return c.cachedResources(typeName)
 	}, resource.GetIssueEnricherFieldKeys(resource.CanonicalShortName(typeName)))
 
@@ -112,8 +122,7 @@ func (c *Controller) applyResourcesLoaded(ls *ListState, typeName string, resour
 	// this exact swap; the "wave2:" Source prefix is the same discipline
 	// ApplyWave2ToRow uses elsewhere).
 	if !appendPage && len(priorFindings) > 0 {
-		answeredByLatest := len(c.listEnrichmentFindings(typeName)) > 0
-		uninspected := c.listUninspectedIDs(typeName)
+		answeredByLatest := len(known) > 0
 		for i := range resources {
 			_, skipped := uninspected[resources[i].ID]
 			if answeredByLatest && !skipped {
@@ -237,15 +246,15 @@ func (c *Controller) applyResourcesLoaded(ls *ListState, typeName string, resour
 	// persists row findings) glyph-blind until the next EnrichmentChecked.
 	// Mirrors the session-side
 	// fold, which re-applies onto Core stores after every result lands. Uses
-	// listEnrichmentFindings (every independently-evaluated Wave-2 Finding
+	// the session's Wave-2 findings (every independently-evaluated Wave-2 Finding
 	// per resource) so a multi-condition resource keeps every Finding across
 	// a silent-swap refetch, not just the worst one.
-	if known := c.listEnrichmentFindings(typeName); len(known) > 0 {
+	if len(known) > 0 {
 		// The same uninspected set the result carried: a row the last Wave-2
 		// pass could not inspect keeps whatever the silent-swap carry just
 		// re-attached, instead of being folded clean by a map that never had
 		// an answer for it.
-		c.applyRowFindings(typeName, known, c.listEnrichmentDetails(typeName), c.listUninspectedIDs(typeName), nil)
+		c.applyRowFindings(typeName, known, c.listEnrichmentDetails(typeName), uninspected, nil)
 	}
 }
 
@@ -398,6 +407,9 @@ type listBodyMemo struct {
 	visible     []resource.Resource
 	identityCol int
 	statusCol   int
+	// findings is the copy of the session's Wave-2 findings the rows were
+	// built from (listBodyBuild.findings); the ListBody hands it out as is.
+	findings map[string][]domain.Finding
 }
 
 // buildListBody constructs a ListBody from the top list screen's ListState and
@@ -449,7 +461,7 @@ func (c *Controller) buildListBody(ctx runtime.ScreenContext, ls *ListState) *Li
 		Loading:            ls.Loading,
 		Truncated:          ls.HasPagination,
 		Pagination:         pagination,
-		EnrichmentFindings: c.listEnrichmentFindings(typeName),
+		EnrichmentFindings: memo.findings,
 		IdentityCol:        memo.identityCol,
 		StatusCol:          memo.statusCol,
 		LoadingMore:        ls.LoadingMore,
@@ -581,6 +593,7 @@ func (c *Controller) captureListBodyBuild(ls *ListState, typeName string, td *re
 	// Build the row set from the per-screen store (ls.Rows when available, so
 	// two stacked same-type screens see their own independent rows).
 	detached := ls.cloneForBuild(c.listScreenResources(ls, typeName))
+	findings, uninspected := c.sessionWave2Locked(typeName, c.listRegionLocked(ls))
 	return listBodyBuild{
 		ls:       &detached,
 		typeName: typeName,
@@ -593,8 +606,8 @@ func (c *Controller) captureListBodyBuild(ls *ListState, typeName string, td *re
 		// typeDef with non-standard first columns is not silently switched to
 		// the built-in defaults.
 		columns:         resolveListColumnsForBuild(c.viewConfig, typeName, td),
-		findings:        c.listEnrichmentFindings(typeName),
-		uninspected:     c.listUninspectedIDs(typeName),
+		findings:        findings,
+		uninspected:     uninspected,
 		enrichGen:       c.enrichmentGen,
 		fallbackRowsGen: fallbackRowsGen,
 	}
@@ -684,6 +697,7 @@ func (b listBodyBuild) run() listBodyMemo {
 		// Resolve the identity column index (full column list, before hscroll).
 		identityCol: IdentityColumnIndex(b.columns, b.td),
 		statusCol:   statusCol,
+		findings:    b.findings,
 	}
 }
 
@@ -884,7 +898,7 @@ func (c *Controller) GetListIssueCount() int {
 // The lower bound is read from the menu state: it is the one store of that
 // fact on this side.
 func (c *Controller) listIssueBadge(ls *ListState, typeName string) IssueBadge {
-	b := IssueBadge{Count: c.listIssueCount(ls, typeName), Truncated: c.menuIssueLowerBound(resource.CanonicalShortName(typeName))}
+	b := IssueBadge{Count: c.listIssueCount(ls, typeName), Truncated: c.listRegionLocked(ls) == "" && c.menuIssueLowerBound(resource.CanonicalShortName(typeName))}
 	if td := c.typeDefForLocked(typeName); td != nil {
 		b.Hidden = !runtime.ShowsIssueBadge(*td)
 	}
@@ -1088,23 +1102,14 @@ func (c *Controller) applyRowFindings(typeName string, findings map[string][]dom
 	c.foldRowFindings(typeName, findings, details, func([]resource.Resource) map[string]string { return uninspected }, answered)
 }
 
-// applyRowFindingsFor folds a result that answers for ids alone: every other
-// row on the screens and in the store is skipped the way an uninspected row
-// is, because for them this result is no answer.
-func (c *Controller) applyRowFindingsFor(typeName string, findings map[string][]domain.Finding, details map[string]map[domain.FindingCode]domain.AttentionDetail, ids []string) {
-	answered := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		answered[id] = true
-	}
+// applyRowFindingsFor is applyRowFindings for a result that answers for ids
+// alone: every other row on the screens and in the store is skipped the way
+// an uninspected row is, because for them this result is no answer
+// (runtime.SkipUnhanded, the runtime fold's own scope).
+func (c *Controller) applyRowFindingsFor(typeName string, findings map[string][]domain.Finding, details map[string]map[domain.FindingCode]domain.AttentionDetail, uninspected map[string]string, answered map[string][]domain.FindingCode, ids []string) {
 	c.foldRowFindings(typeName, findings, details, func(rows []resource.Resource) map[string]string {
-		skip := make(map[string]string, len(rows))
-		for _, r := range rows {
-			if !answered[r.ID] {
-				skip[r.ID] = ""
-			}
-		}
-		return skip
-	}, nil)
+		return runtime.SkipUnhanded(rows, uninspected, ids)
+	}, answered)
 }
 
 // foldRowFindings is the one walk over every place the controller keeps a
@@ -1126,7 +1131,7 @@ func (c *Controller) foldRowFindings(typeName string, findings map[string][]doma
 		if s.ID != runtime.ScreenResourceList && s.ID != runtime.ScreenChildList {
 			continue
 		}
-		if resource.CanonicalShortName(s.Ctx.ResourceType) != canon || s.State.List == nil {
+		if resource.CanonicalShortName(s.Ctx.ResourceType) != canon || s.State.List == nil || c.listRegionLocked(s.State.List) != "" {
 			continue
 		}
 		applySlice(s.State.List.Rows)
@@ -1152,20 +1157,6 @@ func (c *Controller) foldRowFindings(typeName string, findings map[string][]doma
 	}
 }
 
-// listUninspectedIDs returns the rows of typeName that the type's Wave-2
-// issue enricher could not inspect — IssueEnricherResult.TruncatedIDs, written
-// to the session by Core.HandleEvent(messages.EnrichmentChecked). The session
-// is the only store for this fact; the controller reads it rather than keeping
-// a copy, so a refresh that clears the session set cannot leave a stale
-// "not inspected" on a row the next sweep answered for.
-//
-// The session keys the set by ShortName (Core.handleEnrichmentChecked
-// canonicalizes msg.ResourceType before the write), so a screen opened under
-// an alias has to canonicalize its own query to find it.
-func (c *Controller) listUninspectedIDs(typeName string) map[string]string {
-	return c.core.EnrichmentTruncatedIDs(resource.CanonicalShortName(typeName))
-}
-
 // PushChildListScreen pushes a ScreenChildList for the given resource type
 // directly onto the controller stack, bypassing menu/command routing. Used by
 // NewChildResourceList to ensure topListState() is non-nil before Patch* calls.
@@ -1185,7 +1176,12 @@ func (c *Controller) PushChildListScreen(typeName string) {
 func (c *Controller) GetListEnrichmentFindings(typeName string) map[string][]domain.Finding {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.listEnrichmentFindings(typeName)
+	region := ""
+	if ls := c.topListState(); ls != nil {
+		region = c.listRegionLocked(ls)
+	}
+	findings, _ := c.sessionWave2Locked(typeName, region)
+	return findings
 }
 
 // GetListAllResources returns all cached resources for the top list screen's type.

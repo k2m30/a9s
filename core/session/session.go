@@ -290,6 +290,10 @@ type Session struct {
 	// Core.HandleEvent's serial dispatch loop — no
 	// mutex, same convention as EnrichQueue.
 	EnrichListOpenPending map[string]bool
+	// EnrichSweepSeq is, per type, the last Wave-2 sweep a list load
+	// dispatched (runtime.ProbeEnrichPayload.Seq). Written by the handler
+	// loop only.
+	EnrichSweepSeq map[string]SweepSeq
 
 	// Per-type Wave 2 progress/control state, cleared on Session.Rotate().
 	// Wave 2 findings live on each cached resource.Resource.Findings slice
@@ -311,6 +315,11 @@ type Session struct {
 	// signal name to cause. The on-demand row check reads it to run the
 	// signals the cap stopped.
 	EnrichmentMarks map[string]map[string]map[string]string
+	// EnrichmentWarnOnlyMarks is, per type, the marked rows whose marked
+	// signals own no code the issue badge counts: what they left unread can
+	// raise a warning at most, so their mark cannot make the badge short. A
+	// marked row absent from it may hide an issue.
+	EnrichmentWarnOnlyMarks map[string]map[string]bool
 	// EnrichmentRowAnswered is the per-type set of rows a KindEnrichRow
 	// answered for since the type's last refresh. A sweep that was already in
 	// flight when the answer landed reports those rows at its cap; the answer
@@ -477,6 +486,7 @@ func New() *Session {
 		listFetchSeq:             make(map[domain.Gen]domain.Gen),
 		EnrichmentTruncatedIDs:   make(map[string]map[string]string),
 		EnrichmentMarks:          make(map[string]map[string]map[string]string),
+		EnrichmentWarnOnlyMarks:  make(map[string]map[string]bool),
 		EnrichmentRowAnswered:    make(map[string]map[string]struct{}),
 		EnrichmentSignalAnswered: make(map[string]map[string]SignalAnswer),
 		ScanHealthLogged:         make(map[string]bool),
@@ -933,6 +943,13 @@ type SignalAnswer struct {
 	Codes   []domain.FindingCode
 }
 
+// SweepSeq is one list-load sweep's sequence and whether it swept every row
+// of the type.
+type SweepSeq struct {
+	Seq   domain.Gen
+	Whole bool
+}
+
 // EnrichmentRowsReset forgets every type's uninspected rows and on-demand
 // answers (global refresh / Rotate); EnrichmentRowsForget forgets one type's
 // (its refresh). The two sets are one fact — which rows the last sweep did
@@ -941,6 +958,7 @@ type SignalAnswer struct {
 func (s *Session) EnrichmentRowsReset() {
 	s.EnrichmentTruncatedIDs = make(map[string]map[string]string)
 	s.EnrichmentMarks = make(map[string]map[string]map[string]string)
+	s.EnrichmentWarnOnlyMarks = make(map[string]map[string]bool)
 	s.EnrichmentRowAnswered = make(map[string]map[string]struct{})
 	s.EnrichmentSignalAnswered = make(map[string]map[string]SignalAnswer)
 }
@@ -948,6 +966,7 @@ func (s *Session) EnrichmentRowsReset() {
 func (s *Session) EnrichmentRowsForget(rt string) {
 	delete(s.EnrichmentTruncatedIDs, rt)
 	delete(s.EnrichmentMarks, rt)
+	delete(s.EnrichmentWarnOnlyMarks, rt)
 	delete(s.EnrichmentRowAnswered, rt)
 	delete(s.EnrichmentSignalAnswered, rt)
 }

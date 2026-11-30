@@ -76,16 +76,17 @@ type ResourcesLoadedEvent struct {
 //     gen captured at Ctrl+R dispatch), reseeds RowStore (OriginFetch) and
 //     emits a TaskKindProbeEnrich task. Stale rerun tokens are silently
 //     dropped.
-//   - On a normal (non-rerun), non-Append, error-free top-level list load,
-//     emits a TaskKindProbeEnrich task when the type is a registered
-//     top-level resource (not a child view) with a registered Wave-2 issue
-//     enricher. This is the list-open Wave-2 dispatch: opening a list for
-//     the first time this session must enrich it exactly like the
-//     bootstrap availability sweep does, instead of leaving row flags and
-//     the menu issue badge unset until the user happens to hit Ctrl+R.
-//     Gated OFF on Append (a load-more page must not re-trigger the probe —
-//     already enriched/queued on page 1) and on Err != nil (a failed load
-//     has nothing new and reliable to enrich).
+//   - On a normal (non-rerun), error-free top-level list load, the first
+//     page or an appended one, emits a TaskKindProbeEnrich task when the
+//     type is a registered top-level resource (not a child view) with a
+//     registered Wave-2 issue enricher. This is the list-open Wave-2
+//     dispatch: opening a list for the first time this session must enrich
+//     it exactly like the bootstrap availability sweep does, instead of
+//     leaving row flags and the menu issue badge unset until the user
+//     happens to hit Ctrl+R. A sweep answers for the rows it was handed, so
+//     a load-more page dispatches a sweep handed that page's rows alone.
+//     Gated OFF on Err != nil (a failed load has nothing new and reliable
+//     to enrich).
 func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []TaskRequest) {
 	// Canonicalize once at the chokepoint: an alias-opened list ("buckets",
 	// "workgroups") must key the gen-guard map, RowStore reseed, task scope,
@@ -160,7 +161,7 @@ func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []Tas
 		tasks = append(tasks, TaskRequest{
 			Key: TaskKey{Kind: TaskKindProbeEnrich, Scope: resType},
 		})
-	} else if ev.TypeGen == 0 && ev.Err == nil && !ev.Append && ev.Provenance.CanonicalList() &&
+	} else if ev.TypeGen == 0 && ev.Err == nil && ev.Provenance.CanonicalList() &&
 		resource.FindResourceType(resType) != nil && c.HasIssueEnricher(resType) {
 		// List-open Wave-2 dispatch (converges the web/headless and TUI
 		// lanes onto one producer — see HandleEvent's messages.ResourcesLoaded
@@ -190,8 +191,18 @@ func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []Tas
 			c.session.EnrichListOpenPending = make(map[string]bool)
 		}
 		c.session.EnrichListOpenPending[resType] = true
+		// A load-more page hands the sweep its own rows: the earlier pages
+		// were handed to the sweeps their loads dispatched.
+		payload := ProbeEnrichPayload{Seq: c.sweepSeq(resType, !ev.Append)}
+		if ev.Append {
+			payload.Rows = make([]string, 0, len(ev.Resources))
+			for _, r := range ev.Resources {
+				payload.Rows = append(payload.Rows, r.ID)
+			}
+		}
 		tasks = append(tasks, TaskRequest{
-			Key: TaskKey{Kind: TaskKindProbeEnrich, Scope: resType},
+			Key:     TaskKey{Kind: TaskKindProbeEnrich, Scope: resType},
+			Payload: payload,
 		})
 	}
 

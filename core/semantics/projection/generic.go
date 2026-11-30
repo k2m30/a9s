@@ -4,9 +4,11 @@
 package projection
 
 import (
+	"maps"
 	"sort"
 	"strings"
 
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/fieldpath"
@@ -39,9 +41,37 @@ var FieldAliasProvider func(shortName string, fields map[string]string) map[stri
 // Set by core/resource.init().
 var FieldKeysProvider func(shortName string) []string
 
-// ReplayKeysProvider returns a resource type's ReplayKeys. Set by
-// core/resource.WireProjection.
-var ReplayKeysProvider func(shortName string) map[string]string
+// StorageKey is the Fields key a list column (its key, title and path)
+// writes its struct value under, on screen and in the save, and so the key a
+// replayed row, which carries no struct, reads it back from: the column's own
+// key, or for a key-less column the key its title names. ok is false for a
+// column that reads no path from the struct (td.ReadsPath).
+func StorageKey(td *catalog.ResourceTypeDef, key, title, path string) (string, bool) {
+	if !td.ReadsPath(key, path) {
+		return "", false
+	}
+	if key == "" {
+		key = config.TitleFieldKey(title)
+	}
+	return key, key != ""
+}
+
+// replayPathKeys maps a detail path to the Fields key a replayed row holds
+// its value under: the type's own ReplayKeys, and every list column that
+// reads its path from the struct, under its StorageKey.
+func replayPathKeys(shortName string, columns []config.ListColumn) map[string]string {
+	td := catalog.FindAny(shortName)
+	keys := make(map[string]string, len(columns))
+	for _, col := range columns {
+		if key, ok := StorageKey(td, col.Key, col.Title, col.Path); ok {
+			keys[col.Path] = key
+		}
+	}
+	if td != nil {
+		maps.Copy(keys, td.ReplayKeys)
+	}
+	return keys
+}
 
 // ─── Generic projectors ───────────────────────────────────────────────────
 
@@ -93,10 +123,9 @@ func buildItems(r domain.Resource, cfg *config.ViewsConfig, navProvider func(str
 	var detailFields []config.DetailField
 	var pathKeys map[string]string
 	if shortName != "" && cfg != nil {
-		detailFields = config.GetViewDef(cfg, shortName).Detail
-		if ReplayKeysProvider != nil {
-			pathKeys = ReplayKeysProvider(shortName)
-		}
+		view := config.GetViewDef(cfg, shortName)
+		detailFields = view.Detail
+		pathKeys = replayPathKeys(shortName, view.List)
 	}
 
 	var detailPaths []string

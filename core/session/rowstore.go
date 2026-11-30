@@ -272,6 +272,16 @@ func (s *RowStore) Observe(canon string, rows []resource.Resource, pagination *r
 	var newRows []resource.Resource
 	if appendPage {
 		newRows, _ = resource.DedupByID(append(slices.Clone(existing.Rows), rows...))
+		// A page that missed rows leaves the whole list short until a
+		// non-appended load replaces it.
+		if existing.Pagination != nil && existing.Pagination.RowsMissing && (pagination == nil || !pagination.RowsMissing) {
+			var p resource.PaginationMeta
+			if pagination != nil {
+				p = *pagination
+			}
+			p.RowsMissing = true
+			pagination = &p
+		}
 	} else {
 		newRows = rows
 	}

@@ -47,8 +47,8 @@ type ListEnrichmentPatch struct {
 	Answered map[string][]domain.FindingCode
 	// RowIDs, when set, scopes the patch to these rows: Findings and
 	// AttentionDetails are merged into the store for them and folded onto
-	// them alone, and every other row keeps its state. Nil is the sweep's
-	// whole-type answer, which replaces the store.
+	// them alone, by the TruncatedIDs and Answered rule, and every other row
+	// keeps its state. Nil is a whole-type answer, which replaces the store.
 	RowIDs []string
 }
 
