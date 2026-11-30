@@ -9,7 +9,6 @@
 package unit_test
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -126,9 +125,10 @@ func TestChildViewColorDoctrine_TGHealth_UnhealthyTargetCarriesWave1Finding(t *t
 	if !worst.Severity.IsIssue() {
 		t.Errorf("unhealthy target's worst Finding severity = %v, want an issue severity (SevWarn or SevBroken)", worst.Severity)
 	}
-	// The cause is the reason code AWS gives, as AWS wrote it.
-	if !strings.Contains(worst.Phrase, "Target.FailedHealthChecks") {
-		t.Errorf("unhealthy target's Finding.Phrase = %q, want it to name the cause (Target.FailedHealthChecks)", worst.Phrase)
+	// The phrase is the target's state from the tg_health table; the reason
+	// code AWS gives is the Reason column alone.
+	if worst.Phrase != "unhealthy" {
+		t.Errorf("unhealthy target's Finding.Phrase = %q, want %q", worst.Phrase, "unhealthy")
 	}
 	if worst.Source != "wave1" {
 		t.Errorf("unhealthy target's worst Finding.Source = %q, want %q — tg_health has no Wave-2 enricher, this must be a wave1 (fetcher-emitted) finding", worst.Source, "wave1")
@@ -244,10 +244,16 @@ func TestChildViewColorDoctrine_TGHealth_ReasonCellNeverShowsRawEnum(t *testing.
 		t.Fatalf("unhealthy target row %q not found in tg_health child list body", unhealthy.ID)
 	}
 
-	// The reason is AWS's own code, which the operator searches for: some
-	// cell carries it as AWS wrote it.
-	if !slices.ContainsFunc(row.Cells, func(cell string) bool { return strings.Contains(cell, rawEnumToken) }) {
-		t.Errorf("row %q: no cell carries the reason code %q — Cells=%v", unhealthy.ID, rawEnumToken, row.Cells)
+	// The reason is AWS's own code, which the operator searches for: the
+	// Reason cell carries it as AWS wrote it, and no other cell repeats it.
+	carrying := 0
+	for _, cell := range row.Cells {
+		if strings.Contains(cell, rawEnumToken) {
+			carrying++
+		}
+	}
+	if carrying != 1 {
+		t.Errorf("row %q: %d cells carry the reason code %q, want the Reason cell alone — Cells=%v", unhealthy.ID, carrying, rawEnumToken, row.Cells)
 	}
 }
 

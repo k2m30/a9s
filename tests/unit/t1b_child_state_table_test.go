@@ -519,9 +519,9 @@ func (f t1bELB) DescribeTargetHealth(context.Context, *elbv2.DescribeTargetHealt
 	}}}, nil
 }
 
-// Target health is read through the table, and a target row says why in the
-// reason code AWS gives, as AWS wrote it, or in the state's own phrase when
-// AWS gives none.
+// Target health is read through the table: a target row's phrase is its
+// state's own words, whatever reason AWS gives; the reason code is the row's
+// Reason column, as AWS wrote it.
 func TestT1bTGHealth_TableDrivenWithTheSamePhrases(t *testing.T) {
 	parent := t1bDemoParent(t, "tg", nil)
 	cases := []struct {
@@ -530,14 +530,14 @@ func TestT1bTGHealth_TableDrivenWithTheSamePhrases(t *testing.T) {
 		phrase string
 	}{
 		{elbv2types.TargetHealthStateEnumHealthy, "", ""},
-		{elbv2types.TargetHealthStateEnumUnhealthy, elbv2types.TargetHealthReasonEnumFailedHealthChecks, "Target.FailedHealthChecks"},
+		{elbv2types.TargetHealthStateEnumUnhealthy, elbv2types.TargetHealthReasonEnumFailedHealthChecks, "unhealthy"},
 		{elbv2types.TargetHealthStateEnumUnhealthy, "", "unhealthy"},
-		{elbv2types.TargetHealthStateEnumUnhealthyDraining, elbv2types.TargetHealthReasonEnumDeregistrationInProgress, "Target.DeregistrationInProgress"},
-		{elbv2types.TargetHealthStateEnumDraining, elbv2types.TargetHealthReasonEnumDeregistrationInProgress, "Target.DeregistrationInProgress"},
+		{elbv2types.TargetHealthStateEnumUnhealthyDraining, elbv2types.TargetHealthReasonEnumDeregistrationInProgress, "unhealthy"},
+		{elbv2types.TargetHealthStateEnumDraining, elbv2types.TargetHealthReasonEnumDeregistrationInProgress, "draining"},
 		{elbv2types.TargetHealthStateEnumDraining, "", "draining"},
-		{elbv2types.TargetHealthStateEnumInitial, elbv2types.TargetHealthReasonEnumRegistrationInProgress, "Elb.RegistrationInProgress"},
+		{elbv2types.TargetHealthStateEnumInitial, elbv2types.TargetHealthReasonEnumRegistrationInProgress, "initial health check pending"},
 		{elbv2types.TargetHealthStateEnumInitial, "", "initial health check pending"},
-		{elbv2types.TargetHealthStateEnumUnavailable, elbv2types.TargetHealthReasonEnumInternalError, "Elb.InternalError"},
+		{elbv2types.TargetHealthStateEnumUnavailable, elbv2types.TargetHealthReasonEnumInternalError, "target unavailable"},
 		{elbv2types.TargetHealthStateEnumUnavailable, "", "target unavailable"},
 		{elbv2types.TargetHealthStateEnumUnused, elbv2types.TargetHealthReasonEnumNotRegistered, ""},
 		{t1bUnknown, "", ""},

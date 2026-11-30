@@ -86,7 +86,7 @@ func convertTargetHealth(thd elbv2types.TargetHealthDescription, targetGroupArn 
 			"target_group_arn": targetGroupArn,
 		},
 		RawStruct: thd,
-	}, targetHealthFindings(health, reason)...)
+	}, targetHealthFindings(health)...)
 }
 
 // tgHealthRowID is the row identity of one registration in a target group.
@@ -107,7 +107,8 @@ func tgHealthRowID(targetID, port, az string) string {
 }
 
 // targetHealthFindings is the target's state finding from the tg_health
-// table, worded by the reason code AWS gives for it, as AWS wrote it.
-func targetHealthFindings(health, reason string) []domain.Finding {
-	return withState("tg_health", health, nil, reason)
+// table, in the state's own words; the reason code AWS gives is the row's
+// Reason column.
+func targetHealthFindings(health string) []domain.Finding {
+	return withState("tg_health", health, nil)
 }

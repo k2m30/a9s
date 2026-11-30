@@ -200,7 +200,7 @@ test.describe("presentation doctrine — web parity (demo fixtures)", () => {
     ).toContainText("does not set all four public-access settings");
   });
 
-  test("tg detail → target health child view: humanized phrase, no raw reason enum", async ({ page }) => {
+  test("tg detail → target health child view: state in the status cell, reason code in the Reason column", async ({ page }) => {
     // tg list level first: the parent row already speaks the doctrine.
     await command(page, "tg");
     const statusCol = await statusColIndex(page);
@@ -212,19 +212,19 @@ test.describe("presentation doctrine — web parity (demo fixtures)", () => {
 
     await openTargetHealthChildView(page);
 
+    // The target's status cell (its Health column) is the state from the
+    // tg_health table; the reason code AWS gives is the Reason column alone,
+    // as AWS wrote it, the token an operator searches for.
+    const titles = await page.locator(".list-table thead th").allInnerTexts();
+    const healthCol = titles.findIndex((t) => t.trim() === "Health");
+    const reasonCol = titles.findIndex((t) => t.trim() === "Reason");
+    expect(healthCol, `target health list headers: ${titles.join(", ")}`).toBeGreaterThanOrEqual(0);
+    expect(reasonCol, `target health list headers: ${titles.join(", ")}`).toBeGreaterThanOrEqual(0);
+
     const unhealthy = unhealthyTargetRow(page);
     await expect(unhealthy).toHaveCount(1);
-    await expect(
-      unhealthy,
-      "the flagged target row must render the finding phrase, not the raw SDK enum",
-    ).toContainText("failed health checks");
-
-    // No raw dotted enum token anywhere in the rendered page.
-    const pageText = await page.locator("body").innerText();
-    expect(
-      pageText.includes("Target.FailedHealthChecks"),
-      "the raw 'Target.FailedHealthChecks' enum must never reach the rendered page",
-    ).toBe(false);
+    await expect(unhealthy.locator("td").nth(healthCol)).toHaveText("unhealthy");
+    await expect(unhealthy.locator("td").nth(reasonCol)).toHaveText("Target.FailedHealthChecks");
   });
 
   test("unhealthy target row in the child view carries an issue row color", async ({ page }) => {
