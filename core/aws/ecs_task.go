@@ -20,12 +20,10 @@ import (
 
 // fetchECSTasksPageWithJoin fetches one page of ECS tasks: ListClusters,
 // every ListTasks page of each cluster, and DescribeTasks for at most 100
-// tasks a call, through parentChildWalk, and joins each task's definition,
-// read once for the session (ecsTaskDefinitionOf). This is the full
-// implementation registered as the ecs-task catalog Fetcher (see
-// catalog_compute.go).
-func fetchECSTasksPageWithJoin(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
-	listClustersAPI, listTasksAPI, describeTasksAPI := ECSListClustersAPI(c.ECS), ECSListTasksAPI(c.ECS), ECSDescribeTasksAPI(c.ECS)
+// tasks a call, through parentChildWalk, and joins each task's definition
+// through defOf. This is the full implementation registered as the ecs-task
+// catalog Fetcher (see catalog_compute.go).
+func fetchECSTasksPageWithJoin(ctx context.Context, listClustersAPI ECSListClustersAPI, listTasksAPI ECSListTasksAPI, describeTasksAPI ECSDescribeTasksAPI, defOf ecsTaskDefinitionLookup, continuationToken string) (resource.FetchResult, error) {
 	keptTasks := make(map[string]bool)
 	var joinFailures, failures []Failure
 	attempted, joined := 0, 0
@@ -135,16 +133,13 @@ func fetchECSTasksPageWithJoin(ctx context.Context, c *ServiceClients, continuat
 				}
 				containerImages := strings.Join(images, ",")
 
-				// Join task definition to extract EFS file-system IDs, IAM
-				// roles, and Secrets Manager / SSM ValueFrom references.
-				// Skipped gracefully when describeTaskDefAPI is nil. A join
-				// failure is recorded as a per-task
+				// A join failure is recorded as a per-task
 				// Fields["task_def_join_error"]="true" so reverse-scan checkers
 				// (e.g. checkEFSECSTask) can report Truncated without the
 				// fetcher lying about pagination truncation (which would
 				// misleadingly surface "m: load more").
-				taskDefJoin, joinErr := ecsJoinTaskDefinition(ctx, c, task)
-				if c.ECS != nil && taskDefinition != "" {
+				taskDefJoin, joinErr := ecsJoinTaskDefinition(ctx, defOf, task)
+				if defOf != nil && taskDefinition != "" {
 					joined++
 				}
 
@@ -263,28 +258,42 @@ func readTaskDefinition(ctx context.Context, api ECSDescribeTaskDefinitionAPI, a
 
 // ecsTaskDefinitionOf is the session's one DescribeTaskDefinition of a
 // revision: a revision ARN is immutable, so the read the list load makes for
-// the join answers the Wave 2 posture too, and a failed read marks every task
-// on the revision with the same cause.
+// the join answers the Wave 2 posture too, and a refused read marks every
+// task on the revision with the same cause.
 func ecsTaskDefinitionOf(ctx context.Context, c *ServiceClients, arn string) (*ecstypes.TaskDefinition, error) {
 	return readSetting(ctx, c, "ecs-task-definition/"+arn, func(ctx context.Context) (*ecstypes.TaskDefinition, error) {
+		if c.ECS == nil {
+			return nil, errClientMissing
+		}
 		return readTaskDefinition(ctx, c.ECS, arn)
 	})
 }
 
-// ecsJoinTaskDefinition resolves the task definition for a task
-// (ecsTaskDefinitionOf) and extracts the fields required by the ecs-task
-// related-panel pivots: EFS file-system IDs, the task/execution IAM role
-// ARNs, and the Secrets Manager / SSM references injected via
+// ecsTaskDefinitions is ecsTaskDefinitionOf bound to c, the lookup the task
+// fetchers take; nil when c has no ECS client.
+func ecsTaskDefinitions(c *ServiceClients) ecsTaskDefinitionLookup {
+	if c.ECS == nil {
+		return nil
+	}
+	return func(ctx context.Context, arn string) (*ecstypes.TaskDefinition, error) {
+		return ecsTaskDefinitionOf(ctx, c, arn)
+	}
+}
+
+// ecsJoinTaskDefinition resolves the task definition for a task through
+// defOf and extracts the fields required by the ecs-task related-panel
+// pivots: EFS file-system IDs, the task/execution IAM role ARNs, and the
+// Secrets Manager / SSM references injected via
 // ContainerDefinitions[].Secrets[]. Returns a zero-value taskDefJoinFields and
-// an error when DescribeTaskDefinition failed. The caller surfaces the error
-// as pagination truncation so downstream reverse-scan checkers (e.g.
+// an error when DescribeTaskDefinition failed. The caller marks the row
+// Fields["task_def_join_error"] so downstream reverse-scan checkers (e.g.
 // checkEFSECSTask) report Truncated rather than a silently-wrong definite
-// zero.
-func ecsJoinTaskDefinition(ctx context.Context, c *ServiceClients, task ecstypes.Task) (taskDefJoinFields, error) {
-	if c.ECS == nil || aws.ToString(task.TaskDefinitionArn) == "" {
+// zero; the page's pagination is left as it is.
+func ecsJoinTaskDefinition(ctx context.Context, defOf ecsTaskDefinitionLookup, task ecstypes.Task) (taskDefJoinFields, error) {
+	if defOf == nil || aws.ToString(task.TaskDefinitionArn) == "" {
 		return taskDefJoinFields{}, nil
 	}
-	td, err := ecsTaskDefinitionOf(ctx, c, *task.TaskDefinitionArn)
+	td, err := defOf(ctx, *task.TaskDefinitionArn)
 	if err != nil {
 		return taskDefJoinFields{}, err
 	}

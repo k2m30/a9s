@@ -181,7 +181,7 @@ A task `DescribeTasks` did not describe is KEPT with its id and cluster: `detail
 
 One bullet per distinct signal.
 
-- **Signal**: the task's one termination verdict, `task failed`, from its `StopCode` and the `ExitCode` of its essential containers: `StopCode==TaskFailedToStart`, or an essential container whose `ExitCode` is non-zero whatever stopped the task, or `StopCode==EssentialContainerExited` with no essential container or no exit code shown, or a stop code that is not routine. `EssentialContainerExited` alone is not a failure: AWS stops a task once an essential container exits for any reason, so a one-shot task whose essential containers all exit 0 completed and raises nothing. A container the task definition does not mark `essential=false` is essential.
+- **Signal**: the task's one termination verdict (`ecsTaskVerdict`, shared with the service task list), `task failed`, from its `StopCode` and the `ExitCode` of its essential containers. A routine stop code (`UserInitiated`, `ServiceSchedulerInitiated`, `SpotInterruption`, `TerminationNotice`) is no failure whatever the exit codes: ECS sends SIGTERM, then SIGKILL after `stopTimeout`, on every stop it initiates. `TaskFailedToStart` is a failure, and so is any other stop code that is not routine. `EssentialContainerExited` is a failure when an essential container exited non-zero or shows no exit code: AWS stops a task once an essential container exits for any reason, so a one-shot task whose essential containers all exit 0 completed and raises nothing. A container the task definition does not mark `essential=false` is essential. When the definition cannot be read, the verdict is still decided when every container exited 0 or every one did not; otherwise the task is not inspected, with the read's cause. The finding's rows name the stop code and each failed container's exit code.
   - **State bucket**: Broken.
   - **API call**: `DescribeTasks` (batched, 100 tasks a call), and the task definition, read once for the session by revision ARN and shared with the list load's join.
   - **Cost shape**: per-resource (batched), the definition per revision.
@@ -235,7 +235,7 @@ One row per signal from §3:
 | `lastStatus == DEACTIVATING` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `deactivating` |
 | `lastStatus == STOPPING` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `stopping` |
 | `lastStatus == DEPROVISIONING` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `deprovisioning` |
-| the termination verdict: `TaskFailedToStart`, an essential container's `ExitCode != 0`, or `EssentialContainerExited` with no exit code shown | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `task failed` |
+| the termination verdict: `TaskFailedToStart`, a stop code that is not routine, or `EssentialContainerExited` with an essential container's `ExitCode != 0` or no exit code shown | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `task failed` |
 | any container `privileged` (task definition) | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `privileged container` |
 | `networkMode == host` or `pidMode == host` | 2 | Warning | `~` | S2, S3, S4, S5 | `shares the host network or process namespace` |
 | any container without `readonlyRootFilesystem` | 2 | Warning | `~` | S2, S3, S4, S5 | `writable root filesystem` |

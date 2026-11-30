@@ -6,6 +6,7 @@
 package aws
 
 import (
+	"context"
 	"fmt"
 	"strings"
 
@@ -69,35 +70,54 @@ func ecsTaskFindings(shortName, status, healthStatus string, posture ...domain.F
 	return withState(shortName, status, posture)
 }
 
-// ecsTaskFailed is a task's one termination verdict, from its stop code and
-// the exit codes of its essential containers. A task that failed to start
-// failed, and so did one whose essential container exited non-zero, whatever
-// stopped it. AWS stops a task once an essential container exits, for any
-// reason, so EssentialContainerExited alone does not say the task failed: a
-// one-shot task whose essential containers all exit 0 completed, and one that
-// shows no essential container or no exit code has not shown it. A stop code
-// that is not routine is a failure. A container the definition does not mark
-// non-essential is essential, the ECS default, and with no definition every
-// container is.
-func ecsTaskFailed(task ecstypes.Task, def *ecstypes.TaskDefinition) bool {
-	if task.StopCode == "" {
-		return false
+// ecsTaskDefinitionLookup reads a task definition revision by ARN; nil when
+// the caller has no ECS client.
+type ecsTaskDefinitionLookup func(ctx context.Context, arn string) (*ecstypes.TaskDefinition, error)
+
+// ecsTaskVerdict is a stopped task's one termination verdict, with the rows
+// that show it. ECS sends SIGTERM, then SIGKILL after stopTimeout, on every
+// stop it initiates, so a routine stop code is no failure whatever the exit
+// codes. A task that failed to start failed, and so did one stopped for any
+// other reason that is not routine. AWS stops a task once an essential
+// container exits, for any reason, so EssentialContainerExited is a failure
+// only when an essential container exited non-zero or shows no exit code: a
+// one-shot task whose essential containers all exit 0 completed. A container
+// the definition does not mark non-essential is essential, the ECS default,
+// and every task definition has at least one essential container. The
+// definition is read only for EssentialContainerExited; when it cannot be
+// read the verdict is still decided when every container exited 0, or every
+// one did not, and is otherwise the read's error.
+func ecsTaskVerdict(ctx context.Context, task ecstypes.Task, defOf ecsTaskDefinitionLookup) (bool, []domain.DetailRow, error) {
+	if task.StopCode == "" || ecsStopCodeIsRoutine(string(task.StopCode)) {
+		return false, nil, nil
 	}
-	if task.StopCode == ecstypes.TaskStopCodeTaskFailedToStart {
-		return true
+	rows := []domain.DetailRow{{Label: "Stop Code", Value: string(task.StopCode), Tier: "!"}}
+	if task.StopCode != ecstypes.TaskStopCodeEssentialContainerExited {
+		return true, rows, nil
+	}
+	var def *ecstypes.TaskDefinition
+	if arn := aws.ToString(task.TaskDefinitionArn); arn != "" && defOf != nil {
+		var err error
+		if def, err = defOf(ctx, arn); err != nil {
+			switch _, failed := ecsTaskEssentialExits(task, nil); len(failed) {
+			case len(task.Containers):
+			case 0:
+				return false, nil, nil
+			default:
+				return false, nil, err
+			}
+		}
 	}
 	essential, failed := ecsTaskEssentialExits(task, def)
-	unshown := essential == 0
+	if essential > 0 && len(failed) == 0 {
+		return false, nil, nil
+	}
 	for _, c := range failed {
 		if c.ExitCode != nil {
-			return true
+			rows = append(rows, domain.DetailRow{Label: "Container", Value: fmt.Sprintf("%s exited with code %d", aws.ToString(c.Name), *c.ExitCode), Tier: "!"})
 		}
-		unshown = true
 	}
-	if task.StopCode == ecstypes.TaskStopCodeEssentialContainerExited {
-		return unshown
-	}
-	return !ecsStopCodeIsRoutine(string(task.StopCode))
+	return true, rows, nil
 }
 
 // ecsTaskEssentialExits counts a stopped task's essential containers and
@@ -121,18 +141,6 @@ func ecsTaskEssentialExits(task ecstypes.Task, def *ecstypes.TaskDefinition) (es
 		}
 	}
 	return essential, failed
-}
-
-// ecsTaskExitRows names each essential container's non-zero exit code.
-func ecsTaskExitRows(task ecstypes.Task, def *ecstypes.TaskDefinition) []domain.DetailRow {
-	var rows []domain.DetailRow
-	_, failed := ecsTaskEssentialExits(task, def)
-	for _, c := range failed {
-		if c.ExitCode != nil {
-			rows = append(rows, domain.DetailRow{Label: "Container", Value: fmt.Sprintf("%s exited with code %d", aws.ToString(c.Name), *c.ExitCode), Tier: "!"})
-		}
-	}
-	return rows
 }
 
 // ecsStopCodeIsRoutine reports whether a StopCode names the platform doing its

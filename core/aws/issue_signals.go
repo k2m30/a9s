@@ -25,7 +25,6 @@ type signal interface {
 	// Account read or its Batch calls; runAll calls run in declaration order,
 	// or after the per-row reads when afterRows.
 	start(ctx context.Context, p *signalPass) (read signalRead, rows map[string]bool, run func())
-	fieldOnly() bool
 	afterRows() bool
 	declarationErr() error
 }
@@ -45,16 +44,12 @@ func (s *Signal[T]) declared() (string, []domain.FindingCode, []string) {
 	return s.Name, s.Codes, s.Fields
 }
 
-func (s *Signal[T]) fieldOnly() bool { return s.FieldOnly }
-
 func (s *Signal[T]) afterRows() bool { return s.AfterRows }
 
 func (s *Signal[T]) declarationErr() error {
 	switch {
 	case (s.Read == nil) == (s.Account == nil):
 		return fmt.Errorf("signal %q sets both or neither of Read and Account", s.Name)
-	case s.FieldOnly && len(s.Codes) > 0:
-		return fmt.Errorf("signal %q is FieldOnly and declares codes", s.Name)
 	case s.Batch > 0 && s.Account == nil:
 		return fmt.Errorf("signal %q batches without an Account read", s.Name)
 	case s.AfterRows && s.Account == nil:
@@ -188,16 +183,24 @@ func runSignals(ctx context.Context, clients *ServiceClients, rows []resource.Re
 	return p.result, errors.Join(p.errs...)
 }
 
-// runSignalsOnDemand runs, for row alone, the signals marks holds at the cap.
-// Every other signal keeps the mark and the codes it had: the row's marks come
-// back merged, and Answered names only what this run answered, so the fold
-// leaves the rest of the row as the sweep left it.
+// runSignalsOnDemand runs, for row alone, the signals marks holds at the cap,
+// and with them every signal that declares no codes: such a signal never
+// marks a row, and the cap that reached the row's checks reached its reads
+// too. Every other signal keeps the mark and the codes it had: the row's
+// marks come back merged, and Answered names only what this run answered, so
+// the fold leaves the rest of the row as the sweep left it.
 func runSignalsOnDemand(ctx context.Context, clients *ServiceClients, signals []signal, row resource.Resource, cache resource.ResourceCache, marks map[string]string) (IssueEnricherResult, error) {
+	atCap := func(s signal) bool {
+		name, codes, _ := s.declared()
+		cause, ok := marks[name]
+		return len(codes) > 0 && (marks == nil || ok && cause == CheckCap)
+	}
 	var capped []signal
-	for _, s := range signals {
-		name, _, _ := s.declared()
-		if cause, ok := marks[name]; marks == nil || ok && cause == CheckCap {
-			capped = append(capped, s)
+	if slices.ContainsFunc(signals, atCap) {
+		for _, s := range signals {
+			if _, codes, _ := s.declared(); atCap(s) || len(codes) == 0 {
+				capped = append(capped, s)
+			}
 		}
 	}
 	p := newSignalPass(clients, cache, []resource.Resource{row}, true, signals)
@@ -233,11 +236,11 @@ func runSignalsOnDemand(ctx context.Context, clients *ServiceClients, signals []
 // queue), and every judge reads the row through judgedRow.
 func (p *signalPass) runAll(ctx context.Context, signals []signal) {
 	type started struct {
-		name      string
-		read      signalRead
-		rows      map[string]bool
-		writes    bool
-		fieldOnly bool
+		name     string
+		read     signalRead
+		rows     map[string]bool
+		writes   bool
+		codeless bool
 	}
 	var reads []started
 	var after []func()
@@ -251,8 +254,8 @@ func (p *signalPass) runAll(ctx context.Context, signals []signal) {
 			run()
 		}
 		if read != nil {
-			name, _, fields := s.declared()
-			reads = append(reads, started{name, read, rows, len(fields) > 0, s.fieldOnly()})
+			name, codes, fields := s.declared()
+			reads = append(reads, started{name, read, rows, len(fields) > 0, len(codes) == 0})
 		}
 	}
 	defer func() {
@@ -302,7 +305,7 @@ func (p *signalPass) runAll(ctx context.Context, signals []signal) {
 		defer p.mu.Unlock()
 		for _, st := range reads {
 			if st.rows[rows[i].ID] {
-				p.leaveLocked(st.name, st.fieldOnly, rows[i].ID, CheckDeadline)
+				p.leaveLocked(st.name, st.codeless, rows[i].ID, CheckDeadline)
 			}
 		}
 	})
@@ -483,10 +486,10 @@ func (p *signalPass) recordLocked(err error) {
 
 // leaveLocked is the one rule for a row a signal could not answer for a
 // reason of a9s's own — the cap, the deadline, a call the deadline cut: a
-// FieldOnly signal leaves the row unreached, keeping the value an earlier
-// answer wrote; any other marks it with cause.
-func (p *signalPass) leaveLocked(sig string, fieldOnly bool, id, cause string) {
-	if fieldOnly {
+// signal that declares no codes leaves the row unreached, keeping the value
+// an earlier answer wrote; any other marks it with cause.
+func (p *signalPass) leaveLocked(sig string, codeless bool, id, cause string) {
+	if codeless {
 		markUnreached(&p.result, id)
 		return
 	}
@@ -542,12 +545,12 @@ func (s *Signal[T]) settle(p *signalPass, r resource.Resource, answer T, readErr
 	}
 	var got []rowFailure
 	switch {
-	case s.FieldOnly && !refused(err):
+	case len(s.Codes) == 0 && !refused(err):
 		p.mu.Lock()
 		p.leaveLocked(s.Name, true, r.ID, CheckDeadline)
 		p.mu.Unlock()
 		return
-	case s.FieldOnly:
+	case len(s.Codes) == 0:
 		s.blank(p, r.ID)
 		got = failuresOf(r.ID, err)
 	default:
@@ -698,7 +701,7 @@ func (s *Signal[T]) capped(p *signalPass, eligible []resource.Resource) []resour
 				keys[s.Key(r)] = true
 			}
 		default:
-			p.leaveLocked(s.Name, s.FieldOnly, r.ID, CheckCap)
+			p.leaveLocked(s.Name, len(s.Codes) == 0, r.ID, CheckCap)
 			continue
 		}
 		kept = append(kept, r)
@@ -752,7 +755,7 @@ func (s *Signal[T]) runBatches(ctx context.Context, p *signalPass, eligible []re
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		for _, r := range chunks[i] {
-			p.leaveLocked(s.Name, s.FieldOnly, r.ID, CheckDeadline)
+			p.leaveLocked(s.Name, len(s.Codes) == 0, r.ID, CheckDeadline)
 		}
 	})
 	p.errs = append(p.errs, loopErr, AggregateFailures(s.Name, failures, len(eligible)))

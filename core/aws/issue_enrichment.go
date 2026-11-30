@@ -57,17 +57,16 @@ type IssueEnricher struct {
 //
 // Exactly one of Read and Account is set. Codes lists every code the signal
 // can raise and Fields every Fields key it can write; a judge that raises or
-// writes anything else is a declaration error and panics.
+// writes anything else is a declaration error and panics. A signal that
+// declares no codes decides no finding, so it never marks a row, since none
+// of its checks can go unrun: a row past the cap or the deadline, or whose
+// call did not answer for any other reason than a refusal, keeps the value an
+// earlier answer wrote; a refusal is recorded as a failure and blanks the
+// fields.
 type Signal[T any] struct {
 	Name   string
 	Codes  []domain.FindingCode
 	Fields []string
-	// FieldOnly is a read that fills Fields and decides no finding, so it
-	// declares no Codes and never marks a row, since none of its checks can
-	// go unrun: a row past the cap or the deadline, or whose call did not
-	// answer for any other reason than a refusal, keeps the value an earlier
-	// answer wrote; a refusal is recorded as a failure and blanks the fields.
-	FieldOnly bool
 	// Applies keeps the rows the signal can answer for; nil keeps every row.
 	// A row it drops is judged answered with nothing, so the signal's codes
 	// clear and its fields are written empty. It runs before the cap, so the
@@ -368,9 +367,10 @@ func skipCause(id string, err error) (cause string, failure Failure, failed bool
 	return checkOf(err), FailedCall(id, err), true
 }
 
-// errPageCap is what a per-row walk returns when it stopped at
-// PerParentPageCap before the page that decides its check: a9s's own bound,
-// which skipCause records as CheckPageCap and never as a failed call.
+// errPageCap is what a walk returns when it stopped at its page bound before
+// the page that decides its check, and a rerun would walk the same pages:
+// a9s's own bound, which skipCause records as CheckPageCap and never as a
+// failed call.
 var errPageCap = notInspected(CheckPageCap)
 
 // errWalkCap is what an account walk returns when it stopped at
@@ -467,11 +467,12 @@ func checkOf(err error) string {
 // since nothing but a9s's own bound stood between the row and an answer.
 const CheckCap = "stopped at the inspection cap"
 
-// CheckPageCap is what a row records when its own walk stopped at
-// PerParentPageCap pages before the page that decides the check. Nothing
-// refused, and the on-demand check would walk the same pages again, so it is
-// not run for it.
-const CheckPageCap = "stopped at the page limit for one resource"
+// CheckPageCap is what a row records when the walk its check reads stopped at
+// its page limit before the page that decides the check: the row's own walk
+// (PerParentPageCap), or an account walk no filter narrows to the row.
+// Nothing refused, and the on-demand check would walk the same pages again,
+// so it is not run for it.
+const CheckPageCap = "stopped at the page limit"
 
 // CheckFanOutCap is what a row records when a finding that needs "nothing
 // refers to this row" read the referring items one at a time and stopped at

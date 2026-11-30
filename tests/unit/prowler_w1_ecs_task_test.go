@@ -640,19 +640,20 @@ func TestECSTask_TeardownStatesKeepTheirLifecycleFinding(t *testing.T) {
 	}
 }
 
-// A task the scheduler stopped for a routine reason (ServiceSchedulerInitiated)
-// whose essential container exited non-zero still failed: its work did not
-// complete, and only the DescribeTasks re-read sees the exit code. The pass
-// that raises "task failed" therefore reaches the stopped task through the
-// runner, while the task-definition posture rules stay silent for it. A task
-// stopped the same way with every container at exit code 0 gets nothing.
+// A task stopped because its essential container exited non-zero failed, and
+// only the DescribeTasks re-read sees the exit code. The pass that raises
+// "task failed" therefore reaches the stopped task through the runner, while
+// the task-definition posture rules stay silent for it. ECS sends SIGTERM,
+// then SIGKILL after stopTimeout, on every stop it initiates, so a task the
+// scheduler stopped (ServiceSchedulerInitiated) did not fail whatever its
+// container's exit code, and neither did one whose containers all exited 0.
 func TestECSTask_StoppedTaskWithANonZeroEssentialExitIsAFailedTask(t *testing.T) {
-	const failed, clean = "0aaaa1111bbbb2222cccc3333dddd4470", "0aaaa1111bbbb2222cccc3333dddd4471"
-	stopped := func(id string, exit int32) ecstypes.Task {
+	const failed, routine, clean = "0aaaa1111bbbb2222cccc3333dddd4470", "0aaaa1111bbbb2222cccc3333dddd4472", "0aaaa1111bbbb2222cccc3333dddd4471"
+	stopped := func(id string, code ecstypes.TaskStopCode, exit int32) ecstypes.Task {
 		task := pw1Task(id, pw1TaskDefARN)
 		task.LastStatus = aws.String("STOPPED")
 		task.DesiredStatus = aws.String("STOPPED")
-		task.StopCode = ecstypes.TaskStopCodeServiceSchedulerInitiated
+		task.StopCode = code
 		task.StoppedReason = aws.String("Scaling activity initiated by (deployment ecs-svc/1234567890123456789)")
 		task.Containers = []ecstypes.Container{{
 			Name:       aws.String("web"),
@@ -663,8 +664,12 @@ func TestECSTask_StoppedTaskWithANonZeroEssentialExitIsAFailedTask(t *testing.T)
 		return task
 	}
 	fake := &pw1ECSTaskFake{
-		tasks: map[string]ecstypes.Task{failed: stopped(failed, 137), clean: stopped(clean, 0)},
-		defs:  map[string]ecstypes.TaskDefinition{pw1TaskDefARN: pw1BadDefinition()},
+		tasks: map[string]ecstypes.Task{
+			failed:  stopped(failed, ecstypes.TaskStopCodeEssentialContainerExited, 137),
+			routine: stopped(routine, ecstypes.TaskStopCodeServiceSchedulerInitiated, 137),
+			clean:   stopped(clean, ecstypes.TaskStopCodeServiceSchedulerInitiated, 0),
+		},
+		defs: map[string]ecstypes.TaskDefinition{pw1TaskDefARN: pw1BadDefinition()},
 	}
 	clients := &awsclient.ServiceClients{ECS: fake}
 	td := catalog.FindAny("ecs-task")
@@ -703,5 +708,8 @@ func TestECSTask_StoppedTaskWithANonZeroEssentialExitIsAFailedTask(t *testing.T)
 
 	if fs := res.Findings[clean]; len(fs) != 0 {
 		t.Errorf("stopped task with every container at exit 0 carries %v, want none", fs)
+	}
+	if fs := res.Findings[routine]; len(fs) != 0 {
+		t.Errorf("task the scheduler stopped with exit 137 carries %v, want none", fs)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"time"
 
@@ -85,10 +84,10 @@ type iamUserPolicies struct {
 // standing verdict of.
 type iamUserRisk struct {
 	login    iamUserLogin
+	loginErr error
 	mfa      iamUserMFA
 	keys     iamUserKeys
 	policies iamUserPolicies
-	errs     []error
 }
 
 var userSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
@@ -158,25 +157,33 @@ var userSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 		},
 	},
 	&Signal[iamUserRisk]{
-		Name:      "risk",
-		Fields:    []string{"risk"},
-		FieldOnly: true,
-		Applies:   iamUserServed,
+		Name:    "risk",
+		Fields:  []string{"risk"},
+		Applies: iamUserServed,
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (iamUserRisk, error) {
 			login, err := readIAMUserLogin(ctx, p, r)
-			a := iamUserRisk{login: login, mfa: readIAMUserMFA(ctx, p, r), keys: readIAMUserKeys(ctx, p, r), policies: readIAMUserPolicies(ctx, p, r)}
-			a.errs = slices.Concat([]error{err}, a.mfa.errs, a.keys.errs, a.policies.errs)
-			return a, nil
+			return iamUserRisk{login: login, loginErr: err, mfa: readIAMUserMFA(ctx, p, r), keys: readIAMUserKeys(ctx, p, r), policies: readIAMUserPolicies(ctx, p, r)}, nil
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a iamUserRisk) error {
-			// The column names the first verdict that stands, which an
-			// unanswered read leaves unknown.
-			if errors.Join(a.errs...) != nil {
-				return nil
-			}
-			for _, v := range slices.Concat(iamUserMFAVerdicts(a.mfa), iamUserConsoleVerdicts(a.login, r), iamUserKeyVerdicts(a.keys), iamUserPolicyVerdicts(a.policies)) {
-				out.FieldUpdates[r.ID] = map[string]string{"risk": v.risk}
-				break
+			// The column names the first verdict that stands once every read
+			// before it answered; an unanswered one before it leaves the
+			// column unknown.
+			for _, g := range []struct {
+				verdicts []iamUserVerdict
+				errs     []error
+			}{
+				{iamUserMFAVerdicts(a.mfa), a.mfa.errs},
+				{iamUserConsoleVerdicts(a.login, r), []error{a.loginErr}},
+				{iamUserKeyVerdicts(a.keys), a.keys.errs},
+				{iamUserPolicyVerdicts(a.policies), a.policies.errs},
+			} {
+				if len(g.verdicts) > 0 {
+					out.FieldUpdates[r.ID] = map[string]string{"risk": g.verdicts[0].risk}
+					return nil
+				}
+				if err := errors.Join(g.errs...); err != nil {
+					return err
+				}
 			}
 			return nil
 		},

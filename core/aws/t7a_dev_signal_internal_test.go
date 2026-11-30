@@ -31,6 +31,7 @@ func TestT7aDev_PanickingJudgeMarksItsRow(t *testing.T) {
 	t.Cleanup(func() { faultsPanic = true })
 	broken := &Signal[int]{
 		Name:  "broken",
+		Codes: []domain.FindingCode{"x.broken"},
 		Read:  func(context.Context, SignalPass, resource.Resource) (int, error) { return 1, nil },
 		Judge: func(*IssueEnricherResult, resource.Resource, int) error { panic("slip") },
 	}
@@ -58,6 +59,7 @@ func TestT7aDev_PanickingAccountReadMarksEveryRow(t *testing.T) {
 	t.Cleanup(func() { faultsPanic = true })
 	s := &Signal[int]{
 		Name:    "walk",
+		Codes:   []domain.FindingCode{"x.walk"},
 		Account: func(context.Context, SignalPass) (map[string]int, error) { panic("slip") },
 		Judge:   func(*IssueEnricherResult, resource.Resource, int) error { return nil },
 	}
@@ -72,8 +74,9 @@ func TestT7aDev_PanickingAccountReadMarksEveryRow(t *testing.T) {
 // Every cause of a nested join reaches the mark.
 func TestT7aDev_NestedJoinKeepsEveryCause(t *testing.T) {
 	s := &Signal[int]{
-		Name: "two",
-		Read: func(context.Context, SignalPass, resource.Resource) (int, error) { return 0, nil },
+		Name:  "two",
+		Codes: []domain.FindingCode{"x.two"},
+		Read:  func(context.Context, SignalPass, resource.Resource) (int, error) { return 0, nil },
 		Judge: func(*IssueEnricherResult, resource.Resource, int) error {
 			return errors.Join(errors.Join(t7aDevOpErr("GetA"), t7aDevOpErr("GetB")), notInspected("sg list incomplete"))
 		},
@@ -144,6 +147,7 @@ func TestT7aDev_LaterJudgesReadThePassFields(t *testing.T) {
 	}
 	failed := &Signal[int]{
 		Name:   "failed",
+		Codes:  []domain.FindingCode{"x.failed"},
 		Fields: []string{"state"},
 		Read:   func(context.Context, SignalPass, resource.Resource) (int, error) { return 0, t7aDevOpErr("GetState") },
 		Judge:  func(*IssueEnricherResult, resource.Resource, int) error { return nil },

@@ -39,8 +39,8 @@ func TestT7bDev_SharedReadIsOneCallAndOneFailure(t *testing.T) {
 			return 0, t7aDevOpErr("GetShared")
 		})
 	}
-	a := &Signal[int]{Name: "a", Read: shared, Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil }}
-	b := &Signal[int]{Name: "b", Read: shared, Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil }}
+	a := &Signal[int]{Name: "a", Codes: []domain.FindingCode{"x.a"}, Read: shared, Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil }}
+	b := &Signal[int]{Name: "b", Codes: []domain.FindingCode{"x.b"}, Read: shared, Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil }}
 	res, err := runSignals(context.Background(), &ServiceClients{}, t7bDevRows(1), nil, a, b)
 	if calls.Load() != 1 {
 		t.Errorf("calls = %d, want 1", calls.Load())
@@ -62,6 +62,7 @@ func TestT7bDev_BatchIsOneCallPerBatchOfAKey(t *testing.T) {
 	}
 	s := &Signal[bool]{
 		Name:  "batch",
+		Codes: []domain.FindingCode{"x.batch"},
 		Key:   func(r resource.Resource) string { return r.Fields["group"] },
 		Batch: 10,
 		Account: func(_ context.Context, p SignalPass) (map[string]bool, error) {
@@ -104,7 +105,7 @@ func TestT7bDev_BatchIsOneCallPerBatchOfAKey(t *testing.T) {
 
 func TestT7bDev_FieldOnlyReads(t *testing.T) {
 	quiet := &Signal[string]{
-		Name: "quiet", Fields: []string{"col"}, FieldOnly: true,
+		Name: "quiet", Fields: []string{"col"},
 		Read: func(_ context.Context, _ SignalPass, r resource.Resource) (string, error) {
 			if r.ID == "r-000" {
 				return "", t7aDevOpErr("GetCol")
@@ -139,7 +140,7 @@ func TestT7bDev_SplitFieldIsLeftToTheSignalThatApplies(t *testing.T) {
 		}
 	}
 	refused := &Signal[int]{
-		Name: "applies", Fields: []string{"col"},
+		Name: "applies", Codes: []domain.FindingCode{"x.applies"}, Fields: []string{"col"},
 		Read:  func(context.Context, SignalPass, resource.Resource) (int, error) { return 0, t7aDevOpErr("GetCol") },
 		Judge: writes("x"),
 	}
@@ -205,7 +206,7 @@ func TestT7bDev_SkipCauseClassifies(t *testing.T) {
 
 func TestT7bDev_FieldOnlyCutByTheDeadlineKeepsItsValue(t *testing.T) {
 	cut := &Signal[string]{
-		Name: "cut", Fields: []string{"col"}, FieldOnly: true,
+		Name: "cut", Fields: []string{"col"},
 		Read: func(context.Context, SignalPass, resource.Resource) (string, error) {
 			return "", fmt.Errorf("DescribeCol: %w", context.DeadlineExceeded)
 		},
@@ -227,6 +228,7 @@ func TestT7bDev_FreeRowsSpendNoCap(t *testing.T) {
 	rows := t7bDevRows(EnrichmentCap + 31)
 	s := &Signal[int]{
 		Name:  "free",
+		Codes: []domain.FindingCode{"x.free"},
 		Free:  func(_ SignalPass, r resource.Resource) bool { return r.ID < "r-030" },
 		Read:  func(context.Context, SignalPass, resource.Resource) (int, error) { return 0, nil },
 		Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil },
@@ -425,7 +427,8 @@ func TestT7bDev_OnDemandVolumeStatusAsksForTheVolume(t *testing.T) {
 func TestT7bDev_UnreachableRowMakesNoFurtherRead(t *testing.T) {
 	var later atomic.Int32
 	gone := &Signal[int]{
-		Name: "first",
+		Name:  "first",
+		Codes: []domain.FindingCode{"x.first"},
 		Read: func(_ context.Context, _ SignalPass, r resource.Resource) (int, error) {
 			if r.ID == "r-000" {
 				return 0, unreachable(&smithy.GenericAPIError{Code: "NotFound", Message: "gone"})
@@ -435,7 +438,8 @@ func TestT7bDev_UnreachableRowMakesNoFurtherRead(t *testing.T) {
 		Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil },
 	}
 	next := &Signal[int]{
-		Name: "next",
+		Name:  "next",
+		Codes: []domain.FindingCode{"x.next"},
 		Read: func(context.Context, SignalPass, resource.Resource) (int, error) {
 			later.Add(1)
 			return 0, nil

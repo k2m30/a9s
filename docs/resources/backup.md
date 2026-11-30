@@ -73,7 +73,7 @@ One bullet per distinct signal.
   - **API call**: same `ListBackupJobs(ByCreatedAfter=now-24h)` call; no additional call.
   - **Cost shape**: account-wide.
 
-A walk cut short, at the page cap or by a refused page, counted only the jobs it read: every count it gives — the failed and partial jobs in the phrase, the Status cell and the supporting rows, and the total — reads as a lower bound (`2+ jobs failed in last 24h`), beside the plan's not-inspected mark.
+A walk cut short, at the page cap or by a refused page, counted only the jobs it read: every count it gives — the failed and partial jobs in the phrase, the Status cell and the supporting rows, and the total — reads as a lower bound (`2+ jobs failed in last 24h`), beside the plan's not-inspected mark. `ListBackupJobs` filters by no plan, so a walk cut at the page cap reads `stopped at the page limit` and opening the plan's detail does not walk it again.
 
 ### 3.3 Wave 3 — OUT OF SCOPE
 

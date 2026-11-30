@@ -348,7 +348,7 @@ func notInspectedEntry(check string, width int) attentionEntry {
 	case "":
 	case awsclient.CheckPageCap:
 		primary += ": " + check
-		sentence = "a9s read this resource's list up to its page limit and the answer was on a page after it, so its posture is unknown rather than clean. Opening the detail does not read further."
+		sentence = "a9s read the list this check needs up to its page limit and the answer may be on a page after it, so its posture is unknown rather than clean. Opening the detail does not read further."
 	default:
 		primary += ": " + check
 		sentence = "Not answered for this row: " + check + ". Its posture is unknown rather than clean."

@@ -46,10 +46,9 @@ func logsDelivered(p SignalPass) logsTrailGroups {
 
 var logsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
 	&Signal[string]{
-		Name:      "DescribeLogStreams",
-		Fields:    []string{"last_event_at"},
-		FieldOnly: true,
-		Applies:   func(_ SignalPass, r resource.Resource) bool { return logGroupNameOf(r) != "" },
+		Name:    "DescribeLogStreams",
+		Fields:  []string{"last_event_at"},
+		Applies: func(_ SignalPass, r resource.Resource) bool { return logGroupNameOf(r) != "" },
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (string, error) {
 			api, ok := p.Clients.CloudWatchLogs.(CWLogsDescribeLogStreamsAPI)
 			if !ok {

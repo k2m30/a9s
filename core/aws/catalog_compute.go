@@ -463,8 +463,10 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		NormalStates:   []string{"RUNNING"},
 		UnknownState:   CodeECSTaskStateUnrecognised,
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.ECS} }),
-		Fetcher:        fetcherWithClients(fetchECSTasksPageWithJoin),
-		Wave2:          IssueEnricher{Priority: 100, ReadsNonLive: true, Signals: ecsTaskSignals},
+		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
+			return fetchECSTasksPageWithJoin(ctx, c.ECS, c.ECS, c.ECS, ecsTaskDefinitions(c), continuationToken)
+		}),
+		Wave2: IssueEnricher{Priority: 100, ReadsNonLive: true, Signals: ecsTaskSignals},
 		// task_role/execution_role/secret_arns/ssm_param_names — emitted by
 		// ecsJoinTaskDefinition's DescribeTaskDefinition join; required by
 		// the ecs-task:role, ecs-task:secrets, and ecs-task:ssm pivots.

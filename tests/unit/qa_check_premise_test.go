@@ -357,6 +357,7 @@ func TestSchedulerAndSpotStopsAreNotFailures(t *testing.T) {
 	}}}
 
 	out, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock,
+		nil,
 		clusterARN, "web-service", "")
 	if err != nil {
 		t.Fatalf("FetchEcsSvcTasks: %v", err)

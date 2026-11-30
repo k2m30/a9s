@@ -322,13 +322,14 @@ func TestW6ATrailLogBucket_UnreadableBucketIsUnknownNotClean(t *testing.T) {
 }
 
 // TestW6ATrailLogBucket_CapBoundsTheIssueCount pins that the "!" finding makes
-// the cap a lower bound on the issue count, so a capped pass says so.
+// the cap a lower bound on the issue count, so a capped pass says so. The cap
+// counts distinct log buckets, so each trail here logs to its own.
 func TestW6ATrailLogBucket_CapBoundsTheIssueCount(t *testing.T) {
 	mk := func(n int) []resource.Resource {
 		out := make([]resource.Resource, 0, n)
 		for i := 0; i < n; i++ {
 			name := fmt.Sprintf("acme-trail-%03d", i)
-			out = append(out, w6aTrailRes(name, "acme-private-audit-logs"))
+			out = append(out, w6aTrailRes(name, fmt.Sprintf("acme-audit-logs-%03d", i)))
 		}
 		return out
 	}

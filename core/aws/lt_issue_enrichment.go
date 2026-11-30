@@ -56,7 +56,7 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			for _, r := range p.Rows {
 				launches = append(launches, ltLaunch(r))
 			}
-			return imdsVerdicts(ctx, p.Clients, launches, func([]string) imageFacts { return ltImages(ctx, p) }), nil
+			return imdsVerdicts(ctx, p.Clients, launches, func(ids []string) imageFacts { return ltImages(ctx, p, ids) }), nil
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, v imdsVerdict) error {
 			if v.raise {
@@ -154,7 +154,7 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 					answers[r.ID] = ltAMIVerdict{unread: notInspected(amiCheck)}
 					continue
 				default:
-					facts := ltImages(ctx, p)
+					facts := ltImages(ctx, p, nil)
 					if img, ok = facts.images[imageID]; !ok {
 						answers[r.ID] = ltAMIVerdict{unread: cmp.Or(facts.unread[imageID], notInspected(imdsCheckAMINotFound))}
 						continue
@@ -200,16 +200,16 @@ func ltOwnedImages(cache resource.ResourceCache) (map[string]ec2types.Image, str
 
 // ltImages is the pass's one DescribeImages, by ID, of every image only a
 // read can judge: one a template names that the complete ami list does not
-// hold, for the deprecated-AMI verdict, and one whose image default the IMDS
-// verdict needs.
-func ltImages(ctx context.Context, p SignalPass) imageFacts {
+// hold, for the deprecated-AMI verdict, and imdsIDs, the images the IMDS
+// verdict needs (imdsVerdicts). The IMDS signal is declared before the ami
+// list signal, so its images are in the one read.
+func ltImages(ctx context.Context, p SignalPass, imdsIDs []string) imageFacts {
 	facts, _ := passOnce(p, "lt/images", func() (imageFacts, error) {
 		if p.Clients == nil || p.Clients.EC2 == nil {
 			return imageFacts{}, nil
 		}
 		owned, amiCheck := ltOwnedImages(p.Cache)
-		var ids []string
-		var launches []imdsLaunch
+		ids := slices.Clone(imdsIDs)
 		for _, r := range p.all {
 			data := ltData(r)
 			if data == nil {
@@ -219,10 +219,6 @@ func ltImages(ctx context.Context, p SignalPass) imageFacts {
 			if _, ok := owned[id]; !ok && amiCheck == "" && strings.HasPrefix(id, "ami-") {
 				ids = append(ids, id)
 			}
-			launches = append(launches, ltLaunch(r))
-		}
-		if open := imdsOpen(launches); len(open) > 0 {
-			ids = append(ids, imdsImagesNeeded(imdsAccountOf(ctx, p.Clients), open)...)
 		}
 		slices.Sort(ids)
 		return imagesByID(ctx, p.Clients.EC2, slices.Compact(ids)), nil

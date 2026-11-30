@@ -96,11 +96,13 @@ func fetchEcsTaskArnsPage(ctx context.Context, listAPI ECSListTasksAPI, cluster,
 // each), then DescribeTasks for full details. A single ListTasks call is made
 // per status per invocation. continuationToken is a compound cursor (see
 // ecsSvcTasksCursor) that resumes each status independently; a status already
-// marked done is skipped rather than re-fetched.
+// marked done is skipped rather than re-fetched. defOf reads the definition
+// a stopped task's verdict needs (ecsTaskVerdict).
 func FetchEcsSvcTasks(
 	ctx context.Context,
 	listAPI ECSListTasksAPI,
 	describeAPI ECSDescribeTasksAPI,
+	defOf ecsTaskDefinitionLookup,
 	cluster, serviceName string,
 	continuationToken string,
 ) (resource.FetchResult, error) {
@@ -146,7 +148,7 @@ func FetchEcsSvcTasks(
 	// DescribeTasks API accepts max 100 ARNs per call — batch if needed.
 	const descBatchSize = 100
 	var resources []resource.Resource
-	var failures []Failure
+	var failures, verdictFailures []Failure
 	for i := 0; i < len(allTaskArns); i += descBatchSize {
 		chunk := allTaskArns[i:min(i+descBatchSize, len(allTaskArns))]
 		// Tags are returned only when named in Include.
@@ -159,7 +161,11 @@ func FetchEcsSvcTasks(
 		if err == nil {
 			ans.gone = ecsGone(descOutput.Failures)
 			for _, task := range descOutput.Tasks {
-				ans.rows = append(ans.rows, convertEcsTask(task))
+				r, verdictErr := convertEcsTask(ctx, task, defOf)
+				if verdictErr != nil {
+					verdictFailures = append(verdictFailures, FailedCall(r.ID, verdictErr))
+				}
+				ans.rows = append(ans.rows, r)
 			}
 		}
 		rows, chunkFailures := keepListed("DescribeTasks", chunk, ecsTaskRowID, ans, err, func(arn string, err error) resource.Resource {
@@ -188,13 +194,18 @@ func FetchEcsSvcTasks(
 				TotalHint:   totalHint,
 			},
 		}, JoinAggregates(
-			AggregateFailures("ecs_tasks: ListTasks", listFailures, listed),
-			AggregateFailures("ecs_tasks: DescribeTasks", failures, len(allTaskArns)),
+			JoinAggregates(
+				AggregateFailures("ecs_tasks: ListTasks", listFailures, listed),
+				AggregateFailures("ecs_tasks: DescribeTasks", failures, len(allTaskArns)),
+			),
+			AggregateFailures("ecs_tasks: DescribeTaskDefinition", verdictFailures, len(resources)),
 		)
 }
 
-// convertEcsTask converts a single ECS Task into a generic Resource.
-func convertEcsTask(task ecstypes.Task) resource.Resource {
+// convertEcsTask converts a single ECS Task into a generic Resource, and
+// returns the definition read's error when the task's verdict could not be
+// decided without it.
+func convertEcsTask(ctx context.Context, task ecstypes.Task, defOf ecsTaskDefinitionLookup) (resource.Resource, error) {
 	taskArn := ""
 	taskIDShort := ""
 	if task.TaskArn != nil {
@@ -227,10 +238,11 @@ func convertEcsTask(task ecstypes.Task) resource.Resource {
 	stopCode := string(task.StopCode)
 
 	// The child kind has no Wave 2 pass, so it states the task's termination
-	// verdict (ecsTaskFailed) as its stop-code finding; ecs-task states the
+	// verdict (ecsTaskVerdict) as its stop-code finding; ecs-task states the
 	// same verdict as its Wave 2 task-failed.
 	var stopped []domain.Finding
-	if ecsTaskFailed(task, nil) {
+	failed, _, verdictErr := ecsTaskVerdict(ctx, task, defOf)
+	if failed {
 		stopped = append(stopped, wave1Finding(CodeECSTaskStopCodeFailed, domain.HumanizeStatusPhrase(stopCode)))
 	}
 	findings := ecsTaskFindings("ecs_tasks", status, health, stopped...)
@@ -249,5 +261,5 @@ func convertEcsTask(task ecstypes.Task) resource.Resource {
 			"task_arn":       taskArn,
 		},
 		RawStruct: task,
-	}, findings...)
+	}, findings...), verdictErr
 }

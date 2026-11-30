@@ -91,22 +91,26 @@ func (t6DevEndlessEC2) DescribeSnapshots(context.Context, *ec2svc.DescribeSnapsh
 }
 
 // An account-wide walk cut at its page budget leaves every row no walked page
-// named marked at the cap; the type can raise "!", so its badge is a lower
-// bound and its scan partial.
+// named marked at the cap, and its scan partial. The badge is a lower bound
+// when the walk's signal can raise "!"; dbi's pending-maintenance walk raises
+// only a warning, which the badge does not count, so its badge stays exact.
 func TestT6Dev_AccountWalkCutMakesTheBadgeALowerBound(t *testing.T) {
 	byType, cache := buildVisibilityTypeCache(t)
-	for short, wrap := range map[string]func(*awsclient.ServiceClients){
-		"dbc":      func(c *awsclient.ServiceClients) { c.DocDB = t6DevEndlessDocDB{c.DocDB} },
-		"dbi":      func(c *awsclient.ServiceClients) { c.RDS = t6DevEndlessRDS{c.RDS} },
-		"ebs":      func(c *awsclient.ServiceClients) { c.EC2 = t6DevEndlessEC2{c.EC2} },
-		"ebs-snap": func(c *awsclient.ServiceClients) { c.EC2 = t6DevEndlessEC2{c.EC2} },
+	for short, tc := range map[string]struct {
+		wrap  func(*awsclient.ServiceClients)
+		lower bool
+	}{
+		"dbc":      {func(c *awsclient.ServiceClients) { c.DocDB = t6DevEndlessDocDB{c.DocDB} }, true},
+		"dbi":      {func(c *awsclient.ServiceClients) { c.RDS = t6DevEndlessRDS{c.RDS} }, false},
+		"ebs":      {func(c *awsclient.ServiceClients) { c.EC2 = t6DevEndlessEC2{c.EC2} }, true},
+		"ebs-snap": {func(c *awsclient.ServiceClients) { c.EC2 = t6DevEndlessEC2{c.EC2} }, true},
 	} {
 		t.Run(short, func(t *testing.T) {
 			if !t6DevRaisesBroken(t, short) {
 				t.Fatalf("precondition: %s raises no \"!\" Wave-2 finding", short)
 			}
 			clients := demo.NewServiceClients()
-			wrap(clients)
+			tc.wrap(clients)
 			rows := byType[short]
 			a := t6NewApp(t, short, clients, rows, cache, false)
 			ev := a.wave2(t)
@@ -119,8 +123,8 @@ func TestT6Dev_AccountWalkCutMakesTheBadgeALowerBound(t *testing.T) {
 			if capped == 0 {
 				t.Fatalf("no row marked at the cap after a walk that never ended: %v", ev.TruncatedIDs)
 			}
-			if _, lower := t6DevMenuBadge(t, a); !lower {
-				t.Error("badge is exact after rows were left at the cap")
+			if _, lower := t6DevMenuBadge(t, a); lower != tc.lower {
+				t.Errorf("badge lower bound = %v after rows were left at the cap, want %v", lower, tc.lower)
 			}
 			if got := a.scanOutcome(t); got != runtime.ProbePartial {
 				t.Errorf("scan status = %q, want %q", got, runtime.ProbePartial)

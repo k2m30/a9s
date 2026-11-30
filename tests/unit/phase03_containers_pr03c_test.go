@@ -842,6 +842,7 @@ func TestPR03c_EcsTasksChildType_ColorReadsFindings(t *testing.T) {
 	page, err := awsclient.FetchEcsSvcTasks(context.Background(),
 		&pr03cECSListTasksMock{taskArns: []string{prefix + "provisioning", prefix + "crashed", prefix + "running", prefix + "unhealthy"}},
 		&pr03cECSDescribeTasksMock{tasks: tasks},
+		nil,
 		"arn:aws:ecs:us-east-1:123456789012:cluster/prod-cluster", "api", "")
 	if err != nil {
 		t.Fatalf("FetchEcsSvcTasks: %v", err)

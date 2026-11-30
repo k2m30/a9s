@@ -1525,7 +1525,7 @@ func TestQA_ChildPagination_FetchEcsSvcTasks_FirstPage(t *testing.T) {
 		},
 	}
 
-	page1, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, "my-cluster", "my-svc", "")
+	page1, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, nil, "my-cluster", "my-svc", "")
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -1542,7 +1542,7 @@ func TestQA_ChildPagination_FetchEcsSvcTasks_FirstPage(t *testing.T) {
 		t.Fatalf("page1 resources: expected [taskid101], got %v", page1.Resources)
 	}
 
-	page2, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, "my-cluster", "my-svc", page1.Pagination.NextToken)
+	page2, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, nil, "my-cluster", "my-svc", page1.Pagination.NextToken)
 	if err != nil {
 		t.Fatalf("expected no error on page 2, got %v", err)
 	}
@@ -1604,7 +1604,7 @@ func TestQA_ChildPagination_FetchEcsSvcTasks_Continuation(t *testing.T) {
 		},
 	}
 
-	page1, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, "my-cluster", "my-svc", "")
+	page1, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, nil, "my-cluster", "my-svc", "")
 	if err != nil {
 		t.Fatalf("expected no error building the real cursor, got %v", err)
 	}
@@ -1612,7 +1612,7 @@ func TestQA_ChildPagination_FetchEcsSvcTasks_Continuation(t *testing.T) {
 		t.Fatalf("expected page1 truncated with a real continuation cursor, got %+v", page1.Pagination)
 	}
 
-	page2, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, "my-cluster", "my-svc", page1.Pagination.NextToken)
+	page2, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, nil, "my-cluster", "my-svc", page1.Pagination.NextToken)
 	assertContinuation(t, page2, err, []string{"taskid002"})
 }
 
@@ -1627,7 +1627,7 @@ func TestQA_ChildPagination_FetchEcsSvcTasks_Empty(t *testing.T) {
 			return &ecs.DescribeTasksOutput{Tasks: []ecstypes.Task{}}, nil
 		},
 	}
-	result, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, "my-cluster", "my-svc", "")
+	result, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, nil, "my-cluster", "my-svc", "")
 	assertEmpty(t, result, err)
 }
 
@@ -1643,7 +1643,7 @@ func TestQA_ChildPagination_FetchEcsSvcTasks_Error(t *testing.T) {
 			return &ecs.DescribeTasksOutput{}, nil
 		},
 	}
-	_, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, "my-cluster", "my-svc", "")
+	_, err := awsclient.FetchEcsSvcTasks(context.Background(), listMock, describeMock, nil, "my-cluster", "my-svc", "")
 	assertErrorPropagated(t, err, wantErr)
 }
 
