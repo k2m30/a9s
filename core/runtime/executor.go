@@ -211,6 +211,7 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 			Marks:            r.Marks,
 			Answered:         r.Answered,
 			Handed:           r.Handed,
+			Judged:           r.Judged,
 			Gen:              gen,
 			TypeGen:          typeGen,
 			Err:              r.Err,

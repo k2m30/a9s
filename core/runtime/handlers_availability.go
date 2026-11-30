@@ -606,6 +606,41 @@ func (c *Core) finishEnrichmentSweepIfDone(intents []UIIntent, tasks []TaskReque
 	return intents, tasks
 }
 
+// withoutReplacedRows is the one guard on a sweep's answer: a handed row the
+// store now holds with other fields was replaced by a later load after the
+// enricher judged it, so the answer is none for that row. It leaves the
+// handed set and every per-row map, and the row keeps its state until a sweep
+// of the row the store holds answers.
+func (c *Core) withoutReplacedRows(msg messages.EnrichmentChecked) messages.EnrichmentChecked {
+	if msg.Judged == nil {
+		return msg
+	}
+	rows, _ := c.ProbeResources(msg.ResourceType)
+	var replaced []string
+	for _, r := range rows {
+		if judged, handed := msg.Judged[r.ID]; handed && judged != judgedAs(r) {
+			replaced = append(replaced, r.ID)
+		}
+	}
+	if len(replaced) == 0 {
+		return msg
+	}
+	findings, details, updates := maps.Clone(msg.Findings), maps.Clone(msg.AttentionDetails), maps.Clone(msg.FieldUpdates)
+	truncated, marks, answered := maps.Clone(msg.TruncatedIDs), maps.Clone(msg.Marks), maps.Clone(msg.Answered)
+	for _, id := range replaced {
+		delete(findings, id)
+		delete(details, id)
+		delete(updates, id)
+		delete(truncated, id)
+		delete(marks, id)
+		delete(answered, id)
+	}
+	msg.Findings, msg.AttentionDetails, msg.FieldUpdates = findings, details, updates
+	msg.TruncatedIDs, msg.Marks, msg.Answered = truncated, marks, answered
+	msg.Handed = slices.DeleteFunc(slices.Clone(msg.Handed), func(id string) bool { return slices.Contains(replaced, id) })
+	return msg
+}
+
 // foldSessionMarks folds a sweep result's marks over the session's three
 // per-row mark maps. The rows the result was handed take its entries,
 // present or absent. Every other stored entry survives only while its row is
@@ -735,6 +770,7 @@ func (c *Core) handleEnrichmentChecked(msg messages.EnrichmentChecked) ([]UIInte
 	// findings they are rendering, the type stays out of this sweep's
 	// authoritative save, and the menu badge stands until a probe actually
 	// answers (a marked, stale answer beats a confidently wrong clean one).
+	msg = c.withoutReplacedRows(msg)
 	nobody := answeredNobody(awsclient.IssueEnricherResult{Findings: msg.Findings, FieldUpdates: msg.FieldUpdates, TruncatedIDs: msg.TruncatedIDs}, msg.Err)
 	if !nobody {
 		msg = c.keepRowAnswers(msg)

@@ -290,10 +290,6 @@ type Session struct {
 	// Core.HandleEvent's serial dispatch loop — no
 	// mutex, same convention as EnrichQueue.
 	EnrichListOpenPending map[string]bool
-	// EnrichSweepDispatch numbers the Wave 2 sweep dispatches
-	// (runtime.ProbeEnrichPayload.Dispatch). Written by the handler loop
-	// only.
-	EnrichSweepDispatch domain.Gen
 
 	// Per-type Wave 2 progress/control state, cleared on Session.Rotate().
 	// Wave 2 findings live on each cached resource.Resource.Findings slice

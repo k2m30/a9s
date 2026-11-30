@@ -63,17 +63,17 @@ func t12WebFunctionRows(from, to int) []resource.Resource {
 	return rows
 }
 
-func t12WebSweep(dispatch domain.Gen, rows []string) runtime.TaskRequest {
+func t12WebSweep(rows []string) runtime.TaskRequest {
 	return runtime.TaskRequest{
 		Key:     runtime.TaskKey{Kind: runtime.TaskKindProbeEnrich, Scope: "lambda"},
-		Payload: runtime.ProbeEnrichPayload{Rows: rows, Dispatch: dispatch},
+		Payload: runtime.ProbeEnrichPayload{Rows: rows},
 	}
 }
 
 // On the web host, a page's sweep dispatched while the type's whole sweep
 // runs is admitted, and a second whole sweep over the same rows is not: the
 // executor admits a sweep by its work, and the host's dedup by task key
-// leaves every sweep dispatch to it.
+// leaves every sweep to it.
 func TestT12Backlog_WebHostAdmitsSweepsByWork(t *testing.T) {
 	resource.SetPaginatedForTest("lambda", func(_ context.Context, _ any, token string) (resource.FetchResult, error) {
 		if token == "" {
@@ -104,14 +104,14 @@ func TestT12Backlog_WebHostAdmitsSweepsByWork(t *testing.T) {
 	for _, r := range t12WebFunctionRows(51, 80) {
 		page = append(page, r.ID)
 	}
-	drain([]runtime.TaskRequest{t12WebSweep(1001, nil)})
+	drain([]runtime.TaskRequest{t12WebSweep(nil)})
 	select {
 	case <-ledger.started:
 	case <-time.After(10 * time.Second):
 		t.Fatal("the whole sweep did not start")
 	}
-	drain([]runtime.TaskRequest{t12WebSweep(1002, page)})
-	drain([]runtime.TaskRequest{t12WebSweep(1003, nil)})
+	drain([]runtime.TaskRequest{t12WebSweep(page)})
+	drain([]runtime.TaskRequest{t12WebSweep(nil)})
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		ledger.mu.Lock()
@@ -138,6 +138,78 @@ func TestT12Backlog_WebHostAdmitsSweepsByWork(t *testing.T) {
 		}
 		if n := ledger.asked[r.ID]; n != want {
 			t.Errorf("%s was asked about %d times, want %d", r.ID, n, want)
+		}
+	}
+}
+
+// Two page sweeps of one type share a task key. Whichever order they reach
+// the web host in, both run: the host leaves every sweep to the executor.
+// The later page's sweep arrives first here.
+func TestT12Backlog_WebHostRunsPageSweepsInAnyOrder(t *testing.T) {
+	resource.SetPaginatedForTest("lambda", func(_ context.Context, _ any, token string) (resource.FetchResult, error) {
+		switch token {
+		case "":
+			return resource.FetchResult{Resources: t12WebFunctionRows(1, 50), Pagination: &resource.PaginationMeta{IsTruncated: true, NextToken: "page-2", PageSize: 50, TotalHint: -1}}, nil
+		case "page-2":
+			return resource.FetchResult{Resources: t12WebFunctionRows(51, 80), Pagination: &resource.PaginationMeta{IsTruncated: true, NextToken: "page-3", PageSize: 30, TotalHint: -1}}, nil
+		}
+		return resource.FetchResult{Resources: t12WebFunctionRows(81, 99), Pagination: &resource.PaginationMeta{PageSize: 19, TotalHint: 99}}, nil
+	})
+	t.Cleanup(func() { resource.CleanupPaginatedForTest("lambda") })
+	ledger := &t12WebLedger{asked: map[string]int{}, started: make(chan struct{}), release: make(chan struct{})}
+	awsclient.SetWave2EnricherForTest(t, "lambda", awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(ledger.enrich, awsclient.CodeLambdaNoDLQ)})
+
+	apply, drain, wait := web.ActionHostForTest(t)
+	apply(app.Action{Kind: app.ActionCommand, Arg: "lambda"})
+	wait()
+	apply(app.Action{Kind: app.ActionLoadMore})
+	wait()
+	apply(app.Action{Kind: app.ActionLoadMore})
+	wait()
+	ledger.mu.Lock()
+	ledger.armed = true
+	ledger.mu.Unlock()
+	released := false
+	t.Cleanup(func() {
+		if !released {
+			close(ledger.release)
+		}
+	})
+
+	ids := func(from, to int) []string {
+		var out []string
+		for _, r := range t12WebFunctionRows(from, to) {
+			out = append(out, r.ID)
+		}
+		return out
+	}
+	later, earlier := t12WebSweep(ids(81, 99)), t12WebSweep(ids(51, 80))
+	drain([]runtime.TaskRequest{later})
+	select {
+	case <-ledger.started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the later page's sweep did not start")
+	}
+	drain([]runtime.TaskRequest{earlier})
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		ledger.mu.Lock()
+		asked := ledger.asked["acme-worker-51"]
+		ledger.mu.Unlock()
+		if asked > 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(ledger.release)
+	released = true
+	wait()
+
+	ledger.mu.Lock()
+	defer ledger.mu.Unlock()
+	for _, r := range t12WebFunctionRows(51, 99) {
+		if n := ledger.asked[r.ID]; n != 1 {
+			t.Errorf("%s was asked about %d times, want once", r.ID, n)
 		}
 	}
 }
