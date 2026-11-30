@@ -180,7 +180,8 @@ func TestViews_ListStatusColumn_ReadsFindingsPhrase(t *testing.T) {
 // ---------------------------------------------------------------------------
 
 // TestViews_ListStatusColumn_FallsBackToLifecycleKey verifies that when Findings
-// is nil and Fields[LifecycleKey] ("state") has a value, that value is shown.
+// is nil the Status cell is blank, whatever value Fields[LifecycleKey]
+// ("state") stores: the cell shows what is wrong with a row, and nothing is.
 func TestViews_ListStatusColumn_FallsBackToLifecycleKey(t *testing.T) {
 	ensureNoColor(t)
 
@@ -198,8 +199,8 @@ func TestViews_ListStatusColumn_FallsBackToLifecycleKey(t *testing.T) {
 	c := loadListController(t, td, []resource.Resource{r})
 	out := renderListBody(t, c, td)
 
-	if !strings.Contains(out, "running") {
-		t.Errorf("list view should display lifecycle fallback value \"running\" when Findings is nil; got:\n%s", out)
+	if strings.Contains(out, "running") {
+		t.Errorf("list view should leave the Status cell blank when Findings is nil, not show the stored \"running\"; got:\n%s", out)
 	}
 }
 
@@ -651,13 +652,12 @@ func TestViews_ListStatusColumn_LifecycleKeyDefaultIsState(t *testing.T) {
 				ID:   short + "-lk-default",
 				Name: short + "-lk-default",
 				Fields: map[string]string{
-					// Stored as AWS spells it. A status column reads the
-					// lifecycle key and words the value; a column that is not
-					// one reads its key and shows what is stored. The type
+					// Stored as AWS spells it. A status column shows the
+					// finding phrase or nothing; a column that is not one
+					// reads its key and shows what is stored. The type
 					// declares no lifecycle key, so "state" is a status column
 					// only because that is the default — which is the whole
-					// subject here, and the reason the raw spelling is what
-					// this row carries.
+					// subject here: the stored value is not drawn.
 					"state": "RUNNING",
 				},
 				Findings: nil,
@@ -666,8 +666,8 @@ func TestViews_ListStatusColumn_LifecycleKeyDefaultIsState(t *testing.T) {
 			c := loadListController(t, td, []resource.Resource{r})
 			out := renderListBody(t, c, td)
 
-			if strings.Contains(out, "RUNNING") || !strings.Contains(out, "running") {
-				t.Errorf("[%s] the Status column must read Fields[\"state\"] and word it — a type that declares no LifecycleKey has the default \"state\", and a column keyed by it is the status column; got:\n%s",
+			if strings.Contains(out, "RUNNING") || strings.Contains(out, "running") {
+				t.Errorf("[%s] the Status column must be blank on a row with no finding — a type that declares no LifecycleKey has the default \"state\", and a column keyed by it is the status column; got:\n%s",
 					short, out)
 			}
 		})

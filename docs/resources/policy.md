@@ -134,7 +134,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - Managed policies have no trust-policy wildcard check (§5) — `a9s-devops (2026-04-20): possible=no — managed policies do not have trust policies; AssumeRole-wildcard checks live on role resource type, not here.`
 
 <!-- BEGIN GENERATED: header -->
-policy — SECURITY & IAM. Status key: `risk` — the key the status cell reads, and the column naming it is the status column.
+policy — SECURITY & IAM. Status key: `risk` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

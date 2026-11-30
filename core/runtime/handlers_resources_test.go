@@ -185,7 +185,7 @@ func TestHandleEnrichDetailResult_Err_EmitsFlash(t *testing.T) {
 	}
 	// The one formatter names what failed the way every other failed call
 	// does, without a redundant "failed" — the cause already says it failed.
-	if got, want := flashes[0].Text, "enrich ec2: AccessDenied: iam:GetPolicyVersion"; got != want {
+	if got, want := flashes[0].Text, "background check of ec2: AccessDenied: iam:GetPolicyVersion"; got != want {
 		t.Errorf("FlashIntent.Text = %q, want %q", got, want)
 	}
 }

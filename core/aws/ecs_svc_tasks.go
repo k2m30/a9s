@@ -245,7 +245,7 @@ func convertEcsTask(ctx context.Context, task ecstypes.Task, defOf ecsTaskDefini
 	var stopped []domain.Finding
 	failed, _, verdictErr := ecsTaskVerdict(ctx, task, defOf)
 	if failed {
-		stopped = append(stopped, wave1Finding(CodeECSTaskStopCodeFailed, domain.HumanizeStatusPhrase(stopCode)))
+		stopped = append(stopped, wave1Finding(CodeECSTaskStopCodeFailed, stopCode))
 	}
 	findings := ecsTaskFindings("ecs_tasks", status, health, stopped...)
 

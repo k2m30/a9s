@@ -217,7 +217,7 @@ func TestOnDemandAnswer_ErrorAloneKeepsTheMarkAndFlashes(t *testing.T) {
 
 	_, tasks := runEnrichRow(t, c, core, rows[0])
 
-	if got := c.Snapshot().Header.Flash; got.Text != "enrich ec2: "+probeErr.Error() || !got.IsError {
+	if got := c.Snapshot().Header.Flash; got.Text != "background check of ec2: "+probeErr.Error() || !got.IsError {
 		t.Errorf("the flash is %+v, want the error %q named against ec2", got, probeErr)
 	}
 	if got := core.EnrichmentTruncatedIDs("ec2")[rows[0].ID]; got != awsclient.CheckCap {

@@ -97,10 +97,9 @@ func TestDetailCell_ThroughGenerateResourceDoc(t *testing.T) {
 	}
 }
 
-// The header sentence says what the key IS — the key the status cell reads,
-// and the mark of which column is the status column. A key no fetcher writes
-// is still named, because the column still reads it and the cell is the
-// type's finding phrase rather than nothing at all.
+// The header sentence says what the key IS — the stored value the status
+// column sorts by, and the mark of which column is the status column. A key
+// no fetcher writes is still named, because it still marks the column.
 func TestGenerateResourceDocStatusKeyHeader(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -125,7 +124,7 @@ func TestGenerateResourceDocStatusKeyHeader(t *testing.T) {
 				Category:  "COMPUTE",
 				FieldKeys: []string{"name", "state", "instance_type"},
 			},
-			wantHeader: "ec2 — COMPUTE. Status key: `state` — the key the status cell reads, and the column naming it is the status column.",
+			wantHeader: "ec2 — COMPUTE. Status key: `state` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.",
 		},
 		{
 			name: "explicit lifecycle key present in field keys",
@@ -136,7 +135,7 @@ func TestGenerateResourceDocStatusKeyHeader(t *testing.T) {
 				LifecycleKey: "status",
 				FieldKeys:    []string{"name", "status", "engine"},
 			},
-			wantHeader: "dbi — DATABASE. Status key: `status` — the key the status cell reads, and the column naming it is the status column.",
+			wantHeader: "dbi — DATABASE. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.",
 		},
 		{
 			name: "explicit lifecycle key absent from non-empty field keys",
@@ -156,7 +155,7 @@ func TestGenerateResourceDocStatusKeyHeader(t *testing.T) {
 				ShortName: "gdt",
 				Category:  "MISC",
 			},
-			wantHeader: "gdt — MISC. Status key: `state` — the key the status cell reads, and the column naming it is the status column.",
+			wantHeader: "gdt — MISC. Status key: `state` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.",
 		},
 	}
 
@@ -166,7 +165,7 @@ func TestGenerateResourceDocStatusKeyHeader(t *testing.T) {
 			if !strings.Contains(doc, tc.wantHeader) {
 				t.Errorf("generated doc header mismatch\nwant fragment: %q\ngot doc:\n%s", tc.wantHeader, doc)
 			}
-			if strings.Contains(tc.wantHeader, "no fetcher writes it") && strings.Contains(doc, "the key the status cell reads") {
+			if strings.Contains(tc.wantHeader, "no fetcher writes it") && strings.Contains(doc, "the column sorts by") {
 				t.Errorf("doc claims the key is written despite no producer for it:\n%s", doc)
 			}
 		})

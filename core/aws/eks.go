@@ -98,7 +98,7 @@ func buildEKSResource(name string, cluster *ekstypes.Cluster) resource.Resource 
 	if cluster.Health != nil {
 		for _, issue := range cluster.Health.Issues {
 			healthIssuesCount++
-			issueCodes = append(issueCodes, domain.HumanizeStatusPhrase(string(issue.Code)))
+			issueCodes = append(issueCodes, string(issue.Code))
 		}
 	}
 

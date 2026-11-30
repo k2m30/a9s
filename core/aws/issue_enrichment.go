@@ -365,7 +365,38 @@ func skipCause(id string, err error) (cause string, failure Failure, failed bool
 	if IsNotFoundErr(err) {
 		return checkOf(err), Failure{}, false
 	}
+	if IsAccessDenied(err) {
+		if action, ok := deniedAction(MessageOf(err)); ok {
+			return action + deniedSuffix, FailedCall(id, err), true
+		}
+		if op := checkOf(err); op != "" {
+			return op + deniedSuffix, FailedCall(id, err), true
+		}
+	}
 	return checkOf(err), FailedCall(id, err), true
+}
+
+// deniedSuffix ends the cause of a call AWS refused the browsing role: the
+// cause names the permission, and asking again gets the same refusal.
+const deniedSuffix = " denied"
+
+func isDenied(cause string) bool { return strings.HasSuffix(cause, deniedSuffix) }
+
+// causeSep joins a row's causes into its one mark. joinCauses is its one
+// writer and addCauses its one reader, so a cause carried by several signals
+// or reads of a row is named once.
+const causeSep = ", "
+
+func joinCauses(causes []string) string { return strings.Join(causes, causeSep) }
+
+// addCauses appends each cause of mark that causes does not hold yet.
+func addCauses(causes []string, mark string) []string {
+	for cause := range strings.SplitSeq(mark, causeSep) {
+		if cause != "" && !slices.Contains(causes, cause) {
+			causes = append(causes, cause)
+		}
+	}
+	return causes
 }
 
 // errPageCap is what a walk returns when it stopped at its page bound before
@@ -483,7 +514,7 @@ const CheckFanOutCap = "stopped at the fan-out limit"
 
 // CheckDeadline is what a row records when the Wave 2 deadline stopped the
 // loop before the row's check was sent: nothing refused, and nothing looked.
-const CheckDeadline = "stopped at the Wave 2 deadline"
+const CheckDeadline = "stopped at the time limit"
 
 // checkListIncomplete names the check a row did not get because the sibling
 // list its rule joins against is not loaded, or not loaded in full: the rule
@@ -546,20 +577,20 @@ const notAnsweredSentence = "A check for this row did not answer, so its posture
 
 // NotInspectedSentence is the Attention sentence under a not-inspected
 // headline naming check, the causes projectMarks joins: each declared
-// cause's own sentence, each cause family's, then one for the operation
-// names. checkOf returns an operation name for any error of that call, so
-// that sentence names the calls and claims no refusal.
+// cause's own sentence, each cause family's, one for the permissions AWS
+// refused, then one for the operation names. checkOf returns an operation
+// name for any other error of that call, so that sentence claims no refusal.
 func NotInspectedSentence(check string) string {
 	if check == "" {
 		return notAnsweredSentence
 	}
-	var sentences, calls []string
+	var sentences, denied, calls []string
 	add := func(s string) {
 		if !slices.Contains(sentences, s) {
 			sentences = append(sentences, s)
 		}
 	}
-	for cause := range strings.SplitSeq(check, ", ") {
+	for _, cause := range addCauses(nil, check) {
 		if s, declared := causeSentences[cause]; declared {
 			add(s)
 			continue
@@ -568,11 +599,17 @@ func NotInspectedSentence(check string) string {
 		switch {
 		case family >= 0:
 			add(causeFamilies[family].sentence)
+		case isDenied(cause):
+			denied = append(denied, strings.TrimSuffix(cause, deniedSuffix))
 		case isOperationName(cause):
 			calls = append(calls, cause)
 		default:
 			add(notAnsweredSentence)
 		}
+	}
+	if len(denied) > 0 {
+		permissions := strings.Join(denied, " and ")
+		add("AWS refused " + permissions + " to the role a9s browses with, so this row's posture is unknown rather than clean. Grant " + permissions + " to that role, then press Ctrl+R on the list.")
 	}
 	if len(calls) > 0 {
 		add("a9s got no usable answer from " + strings.Join(calls, " or ") + " for this row, so its posture is unknown rather than clean. Ctrl+R on the list reads it again.")

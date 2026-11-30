@@ -141,6 +141,11 @@ func TestNetworkingRowValues_AreWordsNotLiterals(t *testing.T) {
 	for _, short := range netTypes(t) {
 		rows, _ := netBench(t, short)
 		for _, r := range rows {
+			// An Attention block on the production exception list carries a
+			// code an operator searches for, shown as AWS wrote it.
+			if resource.FindResourceType(short).Verbatim("Attention") {
+				continue
+			}
 			v := strings.TrimSpace(netAsidePattern.ReplaceAllString(r.value, ""))
 			switch {
 			case v == "true" || v == "false":

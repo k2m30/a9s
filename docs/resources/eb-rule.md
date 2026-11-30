@@ -169,7 +169,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - a9s-devops consultation — rule-per-bus coverage map not worth adding — `a9s-devops (2026-04-20): possible=yes, worth=no. EventBusName is already on the list row and per-target pivots already cover the drill-down workflow.`
 
 <!-- BEGIN GENERATED: header -->
-eb-rule — MESSAGING. Status key: `state` — the key the status cell reads, and the column naming it is the status column.
+eb-rule — MESSAGING. Status key: `state` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

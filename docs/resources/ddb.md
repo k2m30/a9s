@@ -225,7 +225,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - a9s golden doc — a9s is read-only — `docs/architecture.md` § "a9s is a read-only terminal UI for AWS".
 
 <!-- BEGIN GENERATED: header -->
-ddb — DATABASES & STORAGE. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+ddb — DATABASES & STORAGE. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

@@ -18,7 +18,7 @@ import (
 )
 
 // A FetchByIDs error with no partial results surfaces as an error flash
-// carrying "related-fetch" and the error text.
+// carrying "related panel" and the error text.
 func TestLazyAddError_EmitsFlashMsg(t *testing.T) {
 	const (
 		srcType    = "test-flash-error-source"
@@ -67,7 +67,7 @@ func TestLazyAddError_EmitsFlashMsg(t *testing.T) {
 	m, _ = rootApplyMsg(m, resultMsg)
 
 	view := stripANSI(rootViewContent(m))
-	for _, want := range []string{"related-fetch", "simulated boom"} {
+	for _, want := range []string{"related panel", "simulated boom"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("expected view to show flash containing %q, got:\n%s", want, view)
 		}
@@ -133,7 +133,7 @@ func TestLazyAddError_PartialSuccess_StillEmitsFlashMsg(t *testing.T) {
 	if !strings.Contains(view, "id-bad") {
 		t.Errorf("expected view to show flash containing %q, got:\n%s", "id-bad", view)
 	}
-	if !strings.Contains(view, "related-fetch") {
-		t.Errorf("expected view to show flash containing %q, got:\n%s", "related-fetch", view)
+	if !strings.Contains(view, "related panel") {
+		t.Errorf("expected view to show flash containing %q, got:\n%s", "related panel", view)
 	}
 }

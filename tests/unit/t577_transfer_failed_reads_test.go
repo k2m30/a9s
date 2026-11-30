@@ -241,8 +241,8 @@ func TestT577_TransferAgreementDetail_PartialEnrichment_AppliedAndReported_Web(t
 	if local != "ACME-LOCAL" || partner != "PARTNER-CO" {
 		t.Errorf("profiles = (%q, %q), want the resolved As2Ids (%q, %q)", local, partner, "ACME-LOCAL", "PARTNER-CO")
 	}
-	if !snap.Header.Flash.IsError || !strings.Contains(snap.Header.Flash.Text, "enrich "+child) {
-		t.Errorf("flash = %+v, want an error flash naming %q for the certificate lookup that failed", snap.Header.Flash, "enrich "+child)
+	if !snap.Header.Flash.IsError || !strings.Contains(snap.Header.Flash.Text, "background check of "+child) {
+		t.Errorf("flash = %+v, want an error flash naming %q for the certificate lookup that failed", snap.Header.Flash, "background check of "+child)
 	}
 }
 
@@ -270,7 +270,7 @@ func TestT577_TransferAgreementDetail_PartialEnrichment_AppliedAndReported_TUI(t
 
 	view := stripANSI(rootViewContent(m))
 	var missing []string
-	for _, want := range []string{"expired", "ACME-LOCAL", "PARTNER-CO", "enrich " + child} {
+	for _, want := range []string{"expired", "ACME-LOCAL", "PARTNER-CO", "background check of " + child} {
 		if !strings.Contains(view, want) {
 			missing = append(missing, want)
 		}

@@ -154,7 +154,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - `iam-user` NOT-related pairs (`kms`, `role`) — `docs/related-resources.md` § Explicitly excluded.
 
 <!-- BEGIN GENERATED: header -->
-iam-user — SECURITY & IAM. Status key: `risk` — the key the status cell reads, and the column naming it is the status column.
+iam-user — SECURITY & IAM. Status key: `risk` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

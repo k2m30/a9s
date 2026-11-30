@@ -159,7 +159,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - a9s-devops consultation — Wave 2 severity mapping ("any unhealthy" = Warning, "all unhealthy" = Broken) matches `docs/attention-signals.md § Signals § NETWORKING` row `tg` — `a9s-devops (2026-04-20): possible=yes, worth=yes. "All targets unhealthy" is the user-facing-outage case and justifies the Broken bucket.`
 
 <!-- BEGIN GENERATED: header -->
-tg — NETWORKING. Status key: `health_summary` — the key the status cell reads, and the column naming it is the status column.
+tg — NETWORKING. Status key: `health_summary` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

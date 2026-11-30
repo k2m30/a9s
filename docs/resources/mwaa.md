@@ -201,7 +201,7 @@ Notes:
 
 - Every mwaa signal moves the row off green: the colour is the signal, and per the color-findings conformance contract any issue-severity finding is colour-bearing. S1 is driven by all issue-coloured rows under the standard aggregation.
 - When `LastUpdate.Status == FAILED` coincides with another signal row (e.g. `ROLLING_BACK`), S4 keeps the state cause with the `(+N)` suffix; the failed-update sentence still appears in S5.
-- No raw AWS enum ever reaches a rendered surface — `ErrorCode` and `WebserverAccessMode` values are humanized (`INCORRECT_CONFIGURATION` → `Incorrect configuration`) per the issue-text style gate.
+- `WebserverAccessMode` reads in words. `LastUpdate.Error.ErrorCode` is AWS's own error code, the token an operator searches for, and its Error Code row quotes it as AWS wrote it.
 - AccessDenied on `mwaa:ListEnvironments`: the main-menu row carries the error state, never `0` — "you can't see it" must be distinguishable from "it isn't there".
 - `GetEnvironment` denied: an authorization failure renders `details denied`; a non-authorization describe failure (nil body, transient error) renders the neutral `details unavailable`.
 
@@ -235,7 +235,7 @@ At 3am every problem row names its cause in the Status column — `pending: awai
 - Read-only invariant — `docs/architecture.md` § "What is a9s?".
 
 <!-- BEGIN GENERATED: header -->
-mwaa — DATA & ANALYTICS. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+mwaa — DATA & ANALYTICS. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

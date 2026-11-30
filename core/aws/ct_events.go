@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -289,9 +290,7 @@ func buildCTResource(event cloudtrailtypes.Event) resource.Resource {
 	errorCode := strFromMap(parsed, "errorCode")
 	outcome := "OK"
 	if errorCode != "" {
-		// The OUTCOME column summarizes; the verbatim code an operator
-		// searches for is the detail's own ERROR.errorCode row.
-		outcome = domain.HumanizeStatusPhrase(errorCode)
+		outcome = errorCode
 	}
 	accountID := ""
 	uiType := ""
@@ -737,15 +736,13 @@ func ctEventFindings(status, cause, errorCode, eventName string) []domain.Findin
 	return []domain.Finding{wave1Finding(CodeCTEventInfo)}
 }
 
-// ctErrorWord is what the failed-call phrase names as the error.
+// ctErrorWord is what the failed-call phrase names as the error: the code
+// as AWS wrote it, the token an operator searches the docs for.
 // computeCTStatus reaches ctCauseError only for a record that carries an
 // error code, but colorCTEvents rebuilds the cause from Fields, where a row
 // restored without error_code has none — and "failed: " names nothing.
 func ctErrorWord(errorCode string) string {
-	if word := domain.HumanizeStatusPhrase(errorCode); word != "" {
-		return word
-	}
-	return "unknown error"
+	return cmp.Or(errorCode, "unknown error")
 }
 
 // computeCTStatus implements the severity ladder, returning the tier

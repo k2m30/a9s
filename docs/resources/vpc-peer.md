@@ -168,7 +168,7 @@ Every problem row names its cause in the Status column (`pending acceptance: exp
 - Read-only invariant — `docs/architecture.md` § "What is a9s?".
 
 <!-- BEGIN GENERATED: header -->
-vpc-peer — NETWORKING. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+vpc-peer — NETWORKING. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

@@ -179,28 +179,13 @@ func lookupListDecorator(decs map[string]func(resource.Resource, string) string,
 // into text. A text value is shown as it is, however it looks.
 func ExtractCellValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Resource) string {
 	// Status/lifecycle column — OWNER CONTRACT: the type DECLARES its status
-	// column by giving it the type's lifecycle key (config.IsStatusColumn),
-	// and this reads that key and no other: a cascade over the lifecycle key,
-	// "status" and the column's own key would show a type that declares its
-	// status under its own name — tg's health_summary, cb's last_build —
-	// whichever other spelling is in Fields.
-	//
-	// A finding still outranks every stored value: the phrase is what the
-	// operator is being told about this row. Below it, the stored value in
-	// words: every qualifying column routes through the same
-	// domain.StatusPhrase + HumanizeStatusPhrase chokepoint, so a raw AWS enum
-	// ("FAILED", "STALE") never reaches the screen.
+	// column by giving it the type's lifecycle key (config.IsStatusColumn).
+	// The cell tells the operator what is wrong with the row: the finding
+	// phrase, or nothing. The stored value stays in Fields, the detail and
+	// the sort order (sortValue); a healthy row reads blank on every type
+	// (docs/attention-signals.md).
 	if config.IsStatusColumn(col.Key, statusKeyOf(td)) {
-		if phrase := domain.StatusPhrase(r.Findings); phrase != "" {
-			return phrase
-		}
-		// A type with a state table raises a finding for every value that is
-		// not normal, so the value under the phrase is a normal one and a
-		// healthy row reads blank (docs/attention-signals.md).
-		if td != nil && len(td.StateEnum) > 0 {
-			return ""
-		}
-		return domain.HumanizeStatusPhrase(statusValue(col, td, r))
+		return domain.StatusPhrase(r.Findings)
 	}
 	v, kind := cellValue(col, td, r)
 	return formatCell(col, td, v, kind)

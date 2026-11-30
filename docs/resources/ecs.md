@@ -194,7 +194,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - AWS API Reference (fallback) — CloudWatch Alarm `Dimensions` shape — `AWS API Reference: Dimension` (<https://docs.aws.amazon.com/AmazonCloudWatch/latest/APIReference/API_Dimension.html>).
 
 <!-- BEGIN GENERATED: header -->
-ecs — COMPUTE. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+ecs — COMPUTE. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

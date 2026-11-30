@@ -113,7 +113,7 @@ Transcribed from `docs/attention-signals.md § Signals § COMPUTE` row `ecs-task
 
 One bullet per distinct signal. Keep AWS field names verbatim.
 
-- **Signal**: none of the termination verdict — a task's failure is one Wave 2 finding (§3.2), never a Wave 1 one beside it. The `ecs_tasks` child kind, which has no Wave 2 pass, states the same verdict as `stopped: <reason>`; a verdict its fetch cannot decide marks the row not inspected with the read's cause, as the `ecs-task` row reads (§3.2).
+- **Signal**: none of the termination verdict — a task's failure is one Wave 2 finding (§3.2), never a Wave 1 one beside it. The `ecs_tasks` child kind, which has no Wave 2 pass, states the same verdict as `stopped: <reason>`, the stop code as AWS wrote it (`stopped: TaskFailedToStart`); a verdict its fetch cannot decide marks the row not inspected with the read's cause, as the `ecs-task` row reads (§3.2).
 
 - **Signal**: `lastStatus==STOPPED`, `StopCode==SpotInterruption`.
   - **State bucket**: Dim. Spot reclaims capacity it warned about; the task did not fail.
@@ -286,7 +286,7 @@ One bullet per claim in §§2–4.1.
 - a9s-devops persona (2026-04-20) — severity on Wave 2 `essential+ExitCode!=0` is `!` (counted) because the finding identifies a concrete container-level failure an on-call must address. Rationale: matches the existing `enrichment-visibility.md` example for ECS Tasks (`"task stopped: EssentialContainerExited"` with `!`).
 
 <!-- BEGIN GENERATED: header -->
-ecs-task — COMPUTE. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+ecs-task — COMPUTE. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

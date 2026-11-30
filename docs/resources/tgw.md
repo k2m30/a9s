@@ -159,7 +159,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - Read-only invariant (Out of Scope write operations) — `docs/architecture.md` § "What is a9s?".
 
 <!-- BEGIN GENERATED: header -->
-tgw — NETWORKING. Status key: `state` — the key the status cell reads, and the column naming it is the status column.
+tgw — NETWORKING. Status key: `state` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->
