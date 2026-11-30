@@ -60,7 +60,7 @@ var kinesisSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 				return nil, err
 			}
 			if out.StreamDescriptionSummary == nil {
-				return nil, UnusableAnswerErr{Call: "DescribeStreamSummary", Field: "stream summary", Wording: "no stream summary in response"}
+				return nil, UnusableAnswerErr{Call: "DescribeStreamSummary", Field: "stream summary"}
 			}
 			return out.StreamDescriptionSummary, nil
 		},

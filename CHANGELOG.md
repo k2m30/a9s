@@ -340,13 +340,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The not-inspected entry in a detail says what was not read and the next
   step for its cause. It does not repeat the cause. A call that did not
   answer names the call and says Ctrl+R on the list reads it again, and
-  does not say that the call was refused.
+  does not say that the call was refused. An ECR repository whose newest
+  image was never scanned, or whose newest scan did not finish, says that
+  AWS answered and that the next step is to scan the image.
 - A Lambda function left at the inspection cap, with no dead-letter queue,
   reads "no dead-letter queue configured" after its detail opens. Before, it
   read "not inspected: function state unknown" until the next sweep, which
   capped it again.
 - A list reopened while its first Wave 2 sweep runs does not ask AWS about
-  the same rows again. A list whose fetch partly failed is swept for the
+  the same rows again, in the terminal and in the web UI; a reload that
+  changed a row is swept again. A list whose fetch partly failed is swept for the
   rows it delivered. Before, those rows read as clean.
 - An API Gateway stage with a throttling rate or burst limit of 0 reads
   "throttling limit of 0: every request rejected (HTTP 429)", not "no

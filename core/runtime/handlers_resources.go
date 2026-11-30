@@ -77,7 +77,7 @@ type ResourcesLoadedEvent struct {
 //     gen captured at Ctrl+R dispatch), reseeds RowStore (OriginFetch) and
 //     emits a TaskKindProbeEnrich task. Stale rerun tokens are silently
 //     dropped.
-//   - On a normal (non-rerun), error-free top-level list load, the first
+//   - On a normal (non-rerun) top-level list load, the first
 //     page or an appended one, emits a TaskKindProbeEnrich task when the
 //     type is a registered top-level resource (not a child view) with a
 //     registered Wave-2 issue enricher. This is the list-open Wave-2
@@ -163,9 +163,7 @@ func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []Tas
 		// enrichment-rerun reseed is a genuine fetch result — OriginFetch,
 		// wholesale replace, not an append.
 		c.ObserveFetchResult(resType, resource.FetchResult{Resources: ev.Resources, Pagination: ev.Pagination}, ev.Err, session.OriginFetch, false)
-		tasks = append(tasks, TaskRequest{
-			Key: TaskKey{Kind: TaskKindProbeEnrich, Scope: resType},
-		})
+		tasks = append(tasks, c.sweepTask(resType, nil))
 	} else if ev.TypeGen == 0 && ev.Provenance.CanonicalList() &&
 		resource.FindResourceType(resType) != nil && c.HasIssueEnricher(resType) {
 		// List-open Wave-2 dispatch (converges the web/headless and TUI
@@ -198,17 +196,14 @@ func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []Tas
 		c.session.EnrichListOpenPending[resType] = true
 		// A load-more page hands the sweep its own rows: the earlier pages
 		// were handed to the sweeps their loads dispatched.
-		var payload ProbeEnrichPayload
+		var rows []string
 		if ev.Append {
-			payload.Rows = make([]string, 0, len(ev.Resources))
+			rows = make([]string, 0, len(ev.Resources))
 			for _, r := range ev.Resources {
-				payload.Rows = append(payload.Rows, r.ID)
+				rows = append(rows, r.ID)
 			}
 		}
-		tasks = append(tasks, TaskRequest{
-			Key:     TaskKey{Kind: TaskKindProbeEnrich, Scope: resType},
-			Payload: payload,
-		})
+		tasks = append(tasks, c.sweepTask(resType, rows))
 	}
 
 	return intents, tasks

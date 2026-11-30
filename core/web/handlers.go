@@ -206,6 +206,17 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	vs := s.applyAction(entry, action)
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := renderMainFragment(w, vs); err != nil {
+		http.Error(w, "render error", http.StatusInternalServerError)
+	}
+}
+
+// applyAction is POST /action without the HTTP: the state the response
+// renders, with the action's background tasks handed to the host's drain.
+func (s *Server) applyAction(entry *sessionEntry, action app.Action) app.ViewState {
 	// Drain blocking tasks (the response body's own content) synchronously
 	// under entry.mu; partition off background tasks (related-check fan-out,
 	// detail enrichment, save-cache, and a KindFetchResources
@@ -234,11 +245,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	// outside the request lifetime: the request is about to complete, so
 	// they live under the server's lifetime instead.
 	s.drainBackgroundTasks(entry, background)
-
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := renderMainFragment(w, vs); err != nil {
-		http.Error(w, "render error", http.StatusInternalServerError)
-	}
+	return vs
 }
 
 // handleBody renders only the body fragment for the current session state.

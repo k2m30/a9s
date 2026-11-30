@@ -123,7 +123,8 @@ func signalFields(signals ...signal) []string {
 // per-(row, signal) marks and the errors the run returns. fieldsOf is every
 // signal's declared fields; carried is, for the on-demand check, the marks
 // of the signals it does not run; declined counts, per row and field, the
-// signals declaring the field whose Applies dropped the row.
+// signals declaring the field whose Applies dropped the row; left is, per
+// row, the cause each codeless signal left it at, which marks nothing.
 type signalPass struct {
 	SignalPass
 	mu       sync.Mutex
@@ -134,6 +135,7 @@ type signalPass struct {
 	carried  map[string]string
 	recorded map[*sharedErr]bool
 	declined map[string]map[string]int
+	left     map[string]map[string]string
 }
 
 // A row listed without an ID is answered under its name, the one other
@@ -160,6 +162,7 @@ func newSignalPass(clients *ServiceClients, cache resource.ResourceCache, rows [
 		marks:    make(map[string]map[string]string),
 		recorded: make(map[*sharedErr]bool),
 		declined: make(map[string]map[string]int),
+		left:     make(map[string]map[string]string),
 	}
 }
 
@@ -407,7 +410,13 @@ type signalFault struct {
 	value  any
 }
 
-func (f signalFault) Error() string { return fmt.Sprintf("a9s fault in %s: %v", f.signal, f.value) }
+const signalFaultPrefix = "a9s fault in "
+
+func (f signalFault) Error() string {
+	return fmt.Sprintf("%s%s: %v", signalFaultPrefix, f.signal, f.value)
+}
+
+func isSignalFault(cause string) bool { return strings.HasPrefix(cause, signalFaultPrefix) }
 
 // faultsPanic makes guarded panic again instead of recording the fault: set
 // in a test binary, so a declaration slip fails the test that meets it.
@@ -448,43 +457,65 @@ func failuresOf(id string, err error) []rowFailure {
 // unread marks (id, sig) with every cause err carries and returns the
 // failures among them.
 func (p *signalPass) unread(sig, id string, err error) []rowFailure {
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	var causes []string
 	for _, e := range leafErrors(err) {
-		cause, _, _ := skipCause(id, e)
-		if field, ok := errors.AsType[unknownFieldErr](e); ok {
-			cause = p.writerCauseLocked(id, string(field))
-		}
-		if cause != "" && !slices.Contains(causes, cause) {
+		if cause, _, _ := skipCause(id, e); cause != "" && !slices.Contains(causes, cause) {
 			causes = append(causes, cause)
 		}
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	p.markLocked(sig, id, strings.Join(causes, ", "))
 	return failuresOf(id, err)
 }
 
 // fieldUnknown is what a judge returns when its verdict needs field, which
 // judgedRow left out because the signal that writes it did not answer the
-// row: the verdict carries that signal's cause, so the on-demand check that
-// reruns the writer at the cap reruns the verdict with it.
+// row: the verdict carries that signal's cause (writerCause), so the
+// on-demand check that reruns the writer at the cap reruns the verdict with
+// it.
 func fieldUnknown(field string) error { return unknownFieldErr(field) }
 
 type unknownFieldErr string
 
 func (e unknownFieldErr) Error() string { return "field " + string(e) + " unknown" }
 
-// writerCauseLocked is the mark of the signal declaring field on row id, in
-// this pass or carried into it.
-func (p *signalPass) writerCauseLocked(id, field string) string {
-	for _, marks := range []map[string]string{p.marks[id], p.carried} {
-		for name, cause := range marks {
-			if slices.Contains(p.fieldsOf[name], field) {
-				return cause
+// writerCause replaces each fieldUnknown in err with the cause the signal
+// declaring that field left row id at: its mark in this pass, the mark the
+// on-demand check carried in, or the bound a codeless writer stopped at. A
+// field no signal left unanswered is a judge's slip, so it is the judging
+// signal's fault, never a mark with no cause.
+func (p *signalPass) writerCause(sig, id string, err error) error {
+	if _, ok := errors.AsType[unknownFieldErr](err); !ok {
+		return err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []error
+	for _, e := range leafErrors(err) {
+		field, ok := errors.AsType[unknownFieldErr](e)
+		if !ok {
+			out = append(out, e)
+			continue
+		}
+		cause := ""
+		for _, marks := range []map[string]string{p.marks[id], p.carried, p.left[id]} {
+			for name, c := range marks {
+				if cause == "" && slices.Contains(p.fieldsOf[name], string(field)) {
+					cause = c
+				}
 			}
 		}
+		if cause == "" {
+			if faultsPanic {
+				panic(fmt.Sprintf("signal %q judged field %s of %s unknown, and no signal left it unanswered", sig, field, id))
+			}
+			out = append(out, signalFault{signal: sig, value: e.Error()})
+			continue
+		}
+		out = append(out, notInspected(cause))
 	}
-	return ""
+	return errors.Join(out...)
 }
 
 // firstRecordLocked reports whether err is to be recorded: a shared read's
@@ -518,6 +549,10 @@ func (p *signalPass) recordLocked(err error) {
 func (p *signalPass) leaveLocked(sig string, codeless bool, id, cause string) {
 	if codeless {
 		markUnreached(&p.result, id)
+		if p.left[id] == nil {
+			p.left[id] = make(map[string]string, 1)
+		}
+		p.left[id][sig] = cause
 		return
 	}
 	p.markLocked(sig, id, cause)
@@ -553,7 +588,7 @@ func (s *Signal[T]) settle(p *signalPass, r resource.Resource, answer T, readErr
 		_, err = guarded(s.Name, func() (struct{}, error) {
 			judgeErr := s.Judge(&out, p.judgedRow(r), answer)
 			s.check(out)
-			return struct{}{}, judgeErr
+			return struct{}{}, p.writerCause(s.Name, r.ID, judgeErr)
 		})
 		if _, fault := errors.AsType[signalFault](err); !fault {
 			// A shared judging helper (a policy reading's unknown own

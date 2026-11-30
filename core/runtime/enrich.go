@@ -8,6 +8,7 @@
 package runtime
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -61,16 +62,31 @@ type EnrichRowPayload struct {
 
 func (EnrichRowPayload) isTaskPayload() {}
 
-// ProbeEnrichPayload is the TaskPayload of a list load's TaskKindProbeEnrich.
-// Rows are the IDs the sweep is handed, nil for every row the store holds.
+// ProbeEnrichPayload is the TaskPayload of every TaskKindProbeEnrich. Rows
+// are the IDs the sweep is handed, nil for every row the store holds.
+// Dispatch numbers the dispatch (Core.sweepTask), so a host's dedup by task
+// key never stands in for the executor's admission by work (sweepAdmission).
 type ProbeEnrichPayload struct {
-	Rows []string
+	Rows     []string
+	Dispatch domain.Gen
 }
 
 func (ProbeEnrichPayload) isTaskPayload() {}
 
-// sweepWork is what a Wave 2 sweep asks AWS: one type's rows in one pair and
-// enrichment epoch, handed as every retained row (whole) or a page's.
+// sweepTask is the one constructor of a Wave 2 sweep's task: rt's rows named
+// in rows, every retained row when rows is nil.
+func (c *Core) sweepTask(rt string, rows []string) TaskRequest {
+	c.session.EnrichSweepDispatch++
+	return TaskRequest{
+		Key:     TaskKey{Kind: TaskKindProbeEnrich, Scope: rt},
+		Payload: ProbeEnrichPayload{Rows: rows, Dispatch: c.session.EnrichSweepDispatch},
+	}
+}
+
+// sweepWork is what a Wave 2 sweep asks AWS: one type's rows, as their
+// fields read when the sweep starts, in one pair and enrichment epoch,
+// handed as every retained row (whole) or a page's. Rows whose fields a
+// later load changed are other work, since a judge reads them.
 type sweepWork struct {
 	profile, region, shortName string
 	gen, typeGen               domain.Gen
@@ -79,15 +95,19 @@ type sweepWork struct {
 }
 
 func newSweepWork(snap DispatchSnapshot, shortName string, whole bool, rows []resource.Resource) sweepWork {
-	ids := make([]string, len(rows))
-	for i, r := range rows {
-		ids[i] = r.ID
+	rows = slices.SortedFunc(slices.Values(rows), func(a, b resource.Resource) int { return strings.Compare(a.ID, b.ID) })
+	var b strings.Builder
+	for _, r := range rows {
+		b.WriteString(r.ID)
+		for _, k := range slices.Sorted(maps.Keys(r.Fields)) {
+			b.WriteString("\x01" + k + "\x02" + r.Fields[k])
+		}
+		b.WriteString("\x00")
 	}
-	slices.Sort(ids)
 	return sweepWork{
 		profile: snap.Profile, region: snap.Region, shortName: shortName,
 		gen: snap.EnrichmentGen, typeGen: snap.EnrichmentTypeGen[shortName],
-		whole: whole, rows: strings.Join(ids, "\x00"),
+		whole: whole, rows: b.String(),
 	}
 }
 
