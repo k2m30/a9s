@@ -504,8 +504,8 @@ func TestW4RoleInlinePrivEscNegatives(t *testing.T) {
 		if err == nil {
 			t.Error("EnrichIAMRoleLastUsed returned no error for a refused ListRolePolicies")
 		}
-		if check := res.TruncatedIDs["acme-denied-role"]; check != "ListRolePolicies" {
-			t.Errorf("acme-denied-role not-inspected check = %q, want %q", check, "ListRolePolicies")
+		if check := res.TruncatedIDs["acme-denied-role"]; check != "iam:ListRolePolicies denied" {
+			t.Errorf("acme-denied-role not-inspected check = %q, want %q", check, "iam:ListRolePolicies denied")
 		}
 		w4AssertNoCode(t, res.Findings["acme-denied-role"], w4CodeRoleInlinePrivEsc)
 	})

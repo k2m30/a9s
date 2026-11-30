@@ -93,8 +93,8 @@ func TestIAMRoles_DeniedGetRolePolicyIsNotAPartialScan(t *testing.T) {
 	if err == nil {
 		t.Error("EnrichIAMRoleLastUsed returned no error for a denied GetRolePolicy")
 	}
-	if check := res.TruncatedIDs[role]; check != "GetRolePolicy" {
-		t.Errorf("%s not-inspected check = %q, want %q", role, check, "GetRolePolicy")
+	if check := res.TruncatedIDs[role]; check != "iam:GetRolePolicy denied" {
+		t.Errorf("%s not-inspected check = %q, want %q", role, check, "iam:GetRolePolicy denied")
 	}
 	if fs := res.Findings[role]; codex2HasCode(fs, "role.inline-privilege-escalation") || codex2HasCode(fs, "role.privilege-escalation") || codex2HasCode(fs, "role.admin-attached") {
 		t.Errorf("%s carries a policy verdict from a partly read set; findings=%+v", role, fs)

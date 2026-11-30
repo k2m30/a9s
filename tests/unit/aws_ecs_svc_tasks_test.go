@@ -243,7 +243,7 @@ func TestFetchEcsSvcTasks_MixedStatus(t *testing.T) {
 		if len(r.Findings) != 2 || !slices.Contains(codes, stateCode) || !slices.Contains(codes, "ecs-task.stop-code.failed") {
 			t.Errorf("Findings = %v, want [%s ecs-task.stop-code.failed]", codes, stateCode)
 		}
-		if top, _ := domain.TopFinding(r.Findings); top.Phrase != "stopped: essential container exited" {
+		if top, _ := domain.TopFinding(r.Findings); top.Phrase != "stopped: EssentialContainerExited" {
 			t.Errorf("top finding = %+v, want the stop-code phrase", top)
 		}
 	})

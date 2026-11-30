@@ -329,8 +329,8 @@ func t12TaskListRow(t *testing.T, fake t12ECSFake, id string) t12Verdict {
 func (v t12Verdict) verdict() string {
 	joined := strings.Join(v.attention, " ")
 	switch {
-	case strings.Contains(joined, domain.NotInspectedPhrase+": DescribeTaskDefinition"):
-		return "not inspected: DescribeTaskDefinition"
+	case strings.Contains(joined, domain.NotInspectedPhrase+": ecs:DescribeTaskDefinition denied"):
+		return "not inspected: ecs:DescribeTaskDefinition denied"
 	case v.color == "broken":
 		return "failed"
 	}
@@ -351,7 +351,7 @@ func TestT12_StoppedTaskVerdictReadsTheSameOnBothLists(t *testing.T) {
 		t12StoppedTask(failed, t12DefRead, ecstypes.TaskStopCodeEssentialContainerExited, 1, 0),
 		t12StoppedTask(clean, t12DefRead, ecstypes.TaskStopCodeUserInitiated, 137, 137),
 	}}
-	want := map[string]string{undecided: "not inspected: DescribeTaskDefinition", failed: "failed", clean: "nothing"}
+	want := map[string]string{undecided: "not inspected: ecs:DescribeTaskDefinition denied", failed: "failed", clean: "nothing"}
 
 	for _, id := range []string{undecided, failed, clean} {
 		t.Run(want[id], func(t *testing.T) {

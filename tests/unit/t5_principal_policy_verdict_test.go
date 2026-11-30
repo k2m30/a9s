@@ -558,8 +558,8 @@ func TestT5AWSManagedAdministratorAccessDecidedFromDocument(t *testing.T) {
 			if t5Has(denied.findings["acme-admin"], tc.code) {
 				t.Errorf("acme-admin: %s with its document refused, want no verdict", tc.code)
 			}
-			if got := denied.truncated["acme-admin"]; got != "GetPolicyVersion" {
-				t.Errorf("acme-admin not-inspected check = %q, want %q", got, "GetPolicyVersion")
+			if got := denied.truncated["acme-admin"]; got != "iam:GetPolicyVersion denied" {
+				t.Errorf("acme-admin not-inspected check = %q, want %q", got, "iam:GetPolicyVersion denied")
 			}
 		})
 	}
@@ -633,23 +633,23 @@ func TestT5RefusedDocumentReadMarksPrincipalNotInspected(t *testing.T) {
 		name, short, id, wantCheck string
 		setup                      func(f *t5IAM)
 	}{
-		{"role attached", "role", "acme-app-role", "GetPolicyVersion", func(f *t5IAM) {
+		{"role attached", "role", "acme-app-role", "iam:GetPolicyVersion denied", func(f *t5IAM) {
 			f.roles = []string{"acme-app-role"}
 			f.attached["role/acme-app-role"] = []string{t5PolicyARN("acme-app")}
 			f.refused["GetPolicyVersion "+t5PolicyARN("acme-app")] = true
 		}},
-		{"user inline", "iam-user", "acme-leo", "GetUserPolicy", func(f *t5IAM) {
+		{"user inline", "iam-user", "acme-leo", "iam:GetUserPolicy denied", func(f *t5IAM) {
 			f.users = []string{"acme-leo"}
 			f.inline["user/acme-leo"] = map[string]string{"acme-app": t5ScopedDoc}
 			f.refused["GetUserPolicy user/acme-leo"] = true
 		}},
-		{"user through group", "iam-user", "acme-mia", "GetPolicyVersion", func(f *t5IAM) {
+		{"user through group", "iam-user", "acme-mia", "iam:GetPolicyVersion denied", func(f *t5IAM) {
 			f.users = []string{"acme-mia"}
 			f.memberOf["acme-mia"] = []string{"acme-deployers"}
 			f.attached["group/acme-deployers"] = []string{t5PolicyARN("acme-deploy")}
 			f.refused["GetPolicyVersion "+t5PolicyARN("acme-deploy")] = true
 		}},
-		{"group inline", "iam-group", "acme-deployers", "GetGroupPolicy", func(f *t5IAM) {
+		{"group inline", "iam-group", "acme-deployers", "iam:GetGroupPolicy denied", func(f *t5IAM) {
 			f.groups = []string{"acme-deployers"}
 			f.memberOf["acme-mia"] = []string{"acme-deployers"}
 			f.inline["group/acme-deployers"] = map[string]string{"acme-deploy": t5ScopedDoc}

@@ -301,8 +301,8 @@ func TestT8Dev_EKSUnknownVersionIsNotInspected(t *testing.T) {
 		t.Error("the refused DescribeClusterVersions is not reported as the pass's failure")
 	}
 	for _, name := range order {
-		if got := res.TruncatedIDs[name]; got != "DescribeClusterVersions" {
-			t.Errorf("%s TruncatedIDs after a refused read = %q, want %q", name, got, "DescribeClusterVersions")
+		if got := res.TruncatedIDs[name]; got != "eks:DescribeClusterVersions denied" {
+			t.Errorf("%s TruncatedIDs after a refused read = %q, want %q", name, got, "eks:DescribeClusterVersions denied")
 		}
 	}
 }

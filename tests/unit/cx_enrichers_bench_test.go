@@ -117,8 +117,8 @@ func TestCX_EKSVersionSupportHasOneOwnerInWave2(t *testing.T) {
 			t.Error("DescribeClusterVersions was refused and the pass returned no error")
 		}
 		for _, name := range order {
-			if got := res.TruncatedIDs[name]; got != "DescribeClusterVersions" {
-				t.Errorf("%s TruncatedIDs = %q, want %q", name, got, "DescribeClusterVersions")
+			if got := res.TruncatedIDs[name]; got != "eks:DescribeClusterVersions denied" {
+				t.Errorf("%s TruncatedIDs = %q, want %q", name, got, "eks:DescribeClusterVersions denied")
 			}
 			pw1RequireNoFinding(t, res.Findings[name], w6bEKSCodeVersionOld)
 		}

@@ -179,12 +179,15 @@ func t576LoadTrails(t *testing.T, fail func(service, op string, in any) error) t
 // read leaves the trail unknown, which the row says, never a trail that
 // reads as logging fine.
 func TestT576_TrailStatusFailureMarksTheTrail(t *testing.T) {
-	for name, fail := range map[string]func(string, string, any) error{
-		"denied":               t576DenyOp("GetTrailStatus"),
-		"throttled past retry": t576ThrottleAlways("GetTrailStatus"),
+	for name, tc := range map[string]struct {
+		fail  func(string, string, any) error
+		check string
+	}{
+		"denied":               {t576DenyOp("GetTrailStatus"), "GetTrailStatus denied"},
+		"throttled past retry": {t576ThrottleAlways("GetTrailStatus"), "GetTrailStatus"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := t576LoadTrails(t, fail)
+			got := t576LoadTrails(t, tc.fail)
 			if got.fetchErr == nil && got.run.err == nil {
 				t.Error("GetTrailStatus failed for every trail, the load recorded no failure")
 			}
@@ -192,8 +195,8 @@ func TestT576_TrailStatusFailureMarksTheTrail(t *testing.T) {
 				if r.Fields["trail_arn"] == "" {
 					continue
 				}
-				if check := got.run.res.TruncatedIDs[r.ID]; check != "GetTrailStatus" {
-					t.Errorf("%s: logging health unread, not-inspected check = %q, want %q", r.ID, check, "GetTrailStatus")
+				if check := got.run.res.TruncatedIDs[r.ID]; check != tc.check {
+					t.Errorf("%s: logging health unread, not-inspected check = %q, want %q", r.ID, check, tc.check)
 				}
 			}
 		})
@@ -219,8 +222,8 @@ func TestT576_IAMGroupDeniedInlineWalkKeepsMembersAndWithholdsAdmin(t *testing.T
 		if v := got.res.FieldUpdates[r.ID]["member_count"]; v != want || v == "" {
 			t.Errorf("%s: member_count = %q, want %q (GetGroup answered)", r.ID, v, want)
 		}
-		if check := got.res.TruncatedIDs[r.ID]; check != "ListGroupPolicies" {
-			t.Errorf("%s: not-inspected check = %q, want %q", r.ID, check, "ListGroupPolicies")
+		if check := got.res.TruncatedIDs[r.ID]; check != "ListGroupPolicies denied" {
+			t.Errorf("%s: not-inspected check = %q, want %q", r.ID, check, "ListGroupPolicies denied")
 		}
 	}
 	if t576HasCode(got.res.Findings[fixtures.IAMGroupAdminAttached], "iam-group.admin-attached") {
@@ -250,8 +253,8 @@ func TestT576_SESAccountFailureKeepsIdentityDKIM(t *testing.T) {
 			t.Error("GetAccount refused, enricher returned no error")
 		}
 		for _, r := range rows {
-			if check := got.res.TruncatedIDs[r.ID]; check != "GetAccount" {
-				t.Errorf("%s: account signal unread, not-inspected check = %q, want %q", r.ID, check, "GetAccount")
+			if check := got.res.TruncatedIDs[r.ID]; check != "GetAccount denied" {
+				t.Errorf("%s: account signal unread, not-inspected check = %q, want %q", r.ID, check, "GetAccount denied")
 			}
 		}
 		for _, id := range dkimOff {
@@ -284,8 +287,8 @@ func TestT576_SNSDeniedSubscriptionsKeepsPublicPolicy(t *testing.T) {
 	}
 	var witness resource.Resource
 	for _, r := range rows {
-		if check := got.res.TruncatedIDs[r.ID]; check != "ListSubscriptionsByTopic" {
-			t.Errorf("%s: subscription signal unread, not-inspected check = %q, want %q", r.ID, check, "ListSubscriptionsByTopic")
+		if check := got.res.TruncatedIDs[r.ID]; check != "ListSubscriptionsByTopic denied" {
+			t.Errorf("%s: subscription signal unread, not-inspected check = %q, want %q", r.ID, check, "ListSubscriptionsByTopic denied")
 		}
 		has := t576HasCode(got.res.Findings[r.ID], "sns.public-policy")
 		switch {

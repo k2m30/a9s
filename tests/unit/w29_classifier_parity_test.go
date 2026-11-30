@@ -98,7 +98,7 @@ func TestW29_EveryDemoKMSRowHasAState(t *testing.T) {
 	rows, _ := w4bBench(t, "kms")
 	degraded := 0
 	for _, r := range rows {
-		if r.Fields[awsclient.DegradedFindingField] != "" || hasCode(r.Findings, awsclient.CodeKMSAccessDenied) {
+		if r.Fields[awsclient.DegradedFindingField] != "" {
 			degraded++
 			continue
 		}

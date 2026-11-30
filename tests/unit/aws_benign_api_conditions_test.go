@@ -280,11 +280,10 @@ func kmsAccessDeniedErr() error {
 	}
 }
 
-// TestFetchKMSKeysPage_PerKeyAccessDeniedDoesNotContributeToCompositeError
-// pins: when the only DescribeKey failures across a batch are
-// AccessDeniedException, the composite fetch error is nil (a 28-of-29
-// succeeding live pattern, modeled here at smaller scale).
-func TestFetchKMSKeysPage_PerKeyAccessDeniedDoesNotContributeToCompositeError(t *testing.T) {
+// A DescribeKey the key policy refuses is a failed per-item describe like on
+// every list-then-describe type: it counts in the composite fetch error, and
+// the key keeps its row.
+func TestFetchKMSKeysPage_PerKeyAccessDeniedIsAFailureOfTheCall(t *testing.T) {
 	fake := &kmsPageFake{
 		keyIDs: []string{"key-ok-1", "key-denied", "key-ok-2"},
 		describeErr: map[string]error{
@@ -294,20 +293,19 @@ func TestFetchKMSKeysPage_PerKeyAccessDeniedDoesNotContributeToCompositeError(t 
 	clients := &awsclient.ServiceClients{KMS: fake}
 
 	result, err := BindPage("kms")(awsclient.FetchKMSKeysPage(context.Background(), clients, ""))
-	if err != nil {
-		t.Fatalf("a per-key AccessDeniedException must not contribute to the composite fetch error, got: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "1 of 3") {
+		t.Errorf("composite error = %v, want the denied DescribeKey counted as 1 of 3", err)
 	}
 	if len(result.Resources) != 3 {
 		t.Fatalf("expected all 3 keys present as resources (including the denied one), got %d", len(result.Resources))
 	}
 }
 
-// TestFetchKMSKeysPage_AccessDeniedKeyRowCarriesOwnerFinding pins the shape of
-// the finding attached to a key whose DescribeKey call was denied: it must be
-// present in Resources (not dropped/skipped) and carry a distinguishable
-// owner-facing finding (code + human phrase), not folded into the generic
-// "unavailable" bucket used for unmapped KeyState values.
-func TestFetchKMSKeysPage_AccessDeniedKeyRowCarriesOwnerFinding(t *testing.T) {
+// A key whose DescribeKey was denied keeps its row and reads "details
+// denied" at warning, the one degraded finding every list-then-describe type
+// declares: the key may be healthy or pending deletion, and nothing on the
+// row can say which.
+func TestFetchKMSKeysPage_AccessDeniedKeyRowIsDetailsDenied(t *testing.T) {
 	fake := &kmsPageFake{
 		keyIDs: []string{"key-denied"},
 		describeErr: map[string]error{
@@ -316,10 +314,7 @@ func TestFetchKMSKeysPage_AccessDeniedKeyRowCarriesOwnerFinding(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{KMS: fake}
 
-	result, err := BindPage("kms")(awsclient.FetchKMSKeysPage(context.Background(), clients, ""))
-	if err != nil {
-		t.Fatalf("unexpected composite error: %v", err)
-	}
+	result, _ := BindPage("kms")(awsclient.FetchKMSKeysPage(context.Background(), clients, "")) //nolint:errcheck // the denial's place in the composite error is pinned by TestFetchKMSKeysPage_PerKeyAccessDeniedIsAFailureOfTheCall
 	if len(result.Resources) != 1 {
 		t.Fatalf("expected the access-denied key's row to still be present, got %d resources", len(result.Resources))
 	}
@@ -331,16 +326,14 @@ func TestFetchKMSKeysPage_AccessDeniedKeyRowCarriesOwnerFinding(t *testing.T) {
 		t.Fatalf("expected exactly 1 finding on the access-denied key row, got %d", len(r.Findings))
 	}
 	f := r.Findings[0]
-	wantCode := "kms.access-denied"
-	if string(f.Code) != wantCode {
-		t.Errorf("finding Code = %q, want %q", f.Code, wantCode)
+	if f.Code != awsclient.DetailsDeniedCode("kms") {
+		t.Errorf("finding Code = %q, want %q", f.Code, awsclient.DetailsDeniedCode("kms"))
 	}
-	wantPhrase := "access denied (kms:DescribeKey)"
-	if f.Phrase != wantPhrase {
-		t.Errorf("finding Phrase = %q, want %q", f.Phrase, wantPhrase)
+	if f.Phrase != "details denied" {
+		t.Errorf("finding Phrase = %q, want %q", f.Phrase, "details denied")
 	}
-	if f.Severity != domain.SevBroken {
-		t.Errorf("finding Severity = %v, want SevBroken (access denial hides real key state — treat as broken, not a soft warning)", f.Severity)
+	if f.Severity != domain.SevWarn {
+		t.Errorf("finding Severity = %v, want SevWarn, the degraded row's severity on every type", f.Severity)
 	}
 	if f.Source != "wave1" {
 		t.Errorf("finding Source = %q, want %q (fetcher-level finding, not a Wave-2 enricher)", f.Source, "wave1")
@@ -387,9 +380,9 @@ func TestFetchKMSKeysPage_ThrottleAndServerErrorsStillContributeToCompositeError
 }
 
 // TestFetchKMSKeysPage_MixedAccessDeniedAndThrottleErrors pins the combined
-// case: composite error must report and count ONLY the non-access-denied
-// failure, while every listed key keeps a row: the denied key its
-// kms.access-denied row, the throttled key a details-unavailable row.
+// case: the composite error counts both failed describes, and every listed
+// key keeps a row: the denied key a details-denied row, the throttled key a
+// details-unavailable row.
 func TestFetchKMSKeysPage_MixedAccessDeniedAndThrottleErrors(t *testing.T) {
 	throttleErr := &smithy.GenericAPIError{Code: "ThrottlingException", Message: "Rate exceeded", Fault: smithy.FaultClient}
 
@@ -404,10 +397,10 @@ func TestFetchKMSKeysPage_MixedAccessDeniedAndThrottleErrors(t *testing.T) {
 
 	result, err := BindPage("kms")(awsclient.FetchKMSKeysPage(context.Background(), clients, ""))
 	if err == nil {
-		t.Fatal("expected a non-nil composite error from the throttle failure alone")
+		t.Fatal("expected a non-nil composite error from the denied and the throttled describe")
 	}
-	if !strings.Contains(err.Error(), "1 of 3") {
-		t.Errorf("composite error = %q, want it to report exactly 1 of 3 IDs failing (throttle only, access-denied excluded)", err.Error())
+	if !strings.Contains(err.Error(), "2 of 3") {
+		t.Errorf("composite error = %q, want it to report 2 of 3 IDs failing (the denial and the throttle)", err.Error())
 	}
 
 	if len(result.Resources) != 3 {
@@ -417,8 +410,8 @@ func TestFetchKMSKeysPage_MixedAccessDeniedAndThrottleErrors(t *testing.T) {
 	for _, r := range result.Resources {
 		if r.ID == "key-denied" {
 			sawDenied = true
-			if len(r.Findings) != 1 || string(r.Findings[0].Code) != "kms.access-denied" {
-				t.Errorf("key-denied row findings = %+v, want single kms.access-denied finding", r.Findings)
+			if len(r.Findings) != 1 || r.Findings[0].Code != awsclient.DetailsDeniedCode("kms") {
+				t.Errorf("key-denied row findings = %+v, want the single kms details-denied finding", r.Findings)
 			}
 		}
 	}

@@ -81,9 +81,9 @@ func TestFetchMWAAEnvironmentsPage_LastUpdateFailedFinding(t *testing.T) {
 		t.Errorf("Severity = %v, want SevWarn", finding.Severity)
 	}
 
-	// Error Code rows are humanized (domain.HumanizeStatusPhrase) — the raw
-	// AWS enum "INCORRECT_CONFIGURATION" is never rendered verbatim.
-	const errorCode = "incorrect configuration"
+	// An update error code is the token AWS documents and logs, so the Error
+	// Code row shows it as AWS wrote it.
+	const errorCode = "INCORRECT_CONFIGURATION"
 	const errorMessage = "Scheduler failed to launch: requirements.txt install failed"
 
 	if strings.Contains(finding.Phrase, errorMessage) {
