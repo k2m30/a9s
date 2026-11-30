@@ -172,7 +172,7 @@ func vpcPeerPendingAcceptance(expiration *time.Time) (int, []domain.DetailRow) {
 				days = d
 			}
 		}
-		rows = []domain.DetailRow{{Label: "Expires", Value: expiration.Format("2006-01-02"), Tier: "~"}}
+		rows = []domain.DetailRow{{Label: "Expires", Value: expiration.UTC().Format(domain.TimeLayout), Tier: "~"}}
 	}
 	return days, rows
 }

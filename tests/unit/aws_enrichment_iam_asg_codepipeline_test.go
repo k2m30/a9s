@@ -556,8 +556,8 @@ func TestEnrichASGScalingActivities_FailedWithStatusMessageSummarized(t *testing
 			}
 		case "Started":
 			hasStartedRow = true
-			if row.Value != "2025-03-15" {
-				t.Errorf("Started row value = %q, want %q", row.Value, "2025-03-15")
+			if row.Value != "2025-03-15 00:00" {
+				t.Errorf("Started row value = %q, want %q", row.Value, "2025-03-15 00:00")
 			}
 		}
 	}

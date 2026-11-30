@@ -6,8 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -67,7 +67,7 @@ func FetchS3BucketsPageWithNotifications(
 
 		creationDate := ""
 		if bucket.CreationDate != nil {
-			creationDate = bucket.CreationDate.Format("2006-01-02 15:04")
+			creationDate = bucket.CreationDate.UTC().Format(time.RFC3339)
 		}
 		lambdaArns, sqsArns, snsArns := "", "", ""
 		notificationError, notificationTruncated := "", ""
@@ -214,13 +214,9 @@ func FetchS3Objects(ctx context.Context, api S3ListObjectsV2API, bucket, prefix 
 			ID:   folderKey,
 			Name: folderKey,
 			Fields: map[string]string{
-				"key":           folderKey,
-				"size":          domain.NotApplicable,
-				"size_raw":      domain.NotApplicable,
-				"last_modified": domain.NotApplicable,
-				"storage_class": domain.NotApplicable,
-				"kind":          "folder",
-				"bucket":        bucket,
+				"key":    folderKey,
+				"kind":   "folder",
+				"bucket": bucket,
 			},
 			RawStruct: cp,
 		}
@@ -233,15 +229,14 @@ func FetchS3Objects(ctx context.Context, api S3ListObjectsV2API, bucket, prefix 
 			objKey = *obj.Key
 		}
 
-		size, sizeRaw := "", ""
+		size := ""
 		if obj.Size != nil {
-			size = formatSize(*obj.Size)
-			sizeRaw = strconv.FormatInt(*obj.Size, 10)
+			size = domain.BytesValue(*obj.Size)
 		}
 
 		lastModified := ""
 		if obj.LastModified != nil {
-			lastModified = obj.LastModified.Format("2006-01-02 15:04")
+			lastModified = obj.LastModified.UTC().Format(time.RFC3339)
 		}
 
 		storageClass := string(obj.StorageClass)
@@ -252,7 +247,6 @@ func FetchS3Objects(ctx context.Context, api S3ListObjectsV2API, bucket, prefix 
 			Fields: map[string]string{
 				"key":           objKey,
 				"size":          size,
-				"size_raw":      sizeRaw,
 				"last_modified": lastModified,
 				"storage_class": storageClass,
 				"kind":          "file",
@@ -284,24 +278,4 @@ func FetchS3Objects(ctx context.Context, api S3ListObjectsV2API, bucket, prefix 
 			TotalHint:   totalHint,
 		},
 	}, nil
-}
-
-// formatSize converts a byte count to a human-readable string.
-func formatSize(bytes int64) string {
-	const (
-		kb = 1024
-		mb = 1024 * kb
-		gb = 1024 * mb
-	)
-
-	switch {
-	case bytes >= gb:
-		return fmt.Sprintf("%.1f GB", float64(bytes)/float64(gb))
-	case bytes >= mb:
-		return fmt.Sprintf("%.1f MB", float64(bytes)/float64(mb))
-	case bytes >= kb:
-		return fmt.Sprintf("%.1f KB", float64(bytes)/float64(kb))
-	default:
-		return fmt.Sprintf("%d B", bytes)
-	}
 }

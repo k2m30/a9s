@@ -54,7 +54,7 @@ func firstEC2Resource(t *testing.T) resource.Resource {
 			"type":        "t3.large",
 			"private_ip":  "10.0.1.10",
 			"public_ip":   "54.210.33.112",
-			"launch_time": "2025-11-15 08:30",
+			"launch_time": "2025-11-15T08:30:00Z",
 			"vpc_id":      "vpc-0abc123def456789a",
 			"subnet_id":   "subnet-0aaa111111111111a",
 		},

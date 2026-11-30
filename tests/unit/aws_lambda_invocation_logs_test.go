@@ -419,7 +419,7 @@ func TestFetchLambdaInvocationLogs_ParentContextKeys(t *testing.T) {
 }
 
 // TestFetchLambdaInvocationLogs_TimestampFormatting verifies that epoch ms
-// timestamps are formatted into human-readable strings.
+// timestamps are stored as their RFC 3339 UTC instants.
 func TestFetchLambdaInvocationLogs_TimestampFormatting(t *testing.T) {
 	mock := &mockCWLogsFilterLogEventsClient{
 		outputs: []*cloudwatchlogs.FilterLogEventsOutput{

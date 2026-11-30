@@ -195,7 +195,7 @@ func openSearchDomainRow(domain opensearchtypes.DomainStatus, now time.Time) res
 			updateAvailable = "true"
 		}
 		if sso.AutomatedUpdateDate != nil {
-			updateDate = sso.AutomatedUpdateDate.Format(time.RFC3339)
+			updateDate = sso.AutomatedUpdateDate.UTC().Format(time.RFC3339)
 		}
 		currentVersion = aws.ToString(sso.CurrentVersion)
 		newVersion = aws.ToString(sso.NewVersion)

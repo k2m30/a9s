@@ -146,12 +146,11 @@ type ColumnDef struct {
 	// fallback — the isStatusCol branch and identity-column RawStruct
 	// precedence (e.g. EC2 InstanceType) are unaffected.
 	Humanize bool `json:"humanize,omitempty"`
-	// SortKey is the view definition's optional sort override: the Fields key
-	// to compare when the display value sorts wrongly. Carried on the resolved
-	// column so the sort comparator reads the same column set the cells are
-	// extracted from. Not serialized: sorting is decided controller side and
-	// renderers receive rows already ordered.
-	SortKey string `json:"-"`
+	// Kind is what the column's value is (domain.Kind): the column's own
+	// declaration for a key the type computes, the SDK leaf type for a path.
+	// The cell formats and the comparator orders the value by it. Not
+	// serialized: renderers receive the cell text and rows already ordered.
+	Kind domain.Kind `json:"-"`
 	// Identity marks the one column that names the row, elected by
 	// IdentityColumnIndex over the resolved (rendered) column set at the
 	// moment that set is built. Carrying the election on the column means a

@@ -54,7 +54,7 @@ var sharedSSMFixtures = shared(func() *SSMFixtures {
 			ARN:              aws.String("arn:aws:ssm:us-east-1:123456789012:parameter/acme/prod/app/config"),
 			Type:             ssmtypes.ParameterTypeString,
 			Version:          12,
-			LastModifiedDate: aws.Time(time.Now().AddDate(0, 0, -40).Truncate(time.Hour)),
+			LastModifiedDate: aws.Time(time.Now().UTC().AddDate(0, 0, -40).Truncate(time.Hour)),
 			Description:      aws.String("Production application configuration"),
 			DataType:         aws.String("text"),
 			AllowedPattern:   aws.String(".*"),
@@ -67,7 +67,7 @@ var sharedSSMFixtures = shared(func() *SSMFixtures {
 			ARN:              aws.String("arn:aws:ssm:us-east-1:123456789012:parameter/acme/prod/db/connection-string"),
 			Type:             ssmtypes.ParameterTypeSecureString,
 			Version:          5,
-			LastModifiedDate: aws.Time(time.Now().AddDate(0, 0, -63).Truncate(time.Hour)),
+			LastModifiedDate: aws.Time(time.Now().UTC().AddDate(0, 0, -63).Truncate(time.Hour)),
 			Description:      aws.String("Encrypted database connection string"),
 			KeyId:            aws.String("alias/acme-prod-key"),
 			DataType:         aws.String("text"),
@@ -77,7 +77,7 @@ var sharedSSMFixtures = shared(func() *SSMFixtures {
 			ARN:              aws.String("arn:aws:ssm:us-east-1:123456789012:parameter/acme/prod/feature-flags"),
 			Type:             ssmtypes.ParameterTypeStringList,
 			Version:          28,
-			LastModifiedDate: aws.Time(time.Now().AddDate(0, 0, -35).Truncate(time.Hour)),
+			LastModifiedDate: aws.Time(time.Now().UTC().AddDate(0, 0, -35).Truncate(time.Hour)),
 			Description:      aws.String("Feature flag list for production"),
 			DataType:         aws.String("text"),
 		},
@@ -86,7 +86,7 @@ var sharedSSMFixtures = shared(func() *SSMFixtures {
 			ARN:              aws.String("arn:aws:ssm:us-east-1:123456789012:parameter/acme/staging/ami-id"),
 			Type:             ssmtypes.ParameterTypeString,
 			Version:          3,
-			LastModifiedDate: aws.Time(time.Now().AddDate(0, 0, -104).Truncate(time.Hour)),
+			LastModifiedDate: aws.Time(time.Now().UTC().AddDate(0, 0, -104).Truncate(time.Hour)),
 			Description:      aws.String("Latest approved AMI for staging"),
 			DataType:         aws.String("aws:ec2:image"),
 		},
@@ -110,7 +110,7 @@ var sharedSSMFixtures = shared(func() *SSMFixtures {
 			ARN:              aws.String("arn:aws:ssm:us-east-1:123456789012:parameter/acme/shared/thirdparty_api_token"),
 			Type:             ssmtypes.ParameterTypeString,
 			Version:          2,
-			LastModifiedDate: aws.Time(time.Now().AddDate(0, 0, -155).Truncate(time.Hour)),
+			LastModifiedDate: aws.Time(time.Now().UTC().AddDate(0, 0, -155).Truncate(time.Hour)),
 			Description:      aws.String("Third-party API token stored as plaintext — should be SecureString"),
 			DataType:         aws.String("text"),
 		},
@@ -123,7 +123,7 @@ var sharedSSMFixtures = shared(func() *SSMFixtures {
 			ARN:              aws.String("arn:aws:ssm:us-east-1:123456789012:parameter/acme/shared/legacy_service_password"),
 			Type:             ssmtypes.ParameterTypeString,
 			Version:          1,
-			LastModifiedDate: aws.Time(time.Now().AddDate(0, 0, -109).Truncate(time.Hour)),
+			LastModifiedDate: aws.Time(time.Now().UTC().AddDate(0, 0, -109).Truncate(time.Hour)),
 			Description:      aws.String("Legacy service password stored in plaintext String parameter — should be SecureString"),
 			DataType:         aws.String("text"),
 		},
@@ -133,7 +133,7 @@ var sharedSSMFixtures = shared(func() *SSMFixtures {
 		name := ssmNamePool[i]
 		paramType := ssmTypePool[i]
 		version := int64(1 + (i * 3 % 20))
-		lastMod := time.Now().AddDate(0, -(4 - i%3), -i).Truncate(time.Hour)
+		lastMod := time.Now().UTC().AddDate(0, -(4 - i%3), -i).Truncate(time.Hour)
 		desc := fmt.Sprintf("Parameter %s", name)
 		params = append(params, ssmtypes.ParameterMetadata{
 			Name:             aws.String(name),

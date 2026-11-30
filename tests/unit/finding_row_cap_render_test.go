@@ -19,6 +19,7 @@ import (
 	elbtypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	a9sruntime "github.com/k2m30/a9s/v3/core/runtime"
 )
@@ -146,7 +147,7 @@ func TestFindingRowCap_BackupFailedJobRowsCloseWithTheOverflowRow(t *testing.T) 
 	if !strings.Contains(joined, want) {
 		t.Errorf("detail Attention section never rendered the overflow row %q; values=%q", want, values)
 	}
-	if !strings.Contains(joined, now.UTC().Format("2006-01-02 15:04 UTC")) {
+	if !strings.Contains(joined, domain.FormatTime(now)) {
 		t.Errorf("the \"Most recent\" fact was pushed out by the per-job rows; values=%q", values)
 	}
 }

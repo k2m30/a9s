@@ -217,7 +217,7 @@ var sharedACMFixtures = shared(func() *ACMFixtures {
 				RenewalEligibility: acmtypes.RenewalEligibilityIneligible,
 			},
 			// Issue: ISSUED, NotAfter 3 days out → Broken (acm.expires-critical).
-			// Relative to time.Now() so the fixture stays inside the 7d window
+			// Relative to time.Now().UTC() so the fixture stays inside the 7d window
 			// whenever the demo runs.
 			{
 				DomainName:               aws.String(ACMExpiresCritical),
@@ -225,11 +225,11 @@ var sharedACMFixtures = shared(func() *ACMFixtures {
 				Status:                   acmtypes.CertificateStatusIssued,
 				Type:                     acmtypes.CertificateTypeAmazonIssued,
 				CertificateKeyPairOrigin: acmtypes.CertificateKeyPairOriginAwsManaged,
-				NotAfter:                 aws.Time(time.Now().Add(3 * 24 * time.Hour)),
-				NotBefore:                aws.Time(time.Now().Add(-362 * 24 * time.Hour)),
-				IssuedAt:                 aws.Time(time.Now().Add(-362 * 24 * time.Hour)),
+				NotAfter:                 aws.Time(time.Now().UTC().Add(3 * 24 * time.Hour)),
+				NotBefore:                aws.Time(time.Now().UTC().Add(-362 * 24 * time.Hour)),
+				IssuedAt:                 aws.Time(time.Now().UTC().Add(-362 * 24 * time.Hour)),
 				InUse:                    aws.Bool(true),
-				CreatedAt:                aws.Time(time.Now().Add(-362 * 24 * time.Hour)),
+				CreatedAt:                aws.Time(time.Now().UTC().Add(-362 * 24 * time.Hour)),
 				KeyAlgorithm:             acmtypes.KeyAlgorithmRsa2048,
 				SubjectAlternativeNameSummaries: []string{
 					ACMExpiresCritical,
@@ -238,7 +238,7 @@ var sharedACMFixtures = shared(func() *ACMFixtures {
 			},
 			// Issue: ISSUED, NotAfter ~20 days out → Warning (acm.expires-soon —
 			// inside the 30d window, outside the 7d critical threshold). Computed
-			// relative to time.Now() so the fixture stays in the warn window
+			// relative to time.Now().UTC() so the fixture stays in the warn window
 			// regardless of when the demo runs. ACMAcmeIssued: the one
 			// certificate issued over ACME, which ListCertificates answers only
 			// when CertificateKeyPairOrigins names ACME.
@@ -248,11 +248,11 @@ var sharedACMFixtures = shared(func() *ACMFixtures {
 				Status:                   acmtypes.CertificateStatusIssued,
 				Type:                     acmtypes.CertificateTypeAmazonIssued,
 				CertificateKeyPairOrigin: acmtypes.CertificateKeyPairOriginAcme,
-				NotAfter:                 aws.Time(time.Now().Add(20 * 24 * time.Hour)),
-				NotBefore:                aws.Time(time.Now().Add(-345 * 24 * time.Hour)),
-				IssuedAt:                 aws.Time(time.Now().Add(-345 * 24 * time.Hour)),
+				NotAfter:                 aws.Time(time.Now().UTC().Add(20 * 24 * time.Hour)),
+				NotBefore:                aws.Time(time.Now().UTC().Add(-345 * 24 * time.Hour)),
+				IssuedAt:                 aws.Time(time.Now().UTC().Add(-345 * 24 * time.Hour)),
 				InUse:                    aws.Bool(true),
-				CreatedAt:                aws.Time(time.Now().Add(-345 * 24 * time.Hour)),
+				CreatedAt:                aws.Time(time.Now().UTC().Add(-345 * 24 * time.Hour)),
 				KeyAlgorithm:             acmtypes.KeyAlgorithmRsa2048,
 				SubjectAlternativeNameSummaries: []string{
 					ACMAcmeIssued,
@@ -266,11 +266,11 @@ var sharedACMFixtures = shared(func() *ACMFixtures {
 				Status:                   acmtypes.CertificateStatusIssued,
 				Type:                     acmtypes.CertificateTypeAmazonIssued,
 				CertificateKeyPairOrigin: acmtypes.CertificateKeyPairOriginAwsManaged,
-				NotAfter:                 aws.Time(time.Now().Add(200 * 24 * time.Hour)),
-				NotBefore:                aws.Time(time.Now().Add(-165 * 24 * time.Hour)),
-				IssuedAt:                 aws.Time(time.Now().Add(-165 * 24 * time.Hour)),
+				NotAfter:                 aws.Time(time.Now().UTC().Add(200 * 24 * time.Hour)),
+				NotBefore:                aws.Time(time.Now().UTC().Add(-165 * 24 * time.Hour)),
+				IssuedAt:                 aws.Time(time.Now().UTC().Add(-165 * 24 * time.Hour)),
 				InUse:                    aws.Bool(false),
-				CreatedAt:                aws.Time(time.Now().Add(-165 * 24 * time.Hour)),
+				CreatedAt:                aws.Time(time.Now().UTC().Add(-165 * 24 * time.Hour)),
 				KeyAlgorithm:             acmtypes.KeyAlgorithmRsa2048,
 				SubjectAlternativeNameSummaries: []string{
 					"orphaned-cert.acme-corp.com",

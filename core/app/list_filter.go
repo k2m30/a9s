@@ -6,7 +6,6 @@ import (
 	"context"
 	"maps"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -114,7 +113,7 @@ func listRowMatches(q string, columns []ColumnDef, td *resource.ResourceTypeDef,
 // is empty.
 //
 // columns is the resolved set the list is rendering, so the comparator reads
-// the same Path, SortKey and identity election the cells were
+// the same Path, Kind and identity election the cells were
 // extracted with. A set resolved separately here would sort by a column the
 // list does not show, and would compare every row that only the identity
 // column can distinguish — a warm-cache replay, a degraded fetch — as equal.
@@ -136,40 +135,19 @@ func listSortResources(columns []ColumnDef, td *resource.ResourceTypeDef, ls *Li
 		a := out[i]
 		b := out[j]
 
-		// An explicit sort key wins over everything: it is the column's own
-		// statement that its displayed text is not what it sorts by.
-		if col.SortKey != "" {
-			return sortStrings(a.Fields[col.SortKey], b.Fields[col.SortKey], sortAsc)
+		// The value under the cell, on every frame, ordered by its kind. A live
+		// row still carries its SDK struct and a replayed one does not, so the
+		// value is the machine form both frames hold: the one the fetcher
+		// stored, or the one the cache materialized from the struct.
+		va, kind := sortValue(col, td, a)
+		vb, _ := sortValue(col, td, b)
+		c := domain.CompareValues(kind, va, vb)
+		if sortAsc {
+			return c < 0
 		}
-
-		// The cell, on every frame. A live row still carries its SDK struct and
-		// a replayed one does not, so a comparator that read the struct where
-		// it was there would answer from a representation the cached frame
-		// cannot reach, and re-order the list under the operator the moment the
-		// fetch lands. sortStrings reads a number as a number; the orders only a
-		// struct comparison could add are the ones the cache cannot express
-		// anyway.
-		return sortStrings(ExtractCellValue(col, td, a), ExtractCellValue(col, td, b), sortAsc)
+		return c > 0
 	})
 	return out
-}
-
-// sortStrings orders two cell values, numerically when both parse as numbers
-// (a byte count stored as text sorts 900 before 2048, not after it) and
-// lexically otherwise.
-func sortStrings(va, vb string, asc bool) bool {
-	if fa, err := strconv.ParseFloat(va, 64); err == nil {
-		if fb, err := strconv.ParseFloat(vb, 64); err == nil {
-			if asc {
-				return fa < fb
-			}
-			return fa > fb
-		}
-	}
-	if asc {
-		return va < vb
-	}
-	return va > vb
 }
 
 // reapplyCheckerAgainst re-runs THIS list screen's own reapply checker against

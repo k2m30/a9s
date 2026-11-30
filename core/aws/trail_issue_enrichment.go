@@ -58,7 +58,7 @@ var trailSignals = []signal{ //nolint:gochecknoglobals // static declaration, re
 				fields["is_logging"] = strconv.FormatBool(*status.IsLogging)
 			}
 			if status.LatestDeliveryTime != nil {
-				fields["latest_delivery_time"] = status.LatestDeliveryTime.Format(time.RFC3339)
+				fields["latest_delivery_time"] = status.LatestDeliveryTime.UTC().Format(time.RFC3339)
 			}
 			out.FieldUpdates[r.ID] = fields
 			for _, f := range trailStatusFindings(fields["is_logging"], fields["latest_delivery_error"], fields["latest_delivery_time"]) {

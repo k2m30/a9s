@@ -367,7 +367,7 @@ var sharedTransferFixtures = shared(func() *TransferFixtures {
 		},
 	}
 
-	// Certificates — InactiveDate anchored relative to time.Now() so the
+	// Certificates — InactiveDate anchored relative to time.Now().UTC() so the
 	// expiry findings (Broken "expired" / Warning "expires in <N>d") stay
 	// hold regardless of when the demo/tests run
 	// (mirrors dbi-snap.go/redshift.go's now-relative date pattern).

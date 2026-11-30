@@ -176,13 +176,13 @@ func TestConfigDefaultViewDef_S3Objects(t *testing.T) {
 
 	wantCols := []config.ListColumn{
 		{Title: "Key", Key: "key", Width: 36},
-		{Title: "Size", Key: "size", Width: 12, SortKey: "size_raw"},
+		{Title: "Size", Key: "size", Width: 12},
 		{Title: "Storage Class", Key: "storage_class", Width: 16},
 		{Title: "Last Modified", Key: "last_modified", Width: 22},
 	}
 	for i, want := range wantCols {
 		got := vd.List[i]
-		if got.Title != want.Title || got.Key != want.Key || got.Path != want.Path || got.Width != want.Width || got.SortKey != want.SortKey {
+		if got.Title != want.Title || got.Key != want.Key || got.Path != want.Path || got.Width != want.Width {
 			t.Errorf("s3_objects default List[%d] = %+v, want %+v", i, got, want)
 		}
 	}

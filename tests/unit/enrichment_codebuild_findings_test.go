@@ -131,8 +131,8 @@ func TestEnrichCodeBuildStatus_SummaryContainsDateAndStatus(t *testing.T) {
 			endedRow = row.Value
 		}
 	}
-	if endedRow != "2026-04-14" {
-		t.Errorf("Ended row = %q, want the build's end date %q", endedRow, "2026-04-14")
+	if !strings.HasPrefix(endedRow, "2026-04-14 ") {
+		t.Errorf("Ended row = %q, want the build's end instant on %q", endedRow, "2026-04-14")
 	}
 	if strings.Contains(summary, "FAILED") {
 		t.Errorf("summary %q must NOT contain the raw AWS enum %q — humanize it", summary, "FAILED")

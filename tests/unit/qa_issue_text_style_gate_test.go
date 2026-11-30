@@ -53,6 +53,7 @@ import (
 	"testing"
 
 	"github.com/k2m30/a9s/v3/core/app"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/demo"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -342,14 +343,14 @@ func TestIssueTextStyleGate_RenderedSurfacesNeverRawEnum(t *testing.T) {
 				statusCell := cells[res.ID]
 				statusViolations := findRawEnumViolations(statusCell, res.ID, res.Name)
 				// A status cell is text a9s composes: a declared phrase with
-				// its slots filled, every one of which passes through
-				// config.CanonicalValue. So an SDK timestamp standing in one is
-				// unambiguously a9s pasting a machine value, and the token scan
-				// cannot see it — extractTokens splits
-				// "2026-01-01T00:00:00Z" into digit runs, none enum-shaped.
-				// Deliberately not applied to the Attention rows: a row can
-				// carry a sentence the service wrote, and CanonicalValue
-				// declines to rewrite a word inside a document by contract.
+				// its slots filled, each in the words its emitter renders it
+				// in, a value of a kind through domain.FormatValue. So an SDK
+				// timestamp standing in one is unambiguously a9s pasting a
+				// machine value, and the token scan cannot see it —
+				// extractTokens splits "2026-01-01T00:00:00Z" into digit runs,
+				// none enum-shaped. Deliberately not applied to the Attention
+				// rows: a row can carry a sentence the service wrote, which is
+				// never reworded.
 				statusViolations = append(statusViolations, rfc3339Pattern.FindAllString(statusCell, -1)...)
 				checkStyleGateSurface(t, td.ShortName, res.ID, "list-status", statusCell, statusViolations,
 					&newlyRegressed, &readyForBurnDown, &stillGapped)
@@ -402,7 +403,7 @@ func checkStyleGateSurface(
 		t.Errorf(
 			"NEW VIOLATION (not allowlisted): %s: %s=%q contains raw SDK token(s) %v for resource %q (type=%s). "+
 				"A user-facing cause text must never show a raw SDK enum or timestamp; route an enum through "+
-				"domain.HumanizeStatusPhrase and a value that becomes cell text through config.CanonicalValue. "+
+				"domain.HumanizeStatusPhrase and a value of a kind through domain.FormatValue. "+
 				"If this is pre-existing debt, add %q to styleGateAllowlist naming the exact reason it cannot be fixed in this wave.",
 			key, surface, text, violations, resourceID, shortName, key,
 		)
@@ -666,6 +667,11 @@ func TestIssueTextStyleGate_RenderedListCellsNeverRawEnum(t *testing.T) {
 						continue
 					}
 					col := body.Columns[i]
+					// A value on the production exception list is an
+					// identifier an operator types back, shown as AWS wrote it.
+					if _, verbatim := catalog.VerbatimPaths[td.ShortName+"/"+col.Path]; verbatim && col.Path != "" {
+						continue
+					}
 					if !findWholeCellEnumViolation(cell, res.ID, res.Name, col) {
 						continue
 					}

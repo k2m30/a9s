@@ -209,9 +209,8 @@ func TestFetchLambdaInvocations_MemoryUsedIsOneField(t *testing.T) {
 				col.Title, key)
 		}
 	}
-	if got := fields["memory_used"]; got != "137/512 MB" {
-		t.Errorf("memory_used = %q, want %q — the displayed field is unaffected by the collapse",
-			got, "137/512 MB")
+	if got := fields["memory_used"]; got != "143654912" {
+		t.Errorf("memory_used = %q, want the 137 MB used as a byte count %q", got, "143654912")
 	}
 }
 

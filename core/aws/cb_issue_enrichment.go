@@ -132,7 +132,7 @@ var cbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 					{Label: "Status", Value: phrase, Tier: "!"},
 				}
 				if b.EndTime != nil {
-					rows = append(rows, domain.DetailRow{Label: "Ended", Value: b.EndTime.Format("2006-01-02")})
+					rows = append(rows, domain.DetailRow{Label: "Ended", Value: b.EndTime.UTC().Format(domain.TimeLayout)})
 				}
 				if !b.BuildComplete {
 					if b.CurrentPhase != nil && *b.CurrentPhase != "" {

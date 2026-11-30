@@ -217,7 +217,7 @@ var sharedCFNFixtures = shared(func() *CFNFixtures {
 			RoleARN:                     aws.String(prodCIDeployRoleARN),
 			DriftInformation: &cfntypes.StackDriftInformation{
 				StackDriftStatus:   cfntypes.StackDriftStatusDrifted,
-				LastCheckTimestamp: aws.Time(time.Now().AddDate(0, 0, -2)),
+				LastCheckTimestamp: aws.Time(time.Now().UTC().AddDate(0, 0, -2)),
 			},
 			Tags: []cfntypes.Tag{
 				{Key: aws.String("Environment"), Value: aws.String("production")},
@@ -231,7 +231,7 @@ var sharedCFNFixtures = shared(func() *CFNFixtures {
 			StackStatus:                 cfntypes.StackStatusUpdateInProgress,
 			DetailedStatus:              cfntypes.DetailedStatusConfigurationComplete,
 			CreationTime:                aws.Time(mustParseCFNTime("2025-08-15T14:00:00+00:00")),
-			LastUpdatedTime:             aws.Time(time.Now().Add(-3 * time.Hour)),
+			LastUpdatedTime:             aws.Time(time.Now().UTC().Add(-3 * time.Hour)),
 			Description:                 aws.String("Database migration stack — update stalled on RDS parameter group change"),
 			StackId:                     aws.String("arn:aws:cloudformation:us-east-1:123456789012:stack/stack-stuck-update/77777777-7777-7777-7777-777777777777"),
 			RoleARN:                     aws.String(prodCIDeployRoleARN),

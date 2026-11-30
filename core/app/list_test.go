@@ -1202,11 +1202,11 @@ func TestBug2_ListSelected_ClampsWhenVisibleShrinks(t *testing.T) {
 
 // TestBug3_SortUsesViewConfig_CustomSortKeyApplied tests that listSortResources
 // resolves column definitions from the controller's viewConfig (not just the
-// built-in defaults), so a user-configured sort_key column sorts by the correct
-// field — mirroring the exact same priority as buildListBody and resourcelist.go.
+// built-in defaults), so a user-configured column sorts by the correct field —
+// mirroring the exact same priority as buildListBody and resourcelist.go.
 func TestBug3_SortUsesViewConfig_CustomSortKeyApplied(t *testing.T) {
 	// Build a ViewsConfig that overrides the ec2 column set with a "Score"
-	// column whose sort_key maps to a numeric "score" field.  The built-in
+	// column reading a numeric "score" field.  The built-in
 	// ec2 defaults do not have this column, so a sort that ignored viewConfig
 	// would compare lexicographically on the wrong key.
 	vc := &config.ViewsConfig{
@@ -1214,7 +1214,7 @@ func TestBug3_SortUsesViewConfig_CustomSortKeyApplied(t *testing.T) {
 			"ec2": {
 				List: []config.ListColumn{
 					{Title: "Name", Key: "name", Width: 20},
-					{Title: "Score", Key: "score", Width: 10, SortKey: "score"},
+					{Title: "Score", Key: "score", Width: 10},
 				},
 			},
 		},

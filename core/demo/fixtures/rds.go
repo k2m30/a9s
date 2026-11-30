@@ -148,7 +148,7 @@ func normalizeRDSInstancePosture(dbs []rdstypes.DBInstance) []rdstypes.DBInstanc
 		out[i].MasterUsername = aws.String("dbadmin")
 		out[i].CertificateDetails = &rdstypes.CertificateDetails{
 			CAIdentifier: aws.String(DBICurrentCAIdentifier),
-			ValidTill:    aws.Time(time.Now().Add(3 * 365 * 24 * time.Hour)),
+			ValidTill:    aws.Time(time.Now().UTC().Add(3 * 365 * 24 * time.Hour)),
 		}
 	}
 	return out

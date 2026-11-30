@@ -49,7 +49,7 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{Key: "glue_version", Title: "Version", Width: 10},
 			{Key: "worker_type", Title: "Worker Type", Width: 14},
 			{Key: "num_workers", Title: "Workers", Width: 9},
-			{Key: "last_modified", Title: "Last Modified", Width: 22},
+			{Key: "last_modified", Title: "Last Modified", Width: 22, Kind: domain.KindTime},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "glue_runs",
@@ -102,7 +102,7 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Columns: []domain.Column{
 			{Key: "workgroup_name", Title: "Workgroup", Width: 28},
 			{Key: "state", Title: "Status", Width: 12},
-			{Key: "cost_cap", Title: "Cost Cap", Width: 12},
+			{Key: "cost_cap", Title: "Cost Cap", Width: 12, Kind: domain.KindBytes},
 			{Key: "description", Title: "Description", Width: 30},
 			{Key: "engine_version", Title: "Engine", Width: 28},
 		},
@@ -152,7 +152,7 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{Key: "max_workers", Title: "Workers", Width: 9},
 			{Key: "schedulers", Title: "Schedulers", Width: 10},
 			{Key: "webserver_access_mode", Title: "Access", Width: 16},
-			{Key: "created_at", Title: "Created", Width: 22},
+			{Key: "created_at", Title: "Created", Width: 22, Kind: domain.KindTime},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		StateEnum:      enumValues[mwaatypes.EnvironmentStatus](),
@@ -228,7 +228,7 @@ var dataChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		UnknownState: CodeGlueRunUnrecognised,
 		FieldKeys: []string{
 			"run_id_short", "job_run_state", "started_on",
-			"execution_time_human", "error_message", "dpu_hours",
+			"execution_time", "error_message", "dpu_hours",
 			"run_id", "job_name",
 		},
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
@@ -260,7 +260,7 @@ var dataChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			return consolelink.Global(region, "s3/object/"+url.PathEscape(bucket)+"?prefix="+url.QueryEscape(key))
 		},
 		Columns:   resource.S3ObjectColumns(),
-		FieldKeys: []string{"key", "size", "size_raw", "last_modified", "storage_class", "kind", "bucket"},
+		FieldKeys: []string{"key", "size", "last_modified", "storage_class", "kind", "bucket"},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "s3_objects",
 			Key:            "enter",

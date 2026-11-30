@@ -20,10 +20,10 @@ type Column struct {
 	Path string
 	// Width is the fixed column width; 0 means flexible.
 	Width int
-	// SortKey is the Fields key the comparator reads when the displayed value
-	// does not sort the way the value does (a size rendered "900 B", a status
-	// rendered as a finding phrase).
-	SortKey string
+	// Kind is what the value under Key is, for a key the type's fetcher or
+	// enricher computes. A column reading a struct path takes its kind from
+	// the SDK leaf type instead (catalog.ResourceTypeDef.PathKind).
+	Kind Kind
 }
 
 // ChildViewDef describes a child view that can be drilled into from a parent

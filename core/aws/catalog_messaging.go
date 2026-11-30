@@ -488,7 +488,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "stream_name", Title: "Stream Name", Width: 36},
 			{Key: "status", Title: "Status", Width: 12},
 			{Key: "stream_mode", Title: "Mode", Width: 14},
-			{Key: "creation_time", Title: "Created", Width: 22},
+			{Key: "creation_time", Title: "Created", Width: 22, Kind: domain.KindTime},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		StateEnum:      enumValues[kinesistypes.StreamStatus](),
@@ -605,7 +605,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "state", Title: "Status", Width: 12},
 			{Key: "last_run", Title: "Last Run", Width: 18},
 			{Key: "arn", Title: "ARN", Width: 60},
-			{Key: "creation_date", Title: "Created", Width: 22},
+			{Key: "creation_date", Title: "Created", Width: 22, Kind: domain.KindTime},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "sfn_executions",

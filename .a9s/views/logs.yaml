@@ -2,7 +2,7 @@ generated: 12
 list_hashes:
   Log Group Name: b627c6b0437e1ea0
   Status: 516e63265dd02620
-  Size: f75a934835a6e211
+  Size: 58976ddbbcfa27ea
   Retention: 95d18d059f8241e6
   Metric Filters: 56d4ad1ef6b26547
   Last Event: 9b71e44bd9ceb585
@@ -28,7 +28,6 @@ list:
   Size:
     key: stored_bytes
     width: 14
-    sort_key: stored_bytes_raw
   Retention:
     key: retention
     width: 12

@@ -73,8 +73,8 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{Key: "status", Title: "Status", Width: 24},
 			{Key: "drift_status", Title: "Drift", Width: 14},
 			{Title: "Reason", Path: "StackStatusReason", Width: 32},
-			{Key: "creation_time", Title: "Created", Width: 22},
-			{Key: "last_updated", Title: "Updated", Width: 22},
+			{Key: "creation_time", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "last_updated", Title: "Updated", Width: 22, Kind: domain.KindTime},
 			{Key: "description", Title: "Description", Width: 30},
 		},
 		Children: []domain.ChildViewDef{
@@ -137,8 +137,8 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{Key: "pipeline_type", Title: "Type", Width: 6},
 			{Key: "last_status", Title: "Status", Width: 18},
 			{Key: "version", Title: "Version", Width: 9},
-			{Key: "created", Title: "Created", Width: 22},
-			{Key: "updated", Title: "Updated", Width: 22},
+			{Key: "created", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "updated", Title: "Updated", Width: 22, Kind: domain.KindTime},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "pipeline_stages",
@@ -194,7 +194,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{Key: "source_type", Title: "Source Type", Width: 14},
 			{Key: "last_build", Title: "Status", Width: 18},
 			{Key: "description", Title: "Description", Width: 36},
-			{Key: "last_modified", Title: "Last Modified", Width: 22},
+			{Key: "last_modified", Title: "Last Modified", Width: 22, Kind: domain.KindTime},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "cb_builds",
@@ -263,7 +263,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{Key: "critical_vulns", Title: "Critical", Width: 8},
 			{Key: "high_vulns", Title: "High", Width: 6},
 			{Key: "images_scanned", Title: "Scanned", Width: 8},
-			{Key: "created_at", Title: "Created", Width: 22},
+			{Key: "created_at", Title: "Created", Width: 22, Kind: domain.KindTime},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "ecr_images",

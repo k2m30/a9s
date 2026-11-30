@@ -97,9 +97,6 @@ func t9aListBlock(cols []config.ListColumn) string {
 			fmt.Fprintf(&b, "    key: %s\n", c.Key)
 		}
 		fmt.Fprintf(&b, "    width: %d\n", c.Width)
-		if c.SortKey != "" {
-			fmt.Fprintf(&b, "    sort_key: %s\n", c.SortKey)
-		}
 	}
 	return b.String()
 }
@@ -181,7 +178,7 @@ func t9aDefaults(t *testing.T, name string) config.ViewDef {
 func t9aCols(cols []config.ListColumn) string {
 	s := make([]string, len(cols))
 	for i, c := range cols {
-		s[i] = fmt.Sprintf("%s{path=%s key=%s width=%d sort=%s}", c.Title, c.Path, c.Key, c.Width, c.SortKey)
+		s[i] = fmt.Sprintf("%s{path=%s key=%s width=%d}", c.Title, c.Path, c.Key, c.Width)
 	}
 	return strings.Join(s, ", ")
 }

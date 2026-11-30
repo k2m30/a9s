@@ -101,8 +101,8 @@ func TestFetchCfnEvents_Basic(t *testing.T) {
 		if r.Fields["timestamp"] == "" {
 			t.Error("Fields[timestamp] should not be empty")
 		}
-		if !strings.Contains(r.Fields["timestamp"], "2024-03-22 10:00") {
-			t.Errorf("Fields[timestamp] expected '2024-03-22 10:00', got %q", r.Fields["timestamp"])
+		if !strings.Contains(r.Fields["timestamp"], "2024-03-22T10:00:00Z") {
+			t.Errorf("Fields[timestamp] expected '2024-03-22T10:00:00Z', got %q", r.Fields["timestamp"])
 		}
 	})
 
@@ -299,7 +299,7 @@ func TestFetchCfnEvents_NewlineStripping(t *testing.T) {
 }
 
 // TestFetchCfnEvents_TimestampFormatting verifies that a known time.Time
-// produces the "2006-01-02 15:04" format in Fields.
+// is stored in Fields as its RFC 3339 UTC instant.
 func TestFetchCfnEvents_TimestampFormatting(t *testing.T) {
 	ts := time.Date(2024, 12, 25, 14, 30, 45, 0, time.UTC)
 
@@ -335,8 +335,8 @@ func TestFetchCfnEvents_TimestampFormatting(t *testing.T) {
 	}
 
 	ts_field := resources[0].Fields["timestamp"]
-	if ts_field != "2024-12-25 14:30" {
-		t.Errorf("Fields[timestamp]: expected %q, got %q", "2024-12-25 14:30", ts_field)
+	if ts_field != "2024-12-25T14:30:45Z" {
+		t.Errorf("Fields[timestamp]: expected %q, got %q", "2024-12-25T14:30:45Z", ts_field)
 	}
 }
 

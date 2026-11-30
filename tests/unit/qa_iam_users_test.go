@@ -65,13 +65,13 @@ func TestQA_IAMUsers_FetchSuccess(t *testing.T) {
 	if r.Fields["path"] != "/" {
 		t.Errorf("expected path '/', got %q", r.Fields["path"])
 	}
-	if r.Fields["password_last_used"] == "Never" {
-		t.Errorf("password_last_used should not be 'Never' for alice")
+	if r.Fields["password_last_used"] == "" {
+		t.Errorf("password_last_used should hold alice's last sign-in")
 	}
 
 	r2 := resources[1]
-	if r2.Fields["password_last_used"] != "Never" {
-		t.Errorf("expected password_last_used 'Never' for bob, got %q", r2.Fields["password_last_used"])
+	if r2.Fields["password_last_used"] != "" {
+		t.Errorf("expected no password_last_used for bob, who never signed in, got %q", r2.Fields["password_last_used"])
 	}
 	if r2.Fields["path"] != "/developers/" {
 		t.Errorf("expected path '/developers/', got %q", r2.Fields["path"])

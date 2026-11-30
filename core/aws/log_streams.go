@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	cwlogstypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -93,46 +94,22 @@ func convertLogStream(s cwlogstypes.LogStream, logGroupName string) resource.Res
 	}
 }
 
-// formatEpochMillis converts epoch milliseconds to a human-readable timestamp.
+// formatEpochMillis is the machine form of an instant in epoch milliseconds.
 func formatEpochMillis(ms int64) string {
-	return time.UnixMilli(ms).UTC().Format("2006-01-02 15:04")
+	return domain.TimeValue(time.UnixMilli(ms))
 }
 
-// formatBytes converts byte counts to human-readable sizes.
-func formatBytes(bytes int64) string {
-	if bytes == 0 {
-		return "0 B"
+// timeText is a machine-form instant as text in the one time layout, for a
+// row's name; "" stays "".
+func timeText(v string) string {
+	if v == "" {
+		return ""
 	}
-
-	const (
-		kb = 1024
-		mb = 1024 * 1024
-		gb = 1024 * 1024 * 1024
-		tb = 1024 * 1024 * 1024 * 1024
-	)
-
-	switch {
-	case bytes >= tb:
-		val := float64(bytes) / float64(tb)
-		return formatFloat(val) + " TB"
-	case bytes >= gb:
-		val := float64(bytes) / float64(gb)
-		return formatFloat(val) + " GB"
-	case bytes >= mb:
-		val := float64(bytes) / float64(mb)
-		return formatFloat(val) + " MB"
-	case bytes >= kb:
-		val := float64(bytes) / float64(kb)
-		return formatFloat(val) + " KB"
-	default:
-		return fmt.Sprintf("%d B", bytes)
-	}
+	return domain.FormatValue(domain.KindTime, v, time.Time{})
 }
 
-// formatFloat formats a float to remove unnecessary decimal places.
-func formatFloat(v float64) string {
-	if v == float64(int64(v)) {
-		return fmt.Sprintf("%d", int64(v))
-	}
-	return fmt.Sprintf("%.1f", v)
+// epochMillisText is an instant in epoch milliseconds as text in the one time
+// layout, for a key no column declares a kind for.
+func epochMillisText(ms int64) string {
+	return domain.FormatTime(time.UnixMilli(ms))
 }

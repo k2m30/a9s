@@ -25,7 +25,7 @@ detail_hashes:
   VirtualizationType: ce842d4d24e1bd46
   EnaSupport: e6e426c149fb6be3
   BootMode: 974536a35ba246df
-  CreationDate: 9de39562d22bb856
+  "key:creation_date": 245a56a541b4d6a9
   DeprecationTime: 91c7caeeed218f8d
   Public: 2640b1d32579cebe
   OwnerId: ecd0ef57f1a859e4
@@ -77,7 +77,7 @@ detail:
   - VirtualizationType
   - EnaSupport
   - BootMode
-  - CreationDate
+  - { key: creation_date, label: CreationDate }
   - DeprecationTime
   - Public
   - OwnerId

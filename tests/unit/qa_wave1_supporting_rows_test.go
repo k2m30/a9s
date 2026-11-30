@@ -17,6 +17,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/k2m30/a9s/v3/core/demo"
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -153,8 +154,8 @@ func TestWave1SupportingRow_CertificateExpiry(t *testing.T) {
 	if rows[1].Label != "Valid till" {
 		t.Errorf("%s: second label = %q, want %q", id, rows[1].Label, "Valid till")
 	}
-	if len(rows[1].Value) != len("2006-01-02") {
-		t.Errorf("%s: valid-till = %q, want an ISO-8601 date", id, rows[1].Value)
+	if _, err := time.Parse(domain.TimeLayout, rows[1].Value); err != nil {
+		t.Errorf("%s: valid-till = %q, want an instant in the one time layout", id, rows[1].Value)
 	}
 }
 

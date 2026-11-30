@@ -118,14 +118,14 @@ func w4AccessKey(user, id string, status iamtypes.StatusType, ageDays int) iamty
 }
 
 // w4UserResource builds a user resource the way the user fetcher does.
-// passwordLastUsed is "Never" for a password that has not been used.
+// passwordLastUsed is empty for a password that has not been used.
 func w4UserResource(name string, createdDaysAgo int, passwordLastUsed string) resource.Resource {
 	created := time.Now().Add(-time.Duration(createdDaysAgo) * 24 * time.Hour)
 	return resource.Resource{
 		ID: name, Name: name, Type: "iam-user",
 		Fields: map[string]string{
 			"user_name":            name,
-			"create_date":          created.Format("2006-01-02 15:04"),
+			"create_date":          created.UTC().Format(time.RFC3339),
 			"password_last_used":   passwordLastUsed,
 			"has_console_password": "false",
 		},
@@ -176,7 +176,7 @@ func TestW4UserAdminAttached(t *testing.T) {
 // password created long enough ago to be past the grace period and never used
 // once.
 func TestW4UserConsoleNeverUsed(t *testing.T) {
-	user := w4UserResource("acme-dormant-console-user", 200, "Never")
+	user := w4UserResource("acme-dormant-console-user", 200, "")
 	fake := &w4UserFake{
 		consoleUsers: map[string]bool{"acme-dormant-console-user": true},
 		mfaUsers:     map[string]bool{"acme-dormant-console-user": true},
@@ -186,7 +186,7 @@ func TestW4UserConsoleNeverUsed(t *testing.T) {
 	w4AssertFinding(t, res.Findings["acme-dormant-console-user"], w4CodeUserConsoleNeverUse,
 		w4PhraseUserConsoleNever, domain.SevWarn, w4SourceUserWave2)
 	w4AssertRows(t, res.AttentionDetails["acme-dormant-console-user"], w4CodeUserConsoleNeverUse,
-		[]domain.DetailRow{{Label: "Created", Value: user.Fields["create_date"]}})
+		[]domain.DetailRow{{Label: "Created", Value: domain.FormatValue(domain.KindTime, user.Fields["create_date"], time.Now())}})
 }
 
 // TestW4UserConsoleNeverUsedNegatives pins the three healthy counterparts: the
@@ -200,8 +200,8 @@ func TestW4UserConsoleNeverUsedNegatives(t *testing.T) {
 		passwordLastUsed string
 	}{
 		{"password_has_been_used", true, 400, "2026-06-01 10:30"},
-		{"user_within_grace_period", true, 10, "Never"},
-		{"no_console_password", false, 400, "Never"},
+		{"user_within_grace_period", true, 10, ""},
+		{"no_console_password", false, 400, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -227,7 +227,7 @@ func TestW4UserAccessKeyNeverUsed(t *testing.T) {
 			"acme-batch-user": {w4AccessKey("acme-batch-user", "AKIAIOSFODNN7EXAMPLE", iamtypes.StatusTypeActive, 200)},
 		},
 	}
-	res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-batch-user", 400, "Never")})
+	res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-batch-user", 400, "")})
 
 	// The idle days are an Idle row, not part of the phrase, so the first idle
 	// key's number does not stand for every idle key on the user.
@@ -251,13 +251,13 @@ func TestW4UserAccessKeyIdleSinceLastUse(t *testing.T) {
 			"acme-batch-user": {w4AccessKey("acme-batch-user", "AKIAIOSFODNN7EXAMPLE", iamtypes.StatusTypeActive, 400)},
 		},
 	}
-	res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-batch-user", 400, "Never")})
+	res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-batch-user", 400, "")})
 
 	w4AssertFinding(t, res.Findings["acme-batch-user"], w4CodeUserKeyUnused,
 		catalog.Phrase(w4CodeUserKeyUnused), domain.SevWarn, w4SourceUserWave2)
 	w4AssertRows(t, res.AttentionDetails["acme-batch-user"], w4CodeUserKeyUnused, []domain.DetailRow{
 		{Label: "Key", Value: "…MPLE"},
-		{Label: "Last used", Value: lastUsed.Format("2006-01-02")},
+		{Label: "Last used", Value: domain.FormatTime(lastUsed)},
 		{Label: "Idle", Value: "120 days"},
 	})
 }
@@ -274,7 +274,7 @@ func TestW4UserAccessKeyUnusedNegatives(t *testing.T) {
 				"acme-batch-user": {w4AccessKey("acme-batch-user", "AKIAIOSFODNN7EXAMPLE", iamtypes.StatusTypeActive, 400)},
 			},
 		}
-		res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-batch-user", 400, "Never")})
+		res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-batch-user", 400, "")})
 		w4AssertNoCode(t, res.Findings["acme-batch-user"], w4CodeUserKeyUnused)
 	})
 
@@ -285,7 +285,7 @@ func TestW4UserAccessKeyUnusedNegatives(t *testing.T) {
 				"acme-batch-user": {w4AccessKey("acme-batch-user", "AKIAIOSFODNN7EXAMPLE", iamtypes.StatusTypeInactive, 400)},
 			},
 		}
-		res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-batch-user", 400, "Never")})
+		res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-batch-user", 400, "")})
 		w4AssertNoCode(t, res.Findings["acme-batch-user"], w4CodeUserKeyUnused)
 	})
 }
@@ -300,7 +300,7 @@ func TestW4UserKeyIDNeverLeavesThePackage(t *testing.T) {
 			"acme-batch-user": {w4AccessKey("acme-batch-user", keyID, iamtypes.StatusTypeActive, 200)},
 		},
 	}
-	res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-batch-user", 400, "Never")})
+	res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-batch-user", 400, "")})
 
 	f, ok := w4FindingByCode(t, res.Findings["acme-batch-user"], w4CodeUserKeyUnused)
 	if !ok {
@@ -330,7 +330,7 @@ func TestW4UserTwoActiveKeys(t *testing.T) {
 			},
 		},
 	}
-	res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-ci-user", 400, "Never")})
+	res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-ci-user", 400, "")})
 
 	w4AssertFinding(t, res.Findings["acme-ci-user"], w4CodeUserTwoActiveKeys,
 		w4PhraseUserTwoActiveKeys, domain.SevWarn, w4SourceUserWave2)
@@ -350,7 +350,7 @@ func TestW4UserTwoActiveKeysNegatives(t *testing.T) {
 			},
 		},
 	}
-	res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-ci-user", 400, "Never")})
+	res := w4EnrichUsers(t, fake, []resource.Resource{w4UserResource("acme-ci-user", 400, "")})
 	w4AssertNoCode(t, res.Findings["acme-ci-user"], w4CodeUserTwoActiveKeys)
 }
 
@@ -359,7 +359,7 @@ func TestW4UserTwoActiveKeysNegatives(t *testing.T) {
 // password, and hold two idle keys, and every one of those is reported with
 // its own code and phrase.
 func TestW4UserIndependentConditionsEachGetAFinding(t *testing.T) {
-	user := w4UserResource("acme-legacy-admin", 400, "Never")
+	user := w4UserResource("acme-legacy-admin", 400, "")
 	fake := &w4UserFake{
 		consoleUsers: map[string]bool{"acme-legacy-admin": true},
 		mfaUsers:     map[string]bool{"acme-legacy-admin": true},
@@ -414,8 +414,8 @@ func TestW4UserBatchErrorLeavesSiblingsEvaluated(t *testing.T) {
 	fake := &w4UserListKeysErrFake{w4UserFake: base, failFor: "acme-broken-user"}
 	clients := &awsclient.ServiceClients{IAM: fake, Region: "us-east-1"}
 	res, err := awsclient.EnrichIAMUserMFA(context.Background(), clients, []resource.Resource{
-		w4UserResource("acme-broken-user", 400, "Never"),
-		w4UserResource("acme-ci-user", 400, "Never"),
+		w4UserResource("acme-broken-user", 400, ""),
+		w4UserResource("acme-ci-user", 400, ""),
 	}, nil)
 	// A user whose keys could not be listed is marked "?" with the refusal in
 	// the log. The siblings are still evaluated below.
@@ -436,7 +436,7 @@ func TestW4UserBatchErrorLeavesSiblingsEvaluated(t *testing.T) {
 // TestW4UserNilClient pins the nil-client contract.
 func TestW4UserNilClient(t *testing.T) {
 	res, err := awsclient.EnrichIAMUserMFA(context.Background(), &awsclient.ServiceClients{},
-		[]resource.Resource{w4UserResource("acme-ci-user", 400, "Never")}, nil)
+		[]resource.Resource{w4UserResource("acme-ci-user", 400, "")}, nil)
 	if err != nil {
 		t.Fatalf("EnrichIAMUserMFA: %v", err)
 	}

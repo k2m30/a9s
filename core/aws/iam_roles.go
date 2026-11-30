@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -220,7 +221,7 @@ func roleToResource(role iamtypes.Role) resource.Resource {
 
 	createDate := ""
 	if role.CreateDate != nil {
-		createDate = role.CreateDate.Format("2006-01-02 15:04")
+		createDate = role.CreateDate.UTC().Format(time.RFC3339)
 	}
 
 	description := ""

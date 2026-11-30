@@ -87,8 +87,8 @@ func TestFetchRDSInstances_ParsesMultipleInstances(t *testing.T) {
 	if r0.Fields["endpoint"] != "prod-db-01.abc123.us-east-1.rds.amazonaws.com" {
 		t.Errorf("resource[0].Fields[\"endpoint\"]: expected %q, got %q", "prod-db-01.abc123.us-east-1.rds.amazonaws.com", r0.Fields["endpoint"])
 	}
-	if r0.Fields["multi_az"] != "Yes" {
-		t.Errorf("resource[0].Fields[\"multi_az\"]: expected %q, got %q", "Yes", r0.Fields["multi_az"])
+	if r0.Fields["multi_az"] != "true" {
+		t.Errorf("resource[0].Fields[\"multi_az\"]: expected %q, got %q", "true", r0.Fields["multi_az"])
 	}
 
 	r1 := resources[1]
@@ -98,8 +98,8 @@ func TestFetchRDSInstances_ParsesMultipleInstances(t *testing.T) {
 	if r1.Fields["engine"] != "postgres" {
 		t.Errorf("resource[1].Fields[\"engine\"]: expected %q, got %q", "postgres", r1.Fields["engine"])
 	}
-	if r1.Fields["multi_az"] != "No" {
-		t.Errorf("resource[1].Fields[\"multi_az\"]: expected %q, got %q", "No", r1.Fields["multi_az"])
+	if r1.Fields["multi_az"] != "false" {
+		t.Errorf("resource[1].Fields[\"multi_az\"]: expected %q, got %q", "false", r1.Fields["multi_az"])
 	}
 }
 

@@ -39,8 +39,8 @@ var backupTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 			{Key: "plan_name", Title: "Plan Name", Width: 32},
 			{Key: "status", Title: "Status", Width: 40},
 			{Key: "plan_id", Title: "Plan ID", Width: 38},
-			{Key: "creation_date", Title: "Created", Width: 22},
-			{Key: "last_execution", Title: "Last Execution", Width: 22},
+			{Key: "creation_date", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "last_execution", Title: "Last Execution", Width: 22, Kind: domain.KindTime},
 		},
 		// Wave 2 enricher surfaces plans whose recent backup jobs have
 		// failed — Wave 1 list is declarative config.

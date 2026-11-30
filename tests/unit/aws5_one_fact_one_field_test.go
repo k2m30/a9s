@@ -148,7 +148,8 @@ func TestTargetHealth_StatusIsOneField(t *testing.T) {
 	aws5NoSecondKey(t, result.Resources[0], "status", "health", "healthy")
 }
 
-// event_time is what the YAML view sorts on.
+// An event's instant is one field: time, in its machine form, which the
+// list shows and sorts on.
 func TestCTEvent_EventTimeIsOneField(t *testing.T) {
 	when := time.Date(2026, 3, 15, 12, 0, 0, 0, time.UTC)
 	mock := &mockCloudTrailLookupEventsClient{
@@ -169,14 +170,16 @@ func TestCTEvent_EventTimeIsOneField(t *testing.T) {
 	if len(resources) != 1 {
 		t.Fatalf("got %d resources, want 1", len(resources))
 	}
-	if _, ok := resources[0].Fields["event_time_raw"]; ok {
-		t.Errorf("Fields[\"event_time_raw\"] still set: event_time already carries the raw timestamp")
+	for _, k := range []string{"event_time_raw", "event_time"} {
+		if _, ok := resources[0].Fields[k]; ok {
+			t.Errorf("Fields[%q] still set: time already carries the instant", k)
+		}
 	}
-	if resources[0].Fields["event_time"] == "" {
-		t.Errorf("Fields[\"event_time\"] is empty")
+	if got := resources[0].Fields["time"]; got != "2026-03-15T12:00:00Z" {
+		t.Errorf("Fields[\"time\"] = %q, want the RFC 3339 instant", got)
 	}
 	for _, k := range aws5TypeDef(t, "ct-events").FieldKeys {
-		if k == "event_time_raw" {
+		if k == "event_time_raw" || k == "event_time" {
 			t.Errorf("ct-events FieldKeys still names the dropped key %q", k)
 		}
 	}

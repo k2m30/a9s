@@ -30,7 +30,7 @@ detail_hashes:
   Layers: 3e87b3e4d43e5ce0
   LoggingConfig: f91bdbea3901c9bf
   KMSKeyArn: f4edd8afb9b2ff0d
-  LastModified: 6b3b06aaac7b075a
+  "key:last_modified": 0995edf1dbb73072
   Concurrency: 0cf96bf97b58526e
 list:
   Function Name:
@@ -78,5 +78,5 @@ detail:
   - Layers
   - LoggingConfig
   - KMSKeyArn
-  - LastModified
+  - { key: last_modified, label: LastModified }
   - Concurrency

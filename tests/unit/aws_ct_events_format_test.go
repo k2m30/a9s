@@ -2,31 +2,40 @@ package unit
 
 import (
 	"testing"
+	"time"
 
-	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/domain"
+	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/semantics/ctevent"
 )
 
-// FormatCTTimestamp: "Jan 02 15:04:05" — fixed 15 characters, zero-padded day.
-
+// The TIME column of a CloudTrail event is a time: it reads in the one time
+// layout every time column reads in, and fits its column.
 func TestFormatCTTimestamp(t *testing.T) {
+	td := resource.FindResourceType("ct-events")
+	kind := td.ColumnKind("time", "")
+	var width int
+	for _, c := range td.Columns {
+		if c.Key == "time" {
+			width = c.Width
+		}
+	}
 	cases := []struct {
 		rfc3339 string
 		want    string
 	}{
-		{"2026-04-07T17:00:59Z", "Apr 07 17:00:59"},
-		{"2026-01-01T00:00:00Z", "Jan 01 00:00:00"},
-		{"2026-12-31T23:59:59Z", "Dec 31 23:59:59"},
-		{"", ""},
+		{"2026-04-07T17:00:59Z", "2026-04-07 17:00"},
+		{"2026-01-01T00:00:00Z", "2026-01-01 00:00"},
+		{"2026-12-31T23:59:59Z", "2026-12-31 23:59"},
 	}
 
 	for _, c := range cases {
-		got := awsclient.FormatCTTimestamp(c.rfc3339)
+		got := domain.FormatValue(kind, c.rfc3339, time.Now())
 		if got != c.want {
-			t.Errorf("FormatCTTimestamp(%q) = %q, want %q", c.rfc3339, got, c.want)
+			t.Errorf("ct-events TIME of %q reads %q, want %q", c.rfc3339, got, c.want)
 		}
-		if c.rfc3339 != "" && len(got) != 15 {
-			t.Errorf("FormatCTTimestamp(%q) = %q (len %d), want exactly 15 chars per §3", c.rfc3339, got, len(got))
+		if len(got) > width {
+			t.Errorf("ct-events TIME %q (len %d) does not fit its %d-wide column", got, len(got), width)
 		}
 	}
 }

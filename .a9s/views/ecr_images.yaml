@@ -3,7 +3,7 @@ list_hashes:
   Tag(s): b9cd0521361a7457
   Digest: 1c9f1715f0a5d352
   Pushed At: 4ca6b613da05160c
-  Size: 79951614f78728be
+  Size: 62fa7e7285a530b8
   Scan Status: 5077c7223d58b4a0
   Findings: 59590a0c72f7c160
 detail_hashes:
@@ -29,7 +29,6 @@ list:
   Size:
     key: image_size
     width: 12
-    sort_key: image_size_raw
   Scan Status:
     key: scan_status
     width: 14

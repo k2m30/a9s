@@ -208,8 +208,8 @@ func TestFetchEBSVolumes_FieldExtraction(t *testing.T) {
 	if r.Fields["az"] != "us-east-1a" {
 		t.Errorf("Fields[\"az\"]: expected %q, got %q", "us-east-1a", r.Fields["az"])
 	}
-	if r.Fields["created"] != "2025-03-10 14:00" {
-		t.Errorf("Fields[\"created\"]: expected %q, got %q", "2025-03-10 14:00", r.Fields["created"])
+	if r.Fields["created"] != "2025-03-10T14:00:00Z" {
+		t.Errorf("Fields[\"created\"]: expected %q, got %q", "2025-03-10T14:00:00Z", r.Fields["created"])
 	}
 }
 

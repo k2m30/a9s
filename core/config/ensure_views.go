@@ -135,9 +135,6 @@ func writeColumn(b *strings.Builder, col ListColumn) {
 		fmt.Fprintf(b, "    key: %s\n", yamlScalar(col.Key))
 	}
 	fmt.Fprintf(b, "    width: %d\n", col.Width)
-	if col.SortKey != "" {
-		fmt.Fprintf(b, "    sort_key: %s\n", yamlScalar(col.SortKey))
-	}
 }
 
 func writeField(b *strings.Builder, df DetailField) {

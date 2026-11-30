@@ -17,7 +17,7 @@ func TestCTEventsViewLayout_MatchesDesignSpec(t *testing.T) {
 		{"V", 1},
 		// The catalog literal builds TIME then Status, and the two declarations of
 		// one list must hold one order.
-		{"TIME", 15},
+		{"TIME", 16},
 		{"Status", 12},
 		{"ACTOR", 36},
 		{"ORIGIN", 7},

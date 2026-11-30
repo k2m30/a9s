@@ -15,6 +15,7 @@ import (
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/demo"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/fieldpath"
 	"github.com/k2m30/a9s/v3/core/resource"
 	unit "github.com/k2m30/a9s/v3/tests/unit"
@@ -918,8 +919,8 @@ func TestQA_ListViewColumns_Secrets(t *testing.T) {
 		"Secret Name":   "prod/database/password",
 		"Status":        "dormant (+1)",
 		"Description":   "Production database password",
-		"Last Accessed": testTime.Format("2006-01-02"),
-		"Last Changed":  testTime.Format("2006-01-02"),
+		"Last Accessed": domain.FormatTime(testTime),
+		"Last Changed":  domain.FormatTime(testTime),
 		"Rotation":      "Yes",
 	}
 	for _, col := range config.DefaultViewDef("secrets").List {

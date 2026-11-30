@@ -99,7 +99,7 @@ func FetchACMCertificatesPage(ctx context.Context, api ACMListCertificatesAPI, c
 
 		notAfter := ""
 		if cert.NotAfter != nil {
-			notAfter = cert.NotAfter.Format("2006-01-02 15:04")
+			notAfter = cert.NotAfter.UTC().Format(time.RFC3339)
 		}
 
 		inUse := "false"
@@ -201,7 +201,7 @@ func acmFindings(status, notAfter, inUse, keyAlgorithmWords string, now time.Tim
 // (NotAfter, InUse). Expiry takes priority over orphan: an expiring orphan
 // cert is still primarily an expiry problem.
 func acmIssuedFindings(notAfter, inUse string, now time.Time) []domain.Finding {
-	if t, err := time.Parse("2006-01-02 15:04", notAfter); err == nil {
+	if t, err := time.Parse(time.RFC3339, notAfter); err == nil {
 		remaining := t.Sub(now)
 		switch {
 		case remaining < 7*24*time.Hour:

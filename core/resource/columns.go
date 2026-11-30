@@ -2,14 +2,16 @@
 
 package resource
 
+import "github.com/k2m30/a9s/v3/core/domain"
+
 // S3ObjectColumns returns the column definitions used when browsing inside
 // an S3 bucket (objects/prefixes), as opposed to the bucket list columns.
 func S3ObjectColumns() []Column {
 	return []Column{
 		{Key: "key", Title: "Key", Width: 36},
-		{Key: "size", Title: "Size", Width: 12, SortKey: "size_raw"},
+		{Key: "size", Title: "Size", Width: 12, Kind: domain.KindBytes},
 		{Key: "storage_class", Title: "Storage Class", Width: 16},
-		{Key: "last_modified", Title: "Last Modified", Width: 22},
+		{Key: "last_modified", Title: "Last Modified", Width: 22, Kind: domain.KindTime},
 	}
 }
 
@@ -29,8 +31,8 @@ func R53RecordColumns() []Column {
 func LogStreamColumns() []Column {
 	return []Column{
 		{Key: "stream_name", Title: "Stream Name", Width: 48},
-		{Key: "last_event", Title: "Last Event", Width: 22},
-		{Key: "first_event", Title: "First Event", Width: 22},
+		{Key: "last_event", Title: "Last Event", Width: 22, Kind: domain.KindTime},
+		{Key: "first_event", Title: "First Event", Width: 22, Kind: domain.KindTime},
 	}
 }
 
@@ -38,7 +40,7 @@ func LogStreamColumns() []Column {
 // CloudWatch Log Stream.
 func LogEventColumns() []Column {
 	return []Column{
-		{Key: "timestamp", Title: "Timestamp", Width: 22},
+		{Key: "timestamp", Title: "Timestamp", Width: 22, Kind: domain.KindTime},
 		{Key: "message", Title: "Message", Width: 120},
 	}
 }
@@ -60,11 +62,11 @@ func TargetHealthColumns() []Column {
 // within a Lambda function's log group.
 func LambdaInvocationColumns() []Column {
 	return []Column{
-		{Key: "timestamp", Title: "Timestamp", Width: 22},
+		{Key: "timestamp", Title: "Timestamp", Width: 22, Kind: domain.KindTime},
 		{Key: "request_id", Title: "Request ID", Width: 38},
 		{Key: "status", Title: "Status", Width: 10},
-		{Key: "duration_ms", Title: "Duration", Width: 14, SortKey: "duration_ms_raw"},
-		{Key: "memory_used", Title: "Memory", Width: 16, SortKey: "memory_used_mb"},
+		{Key: "duration_ms", Title: "Duration", Width: 14, Kind: domain.KindDuration},
+		{Key: "memory_used", Title: "Memory", Width: 16, Kind: domain.KindBytes},
 		{Key: "cold_start", Title: "Cold Start", Width: 12},
 	}
 }
@@ -73,7 +75,7 @@ func LambdaInvocationColumns() []Column {
 // lines within a Lambda invocation.
 func LambdaInvocationLogColumns() []Column {
 	return []Column{
-		{Key: "timestamp", Title: "Timestamp", Width: 22},
+		{Key: "timestamp", Title: "Timestamp", Width: 22, Kind: domain.KindTime},
 		{Key: "message", Title: "Message", Width: 120},
 	}
 }
@@ -81,7 +83,7 @@ func LambdaInvocationLogColumns() []Column {
 // EcsSvcEventColumns returns the column definitions for ECS service events.
 func EcsSvcEventColumns() []Column {
 	return []Column{
-		{Key: "timestamp", Title: "Timestamp", Width: 22},
+		{Key: "timestamp", Title: "Timestamp", Width: 22, Kind: domain.KindTime},
 		{Key: "message", Title: "Message", Width: 120},
 	}
 }
@@ -93,7 +95,7 @@ func EcsSvcTaskColumns() []Column {
 		{Key: "status", Title: "Status", Width: 12},
 		{Key: "health", Title: "Health", Width: 10},
 		{Key: "task_def_short", Title: "Task Definition", Width: 28},
-		{Key: "started_at", Title: "Started At", Width: 22},
+		{Key: "started_at", Title: "Started At", Width: 22, Kind: domain.KindTime},
 		{Key: "stopped_reason", Title: "Stopped Reason", Width: 40},
 	}
 }
@@ -101,7 +103,7 @@ func EcsSvcTaskColumns() []Column {
 // EcsSvcLogColumns returns the column definitions for ECS service container logs.
 func EcsSvcLogColumns() []Column {
 	return []Column{
-		{Key: "timestamp", Title: "Timestamp", Width: 22},
+		{Key: "timestamp", Title: "Timestamp", Width: 22, Kind: domain.KindTime},
 		{Key: "stream_short", Title: "Stream", Width: 20},
 		{Key: "message", Title: "Message", Width: 120},
 	}
@@ -110,7 +112,7 @@ func EcsSvcLogColumns() []Column {
 // CfnEventColumns returns the column definitions for CloudFormation stack events.
 func CfnEventColumns() []Column {
 	return []Column{
-		{Key: "timestamp", Title: "Timestamp", Width: 22},
+		{Key: "timestamp", Title: "Timestamp", Width: 22, Kind: domain.KindTime},
 		{Key: "logical_resource_id", Title: "Logical ID", Width: 28},
 		{Key: "resource_type", Title: "Type", Width: 28},
 		{Key: "resource_status", Title: "Status", Width: 24},
@@ -126,7 +128,7 @@ func CfnResourceColumns() []Column {
 		{Key: "resource_type", Title: "Type", Width: 28},
 		{Key: "resource_status", Title: "Status", Width: 24},
 		{Key: "drift_status", Title: "Drift", Width: 12},
-		{Key: "last_updated", Title: "Updated", Width: 22},
+		{Key: "last_updated", Title: "Updated", Width: 22, Kind: domain.KindTime},
 	}
 }
 
@@ -134,7 +136,7 @@ func CfnResourceColumns() []Column {
 // scaling activities.
 func AsgActivityColumns() []Column {
 	return []Column{
-		{Key: "start_time", Title: "Start Time", Width: 22},
+		{Key: "start_time", Title: "Start Time", Width: 22, Kind: domain.KindTime},
 		{Key: "status_code", Title: "Status", Width: 14},
 		{Key: "description", Title: "Description", Width: 50},
 		{Key: "cause", Title: "Cause", Width: 40},
@@ -145,7 +147,7 @@ func AsgActivityColumns() []Column {
 // history items.
 func AlarmHistoryColumns() []Column {
 	return []Column{
-		{Key: "timestamp", Title: "Timestamp", Width: 22},
+		{Key: "timestamp", Title: "Timestamp", Width: 22, Kind: domain.KindTime},
 		{Key: "history_item_type", Title: "Type", Width: 18},
 		{Key: "history_summary", Title: "Summary", Width: 60},
 	}
@@ -156,9 +158,9 @@ func SFNExecutionColumns() []Column {
 	return []Column{
 		{Key: "name", Title: "Name", Width: 36},
 		{Key: "status", Title: "Status", Width: 12},
-		{Key: "start_date", Title: "Start Date", Width: 22},
-		{Key: "stop_date", Title: "Stop Date", Width: 22},
-		{Key: "duration", Title: "Duration", Width: 12},
+		{Key: "start_date", Title: "Start Date", Width: 22, Kind: domain.KindTime},
+		{Key: "stop_date", Title: "Stop Date", Width: 22, Kind: domain.KindTime},
+		{Key: "duration", Title: "Duration", Width: 12, Kind: domain.KindDuration},
 	}
 }
 
@@ -166,7 +168,7 @@ func SFNExecutionColumns() []Column {
 // history events.
 func SFNExecutionHistoryColumns() []Column {
 	return []Column{
-		{Key: "timestamp", Title: "Timestamp", Width: 22},
+		{Key: "timestamp", Title: "Timestamp", Width: 22, Kind: domain.KindTime},
 		{Key: "event_type_short", Title: "Event Type", Width: 24},
 		{Key: "status", Title: "Status", Width: 12},
 		{Key: "state_name", Title: "State", Width: 24},
@@ -192,8 +194,8 @@ func CBBuildColumns() []Column {
 	return []Column{
 		{Key: "build_number", Title: "Build #", Width: 10},
 		{Key: "build_status", Title: "Status", Width: 14},
-		{Key: "start_time", Title: "Start Time", Width: 22},
-		{Key: "duration", Title: "Duration", Width: 12},
+		{Key: "start_time", Title: "Start Time", Width: 22, Kind: domain.KindTime},
+		{Key: "duration", Title: "Duration", Width: 12, Kind: domain.KindDuration},
 		{Key: "source_version_short", Title: "Source Version", Width: 14},
 		{Key: "initiator", Title: "Initiator", Width: 24},
 	}
@@ -203,7 +205,7 @@ func CBBuildColumns() []Column {
 // events within a build.
 func CBBuildLogColumns() []Column {
 	return []Column{
-		{Key: "timestamp", Title: "Timestamp", Width: 22},
+		{Key: "timestamp", Title: "Timestamp", Width: 22, Kind: domain.KindTime},
 		{Key: "message", Title: "Message", Width: 120},
 	}
 }
@@ -216,7 +218,7 @@ func PipelineStageColumns() []Column {
 		{Key: "stage_status", Title: "Stage Status", Width: 14},
 		{Key: "action_name", Title: "Action", Width: 24},
 		{Key: "action_status", Title: "Action Status", Width: 14},
-		{Key: "last_change_time", Title: "Last Changed", Width: 22},
+		{Key: "last_change_time", Title: "Last Changed", Width: 22, Kind: domain.KindTime},
 		{Key: "external_url", Title: "External URL", Width: 40},
 	}
 }
@@ -227,8 +229,8 @@ func ECRImageColumns() []Column {
 	return []Column{
 		{Key: "image_tags", Title: "Tag(s)", Width: 24},
 		{Key: "digest_short", Title: "Digest", Width: 16},
-		{Key: "pushed_at", Title: "Pushed At", Width: 22},
-		{Key: "image_size", Title: "Size", Width: 12, SortKey: "image_size_raw"},
+		{Key: "pushed_at", Title: "Pushed At", Width: 22, Kind: domain.KindTime},
+		{Key: "image_size", Title: "Size", Width: 12, Kind: domain.KindBytes},
 		{Key: "scan_status", Title: "Scan Status", Width: 14},
 		{Key: "finding_counts", Title: "Findings", Width: 20},
 	}
@@ -249,15 +251,15 @@ func IAMGroupMemberColumns() []Column {
 	return []Column{
 		{Key: "user_name", Title: "User Name", Width: 28},
 		{Key: "user_id", Title: "User ID", Width: 24},
-		{Key: "create_date", Title: "Created", Width: 22},
-		{Key: "password_last_used", Title: "Password Last Used", Width: 22},
+		{Key: "create_date", Title: "Created", Width: 22, Kind: domain.KindTime},
+		{Key: "password_last_used", Title: "Password Last Used", Width: 22, Kind: domain.KindTime},
 	}
 }
 
 // DbiEventColumns returns the column definitions for RDS DB instance events.
 func DbiEventColumns() []Column {
 	return []Column{
-		{Key: "timestamp", Title: "Timestamp", Width: 22},
+		{Key: "timestamp", Title: "Timestamp", Width: 22, Kind: domain.KindTime},
 		{Key: "event_categories", Title: "Category", Width: 18},
 		{Key: "message", Title: "Message", Width: 60},
 	}
@@ -289,8 +291,8 @@ func GlueRunColumns() []Column {
 	return []Column{
 		{Key: "run_id_short", Title: "Run ID", Width: 12},
 		{Key: "job_run_state", Title: "State", Width: 12},
-		{Key: "started_on", Title: "Started", Width: 22},
-		{Key: "execution_time_human", Title: "Execution Time", Width: 14},
+		{Key: "started_on", Title: "Started", Width: 22, Kind: domain.KindTime},
+		{Key: "execution_time", Title: "Execution Time", Width: 14, Kind: domain.KindDuration},
 		{Key: "error_message", Title: "Error Message", Width: 44},
 		{Key: "dpu_hours", Title: "DPU Hours", Width: 10},
 	}

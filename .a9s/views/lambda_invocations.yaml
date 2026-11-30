@@ -3,8 +3,8 @@ list_hashes:
   Timestamp: 5bf08271cbcd6527
   Request ID: fd931fae98f9eb70
   Status: 1891c14343dc9da0
-  Duration: 6405907157943192
-  Memory: 77856ac6b341d1d4
+  Duration: 223bf990bc573105
+  Memory: c94a8f76c4776792
   Cold Start: 6fa188464e3e0f05
 detail_hashes:
   "key:request_id": dde605b9badb39c5
@@ -13,7 +13,7 @@ detail_hashes:
   "key:duration_ms": 7ff8f3ffff69bfec
   "key:billed_duration_ms": aa5f1f3706851103
   "key:memory_size_mb": 4386899802ee65c8
-  "key:memory_used_mb": 5845d62c2edb1b5d
+  "key:memory_used": d555854ce84785b0
   "key:init_duration_ms": ac179c41ed741e2b
   "key:restore_duration_ms": 2a8b729b3334a12f
   "key:error_type": 1a356568b6fcb949
@@ -31,11 +31,9 @@ list:
   Duration:
     key: duration_ms
     width: 14
-    sort_key: duration_ms_raw
   Memory:
     key: memory_used
     width: 16
-    sort_key: memory_used_mb
   Cold Start:
     key: cold_start
     width: 12
@@ -47,7 +45,7 @@ detail:
   - { key: duration_ms }
   - { key: billed_duration_ms }
   - { key: memory_size_mb }
-  - { key: memory_used_mb }
+  - { key: memory_used }
   - { key: init_duration_ms }
   - { key: restore_duration_ms }
   - { key: error_type }

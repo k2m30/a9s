@@ -47,9 +47,10 @@ func views7Migrate(t *testing.T, shortName, body string) (*config.ViewsConfig, s
 // shares.
 func views7CellOf(t *testing.T, shortName string, col config.ListColumn, r resource.Resource) string {
 	t.Helper()
+	td := views7TypeOf(t, shortName)
 	return app.ExtractCellValue(
-		app.ColumnDef{Key: col.Key, Title: col.Title, Width: col.Width, Path: col.Path, SortKey: col.SortKey},
-		views7TypeOf(t, shortName), r)
+		app.ColumnDef{Key: col.Key, Title: col.Title, Width: col.Width, Path: col.Path, Kind: td.ColumnKind(col.Key, col.Path)},
+		td, r)
 }
 
 // TestOperatorsExplicitKeySurvivesTheStart: a file with no generation stamp

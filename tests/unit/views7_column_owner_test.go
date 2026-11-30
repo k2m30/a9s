@@ -56,13 +56,12 @@ func views7CatalogTypes(t *testing.T) map[string]resource.ResourceTypeDef {
 
 // views7Describe renders a config column for a failure message.
 func views7Describe(c config.ListColumn) string {
-	return fmt.Sprintf("{Title:%q Path:%q Key:%q Width:%d SortKey:%q}", c.Title, c.Path, c.Key, c.Width, c.SortKey)
+	return fmt.Sprintf("{Title:%q Path:%q Key:%q Width:%d}", c.Title, c.Path, c.Key, c.Width)
 }
 
 // TestDefaultConfigColumnsAreTheCatalogs pins the derivation: for every type
 // that has a built-in view, the columns the config hands out are the catalog's
-// columns — same set, same order, same width, same value source, same sort
-// key. A difference is the two owners disagreeing, whichever one is right.
+// columns — same set, same order, same width, same value source. A difference is the two owners disagreeing, whichever one is right.
 func TestDefaultConfigColumnsAreTheCatalogs(t *testing.T) {
 	cfg := config.DefaultConfig()
 	types := views7CatalogTypes(t)
@@ -91,8 +90,7 @@ func TestDefaultConfigColumnsAreTheCatalogs(t *testing.T) {
 		for i := range n {
 			got, want := vd.List[i], td.Columns[i]
 			path, _ := views7ColumnField(want, "Path")
-			sortKey, _ := views7ColumnField(want, "SortKey")
-			from := config.ListColumn{Title: want.Title, Path: path, Key: want.Key, Width: want.Width, SortKey: sortKey}
+			from := config.ListColumn{Title: want.Title, Path: path, Key: want.Key, Width: want.Width}
 			if got != from {
 				t.Errorf("%s column %d: the config says %s, the catalog says %s",
 					name, i, views7Describe(got), views7Describe(from))

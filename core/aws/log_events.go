@@ -149,7 +149,7 @@ func FetchLogEvents(ctx context.Context, api CWLogsGetLogEventsAPI, logGroupName
 
 		ingestionTime := ""
 		if event.IngestionTime != nil {
-			ingestionTime = formatEpochMillis(*event.IngestionTime)
+			ingestionTime = epochMillisText(*event.IngestionTime)
 		}
 
 		id := ids.at(tsVal, message)

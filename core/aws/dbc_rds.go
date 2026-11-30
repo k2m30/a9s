@@ -136,7 +136,6 @@ func FetchRDSDBClustersPage(ctx context.Context, api RDSDescribeDBClustersAPI, c
 				"engine":                  engine,
 				"engine_version":          engineVersion,
 				"status":                  aws.ToString(cluster.Status),
-				"status_raw":              aws.ToString(cluster.Status),
 				"instances":               instances,
 				"endpoint":                endpoint,
 				"arn":                     aws.ToString(cluster.DBClusterArn),

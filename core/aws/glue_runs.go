@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/glue"
 	gluetypes "github.com/aws/aws-sdk-go-v2/service/glue/types"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -80,13 +81,12 @@ func convertGlueJobRun(run gluetypes.JobRun) resource.Resource {
 
 	startedOn := ""
 	if run.StartedOn != nil {
-		startedOn = run.StartedOn.UTC().Format("2006-01-02 15:04")
+		startedOn = run.StartedOn.UTC().Format(time.RFC3339)
 	}
 
-	executionTimeHuman := ""
+	executionTime := ""
 	if run.ExecutionTime != 0 {
-		secs := time.Duration(run.ExecutionTime) * time.Second
-		executionTimeHuman = FormatHumanDuration(secs)
+		executionTime = domain.DurationValue(time.Duration(run.ExecutionTime) * time.Second)
 	}
 
 	errorMessage := ""
@@ -109,16 +109,16 @@ func convertGlueJobRun(run gluetypes.JobRun) resource.Resource {
 
 	return withWave1(resource.Resource{
 		ID:   runID,
-		Name: startedOn,
+		Name: timeText(startedOn),
 		Fields: map[string]string{
-			"run_id_short":         runIDShort,
-			"job_run_state":        jobRunState,
-			"started_on":           startedOn,
-			"execution_time_human": executionTimeHuman,
-			"error_message":        errorMessage,
-			"dpu_hours":            dpuHours,
-			"run_id":               runID,
-			"job_name":             jobName,
+			"run_id_short":   runIDShort,
+			"job_run_state":  jobRunState,
+			"started_on":     startedOn,
+			"execution_time": executionTime,
+			"error_message":  errorMessage,
+			"dpu_hours":      dpuHours,
+			"run_id":         runID,
+			"job_name":       jobName,
 		},
 		RawStruct: run,
 	}, withState("glue_runs", jobRunState, nil)...)

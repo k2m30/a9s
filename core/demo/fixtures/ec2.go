@@ -919,7 +919,7 @@ func buildInstanceStatuses(reservations []ec2types.Reservation) []ec2types.Insta
 	}
 	// eventInstanceID is the only instance raising ec2.scheduled-event: a running
 	// instance with ok status checks but a AWS-scheduled reboot within the
-	// enricher's 7-day cutoff. Computed relative to time.Now() so the
+	// enricher's 7-day cutoff. Computed relative to time.Now().UTC() so the
 	// fixture stays inside the window regardless of when the demo runs.
 	const eventInstanceID = "i-0bbb222222222222b"
 
@@ -952,8 +952,8 @@ func buildInstanceStatuses(reservations []ec2types.Reservation) []ec2types.Insta
 					{
 						Code:        ec2types.EventCodeSystemReboot,
 						Description: aws.String("Scheduled reboot for AWS hardware maintenance"),
-						NotBefore:   aws.Time(time.Now().Add(3 * 24 * time.Hour)),
-						NotAfter:    aws.Time(time.Now().Add(3*24*time.Hour + 4*time.Hour)),
+						NotBefore:   aws.Time(time.Now().UTC().Add(3 * 24 * time.Hour)),
+						NotAfter:    aws.Time(time.Now().UTC().Add(3*24*time.Hour + 4*time.Hour)),
 					},
 				}
 			}
@@ -3659,7 +3659,7 @@ func buildVolumes() []ec2types.Volume {
 			Tags: []ec2types.Tag{{Key: aws.String("Name"), Value: aws.String("batch-shared-scratch")}},
 		},
 		// Orphan: Available, no attachments, well over 7 days old (fixed past
-		// date, not relative to time.Now()) → ebs.orphan-unattached finding.
+		// date, not relative to time.Now().UTC()) → ebs.orphan-unattached finding.
 		{
 			VolumeId: aws.String("vol-0orphan00000000a1"), State: ec2types.VolumeStateAvailable,
 			Size: aws.Int32(80), VolumeType: ec2types.VolumeTypeGp2, Iops: aws.Int32(240),
@@ -3680,11 +3680,11 @@ func buildVolumes() []ec2types.Volume {
 			VolumeId: aws.String("vol-0error00000000b2"), State: ec2types.VolumeStateError,
 			Size: aws.Int32(200), VolumeType: ec2types.VolumeTypeGp3, Iops: aws.Int32(3000),
 			Encrypted: aws.Bool(true), AvailabilityZone: aws.String("us-east-1c"),
-			CreateTime:  aws.Time(time.Now().AddDate(0, 0, -10)),
+			CreateTime:  aws.Time(time.Now().UTC().AddDate(0, 0, -10)),
 			Attachments: nil,
 			Tags:        []ec2types.Tag{{Key: aws.String("Name"), Value: aws.String("failed-restore-vol")}},
 		},
-		// Unencrypted InUse (fixed past date, not relative to time.Now()) →
+		// Unencrypted InUse (fixed past date, not relative to time.Now().UTC()) →
 		// CIS EC2.7 violation, ebs.encryption.disabled finding.
 		{
 			VolumeId: aws.String("vol-0unenc00000000c3"), State: ec2types.VolumeStateInUse,

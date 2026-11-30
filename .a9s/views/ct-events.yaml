@@ -1,7 +1,7 @@
 generated: 12
 list_hashes:
   V: b86ab78550cc8e82
-  TIME: a37d6a2d2bd54dcd
+  TIME: 5f5a36145d4fc4f6
   Status: 168e38cf521a9b36
   ACTOR: 7245c00d9c4edaad
   ORIGIN: c00fdb5c44119f43
@@ -24,8 +24,7 @@ list:
     width: 1
   TIME:
     key: time
-    width: 15
-    sort_key: event_time
+    width: 16
   Status:
     key: status
     width: 12

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
@@ -79,7 +80,7 @@ func ConvertHistoryEvent(event sfntypes.HistoryEvent, lastStateName *string) res
 
 	timestamp := ""
 	if event.Timestamp != nil {
-		timestamp = event.Timestamp.UTC().Format("2006-01-02 15:04")
+		timestamp = event.Timestamp.UTC().Format(time.RFC3339)
 	}
 
 	stateName := resolveStateName(event, lastStateName)

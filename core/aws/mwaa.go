@@ -118,7 +118,7 @@ func buildMWAAResource(name string, env *mwaatypes.Environment) resource.Resourc
 
 	createdAt := ""
 	if env.CreatedAt != nil {
-		createdAt = env.CreatedAt.Format(time.RFC3339)
+		createdAt = env.CreatedAt.UTC().Format(time.RFC3339)
 	}
 
 	return withWave1(resource.Resource{

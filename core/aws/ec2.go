@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -140,7 +141,7 @@ func ec2InstanceToResource(inst ec2types.Instance) resource.Resource {
 
 	launchTime := ""
 	if inst.LaunchTime != nil {
-		launchTime = inst.LaunchTime.Format("2006-01-02 15:04")
+		launchTime = inst.LaunchTime.UTC().Format(time.RFC3339)
 	}
 
 	lifecycle := "on-demand"

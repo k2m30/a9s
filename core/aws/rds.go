@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -64,10 +65,7 @@ func FetchRDSInstancesPageAt(ctx context.Context, api RDSDescribeDBInstancesAPI,
 			endpoint = *db.Endpoint.Address
 		}
 
-		multiAZ := "No"
-		if db.MultiAZ != nil && *db.MultiAZ {
-			multiAZ = "Yes"
-		}
+		multiAZ := strconv.FormatBool(aws.ToBool(db.MultiAZ))
 
 		publiclyAccessible := "false"
 		if db.PubliclyAccessible != nil && *db.PubliclyAccessible {
@@ -99,7 +97,6 @@ func FetchRDSInstancesPageAt(ctx context.Context, api RDSDescribeDBInstancesAPI,
 				"engine":                  engine,
 				"engine_version":          engineVersion,
 				"status":                  aws.ToString(db.DBInstanceStatus),
-				"status_raw":              aws.ToString(db.DBInstanceStatus),
 				"class":                   class,
 				"endpoint":                endpoint,
 				"multi_az":                multiAZ,

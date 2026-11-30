@@ -98,14 +98,14 @@ func t9aDevMapping(pairs ...string) *yaml.Node {
 
 func TestT9aDev_ValuesThatNeedQuotingSurviveMergeAndReload(t *testing.T) {
 	def := t9aDefaults(t, "ec2")
-	col := config.ListColumn{Title: "team # note", Path: "KeyName", Key: "a: b", Width: 9, SortKey: "yes"}
+	col := config.ListColumn{Title: "team # note", Path: "KeyName", Key: "a: b", Width: 9}
 	field := config.DetailField{Key: "x # y, z", Label: "*l: [q]"}
 	pathField := config.DetailField{Path: "p # q", Label: "yes"}
 
 	root := t9aParseNode(t, config.GenerateViewYAML(t9aDevStale(def)))
 	list := t9aValue(t, root, "list")
 	list.Content = append(list.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: col.Title},
-		t9aDevMapping("path", col.Path, "key", col.Key, "width", "9", "sort_key", col.SortKey))
+		t9aDevMapping("path", col.Path, "key", col.Key, "width", "9"))
 	detail := t9aValue(t, root, "detail")
 	detail.Content = append(detail.Content,
 		t9aDevMapping("key", field.Key, "label", field.Label),

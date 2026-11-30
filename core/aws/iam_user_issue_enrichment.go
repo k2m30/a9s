@@ -312,10 +312,10 @@ func iamUserMFAVerdicts(a iamUserMFA) []iamUserVerdict {
 func iamUserConsoleVerdicts(login iamUserLogin, r resource.Resource) []iamUserVerdict {
 	var out []iamUserVerdict
 	for _, f := range iamUserConsoleDormantFindings(strconv.FormatBool(login.password), r.Fields["password_last_used"]) {
-		out = append(out, iamUserVerdict{riskConsoleDormant, f, []domain.DetailRow{{Label: "Last Sign-in", Value: r.Fields["password_last_used"], Tier: tierOf(f.Code)}}})
+		out = append(out, iamUserVerdict{riskConsoleDormant, f, []domain.DetailRow{{Label: "Last Sign-in", Value: domain.FormatValue(domain.KindTime, r.Fields["password_last_used"], time.Now()), Tier: tierOf(f.Code)}}})
 	}
-	if login.password && r.Fields["password_last_used"] == "Never" && olderThan(r.Fields["create_date"], days(unusedCredentialAfterDays)) {
-		out = append(out, iamUserVerdict{riskConsoleNeverUsed, wave2Finding(iamUserCodeConsoleNeverUsed), []domain.DetailRow{{Label: "Created", Value: r.Fields["create_date"], Tier: tierOf(iamUserCodeConsoleNeverUsed)}}})
+	if login.password && r.Fields["password_last_used"] == "" && olderThan(r.Fields["create_date"], days(unusedCredentialAfterDays)) {
+		out = append(out, iamUserVerdict{riskConsoleNeverUsed, wave2Finding(iamUserCodeConsoleNeverUsed), []domain.DetailRow{{Label: "Created", Value: domain.FormatValue(domain.KindTime, r.Fields["create_date"], time.Now()), Tier: tierOf(iamUserCodeConsoleNeverUsed)}}})
 	}
 	return out
 }
@@ -385,11 +385,11 @@ func isNoSuchEntity(err error) bool {
 	return ErrCodeIs(err, "NoSuchEntity", "NoSuchEntityException")
 }
 
-// olderThan reports whether a "2006-01-02 15:04" field value parses and is
-// further in the past than age. An unparseable or absent date is never old:
+// olderThan reports whether an RFC 3339 field value parses and is further in
+// the past than age. An unparseable or absent date is never old:
 // unknown is not misconfigured.
 func olderThan(formatted string, age time.Duration) bool {
-	t, err := time.Parse("2006-01-02 15:04", formatted)
+	t, err := time.Parse(time.RFC3339, formatted)
 	return err == nil && time.Since(t) > age
 }
 
@@ -438,7 +438,7 @@ func unusedAccessKeys(ctx context.Context, api IAMGetAccessKeyLastUsedAPI, keys 
 		}
 		since, label := lastUsedAt, "never"
 		if lastUsedAt != nil {
-			label = lastUsedAt.Format("2006-01-02")
+			label = lastUsedAt.UTC().Format(domain.TimeLayout)
 		} else {
 			// Never used: the key has been idle since it was created.
 			since = k.CreateDate

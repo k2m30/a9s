@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -117,7 +118,7 @@ func managedPolicyToResource(policy iamtypes.Policy) resource.Resource {
 	}
 	createDate := ""
 	if policy.CreateDate != nil {
-		createDate = policy.CreateDate.Format("2006-01-02 15:04")
+		createDate = policy.CreateDate.UTC().Format(time.RFC3339)
 	}
 	isAttachable := "false"
 	if policy.IsAttachable {

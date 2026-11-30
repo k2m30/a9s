@@ -70,7 +70,7 @@ func convertRDSEvent(event rdstypes.Event) resource.Resource {
 	at := time.Time{}
 	if event.Date != nil {
 		at = *event.Date
-		timestamp = at.UTC().Format("2006-01-02 15:04")
+		timestamp = at.UTC().Format(time.RFC3339)
 	}
 
 	categories := strings.Join(event.EventCategories, ", ")
@@ -97,7 +97,7 @@ func convertRDSEvent(event rdstypes.Event) resource.Resource {
 
 	return withWave1(resource.Resource{
 		ID:   eventRowID(at, sourceIdentifier, sourceType, categories, message),
-		Name: timestamp,
+		Name: timeText(timestamp),
 		Fields: map[string]string{
 			"timestamp":         timestamp,
 			"event_categories":  categories,

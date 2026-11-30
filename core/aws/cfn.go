@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
@@ -39,12 +40,12 @@ func FetchCloudFormationStacksPage(ctx context.Context, api CFNDescribeStacksAPI
 
 		creationTime := ""
 		if stack.CreationTime != nil {
-			creationTime = stack.CreationTime.Format("2006-01-02 15:04")
+			creationTime = stack.CreationTime.UTC().Format(time.RFC3339)
 		}
 
 		lastUpdated := ""
 		if stack.LastUpdatedTime != nil {
-			lastUpdated = stack.LastUpdatedTime.Format("2006-01-02 15:04")
+			lastUpdated = stack.LastUpdatedTime.UTC().Format(time.RFC3339)
 		}
 
 		description := ""

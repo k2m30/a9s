@@ -70,7 +70,7 @@ func FetchRedshiftClustersPage(ctx context.Context, api RedshiftDescribeClusters
 
 		createTime := ""
 		if cluster.ClusterCreateTime != nil {
-			createTime = cluster.ClusterCreateTime.Format("2006-01-02 15:04")
+			createTime = cluster.ClusterCreateTime.UTC().Format(time.RFC3339)
 		}
 
 		publiclyAccessible := "false"
@@ -96,7 +96,6 @@ func FetchRedshiftClustersPage(ctx context.Context, api RedshiftDescribeClusters
 			Fields: map[string]string{
 				"cluster_id":                  clusterID,
 				"status":                      clusterStatus,
-				"cluster_status":              clusterStatus,
 				"node_type":                   nodeType,
 				"num_nodes":                   numNodes,
 				"db_name":                     dbName,

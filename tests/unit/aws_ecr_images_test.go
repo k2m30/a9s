@@ -3,6 +3,7 @@ package unit
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/config"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -107,8 +109,8 @@ func TestFetchECRImages_Basic(t *testing.T) {
 	})
 
 	t.Run("Fields_pushed_at", func(t *testing.T) {
-		if r.Fields["pushed_at"] != "2024-06-15 10:00" {
-			t.Errorf("Fields[pushed_at]: expected %q, got %q", "2024-06-15 10:00", r.Fields["pushed_at"])
+		if r.Fields["pushed_at"] != "2024-06-15T10:00:00Z" {
+			t.Errorf("Fields[pushed_at]: expected %q, got %q", "2024-06-15T10:00:00Z", r.Fields["pushed_at"])
 		}
 	})
 
@@ -117,8 +119,8 @@ func TestFetchECRImages_Basic(t *testing.T) {
 		if size == "" {
 			t.Error("Fields[image_size] should not be empty")
 		}
-		if !strings.Contains(size, "MB") && !strings.Contains(size, "MiB") && !strings.Contains(size, "50") {
-			t.Errorf("Fields[image_size]: expected human-readable ~50MB, got %q", size)
+		if _, err := strconv.ParseInt(size, 10, 64); err != nil {
+			t.Errorf("Fields[image_size]: expected the byte count, got %q", size)
 		}
 	})
 
@@ -531,9 +533,11 @@ func TestFetchECRImages_SizeFormatting(t *testing.T) {
 			}
 
 			size := result.Resources[0].Fields["image_size"]
-			if !strings.Contains(size, tc.contains) && !strings.Contains(size, strings.Replace(tc.contains, "B", "iB", 1)) {
-				t.Errorf("Fields[image_size]: expected to contain %q or %q, got %q",
-					tc.contains, strings.Replace(tc.contains, "B", "iB", 1), size)
+			if size != strconv.FormatInt(tc.bytes, 10) {
+				t.Errorf("Fields[image_size] = %q, want the byte count %d", size, tc.bytes)
+			}
+			if shown := domain.FormatValue(domain.KindBytes, size, time.Time{}); !strings.Contains(shown, tc.contains) {
+				t.Errorf("image_size %q reads %q, want it in %s", size, shown, tc.contains)
 			}
 		})
 	}

@@ -269,14 +269,14 @@ func TestLambdaInvocations_SnapStartRestoreIsColdStart(t *testing.T) {
 		if cold.Fields["init_duration_ms"] != "" {
 			t.Errorf("%s restored invocation: init_duration_ms %q, want none (SnapStart reports no init duration)", fn, cold.Fields["init_duration_ms"])
 		}
-		if fieldContaining(cold, "474.16", "request_id") == "" {
-			t.Errorf("%s restored invocation shows no restore duration 474.16 (fields %v)", fn, cold.Fields)
+		if cold.Fields["restore_duration_ms"] != "474" {
+			t.Errorf("%s restored invocation shows no restore duration of 474 ms (fields %v)", fn, cold.Fields)
 		}
 		if hot.Fields["cold_start"] != "no" {
 			t.Errorf("%s warm invocation: cold_start %q, want no", fn, hot.Fields["cold_start"])
 		}
-		if k := fieldContaining(hot, "474.16"); k != "" {
-			t.Errorf("%s warm invocation carries the other invocation's restore duration in %s", fn, k)
+		if v := hot.Fields["restore_duration_ms"]; v != "" {
+			t.Errorf("%s warm invocation carries a restore duration %q", fn, v)
 		}
 	}
 }

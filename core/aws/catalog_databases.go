@@ -81,10 +81,10 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "db_identifier", Title: "DB Identifier", Width: 28},
 			{Key: "engine", Title: "Engine", Width: 12},
 			{Key: "engine_version", Title: "Version", Width: 10},
-			{Key: "status", Title: "Status", Width: 28, SortKey: "status_raw"},
+			{Key: "status", Title: "Status", Width: 28},
 			{Key: "class", Title: "Class", Width: 16},
 			{Key: "endpoint", Title: "Endpoint", Width: 40},
-			{Key: "multi_az", Title: "Multi-AZ", Width: 10},
+			{Key: "multi_az", Title: "Multi-AZ", Width: 10, Kind: domain.KindBool},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "dbi_events",
@@ -104,7 +104,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		}),
 		Wave2: IssueEnricher{Priority: 10, Reads: []string{"backup"}, Signals: dbiSignals},
 		FieldKeys: []string{
-			"db_identifier", "engine", "engine_version", "status", "status_raw", "class", "endpoint",
+			"db_identifier", "engine", "engine_version", "status", "class", "endpoint",
 			"multi_az", "arn", "publicly_accessible", "storage_encrypted",
 			"deletion_protection", "backup_retention_period",
 		},
@@ -178,7 +178,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Columns: []domain.Column{
 			{Key: "name", Title: "Bucket Name", Width: 36},
 			{Title: "Region", Path: "BucketRegion", Width: 14},
-			{Key: "creation_date", Title: "Creation Date", Width: 22},
+			{Key: "creation_date", Title: "Creation Date", Width: 22, Kind: domain.KindTime},
 			{Key: "status", Title: "Status", Width: 32},
 		},
 		Children: []domain.ChildViewDef{{
@@ -252,7 +252,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Columns: []domain.Column{
 			{Key: "cluster_id", Title: "Cluster ID", Width: 28},
 			{Key: "node_type", Title: "Node Type", Width: 18},
-			{Key: "status", Title: "Status", Width: 32, SortKey: "status_raw"},
+			{Key: "status", Title: "Status", Width: 32},
 			{Key: "nodes", Title: "Nodes", Width: 8},
 			{Key: "endpoint", Title: "Endpoint", Width: 40},
 		},
@@ -264,7 +264,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchRedisPage(ctx, c.ElastiCache, continuationToken)
 		}),
-		FieldKeys: []string{"cluster_id", "node_type", "status", "status_raw", "nodes", "endpoint", "arn"},
+		FieldKeys: []string{"cluster_id", "node_type", "status", "nodes", "endpoint", "arn"},
 		Related: []domain.RelatedDef{
 			{TargetType: "alarm", DisplayName: "CW Alarms", Checker: checkRedisAlarms, NeedsTargetCache: true, Truncated: true},
 			{TargetType: "cfn", DisplayName: "CloudFormation", Checker: checkRedisCFN, NeedsTargetCache: true, Truncated: true},
@@ -310,7 +310,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Columns: []domain.Column{
 			{Key: "cluster_id", Title: "Cluster ID", Width: 28},
 			{Key: "engine_version", Title: "Version", Width: 10},
-			{Key: "status", Title: "Status", Width: 32, SortKey: "status_raw"},
+			{Key: "status", Title: "Status", Width: 32},
 			{Key: "instances", Title: "Instances", Width: 10},
 			{Key: "endpoint", Title: "Endpoint", Width: 48},
 		},
@@ -324,7 +324,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		}),
 		Wave2: IssueEnricher{Priority: 100, Reads: []string{"backup"}, Signals: dbcSignals},
 		FieldKeys: []string{
-			"cluster_id", "engine", "engine_version", "status", "status_raw", "instances", "endpoint", "arn",
+			"cluster_id", "engine", "engine_version", "status", "instances", "endpoint", "arn",
 			"has_writer", "writer_count", "deletion_protection", "storage_encrypted",
 			"backup_retention_period",
 		},
@@ -389,8 +389,8 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Columns: []domain.Column{
 			{Key: "table_name", Title: "Table Name", Width: 36},
 			{Key: "status", Title: "Status", Width: 32},
-			{Key: "item_count", Title: "Items", Width: 12},
-			{Key: "size_bytes", Title: "Size", Width: 14, SortKey: "size_bytes_raw"},
+			{Key: "item_count", Title: "Items", Width: 12, Kind: domain.KindCount},
+			{Key: "size_bytes", Title: "Size", Width: 14, Kind: domain.KindBytes},
 			{Key: "billing_mode", Title: "Billing", Width: 16},
 		},
 		Color:          colorDDB,
@@ -402,7 +402,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			return FetchDynamoDBTablesPage(ctx, c.DynamoDB, c.DynamoDB, continuationToken)
 		}),
 		Wave2:     IssueEnricher{Priority: 100, Reads: []string{"backup"}, Signals: ddbSignals},
-		FieldKeys: []string{"table_name", "status", "item_count", "size_bytes", "size_bytes_raw", "billing_mode", "arn", "degraded_finding", "name"},
+		FieldKeys: []string{"table_name", "status", "item_count", "size_bytes", "billing_mode", "arn", "degraded_finding", "name"},
 		Related: []domain.RelatedDef{
 			{TargetType: "kms", DisplayName: "KMS Key", Checker: checkDdbKMS},
 			{TargetType: "alarm", DisplayName: "CloudWatch Alarms", Checker: checkDdbAlarm, NeedsTargetCache: true, Truncated: true},
@@ -525,7 +525,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		},
 		Columns: []domain.Column{
 			{Key: "cluster_id", Title: "Cluster ID", Width: 36},
-			{Key: "status", Title: "Status", Width: 34, SortKey: "cluster_status"},
+			{Key: "status", Title: "Status", Width: 34},
 			{Title: "Pending", Path: "PendingModifiedValues.NodeType", Width: 14},
 			{Key: "node_type", Title: "Node Type", Width: 16},
 			{Key: "num_nodes", Title: "Nodes", Width: 7},
@@ -542,7 +542,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			return FetchRedshiftClustersPage(ctx, c.Redshift, continuationToken)
 		}),
 		FieldKeys: []string{
-			"cluster_id", "status", "cluster_status", "node_type", "num_nodes",
+			"cluster_id", "status", "node_type", "num_nodes",
 			"db_name", "endpoint", "publicly_accessible", "encrypted",
 			"cluster_availability_status",
 			"create_time", "master_user",
@@ -613,7 +613,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "file_system_id", Title: "File System ID", Width: 22},
 			{Key: "status", Title: "Status", Width: 24},
 			{Key: "performance_mode", Title: "Perf Mode", Width: 16},
-			{Key: "encrypted", Title: "Encrypted", Width: 10},
+			{Key: "encrypted", Title: "Encrypted", Width: 10, Kind: domain.KindBool},
 			{Key: "mount_targets", Title: "Mounts", Width: 8},
 		},
 		Color:          colorEFS,
@@ -676,7 +676,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "status", Title: "Status", Width: 32},
 			{Key: "engine", Title: "Engine", Width: 12},
 			{Key: "snapshot_type", Title: "Type", Width: 12},
-			{Key: "created", Title: "Created", Width: 22},
+			{Key: "created", Title: "Created", Width: 22, Kind: domain.KindTime},
 		},
 		Color:          colorDBISnap,
 		StateEnum:      snapStatuses,
@@ -732,7 +732,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "status", Title: "Status", Width: 32},
 			{Key: "engine", Title: "Engine", Width: 12},
 			{Key: "snapshot_type", Title: "Type", Width: 12},
-			{Key: "snapshot_create_time", Title: "Created", Width: 22},
+			{Key: "snapshot_create_time", Title: "Created", Width: 22, Kind: domain.KindTime},
 			{Key: "storage_type", Title: "Storage", Width: 10},
 		},
 		Color:          colorDBCSnap,

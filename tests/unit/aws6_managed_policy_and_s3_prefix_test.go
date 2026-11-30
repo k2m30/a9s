@@ -162,22 +162,29 @@ func policyIDs(rows []resource.Resource) []string {
 	return out
 }
 
-// A prefix row and an object row are rendered by the same columns, so a prefix
-// row that carries fewer keys renders cells no formatter ever saw.
+// A prefix row carries the object row's keys except the facts a prefix does
+// not have: a prefix is not an object, so it has no size, no last-modified
+// instant and no storage class, and the cell formatter says so for each.
 func TestS3PrefixRowCarriesTheSameKeysAsAnObjectRow(t *testing.T) {
 	folders, files := demoS3ObjectRows(t, demo.NewServiceClients())
 	if len(folders) == 0 || len(files) == 0 {
 		t.Fatalf("demo bench needs both prefix and object rows; got %d folders, %d files", len(folders), len(files))
 	}
 
-	want := fieldKeySet(files[0].Fields)
+	objectOnly := map[string]bool{"size": true, "last_modified": true, "storage_class": true}
+	var want []string
+	for _, k := range fieldKeySet(files[0].Fields) {
+		if !objectOnly[k] {
+			want = append(want, k)
+		}
+	}
 	for _, f := range folders {
 		got := fieldKeySet(f.Fields)
 		if strings.Join(got, ",") == strings.Join(want, ",") {
 			continue
 		}
-		t.Errorf("s3 prefix row %q carries keys %v, want the object row's key set %v — "+
-			"both are rendered by the same columns", f.ID, got, want)
+		t.Errorf("s3 prefix row %q carries keys %v, want the object row's key set without the object-only facts %v",
+			f.ID, got, want)
 	}
 }
 

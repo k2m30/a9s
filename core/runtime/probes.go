@@ -21,7 +21,6 @@ import (
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/domain"
-	"github.com/k2m30/a9s/v3/core/fieldpath"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/semantics/projection"
 	"github.com/k2m30/a9s/v3/core/session"
@@ -573,7 +572,7 @@ func materializeResourceFields(r resource.Resource, columns []config.ListColumn,
 		if !owed {
 			continue
 		}
-		val := fieldpath.ExtractScalar(out.RawStruct, col.Path)
+		val, _ := projection.PathValue(out.RawStruct, col.Path)
 		if val == "" {
 			continue
 		}

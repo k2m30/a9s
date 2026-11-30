@@ -5,11 +5,13 @@ package aws
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/athena"
 	athenatypes "github.com/aws/aws-sdk-go-v2/service/athena/types"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -52,7 +54,7 @@ func FetchAthenaWorkgroupsPage(ctx context.Context, api AthenaListWorkGroupsAPI,
 
 		creationTime := ""
 		if wg.CreationTime != nil {
-			creationTime = wg.CreationTime.Format("2006-01-02 15:04")
+			creationTime = wg.CreationTime.UTC().Format(time.RFC3339)
 		}
 
 		engineVersion := ""
@@ -108,10 +110,10 @@ func FetchAthenaWorkgroupsPage(ctx context.Context, api AthenaListWorkGroupsAPI,
 				if cfg.ResultConfiguration != nil && cfg.ResultConfiguration.OutputLocation != nil {
 					outputLocation = *cfg.ResultConfiguration.OutputLocation
 				}
-				// A nil cutoff means the workgroup caps nothing, which reads
-				// as an empty cell rather than a zero-byte budget.
+				// A nil cutoff means the workgroup caps nothing: no byte
+				// count is stored, rather than a zero-byte budget.
 				if cfg.BytesScannedCutoffPerQuery != nil {
-					costCap = formatBytes(*cfg.BytesScannedCutoffPerQuery)
+					costCap = domain.BytesValue(*cfg.BytesScannedCutoffPerQuery)
 				}
 			}
 			r := listed(row, outputLocation, costCap)

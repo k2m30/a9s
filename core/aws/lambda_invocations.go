@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -337,11 +338,11 @@ func convertReportEvent(event cwlogstypes.FilteredLogEvent, logGroup string) (re
 	initDurationMs, restoreDurationMs := "", ""
 	if report.initMs != "" {
 		coldStart = "yes"
-		initDurationMs = formatDuration(report.initMs)
+		initDurationMs = reportMillis(report.initMs)
 	}
 	if report.restoreMs != "" {
 		coldStart = "yes"
-		restoreDurationMs = formatDuration(report.restoreMs)
+		restoreDurationMs = reportMillis(report.restoreMs)
 	}
 
 	status := "OK"
@@ -361,24 +362,21 @@ func convertReportEvent(event cwlogstypes.FilteredLogEvent, logGroup string) (re
 		ID:   report.requestID,
 		Name: name,
 		Fields: map[string]string{
-			"request_id":             report.requestID,
-			"timestamp":              ts,
-			"report_ms":              strconv.FormatInt(aws.ToInt64(event.Timestamp), 10),
-			"status":                 status,
-			"duration_ms":            formatDuration(report.durationMs),
-			"duration_ms_raw":        report.durationMs,
-			"billed_duration_ms":     formatDuration(report.billedMs),
-			"billed_duration_ms_raw": report.billedMs,
-			"memory_size_mb":         report.memoryMB,
-			"memory_used_mb":         report.usedMB,
-			"memory_used":            report.usedMB + "/" + report.memoryMB + " MB",
-			"init_duration_ms":       initDurationMs,
-			"restore_duration_ms":    restoreDurationMs,
-			"cold_start":             coldStart,
-			"error_type":             report.errorType,
-			"xray_trace_id":          report.xrayTraceID,
-			"log_group":              logGroup,
-			"log_stream":             aws.ToString(event.LogStreamName),
+			"request_id":          report.requestID,
+			"timestamp":           ts,
+			"report_ms":           strconv.FormatInt(aws.ToInt64(event.Timestamp), 10),
+			"status":              status,
+			"duration_ms":         reportMillis(report.durationMs),
+			"billed_duration_ms":  reportMillis(report.billedMs),
+			"memory_size_mb":      report.memoryMB,
+			"memory_used":         reportMegabytes(report.usedMB),
+			"init_duration_ms":    initDurationMs,
+			"restore_duration_ms": restoreDurationMs,
+			"cold_start":          coldStart,
+			"error_type":          report.errorType,
+			"xray_trace_id":       report.xrayTraceID,
+			"log_group":           logGroup,
+			"log_stream":          aws.ToString(event.LogStreamName),
 		},
 		RawStruct: event,
 	}, lambdaInvocationFindings(status)...), true
@@ -396,7 +394,22 @@ func lambdaInvocationFindings(status string) []domain.Finding {
 	return nil
 }
 
-// formatDuration formats a duration string, stripping trailing ".00".
-func formatDuration(ms string) string {
-	return strings.TrimSuffix(ms, ".00") + " ms"
+// reportMillis is a REPORT line's millisecond figure ("3003.52") as a whole
+// number of milliseconds, "" when it is not a number.
+func reportMillis(ms string) string {
+	f, err := strconv.ParseFloat(ms, 64)
+	if err != nil {
+		return ""
+	}
+	return strconv.FormatInt(int64(math.Round(f)), 10)
+}
+
+// reportMegabytes is a REPORT line's memory figure, which Lambda gives in MB
+// of 1024 x 1024 bytes, as a byte count; "" when it is not a number.
+func reportMegabytes(mb string) string {
+	n, err := strconv.ParseInt(mb, 10, 64)
+	if err != nil {
+		return ""
+	}
+	return domain.BytesValue(n << 20)
 }

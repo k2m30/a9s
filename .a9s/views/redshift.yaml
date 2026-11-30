@@ -1,7 +1,7 @@
 generated: 12
 list_hashes:
   Cluster ID: f3d01ce078be36df
-  Status: 62c0be96a8e69686
+  Status: 6a83f47a325c2b6d
   Pending: e960fba0d3c5fef4
   Node Type: 830cf0bde94526d6
   Nodes: 86eb9d7b3542134a
@@ -26,7 +26,6 @@ list:
   Status:
     key: status
     width: 34
-    sort_key: cluster_status
   Pending:
     path: PendingModifiedValues.NodeType
     width: 14

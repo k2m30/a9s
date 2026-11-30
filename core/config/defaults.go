@@ -70,7 +70,6 @@ func ListColumnsFromCatalog(td catalog.ResourceTypeDef) []ListColumn {
 		cols[i].Path = c.Path
 		cols[i].Key = c.Key
 		cols[i].Width = c.Width
-		cols[i].SortKey = c.SortKey
 	}
 	return cols
 }

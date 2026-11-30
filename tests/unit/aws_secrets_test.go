@@ -72,23 +72,23 @@ func TestFetchSecrets_ParsesMultipleSecrets(t *testing.T) {
 	if r0.Fields["description"] != "Production database password" {
 		t.Errorf("resource[0].Fields[\"description\"]: expected %q, got %q", "Production database password", r0.Fields["description"])
 	}
-	if r0.Fields["rotation_enabled"] != "Yes" {
-		t.Errorf("resource[0].Fields[\"rotation_enabled\"]: expected %q, got %q", "Yes", r0.Fields["rotation_enabled"])
+	if r0.Fields["rotation_enabled"] != "true" {
+		t.Errorf("resource[0].Fields[\"rotation_enabled\"]: expected %q, got %q", "true", r0.Fields["rotation_enabled"])
 	}
 
-	if r0.Fields["last_accessed"] != "2025-03-10" {
-		t.Errorf("resource[0].Fields[\"last_accessed\"] = %q, want %q", r0.Fields["last_accessed"], "2025-03-10")
+	if r0.Fields["last_accessed"] != "2025-03-10T00:00:00Z" {
+		t.Errorf("resource[0].Fields[\"last_accessed\"] = %q, want %q", r0.Fields["last_accessed"], "2025-03-10T00:00:00Z")
 	}
-	if r0.Fields["last_changed"] != "2025-02-20" {
-		t.Errorf("resource[0].Fields[\"last_changed\"] = %q, want %q", r0.Fields["last_changed"], "2025-02-20")
+	if r0.Fields["last_changed"] != "2025-02-20T14:30:00Z" {
+		t.Errorf("resource[0].Fields[\"last_changed\"] = %q, want %q", r0.Fields["last_changed"], "2025-02-20T14:30:00Z")
 	}
 
 	r1 := resources[1]
 	if r1.ID != "staging/api-key" {
 		t.Errorf("resource[1].ID: expected %q, got %q", "staging/api-key", r1.ID)
 	}
-	if r1.Fields["rotation_enabled"] != "No" {
-		t.Errorf("resource[1].Fields[\"rotation_enabled\"]: expected %q, got %q", "No", r1.Fields["rotation_enabled"])
+	if r1.Fields["rotation_enabled"] != "false" {
+		t.Errorf("resource[1].Fields[\"rotation_enabled\"]: expected %q, got %q", "false", r1.Fields["rotation_enabled"])
 	}
 }
 

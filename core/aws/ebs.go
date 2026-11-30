@@ -86,7 +86,7 @@ func FetchEBSVolumesPage(ctx context.Context, api EC2DescribeVolumesAPI, continu
 
 		created := ""
 		if vol.CreateTime != nil {
-			created = vol.CreateTime.Format("2006-01-02 15:04")
+			created = vol.CreateTime.UTC().Format(time.RFC3339)
 		}
 
 		r := resource.Resource{
@@ -243,7 +243,7 @@ func snapshotToResource(snap ec2types.Snapshot) resource.Resource {
 	}
 	started := ""
 	if snap.StartTime != nil {
-		started = snap.StartTime.Format("2006-01-02 15:04")
+		started = snap.StartTime.UTC().Format(time.RFC3339)
 	}
 	progress := ""
 	if snap.Progress != nil {
@@ -290,7 +290,7 @@ func ebsSnapStructuralFindings(snap ec2types.Snapshot) []domain.Finding {
 func ebsFindings(state, attachedTo, created, encrypted string) []domain.Finding {
 	var posture []domain.Finding
 	if attachedTo == "" {
-		if t, err := time.Parse("2006-01-02 15:04", created); err == nil {
+		if t, err := time.Parse(time.RFC3339, created); err == nil {
 			if age := time.Since(t); age > days(ebsOrphanAfterDays) {
 				days := int(age.Hours() / 24)
 				posture = append(posture, wave1Finding(CodeEBSOrphanUnattached, strconv.Itoa(days)))

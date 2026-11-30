@@ -69,7 +69,7 @@ func TestT9cDev_ServiceLinkedRoleGetsLastUsed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := res.FieldUpdates[row.ID]["last_used"]; got != "2026-05-06 07:08" {
+	if got := res.FieldUpdates[row.ID]["last_used"]; got != "2026-05-06T07:08:00Z" {
 		t.Errorf("last_used = %q, want GetRole's date", got)
 	}
 	if len(res.Findings[row.ID]) != 0 {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
@@ -97,8 +98,8 @@ func convertCfnEvent(event cfntypes.StackEvent) resource.Resource {
 	timestamp := ""
 	name := ""
 	if event.Timestamp != nil {
-		timestamp = event.Timestamp.UTC().Format("2006-01-02 15:04")
-		name = timestamp
+		timestamp = event.Timestamp.UTC().Format(time.RFC3339)
+		name = timeText(timestamp)
 	}
 
 	logicalResourceID := ""

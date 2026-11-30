@@ -46,22 +46,17 @@ func FetchSecretsPage(ctx context.Context, api SecretsManagerListSecretsAPI, con
 			description = *secret.Description
 		}
 
-		// Secrets Manager records last access to the day, so the time part of
-		// both stamps carries nothing; the list defaults render the day only.
 		lastAccessed := ""
 		if secret.LastAccessedDate != nil {
-			lastAccessed = secret.LastAccessedDate.Format("2006-01-02")
+			lastAccessed = secret.LastAccessedDate.UTC().Format(time.RFC3339)
 		}
 
 		lastChanged := ""
 		if secret.LastChangedDate != nil {
-			lastChanged = secret.LastChangedDate.Format("2006-01-02")
+			lastChanged = secret.LastChangedDate.UTC().Format(time.RFC3339)
 		}
 
-		rotationEnabled := "No"
-		if secret.RotationEnabled != nil && *secret.RotationEnabled {
-			rotationEnabled = "Yes"
-		}
+		rotationEnabled := strconv.FormatBool(aws.ToBool(secret.RotationEnabled))
 
 		secretStatus := secretsStateActive
 		if secret.DeletedDate != nil {
@@ -127,10 +122,10 @@ func secretPostureFindings(secret smtypes.SecretListEntry, rotationEnabled, last
 	if secret.LastAccessedDate != nil && time.Since(*secret.LastAccessedDate) > days(secretDormantAfterDays) {
 		findings = append(findings, wave1Finding(CodeSecretStateDormant))
 	}
-	if rotationEnabled == "No" {
+	if rotationEnabled == "false" {
 		findings = append(findings, wave1Finding(CodeSecretRotationDisabled))
 	}
-	if t, err := time.Parse("2006-01-02", lastChanged); err == nil && time.Since(t) > days(secretStaleAfterDays) {
+	if t, err := time.Parse(time.RFC3339, lastChanged); err == nil && time.Since(t) > days(secretStaleAfterDays) {
 		findings = append(findings, wave1Finding(CodeSecretStaleValue, strconv.Itoa(secretStaleAfterDays)))
 	}
 	return findings

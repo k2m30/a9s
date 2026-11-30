@@ -181,8 +181,8 @@ func TestFetchEBSSnapshots_FieldExtraction(t *testing.T) {
 	if r.Fields["description"] != "Daily backup snapshot" {
 		t.Errorf("Fields[\"description\"]: expected %q, got %q", "Daily backup snapshot", r.Fields["description"])
 	}
-	if r.Fields["started"] != "2025-02-20 09:15" {
-		t.Errorf("Fields[\"started\"]: expected %q, got %q", "2025-02-20 09:15", r.Fields["started"])
+	if r.Fields["started"] != "2025-02-20T09:15:00Z" {
+		t.Errorf("Fields[\"started\"]: expected %q, got %q", "2025-02-20T09:15:00Z", r.Fields["started"])
 	}
 	if r.Fields["progress"] != "100%" {
 		t.Errorf("Fields[\"progress\"]: expected %q, got %q", "100%", r.Fields["progress"])

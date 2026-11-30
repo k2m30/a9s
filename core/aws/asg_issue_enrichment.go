@@ -75,7 +75,7 @@ var asgSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				rows = append(rows, domain.DetailRow{Label: "Cause", Value: *act.Cause})
 			}
 			if act.StartTime != nil {
-				rows = append(rows, domain.DetailRow{Label: "Started", Value: act.StartTime.Format("2006-01-02")})
+				rows = append(rows, domain.DetailRow{Label: "Started", Value: act.StartTime.UTC().Format(domain.TimeLayout)})
 			}
 			setWave2Finding(out, r.ID, asgCodeScalingActivityFailed, rows)
 			return nil
