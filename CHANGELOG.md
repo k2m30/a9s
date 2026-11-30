@@ -328,6 +328,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An API Gateway stage with a throttling rate or burst limit of 0 reads
+  "throttling limit of 0: every request rejected (HTTP 429)", not "no
+  throttling configured (DoS risk)".
+- A backup plan with partial jobs counts jobs: "partial: 1 of 24 jobs".
+- An unattached EBS volume reads "orphan: unattached, created 400d ago": the
+  age is the volume's own, as EC2 reports no detach time.
+- The ECS cluster issue names what was read (pending tasks, container
+  instances with no running task), and a VPC peering connection that is
+  expired, rejected or failed no longer says to delete it; one still being
+  initiated no longer says to accept it.
+- An ECS task's Cluster column shows the cluster name.
+- "Open in console" on an SNS subscription pending confirmation or deleted
+  opens nothing, from the subscription list and from a topic alike. IAM
+  users, ECS tasks and log events open the same console page whichever list
+  they were opened from.
+- An ECR repository's images read newest first across the whole repository,
+  not only within the first 100 images.
+- A Step Functions execution history keeps the state name on the Task and
+  Lambda events after "load more".
+- An EventBridge rule on a custom bus has its targets read from that bus
+  when AWS leaves the rule's bus name out.
+- A node group whose launch template is named by name has its template AMI
+  read.
+- A detail enrichment failure in the error log names the resource, and a
+  refused read of a Transfer agreement's profile or certificate names that
+  profile or certificate.
+- Going back to a detail, toggling its related panel or resolving a blank
+  related row re-checks the related panel only: the detail's own checks do
+  not run again, so their failure is logged once. Ctrl+R still re-runs them.
 - A page loaded with "load more" is checked for issues like the first page,
   and a check that was running when it arrived no longer clears the
   findings of its rows.

@@ -3,9 +3,11 @@
 package aws
 
 import (
+	"cmp"
 	"net/url"
 
 	"github.com/k2m30/a9s/v3/core/consolelink"
+	"github.com/k2m30/a9s/v3/core/domain"
 )
 
 // Shared ConsoleURL-building helpers used by the per-category catalog data
@@ -23,4 +25,38 @@ func cloudWatchLogStreamConsoleURL(region, group, stream string) string {
 		return ""
 	}
 	return consolelink.Regional(region, "cloudwatch/home?region="+region+"#logsV2:log-groups/log-group/"+url.PathEscape(group)+"/log-events/"+url.PathEscape(stream))
+}
+
+// logEventConsoleURL is the console link of one log event row, whichever list
+// produced it: the stream page of the event's log group and stream. A line
+// read in its awslogs-region opens that Region's console.
+func logEventConsoleURL(r domain.Resource, region, _ string) string {
+	return cloudWatchLogStreamConsoleURL(cmp.Or(r.Fields["log_region"], region), r.Fields["log_group"], r.Fields["log_stream"])
+}
+
+// snsSubscriptionConsoleURL links a subscription that has an ARN. A
+// subscription pending confirmation or deleted has none: AWS puts the state
+// word where the ARN goes, and no console page exists for it.
+func snsSubscriptionConsoleURL(r domain.Resource, region, _ string) string {
+	arn := r.Fields["subscription_arn"]
+	if arn == "" {
+		return ""
+	}
+	return consolelink.Regional(region, "sns/v3/home?region="+region+"#/subscription/"+arn)
+}
+
+func iamUserConsoleURL(r domain.Resource, region, _ string) string {
+	user := r.Fields["user_name"]
+	if user == "" {
+		return ""
+	}
+	return consolelink.Global(region, "iam/home#/users/details/"+url.PathEscape(user))
+}
+
+func ecsTaskConsoleURL(r domain.Resource, region, _ string) string {
+	arn := r.Fields["arn"]
+	if arn == "" {
+		return ""
+	}
+	return consolelink.Regional(region, "ecs/v2/redirect?arn="+url.QueryEscape(arn)+"&region="+region)
 }

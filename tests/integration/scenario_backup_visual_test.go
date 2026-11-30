@@ -23,10 +23,10 @@ import (
 const (
 	backupS4Broken1 = "1 job failed in last 24h"
 	backupS4Broken2 = "2 jobs failed in last 24h"
-	backupS4Partial = "partial: 1 of 3 resources skipped"
+	backupS4Partial = "partial: 1 of 3 jobs"
 
 	backupDetailBroken2Capitalize = "2 jobs failed in last 24h"
-	backupDetailPartialCapitalize = "Partial: 1 of 3 resources skipped"
+	backupDetailPartialCapitalize = "Partial: 1 of 3 jobs"
 
 	// Glyph-prefix assertions key on `"<glyph> <NAME>"` because the glyph
 	// renders adjacent to the name column, and backup plan names differ from

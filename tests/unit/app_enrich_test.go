@@ -283,8 +283,7 @@ func TestEnrichResult_ErrorShowsFlashMessage(t *testing.T) {
 	})
 
 	view := stripANSI(rootViewContent(m))
-	// The flash names the type it failed to enrich, through the one formatter.
-	if !strings.Contains(view, "enrich role_policies:") {
+	if !strings.Contains(view, "enrich role_policies arn:aws:iam::123456789012:policy/err-test") {
 		t.Errorf("expected view to show the 'enrich role_policies' flash, got:\n%s", view)
 	}
 }
@@ -334,7 +333,7 @@ func TestEnrichResult_ErrorFlash_AdvancesGenSoStalePendingTickCannotClearIt(t *t
 	m, _ = rootApplyMsg(m, messages.ClearFlash{Gen: genBefore})
 
 	view := stripANSI(rootViewContent(m))
-	if !strings.Contains(view, "enrich role_policies:") {
+	if !strings.Contains(view, "enrich role_policies arn:aws:iam::123456789012:policy/gen-bump-test") {
 		t.Errorf("a stale ClearFlash stamped with the PRE-error gen (%d) cleared the new error flash (now at gen %d) — the gen bump must make them distinct. View:\n%s", genBefore, genAfter, view)
 	}
 

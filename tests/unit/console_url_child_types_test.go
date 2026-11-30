@@ -49,10 +49,9 @@ func TestConsoleURL_ChildPerType(t *testing.T) {
 	r := demo.DemoRegion // "us-east-1"
 
 	cases := []childConsoleURLCase{
-		// The CW-logs-shaped families share cloudWatchLogStreamConsoleURL under
-		// different Fields keys (stream_name, log_stream, log_stream_name); a "/" in
-		// group or stream must encode to %2F, or the console's path-segment parsing
-		// breaks.
+		// The CW-logs-shaped families share cloudWatchLogStreamConsoleURL; a "/"
+		// in group or stream must encode to %2F, or the console's path-segment
+		// parsing breaks.
 		{
 			name: "log_streams", shortName: "log_streams",
 			fields: map[string]string{"log_group": "/aws/lambda/acme-api", "stream_name": "2026/07/20/[$LATEST]abc123def456"},
@@ -80,7 +79,7 @@ func TestConsoleURL_ChildPerType(t *testing.T) {
 		},
 		{
 			name: "cb_build_logs", shortName: "cb_build_logs",
-			fields: map[string]string{"log_group_name": "/aws/codebuild/acme-api-build", "log_stream_name": "abc123-def456"},
+			fields: map[string]string{"log_group": "/aws/codebuild/acme-api-build", "log_stream": "abc123-def456"},
 			want:   "https://" + r + ".console.aws.amazon.com/cloudwatch/home?region=" + r + "#logsV2:log-groups/log-group/%2Faws%2Fcodebuild%2Facme-api-build/log-events/abc123-def456",
 		},
 
@@ -98,7 +97,7 @@ func TestConsoleURL_ChildPerType(t *testing.T) {
 
 		{
 			name: "ecs_tasks", shortName: "ecs_tasks",
-			fields: map[string]string{"task_arn": "arn:aws:ecs:us-east-1:123456789012:task/acme-cluster/1a2b3c4d5e6f7g8h"},
+			fields: map[string]string{"arn": "arn:aws:ecs:us-east-1:123456789012:task/acme-cluster/1a2b3c4d5e6f7g8h"},
 			want:   "https://" + r + ".console.aws.amazon.com/ecs/v2/redirect?arn=arn%3Aaws%3Aecs%3Aus-east-1%3A123456789012%3Atask%2Facme-cluster%2F1a2b3c4d5e6f7g8h&region=" + r,
 		},
 
@@ -263,10 +262,10 @@ func TestConsoleURL_Child_IncompleteRow_ReturnsEmpty(t *testing.T) {
 		{name: "lambda_invocations: missing log_stream", shortName: "lambda_invocations", fields: map[string]string{"log_group": "/aws/lambda/x"}},
 		{name: "lambda_invocation_logs: missing log_group", shortName: "lambda_invocation_logs", fields: map[string]string{"log_stream": "s1"}},
 		{name: "ecs_svc_logs: missing log_stream", shortName: "ecs_svc_logs", fields: map[string]string{"log_group": "/ecs/x"}},
-		{name: "cb_build_logs: missing log_group_name", shortName: "cb_build_logs", fields: map[string]string{"log_stream_name": "s1"}},
+		{name: "cb_build_logs: missing log_group", shortName: "cb_build_logs", fields: map[string]string{"log_stream": "s1"}},
 		{name: "asg_activities: missing asg_name", shortName: "asg_activities", fields: map[string]string{}},
 		{name: "ecr_images: missing repository_name", shortName: "ecr_images", fields: map[string]string{}},
-		{name: "ecs_tasks: missing task_arn", shortName: "ecs_tasks", fields: map[string]string{}},
+		{name: "ecs_tasks: missing arn", shortName: "ecs_tasks", fields: map[string]string{}},
 		{name: "ecs_svc_events: missing service_arn", shortName: "ecs_svc_events", fields: map[string]string{}},
 		{name: "elb_listeners: missing ID (empty ARN)", shortName: "elb_listeners", id: ""},
 		{name: "elb_listener_rules: missing ID (empty ARN)", shortName: "elb_listener_rules", id: ""},

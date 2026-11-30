@@ -68,25 +68,9 @@ type DetailOperation struct {
 // Must be called while the caller's own serialization is already held:
 // core/app's beginDetailWorkloadLocked calls this under Controller.mu.
 func (c *Core) BeginDetailOperation(resourceType string, res resource.Resource, region string, refresh bool) (op DetailOperation, tasks []TaskRequest) {
-	id := c.session.DetailOpGen.Bump()
-	// A row built outside the catalog's bound functions carries no type; the
-	// operation is the identity downstream code trusts, so it takes the type
-	// the detail was opened under.
-	if res.Type == "" {
-		res.Type = resourceType
-	}
-	clients := c.session.Clients.InRegion(region)
-	if clients == c.session.Clients {
-		region = ""
-	}
-	op = DetailOperation{
-		ID:           id,
-		ResourceType: resourceType,
-		Resource:     res,
-		Region:       region,
-		Clients:      clients,
-		Refresh:      refresh,
-	}
+	op = c.detailOperation(c.session.DetailOpGen.Bump(), resourceType, res, region, refresh)
+	key := op.key()
+	c.session.DetailOpKey = key
 
 	if trace.Enabled() {
 		trace.Emit(trace.Event{
@@ -101,6 +85,7 @@ func (c *Core) BeginDetailOperation(resourceType string, res resource.Resource, 
 	scope := op.ResourceType + "/" + op.Resource.ID
 
 	if resource.GetDetailEnricher(op.ResourceType) != nil {
+		delete(c.session.DetailEnrichDone, key)
 		var dctx *awsclient.DetailEnrichmentCtx
 		if op.Clients != nil || c.session.PolicyDocCache != nil || c.session.DetailDocCache != nil {
 			dctx = &awsclient.DetailEnrichmentCtx{
@@ -137,14 +122,69 @@ func (c *Core) BeginDetailOperation(resourceType string, res resource.Resource, 
 	}
 
 	if len(resource.GetRelated(op.ResourceType)) > 0 {
-		tasks = append(tasks, TaskRequest{
-			Key:     TaskKey{Kind: KindRelatedCheck, Scope: scope},
-			Cache:   CacheNone,
-			Payload: RelatedCheckPayload{Op: op},
-		})
+		tasks = append(tasks, op.relatedCheckTask())
 	}
 
 	return op, tasks
+}
+
+// detailOperation normalizes region to "" when the session's clients read it,
+// so the operation keys the resource the way every session-Region open does.
+func (c *Core) detailOperation(id domain.Gen, resourceType string, res resource.Resource, region string, refresh bool) DetailOperation {
+	// A row built outside the catalog's bound functions carries no type; the
+	// operation is the identity downstream code trusts, so it takes the type
+	// the detail was opened under.
+	if res.Type == "" {
+		res.Type = resourceType
+	}
+	clients := c.session.Clients.InRegion(region)
+	if clients == c.session.Clients {
+		region = ""
+	}
+	return DetailOperation{
+		ID:           id,
+		ResourceType: resourceType,
+		Resource:     res,
+		Region:       region,
+		Clients:      clients,
+		Refresh:      refresh,
+	}
+}
+
+func (op DetailOperation) key() string {
+	return RelatedCacheKeyIn(op.ResourceType, op.Region, op.Resource.ID)
+}
+
+func (op DetailOperation) relatedCheckTask() TaskRequest {
+	return TaskRequest{
+		Key:     TaskKey{Kind: KindRelatedCheck, Scope: op.ResourceType + "/" + op.Resource.ID},
+		Cache:   CacheNone,
+		Payload: RelatedCheckPayload{Op: op},
+	}
+}
+
+// DetailEnrichOwed reports whether the detail of resourceType/res, read in
+// region, is owed its enrichment: it has an enricher, the enrichment has not
+// reported since its last dispatch, and no operation of this resource is
+// still running to report it. A return to such a detail runs its full
+// workload; a return to any other runs its related checks only.
+func (c *Core) DetailEnrichOwed(resourceType string, res resource.Resource, region string) bool {
+	key := c.detailOperation(0, resourceType, res, region, false).key()
+	return resource.GetDetailEnricher(resourceType) != nil && key != c.session.DetailOpKey && !c.session.DetailEnrichDone[key]
+}
+
+// RelatedRecheck is the related-check task of a return to the detail of
+// resourceType/res, read in region. While this resource's operation is the
+// active one the task runs under it, so every result still in flight for
+// it, an explicit refresh's enrichment among them, is still accepted.
+// Otherwise it begins a new operation that carries no enrichment.
+func (c *Core) RelatedRecheck(resourceType string, res resource.Resource, region string) TaskRequest {
+	op := c.detailOperation(c.session.DetailOpGen, resourceType, res, region, false)
+	if key := op.key(); key != c.session.DetailOpKey {
+		op.ID = c.session.DetailOpGen.Bump()
+		c.session.DetailOpKey = key
+	}
+	return op.relatedCheckTask()
 }
 
 // ActiveDetailOp returns the session's current detail-operation ID — the

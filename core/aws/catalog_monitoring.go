@@ -328,9 +328,7 @@ var monitoringChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 		ShortName:    "log_events",
 		RowTypes:     []reflect.Type{reflect.TypeFor[cwlogstypes.OutputLogEvent]()},
 		TitleOmitsID: true,
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group"], r.Fields["log_stream"])
-		},
+		ConsoleURL:   logEventConsoleURL,
 		FieldKinds: map[string]domain.Kind{
 			"timestamp":      domain.KindTime,
 			"ingestion_time": domain.KindTime,

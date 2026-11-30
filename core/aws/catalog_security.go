@@ -259,9 +259,7 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 		// userIdentity.type "IAMUser".
 		// https://docs.aws.amazon.com/awscloudtrail/latest/userguide/cloudtrail-event-reference-user-identity.html
 		CloudTrailWhere: []catalog.CloudTrailMatch{{Path: "userIdentity.type", Value: "=IAMUser"}},
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			return consolelink.Global(region, "iam/home#/users/details/"+url.PathEscape(r.ID))
-		},
+		ConsoleURL:      iamUserConsoleURL,
 		FieldKinds: map[string]domain.Kind{
 			"create_date":          domain.KindTime,
 			"password_last_used":   domain.KindTime,
@@ -408,16 +406,10 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 // aws.Install() via the bridge in install.go.
 var securityChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static catalog: intentional package-level var
 	{
-		Name:      "Group Members",
-		ShortName: "iam_group_members",
-		RowTypes:  []reflect.Type{reflect.TypeFor[iamtypes.User]()},
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			user := r.Fields["user_name"]
-			if user == "" {
-				return ""
-			}
-			return consolelink.Global(region, "iam/home#/users/details/"+url.PathEscape(user))
-		},
+		Name:       "Group Members",
+		ShortName:  "iam_group_members",
+		RowTypes:   []reflect.Type{reflect.TypeFor[iamtypes.User]()},
+		ConsoleURL: iamUserConsoleURL,
 		FieldKinds: map[string]domain.Kind{
 			"create_date":        domain.KindTime,
 			"password_last_used": domain.KindTime,

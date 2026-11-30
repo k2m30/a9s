@@ -3,6 +3,7 @@ package unit
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -543,157 +544,53 @@ func TestFetchECRImages_SizeFormatting(t *testing.T) {
 	}
 }
 
-func TestFetchECRImages_Pagination(t *testing.T) {
-	pushedAt := time.Date(2024, 6, 15, 10, 0, 0, 0, time.UTC)
+func ecrImagesPushedNewestFirst(n int, base time.Time) []ecrtypes.ImageDetail {
+	images := make([]ecrtypes.ImageDetail, n)
+	for i := range images {
+		images[i] = ecrtypes.ImageDetail{
+			ImageDigest:      aws.String(fmt.Sprintf("sha256:%064x", i+1)),
+			ImageTags:        []string{fmt.Sprintf("v1.%d", i)},
+			ImagePushedAt:    aws.Time(base.Add(-time.Duration(i) * time.Minute)),
+			ImageSizeInBytes: aws.Int64(1024),
+		}
+	}
+	return images
+}
 
+// DescribeImages documents no order, so the first screen is built from every
+// page it returns: an image on the second page that was pushed last leads.
+func TestFetchECRImages_Pagination(t *testing.T) {
+	images := ecrImagesPushedNewestFirst(3, time.Date(2024, 6, 15, 10, 0, 0, 0, time.UTC))
 	parentCtx := map[string]string{
 		"repository_name": "my-repo",
 		"repository_uri":  "123456789012.dkr.ecr.us-east-1.amazonaws.com/my-repo",
 	}
+	mock := &tokenCapturingECRImagesMock{inner: &mockECRDescribeImagesClient{pages: []*ecr.DescribeImagesOutput{
+		{NextToken: aws.String("page2-token"), ImageDetails: []ecrtypes.ImageDetail{images[1], images[2]}},
+		{ImageDetails: []ecrtypes.ImageDetail{images[0]}},
+	}}}
 
-	page1Mock := &mockECRDescribeImagesClient{
-		pages: []*ecr.DescribeImagesOutput{
-			{
-				NextToken: aws.String("page2-token"),
-				ImageDetails: []ecrtypes.ImageDetail{
-					{
-						ImageDigest:      aws.String("sha256:aaaa001234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
-						ImageTags:        []string{"v1"},
-						ImagePushedAt:    &pushedAt,
-						ImageSizeInBytes: aws.Int64(1024),
-					},
-					{
-						ImageDigest:      aws.String("sha256:aaaa011234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
-						ImageTags:        []string{"v2"},
-						ImagePushedAt:    &pushedAt,
-						ImageSizeInBytes: aws.Int64(1024),
-					},
-				},
-			},
-		},
-	}
-
-	result1, err := awsclient.FetchECRImages(
-		context.Background(),
-		page1Mock,
-		parentCtx,
-		"",
-	)
+	result, err := awsclient.FetchECRImages(context.Background(), mock, parentCtx, "")
 	if err != nil {
-		t.Fatalf("page 1: expected no error, got %v", err)
+		t.Fatalf("expected no error, got %v", err)
 	}
-
-	t.Run("page1_item_count", func(t *testing.T) {
-		if len(result1.Resources) != 2 {
-			t.Fatalf("expected 2 resources on page 1, got %d", len(result1.Resources))
-		}
-	})
-
-	t.Run("page1_single_api_call", func(t *testing.T) {
-		if page1Mock.calls != 1 {
-			t.Errorf("expected 1 API call for page 1, got %d", page1Mock.calls)
-		}
-	})
-
-	t.Run("page1_is_truncated", func(t *testing.T) {
-		if result1.Pagination == nil {
-			t.Fatal("Pagination must not be nil")
-		}
-		if !result1.Pagination.IsTruncated {
-			t.Error("page 1: IsTruncated should be true when NextToken is present")
-		}
-	})
-
-	t.Run("page1_next_token", func(t *testing.T) {
-		if result1.Pagination == nil {
-			t.Fatal("Pagination must not be nil")
-		}
-		if result1.Pagination.NextToken != "page2-token" {
-			t.Errorf("page 1: NextToken expected %q, got %q", "page2-token", result1.Pagination.NextToken)
-		}
-	})
-
-	t.Run("page1_total_hint_negative", func(t *testing.T) {
-		if result1.Pagination == nil {
-			t.Fatal("Pagination must not be nil")
-		}
-		if result1.Pagination.TotalHint != -1 {
-			t.Errorf("page 1: TotalHint should be -1 when truncated, got %d", result1.Pagination.TotalHint)
-		}
-	})
-
-	t.Run("page1_page_size", func(t *testing.T) {
-		if result1.Pagination == nil {
-			t.Fatal("Pagination must not be nil")
-		}
-		if result1.Pagination.PageSize != 2 {
-			t.Errorf("page 1: PageSize expected 2, got %d", result1.Pagination.PageSize)
-		}
-	})
-
-	page2Mock := &mockECRDescribeImagesClient{
-		pages: []*ecr.DescribeImagesOutput{
-			{
-				ImageDetails: []ecrtypes.ImageDetail{
-					{
-						ImageDigest:      aws.String("sha256:bbbb001234567890abcdef1234567890abcdef1234567890abcdef1234567890"),
-						ImageTags:        []string{"v3"},
-						ImagePushedAt:    &pushedAt,
-						ImageSizeInBytes: aws.Int64(1024),
-					},
-				},
-			},
-		},
+	if mock.inner.calls != 2 {
+		t.Errorf("DescribeImages calls = %d, want both pages read", mock.inner.calls)
 	}
-
-	result2, err := awsclient.FetchECRImages(
-		context.Background(),
-		page2Mock,
-		parentCtx,
-		result1.Pagination.NextToken,
-	)
-	if err != nil {
-		t.Fatalf("page 2: expected no error, got %v", err)
+	if got := aws.ToInt32(mock.capturedMaxResults); got != 1000 {
+		t.Errorf("DescribeImages MaxResults = %d, want 1000", got)
 	}
-
-	t.Run("page2_item_count", func(t *testing.T) {
-		if len(result2.Resources) != 1 {
-			t.Fatalf("expected 1 resource on page 2, got %d", len(result2.Resources))
-		}
-	})
-
-	t.Run("page2_not_truncated", func(t *testing.T) {
-		if result2.Pagination == nil {
-			t.Fatal("Pagination must not be nil")
-		}
-		if result2.Pagination.IsTruncated {
-			t.Error("page 2: IsTruncated should be false on last page")
-		}
-	})
-
-	t.Run("page2_empty_next_token", func(t *testing.T) {
-		if result2.Pagination == nil {
-			t.Fatal("Pagination must not be nil")
-		}
-		if result2.Pagination.NextToken != "" {
-			t.Errorf("page 2: NextToken should be empty on last page, got %q", result2.Pagination.NextToken)
-		}
-	})
-
-	t.Run("page2_total_hint_equals_count", func(t *testing.T) {
-		if result2.Pagination == nil {
-			t.Fatal("Pagination must not be nil")
-		}
-		if result2.Pagination.TotalHint != 1 {
-			t.Errorf("page 2: TotalHint should equal item count (1) on last page, got %d", result2.Pagination.TotalHint)
-		}
-	})
-
-	t.Run("page2_image_tag", func(t *testing.T) {
-		if result2.Resources[0].Fields["image_tags"] != "v3" {
-			t.Errorf("page 2: image_tags expected %q, got %q", "v3", result2.Resources[0].Fields["image_tags"])
-		}
-	})
+	var ids []string
+	for _, r := range result.Resources {
+		ids = append(ids, r.ID)
+	}
+	want := []string{aws.ToString(images[0].ImageDigest), aws.ToString(images[1].ImageDigest), aws.ToString(images[2].ImageDigest)}
+	if !slices.Equal(ids, want) {
+		t.Errorf("rows = %v, want newest first %v", ids, want)
+	}
+	if p := result.Pagination; p == nil || p.IsTruncated || p.NextToken != "" || p.TotalHint != 3 || p.PageSize != 3 {
+		t.Errorf("pagination = %+v, want one complete screen of 3", result.Pagination)
+	}
 }
 
 func TestFetchECRImages_ImageURI(t *testing.T) {
@@ -1054,54 +951,58 @@ func TestConfigDefaultViewDef_ECRImages(t *testing.T) {
 	})
 }
 
+// A continuation token names the last image of the screen before it; the
+// next screen reads the list from its head again and starts after that image.
+// A token the fetcher never issued is refused.
 func TestFetchECRImages_ContinuationToken(t *testing.T) {
-	pushedAt := time.Date(2024, 3, 22, 10, 0, 0, 0, time.UTC)
-
-	wrapper := &tokenCapturingECRImagesMock{
-		inner: &mockECRDescribeImagesClient{
-			pages: []*ecr.DescribeImagesOutput{
-				{
-					ImageDetails: []ecrtypes.ImageDetail{
-						{
-							ImageDigest:   aws.String("sha256:abc123def456"),
-							ImageTags:     []string{"latest"},
-							ImagePushedAt: &pushedAt,
-						},
-					},
-				},
-			},
-		},
-	}
-
+	images := ecrImagesPushedNewestFirst(101, time.Date(2024, 3, 22, 10, 0, 0, 0, time.UTC))
 	parentCtx := map[string]string{
 		"repository_name": "my-repo",
 		"repository_uri":  "123456789012.dkr.ecr.us-east-1.amazonaws.com/my-repo",
 	}
+	pages := func() *tokenCapturingECRImagesMock {
+		return &tokenCapturingECRImagesMock{inner: &mockECRDescribeImagesClient{pages: []*ecr.DescribeImagesOutput{{ImageDetails: images}}}}
+	}
 
-	result, err := awsclient.FetchECRImages(context.Background(), wrapper, parentCtx, "my-continuation-token")
+	first, err := awsclient.FetchECRImages(context.Background(), pages(), parentCtx, "")
 	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
+		t.Fatalf("first screen: %v", err)
+	}
+	if len(first.Resources) != 100 || first.Pagination == nil || !first.Pagination.IsTruncated || first.Pagination.NextToken == "" {
+		t.Fatalf("first screen: %d rows, pagination %+v, want 100 rows and a continuation", len(first.Resources), first.Pagination)
 	}
 
-	if len(result.Resources) != 1 {
-		t.Fatalf("expected 1 resource, got %d", len(result.Resources))
+	mock := pages()
+	second, err := awsclient.FetchECRImages(context.Background(), mock, parentCtx, first.Pagination.NextToken)
+	if err != nil {
+		t.Fatalf("second screen: %v", err)
+	}
+	if mock.capturedNextToken != nil {
+		t.Errorf("second screen sent DescribeImages NextToken %q, want the walk to start at the head", *mock.capturedNextToken)
+	}
+	if len(second.Resources) != 1 || second.Resources[0].ID != aws.ToString(images[100].ImageDigest) {
+		t.Errorf("second screen = %v, want the oldest image only", second.Resources)
+	}
+	if second.Pagination == nil || second.Pagination.IsTruncated || second.Pagination.NextToken != "" {
+		t.Errorf("second screen pagination = %+v, want the last screen", second.Pagination)
 	}
 
-	if wrapper.capturedNextToken == nil {
-		t.Fatal("expected NextToken to be set in API call")
-	}
-	if *wrapper.capturedNextToken != "my-continuation-token" {
-		t.Errorf("expected NextToken %q, got %q", "my-continuation-token", *wrapper.capturedNextToken)
+	if _, err := awsclient.FetchECRImages(context.Background(), pages(), parentCtx, "my-continuation-token"); err == nil {
+		t.Error("a token the fetcher never issued was accepted")
 	}
 }
 
 type tokenCapturingECRImagesMock struct {
-	inner             *mockECRDescribeImagesClient
-	capturedNextToken *string
+	inner              *mockECRDescribeImagesClient
+	capturedNextToken  *string
+	capturedMaxResults *int32
 }
 
 func (m *tokenCapturingECRImagesMock) DescribeImages(ctx context.Context, params *ecr.DescribeImagesInput, optFns ...func(*ecr.Options)) (*ecr.DescribeImagesOutput, error) {
-	m.capturedNextToken = params.NextToken
+	if m.inner.calls == 0 {
+		m.capturedNextToken = params.NextToken
+	}
+	m.capturedMaxResults = params.MaxResults
 	return m.inner.DescribeImages(ctx, params, optFns...)
 }
 

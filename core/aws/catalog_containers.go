@@ -223,7 +223,7 @@ func fetchNodeGroupsPage(ctx context.Context, clients any, continuationToken str
 					return nil, UnusableAnswerErr{Call: "DescribeNodegroup", Field: "node group"}
 				}
 				res := buildNodeGroupResource(cluster, ngName, descOutput.Nodegroup)
-				if lt := descOutput.Nodegroup.LaunchTemplate; lt != nil && lt.Id != nil {
+				if lt := descOutput.Nodegroup.LaunchTemplate; ngNamesLaunchTemplate(lt) {
 					// A template nobody could read leaves image_id absent, which
 					// the ami → ng pivot reads as an image unread.
 					ltAttempted++
@@ -291,20 +291,14 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 		ShortName:    "ecs_tasks",
 		RowTypes:     []reflect.Type{reflect.TypeFor[ecstypes.Task]()},
 		LifecycleKey: "status",
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			arn := r.Fields["task_arn"]
-			if arn == "" {
-				return ""
-			}
-			return consolelink.Regional(region, "ecs/v2/redirect?arn="+url.QueryEscape(arn)+"&region="+region)
-		},
+		ConsoleURL:   ecsTaskConsoleURL,
 		FieldKinds: map[string]domain.Kind{
 			"started_at": domain.KindTime,
 		},
 		Columns: resource.EcsSvcTaskColumns(),
 		FieldKeys: []string{
 			"task_id", "status", "health", "task_def_short",
-			"started_at", "stopped_reason", "stop_code", "task_arn",
+			"started_at", "stopped_reason", "stop_code", "arn",
 		},
 		Color:        colorAnyFindingOrHealthy,
 		StateEnum:    ecsTaskStatuses,
@@ -340,16 +334,10 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 		}),
 	},
 	{
-		Name:      "Service Logs",
-		ShortName: "ecs_svc_logs",
-		RowTypes:  []reflect.Type{reflect.TypeFor[cwlogstypes.FilteredLogEvent]()},
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			// A line read in its awslogs-region opens that Region's console.
-			if lr := r.Fields["log_region"]; lr != "" {
-				region = lr
-			}
-			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group"], r.Fields["log_stream"])
-		},
+		Name:       "Service Logs",
+		ShortName:  "ecs_svc_logs",
+		RowTypes:   []reflect.Type{reflect.TypeFor[cwlogstypes.FilteredLogEvent]()},
+		ConsoleURL: logEventConsoleURL,
 		FieldKinds: map[string]domain.Kind{
 			"timestamp":      domain.KindTime,
 			"ingestion_time": domain.KindTime,

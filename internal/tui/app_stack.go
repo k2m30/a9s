@@ -390,7 +390,7 @@ func (m Model) handleDetailKeyMsg(msg tea.KeyMsg, rs *rendererState) (tea.Model,
 			if resource.RelatedEnter(row.State, row.Count, row.Truncated) == resource.RelatedEnterResolveInPlace {
 				res := m.ctrl.GetDetailResource()
 				rt := rs.resourceType
-				_, tasks := m.ctrl.BeginDetailWorkload(rt, res, false, true)
+				tasks := m.ctrl.RecheckDetailRelated(rt, res, true)
 				if len(tasks) == 0 {
 					return m, nil
 				}

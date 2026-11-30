@@ -96,7 +96,7 @@ One row per signal from §3:
 | Signal (short) | Wave | State bucket | Severity | Surfaces reached | List text (S4) |
 |---|---|---|---|---|---|
 | recent job `FAILED` / `EXPIRED` / `ABORTED` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `<N job(s)> failed in last <N>h` |
-| recent job `PARTIAL` | 2 | Warning | `~` | S2, S3, S4, S5 | `partial: <N> of <M resource(s)> skipped` |
+| recent job `PARTIAL` | 2 | Warning | `~` | S2, S3, S4, S5 | `partial: <N> of <M job(s)>` |
 
 Rules for filling list and detail text:
 
@@ -153,7 +153,7 @@ backup — BACKUP. Status key: `status` — the key the status cell reads, and t
 | Code | Phrase | Severity | Source | Detail |
 | --- | --- | --- | --- | --- |
 | backup.job-failed | <N job(s)> failed in last <N>h | broken | wave2 | A backup job for this plan did not complete in the last day, so the recovery points you expect for that window do not exist. Open the job for its status message: an IAM permission, a resource deleted mid-job, or a vault lock rule are the usual causes. A plan cannot be rerun, so once it is fixed either start an on-demand backup for each resource that was missed or wait for the next scheduled run. |
-| backup.job-partial | partial: <N> of <M resource(s)> skipped | warn | wave2 | The plan ran but skipped some of the resources it selects, so those resources have no recovery point for this window even though the job reports progress. Check the job's resource list against the plan's selection, and the backup role's permissions on the resources that were missed. |
+| backup.job-partial | partial: <N> of <M job(s)> | warn | wave2 | Some of this plan's backup jobs in the last day ended as partial, which AWS Backup reports for a job that did not back up everything it was asked to, so the recovery point of that job may be incomplete. Open each partial job for its status message, and check the backup role's permissions on what the job was asked to back up. |
 <!-- END GENERATED: findings -->
 
 <!-- BEGIN GENERATED: related -->

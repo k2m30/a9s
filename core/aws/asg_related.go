@@ -179,17 +179,20 @@ func launchConfigurations(ctx context.Context, api ASGDescribeLaunchConfiguratio
 }
 
 // launchTemplateVersions reads the version of a launch template a group
-// launches from. A LaunchTemplateSpecification that names no version takes
-// AWS's default for the field, "$Default" — the template's default version,
-// which is not necessarily its latest.
-func launchTemplateVersions(ctx context.Context, api EC2DescribeLaunchTemplateVersionsAPI, id, version *string) ([]ec2types.LaunchTemplateVersion, error) {
+// launches from; DescribeLaunchTemplateVersions takes the template's id or
+// its name. A LaunchTemplateSpecification that names no version takes AWS's default for
+// the field, "$Default" — the template's default version, which is not
+// necessarily its latest.
+func launchTemplateVersions(ctx context.Context, api EC2DescribeLaunchTemplateVersionsAPI, id, name, version *string) ([]ec2types.LaunchTemplateVersion, error) {
 	v := cmp.Or(aws.ToString(version), "$Default")
+	in := ec2.DescribeLaunchTemplateVersionsInput{LaunchTemplateId: id, Versions: []string{v}}
+	if aws.ToString(id) == "" {
+		in.LaunchTemplateId, in.LaunchTemplateName = nil, name
+	}
 	versions, _, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.LaunchTemplateVersion, *string, error) {
-		out, err := api.DescribeLaunchTemplateVersions(ctx, &ec2.DescribeLaunchTemplateVersionsInput{
-			LaunchTemplateId: id,
-			Versions:         []string{v},
-			NextToken:        token,
-		})
+		page := in
+		page.NextToken = token
+		out, err := api.DescribeLaunchTemplateVersions(ctx, &page)
 		if err != nil {
 			return nil, nil, err
 		}

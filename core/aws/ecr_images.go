@@ -6,9 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
@@ -18,28 +19,52 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// FetchECRImages calls the ECR DescribeImages API once per invocation, reads
-// each image's scan results through DescribeImageScanFindings, and converts the
-// response into a FetchResult with pagination support. Images are sorted by
-// push time (newest first) before being returned. IsTruncated and NextToken
-// are forwarded as pagination metadata for the caller to request the next page.
+// ecrImagesPerScreen is how many images one screen shows; the scan read behind
+// each image is paid per screen, not per repository.
+const ecrImagesPerScreen = 100
+
+// ecrImagesPageCap holds the walk to ECR's default quota of images a
+// repository may hold; a repository past it shows the images read so far.
+const ecrImagesPageCap = 20
+
+// FetchECRImages shows a repository's images newest push first. DescribeImages
+// documents no order, so every screen reads every page (1000 images a page),
+// sorts the whole list once and serves the screen after the image the
+// continuation token names. Only the images of the screen get their scan
+// results read through DescribeImageScanFindings. A walk stopped at its page
+// cap sorts the images it read, and the page says rows are missing.
 func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map[string]string, continuationToken string) (resource.FetchResult, error) {
 	repositoryName := parentCtx["repository_name"]
 	repositoryURI := parentCtx["repository_uri"]
 
-	input := &ecr.DescribeImagesInput{
-		RepositoryName: &repositoryName,
-	}
-	if continuationToken != "" {
-		input.NextToken = &continuationToken
-	}
-
-	output, err := api.DescribeImages(ctx, input)
+	images, listed, err := PageAll(ctx, ecrImagesPageCap, func(ctx context.Context, token *string) ([]ecrtypes.ImageDetail, *string, error) {
+		out, err := api.DescribeImages(ctx, &ecr.DescribeImagesInput{
+			RepositoryName: &repositoryName,
+			MaxResults:     aws.Int32(1000),
+			NextToken:      token,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return out.ImageDetails, out.NextToken, nil
+	})
 	if err != nil {
 		return resource.FetchResult{}, fmt.Errorf("describing images for %s: %w", repositoryName, err)
 	}
+	slices.SortFunc(images, ecrNewestFirst)
 
-	pageImages := output.ImageDetails
+	start := 0
+	if continuationToken != "" {
+		after, err := ecrImageFromToken(continuationToken)
+		if err != nil {
+			return resource.FetchResult{}, err
+		}
+		start = len(images)
+		if i := slices.IndexFunc(images, func(img ecrtypes.ImageDetail) bool { return ecrNewestFirst(img, after) > 0 }); i >= 0 {
+			start = i
+		}
+	}
+	pageImages := images[start:min(start+ecrImagesPerScreen, len(images))]
 
 	if len(pageImages) == 0 {
 		return resource.FetchResult{
@@ -48,19 +73,10 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 				IsTruncated: false,
 				TotalHint:   0,
 				PageSize:    0,
+				RowsMissing: !listed,
 			},
 		}, nil
 	}
-
-	sort.Slice(pageImages, func(i, j int) bool {
-		if pageImages[i].ImagePushedAt == nil {
-			return false
-		}
-		if pageImages[j].ImagePushedAt == nil {
-			return true
-		}
-		return pageImages[i].ImagePushedAt.After(*pageImages[j].ImagePushedAt)
-	})
 
 	scanAPI, _ := api.(ECRDescribeImageScanFindingsAPI)
 	unread := make([]bool, len(pageImages))
@@ -85,14 +101,13 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 	}
 
 	nextToken := ""
-	isTruncated := false
-	if output.NextToken != nil {
-		nextToken = *output.NextToken
-		isTruncated = true
+	isTruncated := start+len(pageImages) < len(images)
+	if isTruncated {
+		nextToken = ecrImageToken(pageImages[len(pageImages)-1])
 	}
 
-	totalHint := len(resources)
-	if isTruncated {
+	totalHint := len(images)
+	if !listed {
 		totalHint = -1
 	}
 
@@ -103,8 +118,34 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 			NextToken:   nextToken,
 			PageSize:    len(resources),
 			TotalHint:   totalHint,
+			RowsMissing: !listed,
 		},
 	}, nil
+}
+
+// ecrNewestFirst sorts an image with no push time last: it compares as the
+// zero time.
+func ecrNewestFirst(a, b ecrtypes.ImageDetail) int {
+	if c := aws.ToTime(b.ImagePushedAt).Compare(aws.ToTime(a.ImagePushedAt)); c != 0 {
+		return c
+	}
+	return strings.Compare(aws.ToString(a.ImageDigest), aws.ToString(b.ImageDigest))
+}
+
+// ecrImageToken names the last image of a screen by its sort key, so the
+// next screen starts after it even when images were pushed or deleted
+// in between.
+func ecrImageToken(img ecrtypes.ImageDetail) string {
+	return aws.ToTime(img.ImagePushedAt).UTC().Format(time.RFC3339Nano) + " " + aws.ToString(img.ImageDigest)
+}
+
+func ecrImageFromToken(token string) (ecrtypes.ImageDetail, error) {
+	pushed, digest, ok := strings.Cut(token, " ")
+	t, err := time.Parse(time.RFC3339Nano, pushed)
+	if !ok || err != nil {
+		return ecrtypes.ImageDetail{}, fmt.Errorf("ecr images: continuation token %q names no image", token)
+	}
+	return ecrtypes.ImageDetail{ImagePushedAt: &t, ImageDigest: &digest}, nil
 }
 
 // ecrReadScanResults fills img's scan status and severity summary from

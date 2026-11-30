@@ -96,7 +96,7 @@ func checkAMING(ctx context.Context, clients any, res resource.Resource, cache r
 			ids = append(ids, ngRes.ID)
 		case !read:
 			ng, ok := assertStruct[ekstypes.Nodegroup](ngRes.RawStruct)
-			unread = unread || ok && ng.LaunchTemplate != nil && aws.ToString(ng.LaunchTemplate.Id) != ""
+			unread = unread || ok && ngNamesLaunchTemplate(ng.LaunchTemplate)
 		}
 	}
 	return relatedResultTrunc("ng", ids, truncated || unread)

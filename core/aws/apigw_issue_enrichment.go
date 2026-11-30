@@ -49,7 +49,7 @@ const (
 //
 // Findings (severity "~" — informational):
 //   - Any stage with DefaultRouteSettings.ThrottlingBurstLimit == 0 OR ThrottlingRateLimit == 0
-//     → "no throttling configured (DoS risk)"
+//     → "throttling limit of 0: every request rejected (HTTP 429)"
 //   - Any stage with AccessLogSettings == nil → "access logs disabled"
 //
 // Findings are aggregated per API (one finding per API, covering all stages).
@@ -235,9 +235,9 @@ func apigwJudgeHTTP(out *IssueEnricherResult, r resource.Resource, a apigwAnswer
 		}
 
 		if drs := stage.DefaultRouteSettings; drs != nil {
-			noThrottle := (drs.ThrottlingBurstLimit != nil && *drs.ThrottlingBurstLimit == 0) ||
+			zeroLimit := (drs.ThrottlingBurstLimit != nil && *drs.ThrottlingBurstLimit == 0) ||
 				(drs.ThrottlingRateLimit != nil && *drs.ThrottlingRateLimit == 0)
-			if noThrottle {
+			if zeroLimit {
 				rows = append(rows, domain.DetailRow{
 					Label: "Stage",
 					Value: *stageName,
@@ -245,7 +245,7 @@ func apigwJudgeHTTP(out *IssueEnricherResult, r resource.Resource, a apigwAnswer
 				})
 				rows = append(rows, domain.DetailRow{
 					Label: "Issue",
-					Value: "no throttling configured (DoS risk)",
+					Value: "throttling limit of 0: every request rejected (HTTP 429)",
 					Tier:  "~",
 				})
 			}

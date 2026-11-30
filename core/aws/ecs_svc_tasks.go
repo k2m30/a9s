@@ -171,7 +171,7 @@ func FetchEcsSvcTasks(
 		rows, chunkFailures := keepListed("DescribeTasks", chunk, ecsTaskRowID, ans, err, func(arn string, err error) resource.Resource {
 			taskID := ecsTaskRowID(arn)
 			r := degradedRow(taskID, err)
-			r.Fields["task_id"], r.Fields["task_arn"] = taskID, arn
+			r.Fields["task_id"], r.Fields["arn"] = taskID, arn
 			return r
 		})
 		resources = append(resources, rows...)
@@ -258,7 +258,7 @@ func convertEcsTask(ctx context.Context, task ecstypes.Task, defOf ecsTaskDefini
 			"started_at":     startedAt,
 			"stopped_reason": stoppedReason,
 			"stop_code":      stopCode,
-			"task_arn":       taskArn,
+			"arn":            taskArn,
 		},
 		RawStruct: task,
 	}, findings...), verdictErr

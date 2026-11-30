@@ -144,16 +144,10 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 		ShortName:    "sns_subscriptions",
 		RowTypes:     []reflect.Type{reflect.TypeFor[snstypes.Subscription]()},
 		LifecycleKey: "confirmation_status",
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			arn := r.Fields["subscription_arn"]
-			if arn == "" {
-				return ""
-			}
-			return consolelink.Regional(region, "sns/v3/home?region="+region+"#/subscription/"+arn)
-		},
-		Columns:   resource.SnsSubscriptionColumns(),
-		CopyField: "endpoint",
-		Color:     colorAnyFindingOrHealthy,
+		ConsoleURL:   snsSubscriptionConsoleURL,
+		Columns:      resource.SnsSubscriptionColumns(),
+		CopyField:    "endpoint",
+		Color:        colorAnyFindingOrHealthy,
 		FieldKeys: []string{
 			"protocol", "endpoint", "confirmation_status", "owner", "subscription_arn", "topic_arn",
 		},
@@ -317,9 +311,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Aliases:       []string{"sns-sub", "sns-subscriptions", "subscriptions"},
 		Category:      "MESSAGING",
 		CloudTrailKey: "ResourceName:Fields.subscription_arn",
-		ConsoleURL: func(r domain.Resource, region, _ string) string {
-			return consolelink.Regional(region, "sns/v3/home?region="+region+"#/subscription/"+r.ID)
-		},
+		ConsoleURL:    snsSubscriptionConsoleURL,
 		Columns: []domain.Column{
 			{Key: "topic_arn", Title: "Topic ARN", Width: 48},
 			{Key: "state", Title: "Status", Width: 12},

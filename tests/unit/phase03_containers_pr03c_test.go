@@ -852,7 +852,7 @@ func TestPR03c_EcsTasksChildType_ColorReadsFindings(t *testing.T) {
 		t.Fatalf("%d rows for %d tasks", len(page.Resources), len(tasks))
 	}
 	for _, r := range page.Resources {
-		name := strings.TrimPrefix(r.Fields["task_arn"], prefix)
+		name := strings.TrimPrefix(r.Fields["arn"], prefix)
 		if got := td.Color(r); got != want[name] {
 			t.Errorf("%s task (findings %v): Color = %v, want %v", name, r.Findings, got, want[name])
 		}

@@ -147,8 +147,8 @@ func TestFetchEcsSvcTasks_TaskIDColumnKeyCarriesTheShortID(t *testing.T) {
 		t.Errorf("the Task ID cell renders %q, an ARN — the short id is what identifies a task on screen", got)
 	}
 	// The whole ARN is still available for the console link and the detail body.
-	if row.Fields["task_arn"] != wipfixECSTaskARN {
-		t.Errorf("task_arn = %q, want the full ARN preserved %q", row.Fields["task_arn"], wipfixECSTaskARN)
+	if row.Fields["arn"] != wipfixECSTaskARN {
+		t.Errorf("arn = %q, want the full ARN preserved %q", row.Fields["arn"], wipfixECSTaskARN)
 	}
 }
 

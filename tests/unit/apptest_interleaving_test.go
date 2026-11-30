@@ -211,11 +211,11 @@ func TestApptestExplorer_FailureReplay_IsHumanReadable(t *testing.T) {
 	}
 }
 
-// Ctrl+R arms session.PendingDetailRefresh; toggling the related panel off and
-// on before the refresh's enrichment folds begins a non-refresh successor
-// operation for the same resource. That successor inherits SkipCache=true, and
-// the latch clears only once a fresh enrichment fold lands.
-func TestApptestScheduler_StickyRefreshSupersededByPanelToggle_LatchOnlyClearsOnGenuineFreshFold(t *testing.T) {
+// Ctrl+R arms session.PendingDetailRefresh; opening the JSON view before the
+// refresh's enrichment folds begins a non-refresh successor operation for the
+// same resource. That successor inherits SkipCache=true, and the latch clears
+// only once a fresh enrichment fold lands.
+func TestApptestScheduler_StickyRefreshSupersededByJSONOpen_LatchOnlyClearsOnGenuineFreshFold(t *testing.T) {
 	const id = "sfn-sticky-0000001"
 	ctx := context.Background()
 	c, core := newDetailParityHeadlessController(t)
@@ -242,19 +242,15 @@ func TestApptestScheduler_StickyRefreshSupersededByPanelToggle_LatchOnlyClearsOn
 		t.Fatalf("completing refresh's related-check: %v", err)
 	}
 
-	_, offTasks := c.Apply(app.Action{Kind: app.ActionToggleRelated})
-	if len(offTasks) != 0 {
-		t.Fatalf("toggle OFF returned %v tasks, want none", taskKindsOf(offTasks))
-	}
-	_, onTasks := c.Apply(app.Action{Kind: app.ActionToggleRelated})
-	sched.Submit(onTasks...)
+	_, jsonTasks := c.Apply(app.Action{Kind: app.ActionOpenJSON})
+	sched.Submit(jsonTasks...)
 
-	if !enrichSkipCache(t, onTasks) {
-		t.Error("panel-toggle-ON's enrich task has SkipCache=false — the still-pending refresh demand was silently downgraded to cached enrichment")
+	if !enrichSkipCache(t, jsonTasks) {
+		t.Error("the JSON open's enrich task has SkipCache=false — the still-pending refresh demand was silently downgraded to cached enrichment")
 	}
 
 	if err := sched.DrainRemaining(); err != nil {
-		t.Fatalf("draining the toggle-ON workload (plus the leftover stale op2 enrich): %v", err)
+		t.Fatalf("draining the JSON-open workload (plus the leftover stale op2 enrich): %v", err)
 	}
 
 	// Without a real RawStruct every enrich is an ErrDetailEnrichSkipped no-op, so

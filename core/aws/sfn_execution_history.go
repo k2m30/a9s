@@ -17,10 +17,12 @@ import (
 
 var camelSplitter = regexp.MustCompile("([a-z])([A-Z])")
 
-// FetchSFNExecutionHistory calls the SFN GetExecutionHistory API and converts
-// the response into a FetchResult with pagination support. A single API call is
-// made per invocation; IsTruncated and NextToken are forwarded as pagination
-// metadata for the caller to request the next page.
+// FetchSFNExecutionHistory calls the SFN GetExecutionHistory API once per
+// invocation and converts the response into a FetchResult with pagination
+// support. GetExecutionHistory pages by event, so a Task or Lambda event can
+// sit on the page after the StateEntered event that names its state: the
+// continuation token carries the last state name with the AWS token, and the
+// next page starts from it.
 func FetchSFNExecutionHistory(
 	ctx context.Context,
 	api SFNGetExecutionHistoryAPI,
@@ -32,8 +34,14 @@ func FetchSFNExecutionHistory(
 	input := &sfn.GetExecutionHistoryInput{
 		ExecutionArn: &executionArn,
 	}
+	var lastStateName string
 	if continuationToken != "" {
-		input.NextToken = &continuationToken
+		state, awsToken, ok := strings.Cut(continuationToken, sfnHistoryTokenSep)
+		if !ok {
+			return resource.FetchResult{}, fmt.Errorf("execution history of %s: continuation token %q names no page", executionArn, continuationToken)
+		}
+		lastStateName = state
+		input.NextToken = &awsToken
 	}
 
 	output, err := api.GetExecutionHistory(ctx, input)
@@ -42,7 +50,6 @@ func FetchSFNExecutionHistory(
 	}
 
 	var resources []resource.Resource
-	var lastStateName string
 	for _, event := range output.Events {
 		r := ConvertHistoryEvent(event, &lastStateName)
 		r.Fields["execution_arn"] = executionArn
@@ -52,7 +59,7 @@ func FetchSFNExecutionHistory(
 	nextToken := ""
 	isTruncated := false
 	if output.NextToken != nil {
-		nextToken = *output.NextToken
+		nextToken = lastStateName + sfnHistoryTokenSep + *output.NextToken
 		isTruncated = true
 	}
 
@@ -71,6 +78,10 @@ func FetchSFNExecutionHistory(
 		},
 	}, nil
 }
+
+// sfnHistoryTokenSep ends the state name in a history continuation token: a
+// state name holds no control character.
+const sfnHistoryTokenSep = "\n"
 
 // ConvertHistoryEvent converts a single SFN HistoryEvent into a generic Resource.
 // The lastStateName pointer tracks state context across sequential events so that
