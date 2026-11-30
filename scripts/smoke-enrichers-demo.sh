@@ -41,7 +41,7 @@ open_detail() {
 }
 
 open_detail sfn user-onboarding-flow
-page_until sfn_detail.txt "ACTIVE" "sfn detail (curated view, not just yaml) shows the enriched Status row"
+page_until sfn_detail.txt "Status:               active" "sfn detail (curated view, not just yaml) shows the enriched Status row"
 keys 'y'
 page_until sfn_yaml.txt "StartAt" "sfn yaml carries the ASL StartAt key"
 page_until sfn_yaml.txt "CreateProfile" "sfn yaml renders the user-onboarding-flow ASL definition"
@@ -56,7 +56,7 @@ page_until cfn_yaml.txt "Resources" "cfn yaml carries real template content"
 back_to_menu
 open_detail lambda api-gateway-authorizer
 page_until lambda_detail.txt "successful" "lambda detail shows the GetFunction deploy status"
-expect_re lambda_detail.txt 'State: +Active' "lambda detail state populated by enrichment"
+expect_re lambda_detail.txt 'State: +active' "lambda detail state populated by enrichment"
 keys 'y'
 page_until lambda_yaml.txt "LastUpdateStatus" "lambda yaml also carries LastUpdateStatus"
 
