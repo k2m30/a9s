@@ -224,7 +224,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - Buildspec-based ECR discovery exclusion — `a9s-devops (2026-04-20): possible=no, worth=n/a. AWS APIs do not return parsed buildspec content; the buildspec is either inline YAML or a file reference, and neither is exposed as structured references on Project.`
 
 <!-- BEGIN GENERATED: header -->
-cb — CI/CD. Status key: `last_build` — the key the status cell reads, and the column naming it is the status column.
+cb — CI/CD. Status key: `last_build` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

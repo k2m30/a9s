@@ -162,7 +162,7 @@ At 3am, glancing at the list, the operator sees a red row for a failed NAT readi
 - Read-only invariant — `docs/architecture.md` § "What is a9s?".
 
 <!-- BEGIN GENERATED: header -->
-nat — NETWORKING. Status key: `state` — the key the status cell reads, and the column naming it is the status column.
+nat — NETWORKING. Status key: `state` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

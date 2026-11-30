@@ -406,7 +406,7 @@ func TestResourceHandlers_SpeakThroughTheOneFormatter(t *testing.T) {
 			in, _ := core.HandleEnrichDetailResult(runtime.EnrichDetailResultEvent{ResourceType: "ec2", ResourceID: "i-0abc", Err: denial})
 			return in
 		})
-		if want := "enrich ec2 i-0abc: " + cause; got != want {
+		if want := "background check of ec2 i-0abc: " + cause; got != want {
 			t.Errorf("flash = %q, want %q", got, want)
 		}
 	})
@@ -420,7 +420,7 @@ func TestResourceHandlers_SpeakThroughTheOneFormatter(t *testing.T) {
 			})
 			return in
 		})
-		if want := "related-fetch: " + cause; got != want {
+		if want := "related panel: " + cause; got != want {
 			t.Errorf("flash = %q, want %q", got, want)
 		}
 	})
@@ -541,7 +541,7 @@ func TestStatusBar_SubjectSaidOnce_BothLanes(t *testing.T) {
 	}{
 		{
 			name: "enrich lane",
-			want: "enrich ddb: DescribeContinuousBackups failed for 2 of 2 IDs",
+			want: "background check of ddb: DescribeContinuousBackups failed for 2 of 2 IDs",
 			event: messages.EnrichmentChecked{
 				ResourceType: "ddb",
 				Err:          enrichDDBError(t),

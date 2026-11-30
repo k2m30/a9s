@@ -414,8 +414,8 @@ func severityLabel(s domain.Severity) string {
 }
 
 // statusKeyFragment returns the "Status key: …" header sentence. The key does
-// two things and the sentence says both: it is the Fields key the status cell
-// reads, and the column naming it IS the type's status column.
+// two things and the sentence says both: it is the Fields key the status
+// column sorts by, and the column naming it IS the type's status column.
 //
 // When the Wave 1 fetcher declares its field keys and this key is not among
 // them, no fetcher writes it — the cell is the type's finding phrase, and the
@@ -427,8 +427,8 @@ func statusKeyFragment(rt catalog.ResourceTypeDef) string {
 		return fmt.Sprintf("Status key: `%s` — the column naming it is the status column, and no "+
 			"fetcher writes it, so the cell is the finding phrase.", key)
 	}
-	return fmt.Sprintf("Status key: `%s` — the key the status cell reads, and the column naming it "+
-		"is the status column.", key)
+	return fmt.Sprintf("Status key: `%s` — the stored value the column sorts by and the detail shows; "+
+		"the column naming it is the status column, whose cell is the finding phrase or blank.", key)
 }
 
 // generateSignalTables writes the per-category signal tables of

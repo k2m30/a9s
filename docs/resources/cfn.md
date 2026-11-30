@@ -199,7 +199,7 @@ Opening the detail, YAML, or JSON view triggers one extra read-only call whose r
 - Read-only invariant (no write ops) — `docs/architecture.md` § "What is a9s?" ("a9s never makes write calls to AWS").
 
 <!-- BEGIN GENERATED: header -->
-cfn — CI/CD. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+cfn — CI/CD. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

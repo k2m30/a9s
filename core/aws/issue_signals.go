@@ -347,22 +347,23 @@ func answeredCodes(signals []signal, marks map[string]string) []domain.FindingCo
 // them: an incomplete sibling list names no call, so it is named only when no
 // other cause is.
 func projectMarks(signals []signal, marks map[string]string) string {
-	var causes, lists []string
+	var all []string
 	for _, s := range signals {
 		name, _, _ := s.declared()
-		cause, ok := marks[name]
-		switch {
-		case !ok || cause == "" || slices.Contains(causes, cause) || slices.Contains(lists, cause):
-		case isListIncomplete(cause):
+		all = addCauses(all, marks[name])
+	}
+	var causes, lists []string
+	for _, cause := range all {
+		if isListIncomplete(cause) {
 			lists = append(lists, cause)
-		default:
+		} else {
 			causes = append(causes, cause)
 		}
 	}
 	if len(causes) == 0 {
 		causes = lists
 	}
-	return strings.Join(causes, ", ")
+	return joinCauses(causes)
 }
 
 // judgedRow is r as a judge of this pass reads it: the fields this pass
@@ -459,13 +460,12 @@ func failuresOf(id string, err error) []rowFailure {
 func (p *signalPass) unread(sig, id string, err error) []rowFailure {
 	var causes []string
 	for _, e := range leafErrors(err) {
-		if cause, _, _ := skipCause(id, e); cause != "" && !slices.Contains(causes, cause) {
-			causes = append(causes, cause)
-		}
+		cause, _, _ := skipCause(id, e)
+		causes = addCauses(causes, cause)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.markLocked(sig, id, strings.Join(causes, ", "))
+	p.markLocked(sig, id, joinCauses(causes))
 	return failuresOf(id, err)
 }
 

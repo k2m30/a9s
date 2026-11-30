@@ -47,7 +47,7 @@ func logScreenLines(t *testing.T, msg tea.Msg, want string) []string {
 func TestEnrichLane_FailureIsOnTheLogScreenOnce(t *testing.T) {
 	lines := logScreenLines(t,
 		messages.EnrichmentChecked{ResourceType: "ddb", Err: errors.New("connection reset")},
-		"enrich ddb: connection reset")
+		"background check of ddb: connection reset")
 	if len(lines) != 1 {
 		t.Errorf("the error log holds %d entries for one refused enrichment, want 1:\n%s",
 			len(lines), strings.Join(lines, "\n"))

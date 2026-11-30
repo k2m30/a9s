@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A row that could not be inspected names each cause once. An IAM user whose
+  login-profile and MFA reads both failed read `not inspected:
+  GetLoginProfile, ListMFADevices, GetLoginProfile`; it reads `not inspected:
+  GetLoginProfile, ListMFADevices` now, and its sentence names each call once.
+- A read AWS refused the browsing role names the missing permission and the
+  fix. A refused login-profile read reads `not inspected: iam:GetLoginProfile
+  denied`, and its sentence says to grant `iam:GetLoginProfile` to the role
+  a9s browses with, then press Ctrl+R on the list. It no longer says a9s got
+  no usable answer.
+- A KMS key whose key policy keeps the browsing role out reads `details
+  denied` in yellow, like a denied describe on every other type, and the
+  denial is counted as a failed call. It read `access denied
+  (kms:DescribeKey)` in red and counted as a broken key.
+- The Status cell of a row with nothing wrong is blank on every type. An
+  associated Elastic IP read `attached`, a target group `3/3 healthy` or `no
+  targets`, a CodeBuild project with a build in progress `in progress`, a
+  Lambda invocation `ok` and an SNS subscription `confirmed`. The value stays
+  in the detail.
+- An AWS error or failure code reads as AWS wrote it: a failed CloudTrail call
+  reads `failed: PolicyNotFoundException` (it read `failed: policy not found
+  exception`), its OUTCOME column the same code, an Airflow environment's last
+  update Error Code row, an ECS task's `stopped: TaskFailedToStart`, and the
+  EKS cluster and node group health issue codes.
+- A row the time limit stopped reads `not inspected: stopped at the time
+  limit`; it read `stopped at the Wave 2 deadline`.
+- A failed background check or related-panel read names the work in plain
+  words: `background check of ec2 i-0123456789abcdef0: …` and `related panel:
+  …`, where it read `enrich ec2 …` and `related-fetch: …`.
+
 ## [3.60.0] - 2026-11-30
 
 ### Changed

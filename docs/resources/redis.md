@@ -264,7 +264,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - Shard-level status out of scope at list level — a9s-devops (2026-04-20): possible=yes, worth=no at list level. `NodeGroup.Status` exists but belongs in a per-replication-group shard panel, not on the list row.
 
 <!-- BEGIN GENERATED: header -->
-redis — DATABASES & STORAGE. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+redis — DATABASES & STORAGE. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

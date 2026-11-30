@@ -309,7 +309,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - `ct-events` as universal pivot — `docs/related-resources.md` § Policy.
 
 <!-- BEGIN GENERATED: header -->
-redshift — DATABASES & STORAGE. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+redshift — DATABASES & STORAGE. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

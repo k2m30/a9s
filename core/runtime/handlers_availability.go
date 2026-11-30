@@ -701,7 +701,7 @@ func (c *Core) enrichFailure(typeName string, err error) []UIIntent {
 		return nil
 	}
 	_, region := c.session.CurrentPair()
-	return []UIIntent{FlashIntent{Text: failureLine("enrich "+typeName, err, region), IsError: true}}
+	return []UIIntent{FlashIntent{Text: failureLine(subjectBackgroundCheck+" "+typeName, err, region), IsError: true}}
 }
 
 // handleEnrichmentChecked processes a single Wave-2 enrichment result.

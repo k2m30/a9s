@@ -31,9 +31,8 @@ type KMSFixtures struct {
 }
 
 // KMSAccessDeniedKeyID names the ListKeys entry whose DescribeKey call the
-// KMSFake denies with AccessDeniedException, raising
-// FetchKMSKeysPage's kms.access-denied finding (real key state unreadable,
-// key still shown).
+// KMSFake denies with AccessDeniedException, raising kms.warn.details_denied
+// (real key state unreadable, key still shown).
 const KMSAccessDeniedKeyID = "b8c9d0e1-f2a3-5678-90bc-eeffaabbccdd"
 
 // KMSCreatingReplicaKeyID is a multi-Region replica key in the Creating
@@ -215,8 +214,8 @@ var sharedKMSFixtures = shared(func() *KMSFixtures {
 			},
 		},
 		// Access-denied key — DescribeKey is denied for this ID (see
-		// KMSFake.DescribeKey), raising kms.access-denied. Real key state
-		// is unreadable; the row is synthesized from ListKeys alone.
+		// KMSFake.DescribeKey), raising kms.warn.details_denied. Real key
+		// state is unreadable; the row is built from ListKeys alone.
 		{
 			KeyId:      aws.String(KMSAccessDeniedKeyID),
 			Arn:        aws.String("arn:aws:kms:us-east-1:123456789012:key/" + KMSAccessDeniedKeyID),

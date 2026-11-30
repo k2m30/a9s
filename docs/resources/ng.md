@@ -212,10 +212,10 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
   - Amended 2026-07-06: the "otherwise fan-out" branch violated Policy rule 7 (two AWS calls per checker). Both pivots now use the zero-call variant the citation itself calls cheap: the `eks:nodegroup-name` / `eks:cluster-name` tag join over the cached EC2 list (EKS managed node groups always tag their instances), with `BlockDeviceMappings` read from the cached Instance structs for `ebs`. Cold EC2 cache → `?` instead of a fan-out.
 
 - `sg` split between `Resources.RemoteAccessSecurityGroup` and `RemoteAccess.SourceSecurityGroups` — `a9s-devops (2026-04-20): possible=yes, worth=yes. Operators confuse these two; the first is the SG attached to nodes' ENIs for remote access, the second is the list of client SGs allowed to SSH in. Surfacing both (deduplicated) in the related panel prevents "why can't I SSH?" misdiagnosis. Primary data-plane SG for pod traffic lives on the cluster, not the node group.`
-- Health-issue codes as rows under the finding — `a9s-devops (2026-04-20): possible=yes, worth=yes. AWS surfaces the issue Code and Message verbatim; the humanized code is what the operator reads.` The list line stays the finding's own phrase; each reported code is a row in the detail view, so a group with three issues has three to read.
+- Health-issue codes as rows under the finding — `a9s-devops (2026-04-20): possible=yes, worth=yes. AWS surfaces the issue Code and Message verbatim.` Each row quotes the code as AWS wrote it (`InsufficientFreeAddresses`), the token an operator searches the EKS docs for. The list line stays the finding's own phrase; each reported code is a row in the detail view, so a group with three issues has three to read.
 
 <!-- BEGIN GENERATED: header -->
-ng — CONTAINERS. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+ng — CONTAINERS. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

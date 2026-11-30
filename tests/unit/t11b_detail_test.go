@@ -94,7 +94,7 @@ func (b t11bDetailBench) runEnrich(t *testing.T, tasks []runtime.TaskRequest) in
 func (b t11bDetailBench) enrichLines() []string {
 	var out []string
 	for _, line := range b.ctrl.ErrorHistoryLines() {
-		if strings.Contains(line, "enrich "+b.child) {
+		if strings.Contains(line, "background check of "+b.child) {
 			out = append(out, line)
 		}
 	}

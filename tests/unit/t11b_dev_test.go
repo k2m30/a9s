@@ -39,8 +39,8 @@ func TestT11bDev_EnrichFailureLineWithNoTypeHasNoDoubleSpace(t *testing.T) {
 	if len(lines) == 0 {
 		t.Fatal("the enrich failure left no error log entry")
 	}
-	if last := lines[len(lines)-1]; strings.Contains(last, "  ") || !strings.Contains(last, "enrich i-0acme1234567890ab: connection reset") {
-		t.Errorf("enrich failure line %q, want \"enrich i-0acme1234567890ab: connection reset\"", last)
+	if last := lines[len(lines)-1]; strings.Contains(last, "  ") || !strings.Contains(last, "background check of i-0acme1234567890ab: connection reset") {
+		t.Errorf("enrich failure line %q, want \"background check of i-0acme1234567890ab: connection reset\"", last)
 	}
 }
 

@@ -178,11 +178,16 @@ func TestFetchKMSKeysByIDs_DescribeKeyFailure_SurfacesComposite(t *testing.T) {
 	c := &awsclient.ServiceClients{KMS: fake}
 	result, err := awsclient.FetchKMSKeysByIDs(context.Background(), c, []string{"key-ok-001", "key-bad-002"})
 
-	if len(result) != 1 {
-		t.Fatalf("expected 1 partial result (good key preserved), got %d", len(result))
+	// A key whose describe failed stays visible as a degraded row: a key the
+	// caller named exists whether or not its details could be read.
+	if len(result) != 2 {
+		t.Fatalf("expected the good key and the degraded key, got %d rows", len(result))
 	}
 	if result[0].ID != "key-ok-001" {
 		t.Errorf("expected resource ID %q, got %q", "key-ok-001", result[0].ID)
+	}
+	if result[1].ID != "key-bad-002" || result[1].Fields[awsclient.DegradedFindingField] == "" {
+		t.Errorf("row 2 = %q with degraded field %q, want key-bad-002 marked degraded", result[1].ID, result[1].Fields[awsclient.DegradedFindingField])
 	}
 
 	if err == nil {

@@ -168,7 +168,7 @@ One bullet per claim in §§2–4.1.
 - AWS Lambda Developer Guide — a function mapped to an enhanced fan-out consumer, cited for `lambda` in §2 — <https://docs.aws.amazon.com/lambda/latest/dg/with-kinesis.html>.
 
 <!-- BEGIN GENERATED: header -->
-kinesis — MESSAGING. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+kinesis — MESSAGING. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

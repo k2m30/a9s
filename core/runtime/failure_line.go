@@ -12,6 +12,13 @@ import (
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 )
 
+// The subjects a failure line names a9s's own work by, in the words the
+// release notes use for it.
+const (
+	subjectBackgroundCheck = "background check of"
+	subjectRelatedPanel    = "related panel"
+)
+
 // failureLine is the sentence a failed call gets: what it was about, then the
 // cause read from the error's class and fields, with the region named when the
 // class is about the region.
@@ -30,11 +37,10 @@ func failureLine(subject string, err error, region string) string {
 	}
 	// A partial-batch cause is labelled with the resource type by the fetcher
 	// that built it, and the subject the handler passes names that same type
-	// second: "availability ec2: ec2: DescribeInstances failed for ...". The
-	// type is said once, by the subject.
-	if _, rest, ok := strings.Cut(subject, " "); ok {
-		typ, _, _ := strings.Cut(rest, " ")
-		if after, found := strings.CutPrefix(cause, typ+":"); found {
+	// after its own words: "availability ec2: ec2: DescribeInstances failed
+	// for ...". The type is said once, by the subject.
+	for _, word := range strings.Fields(subject)[1:] {
+		if after, found := strings.CutPrefix(cause, word+":"); found {
 			return subject + ": " + strings.TrimSpace(after)
 		}
 	}

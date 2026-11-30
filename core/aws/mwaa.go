@@ -189,7 +189,7 @@ func computeMWAAFindings(env *mwaatypes.Environment) ([]domain.Finding, map[doma
 		attentionDetails = map[domain.FindingCode]domain.AttentionDetail{
 			mwaaCodeLastUpdateFailed: {
 				Rows: []domain.DetailRow{
-					{Label: "Error Code", Value: domain.HumanizeStatusPhrase(errCode)},
+					{Label: "Error Code", Value: errCode},
 					{Label: "Error Message", Value: errMessage},
 				},
 			},

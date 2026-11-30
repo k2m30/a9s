@@ -59,13 +59,6 @@ func FetchKMSKeysPage(ctx context.Context, c *ServiceClients, continuationToken 
 		listedID := aws.ToString(key.KeyId)
 		rows := tally.one("DescribeKey", listedID, listedID, func() (*resource.Resource, error) {
 			descOutput, descErr := c.KMS.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(listedID)})
-			// A key policy that keeps the browsing role out of another team's key
-			// is routine, not a failed read: the row says so itself, and the
-			// page reports no failure for it.
-			if IsAccessDenied(descErr) {
-				r := kmsAccessDeniedResource(listedID, aws.ToString(key.KeyArn))
-				return &r, nil
-			}
 			if descErr != nil {
 				return nil, descErr
 			}
@@ -77,13 +70,8 @@ func FetchKMSKeysPage(ctx context.Context, c *ServiceClients, continuationToken 
 				return nil, errNotInList
 			}
 			return &r, nil
-		}, func(error) resource.Resource {
-			// DescribeKey's denial is answered above with the key's own row, so
-			// a describe that failed here was never refused.
-			r := degradedRow(listedID, nil)
-			r.Fields["key_id"] = listedID
-			r.Fields["arn"] = aws.ToString(key.KeyArn)
-			return r
+		}, func(descErr error) resource.Resource {
+			return kmsDegradedRow(listedID, aws.ToString(key.KeyArn), descErr)
 		})
 		resources = append(resources, rows...)
 	}
@@ -182,20 +170,17 @@ func FetchKMSKeysByIDs(ctx context.Context, c *ServiceClients, ids []string) ([]
 			continue
 		}
 		out, err := c.KMS.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(id)})
-		if err != nil {
-			if IsAccessDenied(err) {
-				resources = append(resources, kmsAccessDeniedResource(id, ""))
-				continue
-			}
-			if _, isAlias := kmsAliasName(id); isAlias && IsNotFoundErr(err) {
-				// A deleted alias names no key; that is an answer, not a failure.
-				continue
-			}
-			failures = append(failures, FailedCall(id, err))
-			continue
+		if err == nil && (out == nil || out.KeyMetadata == nil) {
+			err = UnusableAnswerErr{Call: "DescribeKey", Field: "key metadata"}
 		}
-		if out == nil || out.KeyMetadata == nil {
-			failures = append(failures, UnusableAnswer(id, "no metadata"))
+		if err != nil {
+			// A key or alias deleted since it was named is no failure and no
+			// row; any other failure keeps the requested key as a degraded row.
+			rows, keyFailures := keepListed("DescribeKey", []string{id}, listedNameIsID, listedAnswer{}, err, func(name string, err error) resource.Resource {
+				return kmsDegradedRow(name, "", err)
+			})
+			resources = append(resources, rows...)
+			failures = append(failures, keyFailures...)
 			continue
 		}
 		meta := out.KeyMetadata
@@ -213,6 +198,15 @@ func FetchKMSKeysByIDs(ctx context.Context, c *ServiceClients, ids []string) ([]
 		kmsAliasFailure(aliasFailures),
 		AggregateFailures("kms FetchByIDs", failures, len(ids)),
 	)
+}
+
+// kmsDegradedRow is the row of a key whose DescribeKey failed: the IDs it was
+// named by and nothing about its posture.
+func kmsDegradedRow(keyID, keyARN string, err error) resource.Resource {
+	r := degradedRow(keyID, err)
+	r.Fields["key_id"] = keyID
+	r.Fields["arn"] = keyARN
+	return r
 }
 
 // kmsAliasFailure keeps the ListAliases walk out of the per-key failure
@@ -296,20 +290,4 @@ func kmsKeyResource(meta *kmstypes.KeyMetadata, aliasMap map[string][]string) re
 		},
 		RawStruct: meta,
 	}, withState("kms", status, nil)...)
-}
-
-// kmsAccessDeniedResource synthesizes a row for a key whose DescribeKey call
-// was denied: the real key state is unknowable, but the key's existence
-// (from ListKeys) is not in question, so it stays visible with a finding
-// distinguishing it from a key whose state was read.
-func kmsAccessDeniedResource(keyID, keyARN string) resource.Resource {
-	return withWave1(resource.Resource{
-		ID: keyID,
-		Fields: map[string]string{
-			"key_id": keyID,
-			"arn":    keyARN,
-		},
-	}, []domain.Finding{
-		wave1Finding(CodeKMSAccessDenied),
-	}...)
 }

@@ -21,7 +21,7 @@ var t12CauseArgs = map[string]int{"notInspected": 0, "markUninspected": 2, "leav
 // a cause that has a sentence, or passes one through.
 var t12CauseProducers = map[string]bool{
 	"checkListIncomplete": true, "checkECRImageScan": true, "ecrScanUnread": true,
-	"checkOf": true, "projectMarks": true, "Or": true, "Error": true, "Join": true,
+	"checkOf": true, "projectMarks": true, "Or": true, "Error": true, "joinCauses": true,
 }
 
 // hasSentence reports whether cause reads a sentence of its own, never the

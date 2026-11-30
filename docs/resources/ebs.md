@@ -194,7 +194,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - UX decision — `Events[] non-empty` uses `~` severity — informational scheduled/AWS-notification event; does not require immediate action, so does not bump S1 menu count.
 
 <!-- BEGIN GENERATED: header -->
-ebs — COMPUTE. Status key: `state` — the key the status cell reads, and the column naming it is the status column.
+ebs — COMPUTE. Status key: `state` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

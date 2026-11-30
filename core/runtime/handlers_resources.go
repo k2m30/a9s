@@ -396,7 +396,7 @@ func (c *Core) HandleEnrichDetailResult(ev EnrichDetailResultEvent) ([]UIIntent,
 	if ev.Err != nil {
 		_, region := c.session.CurrentPair()
 		return []UIIntent{FlashIntent{
-			Text:    failureLine("enrich "+ev.ResourceType+" "+ev.ResourceID, ev.Err, region),
+			Text:    failureLine(subjectBackgroundCheck+" "+ev.ResourceType+" "+ev.ResourceID, ev.Err, region),
 			IsError: true,
 		}}, nil
 	}
@@ -522,7 +522,7 @@ func (c *Core) HandleRelatedCheckResult(ev RelatedCheckResultEvent) ([]UIIntent,
 	_, region := c.session.CurrentPair()
 	var lines []string
 	if ev.LazyAddError != nil {
-		lines = append(lines, failureLine("related-fetch", ev.LazyAddError, region))
+		lines = append(lines, failureLine(subjectRelatedPanel, ev.LazyAddError, region))
 	}
 	for _, err := range []error{ev.Result.Err(), ev.Result.Failure()} {
 		if err == nil {

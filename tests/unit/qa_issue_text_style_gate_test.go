@@ -355,6 +355,11 @@ func TestIssueTextStyleGate_RenderedSurfacesNeverRawEnum(t *testing.T) {
 					&newlyRegressed, &readyForBurnDown, &stillGapped)
 
 				attentionValues := detailAttentionValuesFor(t, res, td.ShortName)
+				// An Attention block on the production exception list carries
+				// a code an operator searches for, shown as AWS wrote it.
+				if td.Verbatim("Attention") {
+					attentionValues = nil
+				}
 				for i, v := range attentionValues {
 					violations := findRawEnumViolations(v, res.ID, res.Name)
 					if len(violations) == 0 {

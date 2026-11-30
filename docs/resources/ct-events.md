@@ -140,7 +140,7 @@ no extra API call is made.
 
 - **Signal**: an `errorCode` on the event → AWS rejected the call.
   - **State bucket**: Broken.
-  - **How obtained**: the top-level `errorCode` key of the parsed event; the code is humanized into the cause text.
+  - **How obtained**: the top-level `errorCode` key of the parsed event; the cause text and the OUTCOME column quote the code as AWS wrote it (`failed: PolicyNotFoundException`), the token an operator searches for.
 
 - **Signal**: the call deletes or tears something down.
   - **State bucket**: Broken.
@@ -229,7 +229,7 @@ At 3am, glancing at a ct-events list filtered by an anxious operator, can they t
 - a9s-devops consultation — `ct-events` self-pivot is exposed as four distinct menu items rather than one generic "filter" — `a9s-devops persona (2026-04-20): possible=yes, worth=yes. Four facets = four common forensics questions ("what else did this key do?", "every ConsoleLogin this week?", etc.) each worth a one-keystroke pivot; collapsing into a single generic filter would add a form prompt and cost time during an incident.`
 
 <!-- BEGIN GENERATED: header -->
-ct-events — MONITORING. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+ct-events — MONITORING. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

@@ -158,7 +158,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - a9s-devops persona — `logs` beyond best-effort, ECS without ENI recorded in §5 — persona (2026-04-20): possible=no / partial, worth=no. AWS surface does not expose a direct cross-reference and the operator benefit is below the Wave 1 cost budget.
 
 <!-- BEGIN GENERATED: header -->
-eip — NETWORKING. Status key: `status` — the key the status cell reads, and the column naming it is the status column.
+eip — NETWORKING. Status key: `status` — the stored value the column sorts by and the detail shows; the column naming it is the status column, whose cell is the finding phrase or blank.
 <!-- END GENERATED: header -->
 
 <!-- BEGIN GENERATED: findings -->

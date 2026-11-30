@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later OR LicenseRef-Commercial
 
-// One key answers for the status cell.
+// One answer for the status cell.
 //
-// A status column is declared with a key like every other column, and the
-// cascade reads that key. A type that declares its status under another name
-// (tg's health_summary, cb's last_build) shows the value under that key, not
-// whatever else happens to be in Fields.
+// A status column is declared with a key like every other column. The cell
+// shows the row's finding phrase or nothing: a stored status value with no
+// finding behind it (tg's health_summary, cb's last_build, sqs's state) stays
+// in Fields and the detail, and the cell reads blank.
 //
 // The other half is the two lanes. The screen builds a cell from the row a
 // fetch produced; after a restart it builds the same cell from the row the
@@ -53,8 +53,8 @@ type views7StatusCase struct {
 func views7StatusCases() []views7StatusCase {
 	return []views7StatusCase{
 		{
-			// The column's key IS the lifecycle key: the value is the phrase the
-			// save lane stores there, and nothing else in Fields competes.
+			// The column's key IS the lifecycle key, and the row carries no
+			// finding: the stored value is not drawn.
 			name:      "the key is the lifecycle key",
 			shortName: "sqs",
 			id:        "https://sqs.us-east-1.amazonaws.com/123456789012/order-processing-queue",
@@ -62,12 +62,12 @@ func views7StatusCases() []views7StatusCase {
 				"queue_name": "order-processing-queue",
 				"state":      "redrive backlog",
 			},
-			want: "redrive backlog",
+			want: "",
 		},
 		{
 			// The type declares its status under its own key and the fetcher
-			// writes a lifecycle value too. The declared key is the one the column
-			// names, so it is the one the cell reads.
+			// writes a lifecycle value too. Neither is a finding, so the cell is
+			// blank.
 			name:      "the type declares its own status key",
 			shortName: "tg",
 			id:        "arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/acme-web-tg/0123456789abcdef",
@@ -76,11 +76,11 @@ func views7StatusCases() []views7StatusCase {
 				"health_summary":    "unhealthy targets: 2/5",
 				"state":             "available",
 			},
-			want: "unhealthy targets: 2/5",
+			want: "",
 		},
 		{
 			// The same shape with the competing value under "status" rather than
-			// the lifecycle key.
+			// the lifecycle key: still no finding, still blank.
 			name:      "its own status key against a stored status",
 			shortName: "cb",
 			id:        "acme-api-build",
@@ -89,7 +89,7 @@ func views7StatusCases() []views7StatusCase {
 				"last_build": "last build failed",
 				"status":     "SUCCEEDED",
 			},
-			want: "last build failed",
+			want: "",
 		},
 		{
 			// No key at all, the value is in the struct: vpc has a state table, so
