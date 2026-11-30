@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -19,6 +20,9 @@ import (
 func TestWriteJSON_FailedWriteLeavesPreviousFileIntact(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root: directory permissions do not refuse the write")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows ignores a directory's permission bits, so the read-only directory does not refuse the write")
 	}
 
 	dir := t.TempDir()
@@ -99,7 +103,8 @@ func TestWriteJSON_SuccessLeavesOnlyTheTargetFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat snapshot.json: %v", err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	// Windows reports every writable file as 0666; only the read-only bit maps.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Errorf("snapshot.json mode = %v, want %v", info.Mode().Perm(), os.FileMode(0o600))
 	}
 

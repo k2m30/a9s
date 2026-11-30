@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -44,8 +45,8 @@ func assertCmdArgs(t *testing.T, gotArgs, wantArgs []string) {
 // the literal name — Args is unaffected either way and always exact.
 func assertCmdPathBase(t *testing.T, gotPath, wantName string) {
 	t.Helper()
-	if gotPath != wantName && !strings.HasSuffix(gotPath, "/"+wantName) {
-		t.Errorf("Path = %q, want %q or a LookPath-resolved path ending in /%q", gotPath, wantName, wantName)
+	if gotPath != wantName && strings.TrimSuffix(filepath.Base(gotPath), ".exe") != wantName {
+		t.Errorf("Path = %q, want %q or a LookPath-resolved path whose base name is %q", gotPath, wantName, wantName)
 	}
 }
 
