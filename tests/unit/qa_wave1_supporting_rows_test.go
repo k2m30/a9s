@@ -74,7 +74,7 @@ func TestWave1SupportingRow_SingleAZ(t *testing.T) {
 	for _, short := range []string{"dbi", "dbc"} {
 		t.Run(short, func(t *testing.T) {
 			id, rows := w1SupportRow(t, short, "single-AZ")
-			assertOneRow(t, short+"/"+id+" single-AZ", rows, "Multi-AZ", "no")
+			assertOneRow(t, short+"/"+id+" single-AZ", rows, "Multi-AZ", "No")
 		})
 	}
 }

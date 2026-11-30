@@ -102,11 +102,11 @@ var userSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a iamUserMFA) error {
 			// ListMFADevices is not called for a programmatic-only user, so
 			// MFA was never looked at there — "true" would claim coverage
-			// nobody checked. An unread read leaves the column empty.
+			// nobody checked; the field is answered with no value. An unread
+			// read leaves the column unwritten.
 			mfa := ""
 			switch {
 			case a.login.known && !a.login.password:
-				mfa = "n/a"
 			case a.mfaErr != nil:
 			case a.hasMFA:
 				mfa = "true"

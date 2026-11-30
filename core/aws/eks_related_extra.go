@@ -96,8 +96,9 @@ func checkEKSASG(ctx context.Context, clients any, res resource.Resource, cache 
 //     to eks:nodegroup-name. The EKS user guide does not list it; it is read
 //     from DescribeInstances on live accounts.
 //
-// partial is true when a query stopped at the page cap or was refused, or
-// there is no EC2 client to ask; the nodes the other queries found are
+// partial is true when a query stopped at the page cap or was refused, the
+// Region did not know IncludeManagedResources, or there is no EC2 client to
+// ask; the nodes the other queries found are
 // returned with it. err is set only when every query was refused.
 // IncludeManagedResources lists Auto Mode instances, which EC2 hides from
 // DescribeInstances by default for instances launched from 2026-04-22
@@ -116,17 +117,20 @@ func clusterTaggedNodes(ctx context.Context, clients any, clusterName string) (n
 	var refused []error
 	for key, value := range tags {
 		insts, complete, qErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.Instance, *string, error) {
-			out, err := c.EC2.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
-				Filters: []ec2types.Filter{
-					{Name: aws.String("tag:" + key), Values: []string{value}},
-					{Name: aws.String("instance-state-name"), Values: liveInstanceStates()},
-				},
-				IncludeManagedResources: aws.Bool(true),
-				NextToken:               token,
+			out, managedUnread, err := withManagedResources(func(include *bool) (*ec2.DescribeInstancesOutput, error) {
+				return c.EC2.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
+					Filters: []ec2types.Filter{
+						{Name: aws.String("tag:" + key), Values: []string{value}},
+						{Name: aws.String("instance-state-name"), Values: liveInstanceStates()},
+					},
+					IncludeManagedResources: include,
+					NextToken:               token,
+				})
 			})
 			if err != nil {
 				return nil, nil, err
 			}
+			partial = partial || managedUnread
 			var page []ec2types.Instance
 			for _, r := range out.Reservations {
 				page = append(page, r.Instances...)

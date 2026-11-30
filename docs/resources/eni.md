@@ -18,7 +18,7 @@ Golden UX/UI doc for this resource, written from the operator's perspective. Des
 - **shortName**: `eni`
 - **Display name**: Network Interfaces
 - **AWS API reference**: <https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_NetworkInterface.html>
-- **List API**: `DescribeNetworkInterfaces`
+- **List API**: `DescribeNetworkInterfaces` with `IncludeManagedResources`, so interfaces AWS manages for a service are listed. A Region that does not know the parameter answers `UnknownParameter`; the list is read again without it and its count reads as a lower bound, since AWS-managed interfaces may be missing.
 - **Describe API (if any)**: not used — all Wave 1 signals live on the list response shape (`NetworkInterface`); no Wave 2 enricher is registered.
 
 ## 2. Related Resources Panel (detail view, right column)

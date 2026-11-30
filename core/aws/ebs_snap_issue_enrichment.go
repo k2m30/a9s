@@ -52,7 +52,7 @@ var ebsSnapSignals = append(snapshotCrossRefSignals(ebsSnapCrossRef), //nolint:g
 		Account: ebsSnapPublicShares,
 		Judge: func(out *IssueEnricherResult, r resource.Resource, s ebsSnapShare) error {
 			if s.public {
-				setWave2Finding(out, r.ID, ebsSnapCodePublic, []domain.DetailRow{{Label: "Public", Value: "yes", Tier: tierOf(ebsSnapCodePublic)}})
+				setWave2Finding(out, r.ID, ebsSnapCodePublic, []domain.DetailRow{{Label: "Public", Value: domain.FormatValue(domain.KindBool, "true", time.Time{}), Tier: tierOf(ebsSnapCodePublic)}})
 			}
 			return s.unread
 		},

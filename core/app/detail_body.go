@@ -432,7 +432,7 @@ func detailValue(td *resource.ResourceTypeDef, r resource.Resource, path, v stri
 		return v
 	}
 	if k := td.ColumnKind(path, ""); k != domain.KindText {
-		return formatCell(ColumnDef{Key: path}, td, v, k)
+		return formatCell(ColumnDef{Key: path}, td, r, v, k)
 	}
 	if slices.Contains(td.FieldKeys, path) || slices.Contains(td.IssueEnricherFieldKeys, path) {
 		return v

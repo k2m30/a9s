@@ -168,7 +168,7 @@ func imageResource(img ec2types.Image) resource.Resource {
 	}
 	r = withWave1(r, withState("ami", state, posture)...)
 	if hasFinding(r.Findings, CodeAMIPublic) {
-		addWave1Rows(&r, CodeAMIPublic, domain.DetailRow{Label: "Public", Value: "yes", Tier: "!"})
+		addWave1Rows(&r, CodeAMIPublic, domain.DetailRow{Label: "Public", Value: domain.FormatValue(domain.KindBool, "true", time.Time{}), Tier: "!"})
 	}
 	return r
 }

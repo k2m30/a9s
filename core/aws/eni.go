@@ -15,21 +15,34 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
+// withManagedResources is the one sender of an EC2 read that asks for
+// AWS-managed resources. Service-managed interfaces and instances (NAT
+// gateways, VPC endpoints, RDS, Lambda, EKS Auto Mode) are hidden by default
+// once an account opts into hidden managed-resource visibility; without them
+// a security group in use by one of them reads as unused. A Region that does
+// not know the parameter rejects it with UnknownParameter, so the read is
+// sent again without it, and managedUnread says the answer may lack them.
+func withManagedResources[T any](send func(include *bool) (T, error)) (out T, managedUnread bool, err error) {
+	out, err = send(aws.Bool(true))
+	if !ErrCodeIs(err, "UnknownParameter") {
+		return out, false, err
+	}
+	out, err = send(nil)
+	return out, true, err
+}
+
 // FetchNetworkInterfacesPage fetches a single page of network interfaces.
 func FetchNetworkInterfacesPage(ctx context.Context, api EC2DescribeNetworkInterfacesAPI, continuationToken string) (resource.FetchResult, error) {
-	// Service-managed interfaces (NAT gateways, VPC endpoints, RDS, Lambda)
-	// are hidden by default once an account opts into hidden managed-resource
-	// visibility; without them a security group in use by one of them reads as
-	// unused.
-	input := &ec2.DescribeNetworkInterfacesInput{
-		MaxResults:              aws.Int32(DefaultPageSize),
-		IncludeManagedResources: aws.Bool(true),
-	}
-	if continuationToken != "" {
-		input.NextToken = &continuationToken
-	}
-
-	output, err := api.DescribeNetworkInterfaces(ctx, input)
+	output, managedUnread, err := withManagedResources(func(include *bool) (*ec2.DescribeNetworkInterfacesOutput, error) {
+		input := &ec2.DescribeNetworkInterfacesInput{
+			MaxResults:              aws.Int32(DefaultPageSize),
+			IncludeManagedResources: include,
+		}
+		if continuationToken != "" {
+			input.NextToken = &continuationToken
+		}
+		return api.DescribeNetworkInterfaces(ctx, input)
+	})
 	if err != nil {
 		return resource.FetchResult{}, fmt.Errorf("fetching network interfaces: %w", err)
 	}
@@ -58,6 +71,7 @@ func FetchNetworkInterfacesPage(ctx context.Context, api EC2DescribeNetworkInter
 			NextToken:   nextToken,
 			PageSize:    len(resources),
 			TotalHint:   totalHint,
+			RowsMissing: managedUnread,
 		},
 	}, nil
 }
@@ -67,7 +81,9 @@ func FetchNetworkInterfacesPage(ctx context.Context, api EC2DescribeNetworkInter
 // are handled by fetchEC2ByIDs.
 func FetchNetworkInterfacesByIDs(ctx context.Context, api EC2DescribeNetworkInterfacesAPI, ids []string) ([]resource.Resource, error) {
 	return fetchEC2ByIDs(ctx, "eni FetchByIDs", "InvalidNetworkInterfaceID.NotFound", "eni-", ids, func(ids []string) ([]resource.Resource, error) {
-		out, err := api.DescribeNetworkInterfaces(ctx, &ec2.DescribeNetworkInterfacesInput{NetworkInterfaceIds: ids, IncludeManagedResources: aws.Bool(true)})
+		out, _, err := withManagedResources(func(include *bool) (*ec2.DescribeNetworkInterfacesOutput, error) {
+			return api.DescribeNetworkInterfaces(ctx, &ec2.DescribeNetworkInterfacesInput{NetworkInterfaceIds: ids, IncludeManagedResources: include})
+		})
 		if err != nil {
 			return nil, err
 		}

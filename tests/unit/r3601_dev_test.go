@@ -3,16 +3,28 @@
 package unit_test
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	"github.com/aws/smithy-go"
+
+	"github.com/k2m30/a9s/v3/core/app"
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
+	"github.com/k2m30/a9s/v3/core/demo"
+	"github.com/k2m30/a9s/v3/core/domain"
+	"github.com/k2m30/a9s/v3/core/resource"
+	"github.com/k2m30/a9s/v3/tests/unit"
 )
 
 // r3601AWSCodeName reports whether a Go name or a field key reads an AWS
@@ -84,5 +96,112 @@ func TestR3601Dev_MixedMarkSentence(t *testing.T) {
 		awsclient.NotInspectedSentence("GetPolicy")
 	if sentence != want {
 		t.Errorf("sentence = %q, want %q", sentence, want)
+	}
+}
+
+// r3601NoManagedParam answers DescribeNetworkInterfaces the way a Region that
+// does not know IncludeManagedResources does: HTTP 400 UnknownParameter.
+type r3601NoManagedParam struct {
+	awsclient.EC2DescribeNetworkInterfacesAPI
+}
+
+func (f r3601NoManagedParam) DescribeNetworkInterfaces(ctx context.Context, in *ec2.DescribeNetworkInterfacesInput, opts ...func(*ec2.Options)) (*ec2.DescribeNetworkInterfacesOutput, error) {
+	if in.IncludeManagedResources != nil {
+		return nil, &smithy.OperationError{ServiceID: "EC2", OperationName: "DescribeNetworkInterfaces",
+			Err: &smithy.GenericAPIError{Code: "UnknownParameter", Message: "The parameter IncludeManagedResources is not recognized", Fault: smithy.FaultClient}}
+	}
+	return f.EC2DescribeNetworkInterfacesAPI.DescribeNetworkInterfaces(ctx, in, opts...)
+}
+
+// A Region that rejects IncludeManagedResources still lists its network
+// interfaces, by ID too, and the list says AWS-managed ones may be missing.
+func TestR3601Dev_ENIListLoadsWhereTheManagedParameterIsUnknown(t *testing.T) {
+	api := r3601NoManagedParam{demo.NewServiceClients().EC2}
+	page, err := awsclient.FetchNetworkInterfacesPage(context.Background(), api, "")
+	if err != nil || len(page.Resources) == 0 {
+		t.Fatalf("FetchNetworkInterfacesPage: %d rows, err %v", len(page.Resources), err)
+	}
+	if page.Pagination == nil || !page.Pagination.RowsMissing {
+		t.Errorf("pagination %+v: the list reads as complete while AWS-managed interfaces were not asked for", page.Pagination)
+	}
+	want := page.Resources[0].ID
+	rows, err := awsclient.FetchNetworkInterfacesByIDs(context.Background(), api, []string{want})
+	if err != nil || !slices.ContainsFunc(rows, func(r resource.Resource) bool { return r.ID == want }) {
+		t.Errorf("FetchNetworkInterfacesByIDs(%s): %d rows, err %v", want, len(rows), err)
+	}
+}
+
+func r3601Cell(t *testing.T, short, key string, fields map[string]string) string {
+	t.Helper()
+	td := r3601Type(t, short)
+	return app.ExtractCellValue(app.ColumnDef{Key: key, Title: key, Kind: td.ColumnKind(key, "")}, &td, resource.Resource{ID: "acme", Fields: fields})
+}
+
+// A value the background check read and found absent reads "-"; a cell the
+// check has not written yet reads blank.
+func TestR3601Dev_AnsweredAbsentReadsADash(t *testing.T) {
+	cases := []struct{ short, key string }{{"role", "last_used"}, {"logs", "last_event_at"}, {"iam-user", "mfa"}}
+	for _, c := range cases {
+		if got := r3601Cell(t, c.short, c.key, map[string]string{c.key: ""}); got != domain.NotApplicable {
+			t.Errorf("%s %s answered with no value reads %q, want %q", c.short, c.key, got, domain.NotApplicable)
+		}
+		if got := r3601Cell(t, c.short, c.key, map[string]string{}); got != "" {
+			t.Errorf("%s %s not yet written reads %q, want blank", c.short, c.key, got)
+		}
+	}
+	if got := r3601Cell(t, "iam-user", "mfa", map[string]string{"mfa": "false"}); got != "No" {
+		t.Errorf("iam-user MFA false reads %q, want No", got)
+	}
+}
+
+// Every bool the background check writes is a bool in the catalog, so it
+// reads Yes or No, and it writes no "n/a": a value it found absent is empty.
+func TestR3601Dev_EnricherBoolsAreDeclaredBools(t *testing.T) {
+	byType, cache := buildVisibilityTypeCache(t)
+	clients := demo.NewServiceClients()
+	writes := 0
+	for typ, rows := range byType {
+		if _, ok := awsclient.Wave2EnricherFor(typ); !ok {
+			continue
+		}
+		td := r3601Type(t, typ)
+		res := unit.ProbeWave2(t, typ, clients, rows, cache)
+		for id, fields := range res.FieldUpdates {
+			for k, v := range fields {
+				writes++
+				switch {
+				case v == "n/a":
+					t.Errorf("%s/%s writes %s = %q; a value found absent is empty", typ, id, k, v)
+				case (v == "true" || v == "false") && td.FieldKinds[k] != domain.KindBool:
+					t.Errorf("%s/%s writes the bool %s = %q, which FieldKinds does not declare KindBool", typ, id, k, v)
+				}
+			}
+		}
+	}
+	if writes < 200 {
+		t.Fatalf("read %d field writes; the bench is not the demo", writes)
+	}
+}
+
+// An Attention row that states yes or no reads Yes or No, the way the list
+// column of the same fact does (domain.FormatValue).
+func TestR3601Dev_AttentionYesNoReadsLikeTheColumn(t *testing.T) {
+	byType, cache := buildVisibilityTypeCache(t)
+	clients := demo.NewServiceClients()
+	rowsSeen := 0
+	for typ, rows := range byType {
+		for _, r := range r3601Wave2Rows(t, r3601Type(t, typ), rows, cache, clients) {
+			for code, detail := range r.AttentionDetails {
+				for _, row := range detail.Rows {
+					rowsSeen++
+					if row.Value == "yes" || row.Value == "no" {
+						t.Errorf("%s/%s %s: %q reads %q, want %q", typ, r.ID, code, row.Label, row.Value, domain.FormatValue(domain.KindBool, strconv.FormatBool(row.Value == "yes"), time.Time{}))
+					}
+				}
+			}
+		}
+	}
+	if rowsSeen < 100 {
+		t.Fatalf("read %d Attention rows; the bench is not the demo", rowsSeen)
 	}
 }

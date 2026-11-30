@@ -158,7 +158,9 @@ func TestIAMUserMFAIsUncheckedForProgrammaticUsers(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EnrichIAMUserMFA: %v", err)
 	}
-	if got := res.FieldUpdates["batch-runner"]["mfa"]; got != "n/a" {
-		t.Errorf("mfa = %q, want %q", got, "n/a")
+	// A programmatic-only user has no console MFA: the field is answered
+	// with no value, which reads "-".
+	if got, ok := res.FieldUpdates["batch-runner"]["mfa"]; !ok || got != "" {
+		t.Errorf("mfa = %q (written %v), want written empty", got, ok)
 	}
 }

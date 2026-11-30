@@ -376,9 +376,11 @@ func TestT9c_Row6_RoleLastUsedColumnIsFilledByWave2(t *testing.T) {
 			t.Errorf("role %s: Last Used reads %q after Wave 2, GetRole says %s", id, cell, used.UTC().Format(time.RFC3339))
 		}
 	}
+	// A role GetRole answered for with no RoleLastUsed was read and never
+	// used: its cell reads "-", not the blank of a value not yet read.
 	for id, cells := range after {
-		if _, used := want[id]; !used && cells["Last Used"] != "" {
-			t.Errorf("role %s: Last Used reads %q, GetRole returns no RoleLastUsed", id, cells["Last Used"])
+		if _, used := want[id]; !used && cells["Last Used"] != domain.NotApplicable {
+			t.Errorf("role %s: Last Used reads %q, GetRole returns no RoleLastUsed, want %q", id, cells["Last Used"], domain.NotApplicable)
 		}
 	}
 }
