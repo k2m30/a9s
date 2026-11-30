@@ -8,6 +8,7 @@ package runtime
 // (resource, aws/wave2.AllWave2).
 
 import (
+	"maps"
 	"slices"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
@@ -41,6 +42,7 @@ func (c *Core) applyEnrichment(
 	attentionDetails map[string]map[domain.FindingCode]domain.AttentionDetail,
 	uninspected map[string]string,
 	answered map[string][]domain.FindingCode,
+	handed []string,
 ) {
 	canon := resourceType
 	var td resource.ResourceTypeDef
@@ -57,9 +59,33 @@ func (c *Core) applyEnrichment(
 		}
 		out := make([]resource.Resource, len(rows))
 		copy(out, rows)
-		FoldWave2Answer(out, td, findings, attentionDetails, uninspected, answered)
+		FoldWave2Answer(out, td, findings, attentionDetails, SkipUnhanded(out, uninspected, handed), answered)
 		return out
 	})
+}
+
+// SkipUnhanded is uninspected widened by every row of rows a result was not
+// handed: for those the result is no answer, so the fold keeps their state.
+// A nil handed is a result for every row. The runtime's fold and the
+// controller's both scope a result through it.
+func SkipUnhanded(rows []resource.Resource, uninspected map[string]string, handed []string) map[string]string {
+	if handed == nil {
+		return uninspected
+	}
+	given := make(map[string]bool, len(handed))
+	for _, id := range handed {
+		given[id] = true
+	}
+	skip := maps.Clone(uninspected)
+	if skip == nil {
+		skip = make(map[string]string)
+	}
+	for _, r := range rows {
+		if !given[r.ID] {
+			skip[r.ID] = ""
+		}
+	}
+	return skip
 }
 
 // FoldWave2Rows folds one Wave-2 result onto rows, in place. A row the result

@@ -329,6 +329,9 @@ type SaveCachePayload struct {
 	// with the rows it describes (Session.EnrichmentTruncatedIDs moves on
 	// while the save waits). A Wave-2-answered type writes it to its file.
 	Uninspected map[string]map[string]string
+	// WarnOnly is, per type, the rows of Uninspected whose mark cannot make
+	// the issue badge short (Session.EnrichmentWarnOnlyMarks), frozen with it.
+	WarnOnly map[string]map[string]bool
 }
 
 func (SaveCachePayload) isTaskPayload() {}
@@ -359,6 +362,8 @@ func TaskOpID(p TaskPayload) domain.Gen {
 		return v.Op.ID
 	case RelatedCheckPayload:
 		return v.Op.ID
+	case ProbeEnrichPayload:
+		return v.Seq
 	default:
 		return 0
 	}

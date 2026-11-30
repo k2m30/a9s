@@ -141,22 +141,28 @@ func (w parentChildWalk) page(ctx context.Context, continuationToken string) (re
 		}
 		return nil, nil
 	}
-	resumeAt := func(parent string, left []string, next *string, rest []string) resource.FetchResult {
+	// Every exit reports the parents whose children could not be listed: their
+	// rows are on no page this walk returns.
+	page := func(truncated bool, token string) resource.FetchResult {
 		return resource.FetchResult{
 			Resources: rows,
 			Pagination: &resource.PaginationMeta{
-				IsTruncated: true,
-				NextToken: encodeWalkResumeToken(walkResumeState{
-					parent:          parent,
-					childToken:      aws.ToString(next),
-					pendingChildren: left,
-					pendingParents:  append([]string(nil), rest...),
-					outerToken:      outerToken,
-				}),
-				PageSize:  len(rows),
-				TotalHint: -1,
+				IsTruncated: truncated,
+				NextToken:   token,
+				PageSize:    len(rows),
+				TotalHint:   -1,
+				RowsMissing: len(listFailures) > 0,
 			},
 		}
+	}
+	resumeAt := func(parent string, left []string, next *string, rest []string) resource.FetchResult {
+		return page(true, encodeWalkResumeToken(walkResumeState{
+			parent:          parent,
+			childToken:      aws.ToString(next),
+			pendingChildren: left,
+			pendingParents:  append([]string(nil), rest...),
+			outerToken:      outerToken,
+		}))
 	}
 
 	for i, parent := range parents {
@@ -197,14 +203,5 @@ func (w parentChildWalk) page(ctx context.Context, continuationToken string) (re
 		}
 	}
 
-	return resource.FetchResult{
-		Resources: rows,
-		Pagination: &resource.PaginationMeta{
-			IsTruncated: outerToken != "",
-			NextToken:   outerToken,
-			PageSize:    len(rows),
-			TotalHint:   -1,
-			RowsMissing: len(listFailures) > 0,
-		},
-	}, listErr()
+	return page(outerToken != "", outerToken), listErr()
 }

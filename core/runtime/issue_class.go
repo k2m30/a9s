@@ -3,6 +3,9 @@
 package runtime
 
 import (
+	"slices"
+
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -63,10 +66,10 @@ func ShowsIssueBadge(td resource.ResourceTypeDef) bool {
 // an issue at all: a row that check left unread can hide one, while an
 // unread "~" check hides none.
 func raisesWave2Issue(td resource.ResourceTypeDef) bool {
-	for _, f := range td.Findings {
-		if f.Source == "wave2" && f.Severity == domain.SevBroken {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(td.Findings, wave2Issue)
+}
+
+// wave2Issue reports whether f is a Wave-2 code the issue badge counts.
+func wave2Issue(f catalog.FindingDef) bool {
+	return f.Source == "wave2" && f.Severity == domain.SevBroken
 }

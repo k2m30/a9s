@@ -11,6 +11,7 @@ import (
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/fieldpath"
 	"github.com/k2m30/a9s/v3/core/resource"
+	"github.com/k2m30/a9s/v3/core/semantics/projection"
 )
 
 // MaterializeListFields returns a copy of r with Fields populated for every
@@ -45,14 +46,8 @@ func materializeListFields(r resource.Resource, columns []ColumnDef, td *resourc
 	out := r
 	copied := false
 	for _, col := range columns {
-		if !td.ReadsPath(col.Key, col.Path) {
-			continue
-		}
-		key := col.Key
-		if key == "" {
-			key = config.TitleFieldKey(col.Title)
-		}
-		if key == "" {
+		key, ok := projection.StorageKey(td, col.Key, col.Title, col.Path)
+		if !ok {
 			continue
 		}
 		if v, ok := out.Fields[key]; ok && v != "" {

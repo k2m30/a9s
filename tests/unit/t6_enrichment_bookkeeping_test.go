@@ -382,10 +382,10 @@ func t6SESApp(t *testing.T, n int, denied ...string) *t6App {
 	return t6NewApp(t, "ses", clients, res.Resources, nil, false)
 }
 
-// ses declares Wave-2 findings at broken severity, so an identity Wave 2 did
-// not inspect can hide one: the scan reports partial coverage and the badge is
-// a lower bound. An account where every identity was inspected reports
-// neither.
+// An identity Wave 2 did not inspect leaves the scan at partial coverage. Its
+// unread check, GetEmailIdentity, owns only a warning, so it cannot hide an
+// issue and the badge stays exact. An account where every identity was
+// inspected reports full coverage.
 func TestT6_SESUninspectedIdentityIsPartialCoverage(t *testing.T) {
 	if _, ok := rvBrokenWave2(t, "ses"); !ok {
 		t.Fatal("precondition: ses declares no broken-severity Wave-2 finding")
@@ -419,8 +419,8 @@ func TestT6_SESUninspectedIdentityIsPartialCoverage(t *testing.T) {
 			if got := a.scanOutcome(t); got != want {
 				t.Errorf("ses scan status = %q, want %q", got, want)
 			}
-			if got := a.c.GetMenuIssueTruncated()["ses"]; got != tc.partial {
-				t.Errorf("ses issue badge lower bound = %v, want %v", got, tc.partial)
+			if got := a.c.GetMenuIssueTruncated()["ses"]; got {
+				t.Errorf("ses issue badge lower bound = %v, want false", got)
 			}
 		})
 	}

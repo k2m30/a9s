@@ -11,6 +11,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/fieldpath"
 	"github.com/k2m30/a9s/v3/core/resource"
+	"github.com/k2m30/a9s/v3/core/semantics/projection"
 	"github.com/k2m30/a9s/v3/core/session"
 )
 
@@ -61,7 +63,10 @@ type ProbeEnrichmentResult struct {
 	// only for a type that declares signals.
 	Marks    map[string]map[string]string
 	Answered map[string][]domain.FindingCode
-	Err      error
+	// Handed is the IDs of the rows the sweep was given
+	// (messages.EnrichmentChecked.Handed).
+	Handed []string
+	Err    error
 }
 
 // DemoPrefetchResult carries the combined outcome of a synchronous demo
@@ -564,11 +569,8 @@ func materializeResourceFields(r resource.Resource, columns []config.ListColumn,
 	out := r
 	copied := false
 	for _, col := range columns {
-		if !td.ReadsPath(col.Key, col.Path) {
-			continue
-		}
-		key, owed := saveFieldKey(col, out.Fields)
-		if !owed || key == "" {
+		key, owed := saveFieldKey(td, col, out.Fields)
+		if !owed {
 			continue
 		}
 		val := fieldpath.ExtractScalar(out.RawStruct, col.Path)
@@ -606,11 +608,11 @@ func materializeResourceFields(r resource.Resource, columns []config.ListColumn,
 //     anything in Fields. So it overwrites whatever the fetcher left under
 //     the title's key — otherwise the restart renders the fetcher's spelling
 //     of a value the screen never showed.
-func saveFieldKey(col config.ListColumn, fields map[string]string) (string, bool) {
-	if col.Key != "" {
-		return col.Key, fields[col.Key] == ""
-	}
-	return config.TitleFieldKey(col.Title), true
+//
+// The key itself is projection.StorageKey, the one the replayed detail reads.
+func saveFieldKey(td *resource.ResourceTypeDef, col config.ListColumn, fields map[string]string) (string, bool) {
+	key, ok := projection.StorageKey(td, col.Key, col.Title, col.Path)
+	return key, ok && (col.Key == "" || fields[key] == "")
 }
 
 // SaveResourceListCache persists rows for one resource type's canonical
@@ -710,6 +712,9 @@ type SaveContent struct {
 	// to the check that refused. Read only when Wave2Authoritative: a save
 	// that carries no Wave-2 answer keeps what the file already records.
 	Uninspected map[string]string
+	// WarnOnly is the rows of Uninspected whose mark cannot make the issue
+	// badge short, read with it.
+	WarnOnly map[string]bool
 }
 
 // obsGen is the row-store observation generation the rows were frozen at.
@@ -758,7 +763,7 @@ func (c *Core) saveResourceListCache(target SaveTarget, rows []cache.Row, conten
 		for _, r := range rows {
 			asked[r.ID] = true
 		}
-		tf.Rows = stampUninspected(existing.Rows, tf.Rows, asked, content.Uninspected, content.Wave2Authoritative)
+		tf.Rows = stampUninspected(existing.Rows, tf.Rows, asked, content.Uninspected, content.WarnOnly, content.Wave2Authoritative)
 		if content.IssuesKnown {
 			tf.Issues = content.Issues
 			tf.IssuesKnown = true
@@ -988,14 +993,39 @@ func (c *Core) BuildEnrichQueue() []string {
 // entries would leave the first enrichment pass blind to siblings the
 // probe alone has retained.
 func (c *Core) ProbeEnrichment(ctx context.Context, clients *awsclient.ServiceClients, shortName string) ProbeEnrichmentResult {
+	return c.probeEnrichmentHanded(ctx, clients, shortName, nil)
+}
+
+// probeEnrichmentHanded is ProbeEnrichment over the retained rows named in
+// ids, every retained row when ids is nil.
+func (c *Core) probeEnrichmentHanded(ctx context.Context, clients *awsclient.ServiceClients, shortName string, ids []string) ProbeEnrichmentResult {
 	resources, _ := c.ProbeResources(shortName)
-	return c.probeEnrichmentRows(ctx, clients, shortName, resources, false, nil)
+	if ids != nil {
+		named := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			named[id] = true
+		}
+		var kept []resource.Resource
+		for _, r := range resources {
+			if named[r.ID] {
+				kept = append(kept, r)
+			}
+		}
+		resources = kept
+	}
+	r := c.probeEnrichmentRows(ctx, clients, shortName, resources, false, nil)
+	r.Handed = make([]string, 0, len(resources))
+	for _, row := range resources {
+		r.Handed = append(r.Handed, row.ID)
+	}
+	return r
 }
 
 // badgeLowerBound is issueLowerBound for a type file about to be written: the
 // rows' own not-inspected marks, read under the store lock every writer holds.
 func badgeLowerBound(shortName string, tf cache.TypeFile, pageTruncated bool) bool {
-	marked := uncountedMarks(shortName, rowsFromCacheRows(shortName, tf.Rows), uninspectedFromCacheRows(tf.Rows))
+	marks, warnOnly := uninspectedFromCacheRows(tf.Rows)
+	marked := uncountedMarks(shortName, rowsFromCacheRows(shortName, tf.Rows), marks, warnOnly)
 	return issueLowerBound(shortName, pageTruncated, marked)
 }
 
@@ -1027,22 +1057,31 @@ func (c *Core) probeEnrichmentRows(ctx context.Context, clients *awsclient.Servi
 	// in the ones that never loaded that list. A declared list this session
 	// has not observed — a list opened before any sweep — or holds only as
 	// disk rows or rows added for a detail (awsclient.CachedList) is fetched
-	// here, first page only, the
-	// way RunRelatedDef prefetches a NeedsTargetCache target; one that cannot
-	// be fetched stays absent and its rows are marked.
+	// here, first page only, by the prefetch RunRelatedDef uses for a
+	// NeedsTargetCache target; one that returned no row stays absent and its
+	// rows are marked, and a failed read joins the result's error.
 	loaded := c.BuildResourceCacheSnapshot()
 	cacheSnap := make(resource.ResourceCache, len(e.Reads))
+	var prefetchErrs []error
 	for _, name := range e.Reads {
 		if entry, ok := awsclient.CachedList(loaded, name); ok {
 			cacheSnap[name] = entry
 			continue
 		}
-		if entry, ok := prefetchDeclaredRead(probeCtx, clients, name); ok {
+		entry, ok, err := prefetchFirstPage(probeCtx, clients, name)
+		if ok {
 			cacheSnap[name] = entry
 		}
+		prefetchErrs = append(prefetchErrs, err)
 	}
 
 	result, err := e.Run(probeCtx, clients, resources, cacheSnap, onDemand, rowMarks)
+	// A failed read explains the rows it left marked. It never turns an
+	// answer into no answer: when the enricher marked nothing and failed on
+	// nothing, no row's answer depended on the list.
+	if prefetchErr := errors.Join(prefetchErrs...); err != nil || !answeredNobody(result, prefetchErr) {
+		err = errors.Join(err, prefetchErr)
+	}
 	keepApplicable(resources, &result)
 	if !answeredNobody(result, err) {
 		writeDeclaredFields(shortName, resources, &result)
@@ -1160,24 +1199,24 @@ func enrichableRows(shortName string, e awsclient.IssueEnricher, rows []resource
 	return kept
 }
 
-// prefetchDeclaredRead reads the first page of a list an enricher declares
-// but the session has not observed. ok is false when the list could not be
-// read in full: a fetcher error (a session without a service client the
-// list's fetcher calls among them) or a partial answer.
-func prefetchDeclaredRead(ctx context.Context, clients *awsclient.ServiceClients, name string) (resource.ResourceCacheEntry, bool) {
-	pf := resource.GetPaginatedFetcher(name)
-	if pf == nil {
-		return resource.ResourceCacheEntry{}, false
+// prefetchFirstPage reads the first page of a list a reader needs and the
+// session has not observed. A partial answer keeps the rows it read, marked
+// truncated, because a row that did come back is evidence; ok is false only
+// when no row came back. err is the fetch's own either way, for the caller
+// to report.
+func prefetchFirstPage(ctx context.Context, clients any, name string) (entry resource.ResourceCacheEntry, ok bool, err error) {
+	if resource.GetPaginatedFetcher(name) == nil {
+		return resource.ResourceCacheEntry{}, false, nil
 	}
-	fr, err := pf(ctx, clients, "")
-	if err != nil {
-		return resource.ResourceCacheEntry{}, false
+	fr, err := awsclient.FirstPage(ctx, clients, name)
+	if err != nil && len(fr.Resources) == 0 {
+		return resource.ResourceCacheEntry{}, false, err
 	}
 	return resource.ResourceCacheEntry{
 		Resources:   fr.Resources,
-		IsTruncated: fr.Pagination.LowerBound(),
+		IsTruncated: awsclient.FetchIsPartial(fr, err) || fr.Pagination.LowerBound(),
 		Pagination:  fr.Pagination,
-	}, true
+	}, true, err
 }
 
 // BuildResourceCacheSnapshot returns a read-only snapshot of currently-loaded

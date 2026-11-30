@@ -115,12 +115,10 @@ func TestHandleResourcesLoaded_ListOpen_NoIssueEnricherType_NoProbeEnrich(t *tes
 	}
 }
 
-// TestHandleResourcesLoaded_AppendPage_NoProbeEnrich: a load-more
-// (Append==true) page must NOT re-trigger TaskKindProbeEnrich: the type was
-// already enriched (or queued for enrichment) when its first page loaded, so
-// re-probing on every page would be redundant work, matching the !ev.Append
-// guard on the cross-view PatchResourceCache branch.
-func TestHandleResourcesLoaded_AppendPage_NoProbeEnrich(t *testing.T) {
+// TestHandleResourcesLoaded_AppendPage_DispatchesEnrichment: the first page's
+// enrichment was handed the first page's rows only, so a load-more
+// (Append==true) page's rows are enriched by work the append dispatches.
+func TestHandleResourcesLoaded_AppendPage_DispatchesEnrichment(t *testing.T) {
 	sess := session.New()
 	core := runtime.New(sess, catalog.All())
 	shortName := findWave2TypeShortName(t, core)
@@ -130,10 +128,11 @@ func TestHandleResourcesLoaded_AppendPage_NoProbeEnrich(t *testing.T) {
 		Resources:    []resource.Resource{{ID: "r-4"}},
 		TypeGen:      0,
 		Append:       true,
+		Provenance:   messages.FetchProvenanceCanonicalList,
 	})
 
-	if listOpenEnrichHasTask(tasks, runtime.TaskKindProbeEnrich, shortName) {
-		t.Errorf("HandleResourcesLoaded(Append=true) for issue-capable type %q returned a TaskKindProbeEnrich task, want none — a load-more page must not re-trigger the probe (already enriched/queued on page 1)", shortName)
+	if !listOpenEnrichHasTask(tasks, runtime.TaskKindProbeEnrich, shortName) && !listOpenEnrichHasTask(tasks, runtime.KindEnrichRow, "") {
+		t.Errorf("HandleResourcesLoaded(Append=true) for issue-capable type %q dispatched no enrichment; tasks were %+v", shortName, tasks)
 	}
 }
 

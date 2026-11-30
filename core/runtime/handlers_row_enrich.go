@@ -35,9 +35,9 @@ func (c *Core) handleRowEnriched(msg messages.RowEnriched) ([]UIIntent, []TaskRe
 	if msg.Uninspected {
 		answer.TruncatedIDs = map[string]string{msg.ResourceID: msg.Check}
 	}
+	failure := c.enrichFailure(canon, msg.Err)
 	if answeredNobody(answer, msg.Err) {
-		_, region := c.session.CurrentPair()
-		return []UIIntent{FlashIntent{Text: failureLine("enrich "+canon, msg.Err, region), IsError: true}}, nil
+		return failure, nil
 	}
 
 	set := c.session.EnrichmentTruncatedIDs[canon]
@@ -54,6 +54,16 @@ func (c *Core) handleRowEnriched(msg messages.RowEnriched) ([]UIIntent, []TaskRe
 		set[msg.ResourceID] = msg.Check
 	} else {
 		delete(set, msg.ResourceID)
+	}
+	warn := c.session.EnrichmentWarnOnlyMarks[canon]
+	if msg.Uninspected && warnOnlyMark(canon, c.session.EnrichmentMarks[canon][msg.ResourceID]) {
+		if warn == nil {
+			warn = make(map[string]bool)
+			c.session.EnrichmentWarnOnlyMarks[canon] = warn
+		}
+		warn[msg.ResourceID] = true
+	} else {
+		delete(warn, msg.ResourceID)
 	}
 	if !msg.Uninspected && !perSignal {
 		answered := c.session.EnrichmentRowAnswered[canon]
@@ -117,7 +127,6 @@ func (c *Core) handleRowEnriched(msg messages.RowEnriched) ([]UIIntent, []TaskRe
 				Findings:         findings,
 				AttentionDetails: details,
 				FieldUpdates:     msg.FieldUpdates,
-				TruncatedIDs:     set,
 				RowIDs:           rowIDs,
 			},
 		},
@@ -127,12 +136,14 @@ func (c *Core) handleRowEnriched(msg messages.RowEnriched) ([]UIIntent, []TaskRe
 		detail.EnrichmentFindings = map[string][]domain.Finding{msg.ResourceID: findings[msg.ResourceID]}
 		detail.EnrichmentAttentionDetails = details
 	}
-	return append(intents, detail), tasks
+	return append(append(intents, detail), failure...), tasks
 }
 
 // storedWave2 is the Wave 2 state the row store holds for every row of the
 // type, in the shape a result carries it; a row with none is present with no
-// findings, so a detail of it is cleared.
+// findings, so a detail of it is cleared. A row the store no longer holds is
+// absent: keepRowAnswers and keepSignalAnswers both read that absence as the
+// row being gone, and give it nothing back.
 func (c *Core) storedWave2(canon string) (map[string][]domain.Finding, map[string]map[domain.FindingCode]domain.AttentionDetail) {
 	rows, _ := c.ProbeResources(canon)
 	findings := make(map[string][]domain.Finding, len(rows))
@@ -211,6 +222,12 @@ func (c *Core) keepSignalAnswers(msg messages.EnrichmentChecked) messages.Enrich
 	if details == nil {
 		details = make(map[string]map[domain.FindingCode]domain.AttentionDetail)
 	}
+	if answered == nil {
+		answered = make(map[string][]domain.FindingCode)
+	}
+	if truncated == nil {
+		truncated = make(map[string]string)
+	}
 	for id, ans := range byRow {
 		rowMarks := maps.Clone(marks[id])
 		for _, name := range ans.Signals {
@@ -219,6 +236,12 @@ func (c *Core) keepSignalAnswers(msg messages.EnrichmentChecked) messages.Enrich
 			}
 		}
 		if len(rowMarks) == len(marks[id]) {
+			continue
+		}
+		if _, held := stored[id]; !held {
+			delete(truncated, id)
+			delete(marks, id)
+			delete(answered, id)
 			continue
 		}
 		var kept []domain.FindingCode
@@ -276,11 +299,7 @@ func (c *Core) keepRowAnswers(msg messages.EnrichmentChecked) messages.Enrichmen
 	if len(rowAnswered) == 0 {
 		return msg
 	}
-	rows, _ := c.ProbeResources(msg.ResourceType)
-	byID := make(map[string]resource.Resource, len(rows))
-	for _, r := range rows {
-		byID[r.ID] = r
-	}
+	stored, storedDetails := c.storedWave2(msg.ResourceType)
 	truncated := maps.Clone(msg.TruncatedIDs)
 	marks, answered := maps.Clone(msg.Marks), maps.Clone(msg.Answered)
 	findings := maps.Clone(msg.Findings)
@@ -292,28 +311,19 @@ func (c *Core) keepRowAnswers(msg messages.EnrichmentChecked) messages.Enrichmen
 		delete(truncated, id)
 		delete(marks, id)
 		delete(answered, id)
-		row, ok := byID[id]
-		if !ok {
-			continue
-		}
-		var wave2 []domain.Finding
-		for _, f := range row.Findings {
-			if f.IsWave2Sourced() {
-				wave2 = append(wave2, f)
-			}
-		}
-		if len(wave2) == 0 {
+		wave2, held := stored[id]
+		if !held || len(wave2) == 0 {
 			continue
 		}
 		if findings == nil {
 			findings = make(map[string][]domain.Finding)
 		}
 		findings[id] = wave2
-		if len(row.AttentionDetails) > 0 {
+		if len(storedDetails[id]) > 0 {
 			if details == nil {
 				details = make(map[string]map[domain.FindingCode]domain.AttentionDetail)
 			}
-			details[id] = maps.Clone(row.AttentionDetails)
+			details[id] = storedDetails[id]
 		}
 	}
 	msg.TruncatedIDs, msg.Findings, msg.AttentionDetails = truncated, findings, details
