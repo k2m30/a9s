@@ -168,7 +168,8 @@ func (t7aDevStateRefused) ListFunctionEventInvokeConfigs(context.Context, *lambd
 
 // The dead-letter verdict holds only in some lifecycle states. With the
 // GetFunction read refused the row's earlier state is not the function's
-// state now, so the verdict is not given: the row is not inspected for it.
+// state now, so the verdict is not given: it is not inspected for the cause
+// GetFunction left, the refused call, which is the operator's next step.
 func TestT7aDev_DeadLetterVerdictNeedsThisPassState(t *testing.T) {
 	const id = "acme-orders-handler"
 	rows := []resource.Resource{{ID: id, Name: id, Type: "lambda", Fields: map[string]string{"function_name": id, "state": "Active"}}}
@@ -176,8 +177,11 @@ func TestT7aDev_DeadLetterVerdictNeedsThisPassState(t *testing.T) {
 	if slices.Contains(t7aDevCodes(res.Findings[id]), awsclient.CodeLambdaNoDLQ) {
 		t.Errorf("%s carries %v, judged on a state this pass did not read", id, res.Findings[id])
 	}
-	if mark := res.TruncatedIDs[id]; !strings.Contains(mark, "GetFunction") || !strings.Contains(mark, "function state unknown") {
-		t.Errorf("%s mark = %q, want the refused GetFunction and the dead-letter verdict it left undecided", id, mark)
+	if got := res.Marks[id]["ListFunctionEventInvokeConfigs"]; got != "GetFunction" {
+		t.Errorf("%s dead-letter verdict marked %q, want GetFunction's cause %q", id, got, "GetFunction")
+	}
+	if mark := res.TruncatedIDs[id]; !strings.Contains(mark, "GetFunction") || strings.Contains(mark, "function state unknown") {
+		t.Errorf("%s mark = %q, want the refused GetFunction and no cause of the verdict's own", id, mark)
 	}
 }
 
