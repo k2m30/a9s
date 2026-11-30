@@ -136,10 +136,11 @@ func TestHandleResourcesLoaded_AppendPage_DispatchesEnrichment(t *testing.T) {
 	}
 }
 
-// TestHandleResourcesLoaded_ErrorLoad_NoProbeEnrich: a failed fetch (Err
-// non-nil, Resources present or not) has nothing new and reliable to enrich,
-// so it must NOT request TaskKindProbeEnrich.
-func TestHandleResourcesLoaded_ErrorLoad_NoProbeEnrich(t *testing.T) {
+// TestHandleResourcesLoaded_PartialLoad_DispatchesProbeEnrich: a partial
+// load (Err beside the rows it delivered) puts those rows in the row store,
+// and a row no sweep is handed reads as clean, so it requests
+// TaskKindProbeEnrich like a complete load does.
+func TestHandleResourcesLoaded_PartialLoad_DispatchesProbeEnrich(t *testing.T) {
 	sess := session.New()
 	core := runtime.New(sess, catalog.All())
 	shortName := findWave2TypeShortName(t, core)
@@ -149,11 +150,12 @@ func TestHandleResourcesLoaded_ErrorLoad_NoProbeEnrich(t *testing.T) {
 		Resources:    []resource.Resource{{ID: "r-5"}},
 		TypeGen:      0,
 		Append:       false,
-		Err:          errors.New("fetch s3: AccessDenied"),
+		Err:          errors.New("1 of 2 calls failed: DescribeTaskDefinition: AccessDenied"),
+		Provenance:   messages.FetchProvenanceCanonicalList,
 	})
 
-	if listOpenEnrichHasTask(tasks, runtime.TaskKindProbeEnrich, shortName) {
-		t.Errorf("HandleResourcesLoaded(Err=non-nil) for %q returned a TaskKindProbeEnrich task, want none — an errored load has nothing reliable to enrich", shortName)
+	if !listOpenEnrichHasTask(tasks, runtime.TaskKindProbeEnrich, shortName) {
+		t.Errorf("HandleResourcesLoaded(partial load) for %q returned no TaskKindProbeEnrich task; the rows it delivered would read as clean", shortName)
 	}
 }
 

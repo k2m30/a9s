@@ -328,6 +328,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An EC2 scheduled event shows its window: "system-reboot, earliest start
+  <date>, deadline <date>". It no longer shows only the deadline under "at"
+  when AWS can start the event sooner.
+- A stopped task on a service's task list whose termination verdict needs a
+  task definition AWS did not return reads "not inspected:
+  DescribeTaskDefinition" in its detail, as the same task does on the ECS
+  task list. Before, it read as a routine stop.
+- The not-inspected entry in a detail says what was not read and the next
+  step for its cause. It does not repeat the cause. A call that did not
+  answer names the call and says Ctrl+R on the list reads it again, and
+  does not say that the call was refused.
+- A Lambda function left at the inspection cap, with no dead-letter queue,
+  reads "no dead-letter queue configured" after its detail opens. Before, it
+  read "not inspected: function state unknown" until the next sweep, which
+  capped it again.
+- A list reopened while its first Wave 2 sweep runs does not ask AWS about
+  the same rows again. A list whose fetch partly failed is swept for the
+  rows it delivered. Before, those rows read as clean.
 - An API Gateway stage with a throttling rate or burst limit of 0 reads
   "throttling limit of 0: every request rejected (HTTP 429)", not "no
   throttling configured (DoS risk)".

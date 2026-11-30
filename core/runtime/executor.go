@@ -191,11 +191,17 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 		gen := snap.EnrichmentGen
 		typeGen := snap.EnrichmentTypeGen[shortName]
 		start := time.Now()
-		var rows []string
+		var ids []string
 		if p, ok := req.Payload.(ProbeEnrichPayload); ok {
-			rows = p.Rows
+			ids = p.Rows
 		}
-		r := c.probeEnrichmentHanded(ctx, snap.Clients, shortName, rows)
+		rows := c.handedRows(shortName, ids)
+		work := newSweepWork(snap, shortName, ids == nil, rows)
+		if !c.sweeps.admit(work) {
+			return nil, nil
+		}
+		defer c.sweeps.done(work)
+		r := c.probeEnrichmentOver(ctx, snap.Clients, shortName, rows)
 		return messages.EnrichmentChecked{
 			ResourceType:     shortName,
 			Findings:         r.Findings,

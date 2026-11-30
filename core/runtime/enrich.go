@@ -8,9 +8,13 @@
 package runtime
 
 import (
+	"slices"
+	"strings"
+	"sync"
+
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/domain"
-	"github.com/k2m30/a9s/v3/core/session"
+	"github.com/k2m30/a9s/v3/core/resource"
 )
 
 // KindEnrichDetail is the TaskKind the runtime emits to ask the adapter
@@ -59,30 +63,57 @@ func (EnrichRowPayload) isTaskPayload() {}
 
 // ProbeEnrichPayload is the TaskPayload of a list load's TaskKindProbeEnrich.
 // Rows are the IDs the sweep is handed, nil for every row the store holds.
-// Seq is the sweep's identity (Core.sweepSeq): equal for two whole-type
-// sweeps of a type, so a host's same-key dedup keeps one running, and new
-// for each page's sweep, which is a different unit of work.
 type ProbeEnrichPayload struct {
 	Rows []string
-	Seq  domain.Gen
 }
 
 func (ProbeEnrichPayload) isTaskPayload() {}
 
-// sweepSeq is the op ID of a list load's sweep of rt (TaskOpID). A page's
-// sweep takes the next sequence. A whole-type sweep repeats the last one's
-// sequence while that was a whole-type sweep too, so a list reopened while
-// its sweep runs does not sweep the same rows twice; after a page's sweep it
-// takes the next one, so the page's running sweep does not absorb it.
-func (c *Core) sweepSeq(rt string, whole bool) domain.Gen {
-	if c.session.EnrichSweepSeq == nil {
-		c.session.EnrichSweepSeq = make(map[string]session.SweepSeq)
+// sweepWork is what a Wave 2 sweep asks AWS: one type's rows in one pair and
+// enrichment epoch, handed as every retained row (whole) or a page's.
+type sweepWork struct {
+	profile, region, shortName string
+	gen, typeGen               domain.Gen
+	whole                      bool
+	rows                       string
+}
+
+func newSweepWork(snap DispatchSnapshot, shortName string, whole bool, rows []resource.Resource) sweepWork {
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
 	}
-	last := c.session.EnrichSweepSeq[rt]
-	if whole && last.Whole {
-		return last.Seq
+	slices.Sort(ids)
+	return sweepWork{
+		profile: snap.Profile, region: snap.Region, shortName: shortName,
+		gen: snap.EnrichmentGen, typeGen: snap.EnrichmentTypeGen[shortName],
+		whole: whole, rows: strings.Join(ids, "\x00"),
 	}
-	next := session.SweepSeq{Seq: last.Seq + 1, Whole: whole}
-	c.session.EnrichSweepSeq[rt] = next
-	return next.Seq
+}
+
+// sweepAdmission is the one admission of Wave 2 sweeps for every host: a
+// sweep whose work is already running is not started again, since its
+// answer is the running one's.
+type sweepAdmission struct {
+	mu      sync.Mutex
+	running map[sweepWork]bool
+}
+
+func (a *sweepAdmission) admit(w sweepWork) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.running[w] {
+		return false
+	}
+	if a.running == nil {
+		a.running = make(map[sweepWork]bool)
+	}
+	a.running[w] = true
+	return true
+}
+
+func (a *sweepAdmission) done(w sweepWork) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.running, w)
 }

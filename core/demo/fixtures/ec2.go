@@ -918,9 +918,10 @@ func buildInstanceStatuses(reservations []ec2types.Reservation) []ec2types.Insta
 		"i-0aaa111111111111a": {"ok", "insufficient-data"},
 	}
 	// eventInstanceID is the only instance raising ec2.scheduled-event: a running
-	// instance with ok status checks but a AWS-scheduled reboot within the
-	// enricher's 7-day cutoff. Computed relative to time.Now().UTC() so the
-	// fixture stays inside the window regardless of when the demo runs.
+	// instance with ok status checks but an AWS-scheduled reboot whose window
+	// and deadline fall inside the enricher's 7-day cutoff. Computed relative
+	// to time.Now().UTC() so the fixture stays inside the window regardless of
+	// when the demo runs.
 	const eventInstanceID = "i-0bbb222222222222b"
 
 	var statuses []ec2types.InstanceStatus
@@ -950,10 +951,11 @@ func buildInstanceStatuses(reservations []ec2types.Reservation) []ec2types.Insta
 			if id == eventInstanceID {
 				status.Events = []ec2types.InstanceStatusEvent{
 					{
-						Code:        ec2types.EventCodeSystemReboot,
-						Description: aws.String("Scheduled reboot for AWS hardware maintenance"),
-						NotBefore:   aws.Time(time.Now().UTC().Add(3 * 24 * time.Hour)),
-						NotAfter:    aws.Time(time.Now().UTC().Add(3*24*time.Hour + 4*time.Hour)),
+						Code:              ec2types.EventCodeSystemReboot,
+						Description:       aws.String("Scheduled reboot for AWS hardware maintenance"),
+						NotBefore:         aws.Time(time.Now().UTC().Add(24 * time.Hour).Truncate(time.Hour)),
+						NotAfter:          aws.Time(time.Now().UTC().Add(28 * time.Hour).Truncate(time.Hour)),
+						NotBeforeDeadline: aws.Time(time.Now().UTC().Add(5 * 24 * time.Hour).Truncate(time.Hour)),
 					},
 				}
 			}
