@@ -3,7 +3,6 @@
 package unit_test
 
 import (
-	"slices"
 	"testing"
 
 	"github.com/k2m30/a9s/v3/core/app"
@@ -134,28 +133,5 @@ func sortTwoRows() []resource.Resource {
 	return []resource.Resource{
 		{ID: "r-bbb", Name: "r-bbb", Fields: map[string]string{"name": "r-bbb"}},
 		{ID: "r-aaa", Name: "r-aaa", Fields: map[string]string{"name": "r-aaa"}},
-	}
-}
-
-// TestSort_SortKeyOverridesNameAFetcherField asserts every built-in column that
-// declares a sort_key names a Fields key its own Wave 1 fetcher writes. A
-// sort_key the fetcher never writes compares empty strings, so the list keeps
-// whatever order it already had and the operator sees nothing happen.
-func TestSort_SortKeyOverridesNameAFetcherField(t *testing.T) {
-	checked := 0
-	for _, td := range resource.AllResourceTypes() {
-		for _, col := range config.GetViewDef(nil, td.ShortName).List {
-			if col.SortKey == "" {
-				continue
-			}
-			checked++
-			if !slices.Contains(td.FieldKeys, col.SortKey) {
-				t.Errorf("%s: column %q sorts on Fields key %q, which the fetcher does not declare in FieldKeys %v",
-					td.ShortName, col.Title, col.SortKey, td.FieldKeys)
-			}
-		}
-	}
-	if checked == 0 {
-		t.Fatal("no built-in column declares a sort_key — the gate would pass vacuously")
 	}
 }

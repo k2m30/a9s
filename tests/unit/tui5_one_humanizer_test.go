@@ -10,6 +10,7 @@ package unit_test
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -274,10 +275,10 @@ func TestOneHumanizer_DetailBoolStringOffTheStruct(t *testing.T) {
 	}
 }
 
-// TestOneHumanizer_DetailTimeStructLosesTheFakeMidnight pins the secrets
-// detail's time.Time shape: a time.Time whose time of day is exactly midnight
-// is a day AWS reports at day granularity, and the row says the day.
-func TestOneHumanizer_DetailTimeStructLosesTheFakeMidnight(t *testing.T) {
+// TestOneHumanizer_DetailTimeStructHasOneLayout pins the secrets detail's
+// time.Time shape: a time.Time is shown in the one time layout whatever its
+// time of day, so a midnight and an afternoon read alike.
+func TestOneHumanizer_DetailTimeStructHasOneLayout(t *testing.T) {
 	rows := detailRowsFor(t, resource.Resource{
 		ID: "prod/app/slack-webhook", Name: "prod/app/slack-webhook", Type: "secrets",
 		RawStruct: humanizerSecretRaw{
@@ -287,11 +288,14 @@ func TestOneHumanizer_DetailTimeStructLosesTheFakeMidnight(t *testing.T) {
 		},
 	}, "secrets")
 
-	if got := detailRowMust(t, rows, "LastAccessedDate"); got != "2026-04-20" {
-		t.Errorf("detail LastAccessedDate = %q, want %q — a midnight nobody measured", got, "2026-04-20")
+	midnight := detailRowMust(t, rows, "LastAccessedDate")
+	afternoon := detailRowMust(t, rows, "LastChangedDate")
+	if !strings.Contains(midnight, "2026-04-20") || !strings.Contains(afternoon, "2026-04-15") {
+		t.Errorf("detail LastAccessedDate = %q, LastChangedDate = %q; want each to name its day", midnight, afternoon)
 	}
-	if got := detailRowMust(t, rows, "LastChangedDate"); got != "2026-04-15 12:00" {
-		t.Errorf("detail LastChangedDate = %q, want %q — a real time of day must survive", got, "2026-04-15 12:00")
+	digits := regexp.MustCompile(`\d`)
+	if digits.ReplaceAllString(midnight, "9") != digits.ReplaceAllString(afternoon, "9") {
+		t.Errorf("detail LastAccessedDate = %q and LastChangedDate = %q are two time layouts", midnight, afternoon)
 	}
 }
 
@@ -306,9 +310,11 @@ func TestOneHumanizer_ListCellOffTheStructFollowsTheConventions(t *testing.T) {
 			Public:          false,
 		},
 	}
+	// The two dates are plain strings in the SDK, so they are text and are
+	// shown as AWS wrote them.
 	for _, tc := range []struct{ path, want string }{
-		{"CreationDate", "2026-02-15 10:30"},
-		{"DeprecationTime", "2028-01-01"},
+		{"CreationDate", "2026-02-15T10:30:00Z"},
+		{"DeprecationTime", "2028-01-01T00:00:00Z"},
 		{"Public", "No"},
 	} {
 		got := app.ExtractCellValue(app.ColumnDef{Title: tc.path, Path: tc.path, Width: 24}, nil, res)
@@ -330,7 +336,7 @@ func TestOneHumanizer_DetailRowReadsTheColumnsWords(t *testing.T) {
 		label     string // the detail row's label, which is the column's Path
 		want      string
 	}{
-		{"nat", "nat-0failed111111111d", "FailureCode", "insufficient free addresses in subnet"},
+		{"nat", "nat-0failed111111111d", "FailureCode", "InsufficientFreeAddressesInSubnet"},
 		{"ecs-task", "f6a1b2c3d4e5f60102030405", "StopCode", "task failed to start"},
 	} {
 		t.Run(tc.shortName, func(t *testing.T) {

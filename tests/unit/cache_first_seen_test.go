@@ -195,7 +195,10 @@ func writeTypeFile(t *testing.T, dir, shortName string, tf cache.TypeFile) {
 	}
 }
 
-func TestCacheFirstSeen_V1FileMigratesWithSavedAtFloor(t *testing.T) {
+// A cache file of another schema version is skipped: an older one stores the
+// display form of a value where the current one stores its machine form, and
+// a newer one is a format this build cannot read. The list is fetched again.
+func TestCacheFirstSeen_OtherSchemaVersionsAreSkipped(t *testing.T) {
 	tmpDir := t.TempDir()
 	t.Setenv("A9S_CONFIG_FOLDER", tmpDir)
 
@@ -208,116 +211,51 @@ func TestCacheFirstSeen_V1FileMigratesWithSavedAtFloor(t *testing.T) {
 	findingA := domain.Finding{Code: "vpc.no-flow-logs", Phrase: catalog.Phrase("vpc.no-flow-logs"), Severity: catalog.Severity("vpc.no-flow-logs")}
 	findingB := domain.Finding{Code: awsclient.CodeVPCStatePending, Phrase: catalog.Phrase(awsclient.CodeVPCStatePending), Severity: catalog.Severity(awsclient.CodeVPCStatePending)}
 
-	v1File := cache.TypeFile{
-		Version:      1,
+	base := cache.TypeFile{
 		HasResources: true,
 		Count:        1,
 		Exact:        true,
 		Rows: []cache.Row{
 			{
-				ID:       "vpc-migrate-1",
-				Name:     "legacy-vpc",
-				Fields:   map[string]string{"cidr": "10.0.0.0/16"},
-				Findings: []domain.Finding{findingA, findingB},
+				ID:               "vpc-migrate-1",
+				Name:             "legacy-vpc",
+				Fields:           map[string]string{"cidr": "10.0.0.0/16"},
+				Findings:         []domain.Finding{findingA, findingB},
+				FindingFirstSeen: map[domain.FindingCode]time.Time{findingA.Code: savedAt, findingB.Code: savedAt},
 			},
 		},
 		SavedAt: savedAt,
 	}
-	writeTypeFile(t, dir, "vpc", v1File)
-
-	v0File := v1File
-	v0File.Version = 0
-	writeTypeFile(t, dir, "ec2", v0File)
-
-	v4File := v1File
-	v4File.Version = 4
-	writeTypeFile(t, dir, "lambda", v4File)
+	skipped := map[string]int{
+		"ec2":    0,
+		"lambda": 1,
+		"s3":     2,
+		"rds":    cache.SchemaVersion - 1,
+		"sqs":    cache.SchemaVersion + 1,
+	}
+	for short, v := range skipped {
+		tf := base
+		tf.Version = v
+		writeTypeFile(t, dir, short, tf)
+	}
+	current := base
+	current.Version = cache.SchemaVersion
+	writeTypeFile(t, dir, "vpc", current)
 
 	store := cache.LoadDirForTest("migrate-profile", "us-east-1")
+	for short, v := range skipped {
+		if _, ok := store.Type(resource.CanonicalShortName(short)); ok {
+			t.Errorf("Type(%q) loaded a version %d file; the current schema is %d and no other version is read", short, v, cache.SchemaVersion)
+		}
+	}
 
 	vpcTF, ok := store.Type("vpc")
-	if !ok {
-		t.Fatal(`Type("vpc") missing — a version-1 file must still load under the current schema (migration, not rejection)`)
+	if !ok || len(vpcTF.Rows) != 1 {
+		t.Fatalf("a current-version vpc file did not load its one row")
 	}
-	if len(vpcTF.Rows) != 1 {
-		t.Fatalf("migrated vpc TypeFile has %d rows, want 1", len(vpcTF.Rows))
-	}
-	row := vpcTF.Rows[0]
 	for _, f := range []domain.Finding{findingA, findingB} {
-		got, ok := row.FindingFirstSeen[f.Code]
-		if !ok {
-			t.Errorf("migrated row missing FindingFirstSeen[%q]", f.Code)
-			continue
+		if got := vpcTF.Rows[0].FindingFirstSeen[f.Code]; !got.Equal(savedAt) {
+			t.Errorf("row FindingFirstSeen[%q] = %v, want the stored %v", f.Code, got, savedAt)
 		}
-		if !got.Equal(savedAt) {
-			t.Errorf("migrated row FindingFirstSeen[%q] = %v, want the v1 file's SavedAt floor %v", f.Code, got, savedAt)
-		}
-	}
-
-	if _, ok := store.Type("ec2"); ok {
-		t.Error(`Type("ec2") should be absent — a version-0 file is still an unsupported schema and must be skipped, not treated as a migration target`)
-	}
-	if _, ok := store.Type("lambda"); ok {
-		t.Error(`Type("lambda") should be absent — a version-4 file is an unsupported schema and must be skipped, not treated as a migration target`)
-	}
-}
-
-// A version 1 or 2 file holds a finding phrase under a type's status key,
-// where version 3 holds the lifecycle value AWS reported, so loading such a
-// file drops that value rather than show "public endpoint" as a raw state. The row keeps
-// its findings, and a version 3 file keeps the AWS value as written. A type
-// with no state table (eip) keeps its status key across the step.
-func TestCacheSchema_PrePhraseStatusIsDroppedOnLoad(t *testing.T) {
-	t.Setenv("A9S_CONFIG_FOLDER", t.TempDir())
-	finding := func(code domain.FindingCode) domain.Finding {
-		return domain.Finding{Code: code, Phrase: catalog.Phrase(code), Severity: catalog.Severity(code), Source: "wave1"}
-	}
-	own := map[string]domain.Finding{
-		"dbi": finding(awsclient.CodeDBIPubliclyAccessible),
-		"eip": finding(awsclient.CodeEIPUnassociated),
-	}
-	file := func(version int, status string, public domain.Finding) cache.TypeFile {
-		return cache.TypeFile{
-			Version: version, HasResources: true, Count: 1, Exact: true,
-			Rows: []cache.Row{{
-				ID: "warn-dbi-public", Name: "warn-dbi-public",
-				Fields:   map[string]string{"status": status, "engine": "postgres"},
-				Findings: []domain.Finding{public},
-			}},
-			SavedAt: time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC),
-		}
-	}
-	for _, tc := range []struct {
-		profile, short string
-		version        int
-		stored, want   string
-	}{
-		{"schema-v1", "dbi", 1, "public endpoint", ""},
-		{"schema-v2", "dbi", 2, "public endpoint", ""},
-		{"schema-v3", "dbi", 3, "available", "available"},
-		{"schema-v2-eip", "eip", 2, "UNATTACHED", "UNATTACHED"},
-	} {
-		t.Run(tc.profile, func(t *testing.T) {
-			d := cache.DirForTest(tc.profile, "us-east-1")
-			if err := os.MkdirAll(d, 0700); err != nil {
-				t.Fatalf("creating cache dir: %v", err)
-			}
-			public := own[tc.short]
-			writeTypeFile(t, d, tc.short, file(tc.version, tc.stored, public))
-			tf, ok := cache.LoadDirForTest(tc.profile, "us-east-1").Type(tc.short)
-			if !ok || len(tf.Rows) != 1 {
-				t.Fatalf("version %d %s file did not load one row", tc.version, tc.short)
-			}
-			row := tf.Rows[0]
-			if got := row.Fields["status"]; got != tc.want {
-				t.Errorf("version %d: Fields[status] = %q, want %q", tc.version, got, tc.want)
-			}
-			if row.Fields["engine"] != "postgres" {
-				t.Errorf("version %d: Fields[engine] = %q, want %q", tc.version, row.Fields["engine"], "postgres")
-			}
-			if len(row.Findings) != 1 || row.Findings[0].Code != public.Code {
-				t.Errorf("version %d: findings = %v, want the stored %s", tc.version, row.Findings, public.Code)
-			}
-		})
 	}
 }

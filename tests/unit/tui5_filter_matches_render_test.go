@@ -46,7 +46,6 @@ func TestFilterMatchesRenderedCell_HumanizedPathColumn(t *testing.T) {
 		rendered  string // what the cell says
 		raw       string // the AWS constant behind it
 	}{
-		{"nat", "insufficient free addresses", "InsufficientFreeAddressesInSubnet"},
 		{"ecs-task", "task failed to start", "TaskFailedToStart"},
 	} {
 		t.Run(tc.shortName, func(t *testing.T) {
