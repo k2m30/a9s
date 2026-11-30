@@ -260,7 +260,7 @@ func TestFetchLogStreams_Pagination(t *testing.T) {
 }
 
 // TestFetchLogStreams_TimestampFormatting verifies that epoch milliseconds are
-// correctly formatted into human-readable timestamps.
+// stored as their RFC 3339 UTC instant.
 // 1711065600000 ms = 2024-03-22 00:00:00 UTC
 func TestFetchLogStreams_TimestampFormatting(t *testing.T) {
 	mock := &mockCWLogsDescribeLogStreamsClient{
@@ -292,14 +292,14 @@ func TestFetchLogStreams_TimestampFormatting(t *testing.T) {
 	r := resources[0]
 
 	t.Run("first_event_formatted", func(t *testing.T) {
-		expected := "2024-03-22 00:00"
+		expected := "2024-03-22T00:00:00Z"
 		if r.Fields["first_event"] != expected {
 			t.Errorf("Fields[first_event]: expected %q, got %q", expected, r.Fields["first_event"])
 		}
 	})
 
 	t.Run("last_event_formatted", func(t *testing.T) {
-		expected := "2024-03-22 00:00"
+		expected := "2024-03-22T00:00:00Z"
 		if r.Fields["last_event"] != expected {
 			t.Errorf("Fields[last_event]: expected %q, got %q", expected, r.Fields["last_event"])
 		}

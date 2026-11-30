@@ -533,23 +533,23 @@ func TestChildList_ParentContext_EmptyForTopLevelList(t *testing.T) {
 	}
 }
 
-// ct-events sorts by event_time (RFC3339), not the display time string, so
-// the default sort holds across a month boundary.
+// ct-events sorts its time column by the instant, not by the text it shows,
+// so the default sort holds across a month boundary.
 
 func TestCTEventsSort_RFC3339_AcrossMonthBoundary(t *testing.T) {
 	c := openListController(t, "ct-events")
 	resources := []resource.Resource{
 		{
 			ID: "event-a", Name: "GetObject",
-			Fields: map[string]string{"time": "Apr 02 10:00:00", "event_time": "2026-04-02T10:00:00Z", "status": "ct-info"},
+			Fields: map[string]string{"time": "2026-04-02T10:00:00Z", "status": "ct-info"},
 		},
 		{
 			ID: "event-b", Name: "DescribeInstances",
-			Fields: map[string]string{"time": "Mar 28 10:00:00", "event_time": "2026-03-28T10:00:00Z", "status": "ct-info"},
+			Fields: map[string]string{"time": "2026-03-28T10:00:00Z", "status": "ct-info"},
 		},
 		{
 			ID: "event-c", Name: "PutObject",
-			Fields: map[string]string{"time": "Apr 07 17:00:59", "event_time": "2026-04-07T17:00:59Z", "status": "ct-info"},
+			Fields: map[string]string{"time": "2026-04-07T17:00:59Z", "status": "ct-info"},
 		},
 	}
 	c.ApplyResourcesLoaded("ct-events", resources, nil, false)
@@ -558,14 +558,12 @@ func TestCTEventsSort_RFC3339_AcrossMonthBoundary(t *testing.T) {
 	if len(lb.Rows) != 3 {
 		t.Fatalf("want 3 rows, got %d", len(lb.Rows))
 	}
-	// Lexicographic display-string order would be B (Mar 28), C (Apr 07), A
-	// (Apr 02) — 'M' > 'A' in ASCII, so "Mar 28" wrongly sorts newest. The
-	// correct RFC3339 event_time DESC order is C, A, B (newest first).
+	// The newest-first order of the instants is C, A, B.
 	got := []string{lb.Rows[0].ResourceID, lb.Rows[1].ResourceID, lb.Rows[2].ResourceID}
 	want := []string{"event-c", "event-a", "event-b"}
 	for i := range want {
 		if got[i] != want[i] {
-			t.Fatalf("ct-events default sort must use event_time (RFC3339), not the display time string, across a month boundary; got order %v, want %v", got, want)
+			t.Fatalf("ct-events default sort must order the instants newest first across a month boundary; got order %v, want %v", got, want)
 		}
 	}
 }

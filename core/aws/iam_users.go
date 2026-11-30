@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -50,12 +51,12 @@ func FetchIAMUsersPage(ctx context.Context, api IAMListUsersAPI, continuationTok
 
 		createDate := ""
 		if user.CreateDate != nil {
-			createDate = user.CreateDate.Format("2006-01-02 15:04")
+			createDate = user.CreateDate.UTC().Format(time.RFC3339)
 		}
 
-		passwordLastUsed := "Never"
+		passwordLastUsed := ""
 		if user.PasswordLastUsed != nil {
-			passwordLastUsed = user.PasswordLastUsed.Format("2006-01-02 15:04")
+			passwordLastUsed = user.PasswordLastUsed.UTC().Format(time.RFC3339)
 		}
 
 		r := resource.Resource{

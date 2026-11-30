@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/glue"
@@ -59,12 +60,12 @@ func FetchGlueJobsPage(ctx context.Context, api GlueGetJobsAPI, continuationToke
 
 		createdOn := ""
 		if job.CreatedOn != nil {
-			createdOn = job.CreatedOn.Format("2006-01-02 15:04")
+			createdOn = job.CreatedOn.UTC().Format(time.RFC3339)
 		}
 
 		lastModified := ""
 		if job.LastModifiedOn != nil {
-			lastModified = job.LastModifiedOn.Format("2006-01-02 15:04")
+			lastModified = job.LastModifiedOn.UTC().Format(time.RFC3339)
 		}
 
 		commandName := ""

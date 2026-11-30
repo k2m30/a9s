@@ -28,7 +28,7 @@ glue_runs:
       path: StartedOn
       width: 22
     Execution Time:
-      key: execution_time_human
+      key: execution_time
       width: 14
     Error Message:
       path: ErrorMessage
@@ -60,7 +60,7 @@ glue_runs:
 
 Note on computed fields:
 - `run_id_short`: first 8 characters of the `Id` field (a UUID, e.g., `jr_a1b2c3d4`)
-- `execution_time_human`: `ExecutionTime` (in seconds) formatted as human-friendly (e.g., "47m 23s", "2h 15m")
+- `execution_time`: `ExecutionTime` (in seconds) stored as milliseconds; the column is a duration and reads "47m 23s", "2h 15m"
 - `dpu_hours`: computed from `DPUSeconds / 3600` formatted to 1 decimal (e.g., "12.5")
 
 Source struct: `gluetypes.JobRun`

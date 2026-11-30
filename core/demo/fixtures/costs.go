@@ -27,7 +27,7 @@ const (
 // costsProcessNow is the single wall-clock instant demo mode anchors on,
 // read once so CostsAnchorMonth, CostsGrowthMonth and NewCostsFixtures
 // cannot straddle a month boundary between one another.
-var costsProcessNow = time.Now()
+var costsProcessNow = time.Now().UTC()
 
 // CostsAnchorMonth is the last (open) month of the demo-mode dataset — the
 // window's CostsWindowMonths trailing months end here.

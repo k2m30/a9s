@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
@@ -213,13 +214,12 @@ func convertECRImage(img ecrtypes.ImageDetail, repositoryURI, repositoryName str
 
 	pushedAt := ""
 	if img.ImagePushedAt != nil {
-		pushedAt = img.ImagePushedAt.UTC().Format("2006-01-02 15:04")
+		pushedAt = img.ImagePushedAt.UTC().Format(time.RFC3339)
 	}
 
-	imageSize, imageSizeRaw := "", ""
+	imageSize := ""
 	if img.ImageSizeInBytes != nil {
-		imageSize = formatBytes(*img.ImageSizeInBytes)
-		imageSizeRaw = strconv.FormatInt(*img.ImageSizeInBytes, 10)
+		imageSize = domain.BytesValue(*img.ImageSizeInBytes)
 	}
 
 	scanStatus := ""
@@ -255,7 +255,6 @@ func convertECRImage(img ecrtypes.ImageDetail, repositoryURI, repositoryName str
 			"digest_short":    digestShort,
 			"pushed_at":       pushedAt,
 			"image_size":      imageSize,
-			"image_size_raw":  imageSizeRaw,
 			"scan_status":     scanStatus,
 			"finding_counts":  findingCounts,
 			"image_uri":       imageURI,

@@ -53,7 +53,7 @@ func TestT564Demo_RDSLifecycleWitnesses(t *testing.T) {
 		if r.Fields["engine"] == "neptune" {
 			t.Errorf("DB Clusters lists Neptune cluster %s", r.ID)
 		}
-		switch r.Fields["status_raw"] {
+		switch r.Fields["status"] {
 		case t564EncRecoverable:
 			encCluster = true
 			if top := t563AssertWitnessRendered(t, td, rows, r); top.Severity != domain.SevBroken {
@@ -70,7 +70,7 @@ func TestT564Demo_RDSLifecycleWitnesses(t *testing.T) {
 	dbiTD, dbiRows := t563Merged(t, "dbi")
 	var encInstance bool
 	for _, r := range dbiRows {
-		if r.Fields["status_raw"] != t564EncRecoverable {
+		if r.Fields["status"] != t564EncRecoverable {
 			continue
 		}
 		encInstance = true

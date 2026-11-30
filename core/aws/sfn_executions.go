@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -81,19 +82,21 @@ func convertSFNExecution(item sfntypes.ExecutionListItem) resource.Resource {
 
 	startDate := ""
 	if item.StartDate != nil {
-		startDate = item.StartDate.UTC().Format("2006-01-02 15:04")
+		startDate = item.StartDate.UTC().Format(time.RFC3339)
 	}
 
 	stopDate := ""
 	if item.StopDate != nil {
-		stopDate = item.StopDate.UTC().Format("2006-01-02 15:04")
+		stopDate = item.StopDate.UTC().Format(time.RFC3339)
 	}
 
+	// An execution still running has run for as long as it has been running
+	// when it was read.
 	duration := ""
 	if item.StopDate != nil && item.StartDate != nil {
-		duration = FormatHumanDuration(item.StopDate.Sub(*item.StartDate))
-	} else if item.StopDate == nil && item.StartDate != nil {
-		duration = "~" + FormatHumanDuration(time.Now().UTC().Sub(*item.StartDate))
+		duration = domain.DurationValue(item.StopDate.Sub(*item.StartDate))
+	} else if item.StartDate != nil {
+		duration = domain.DurationValue(time.Since(*item.StartDate))
 	}
 
 	stateMachineArn := ""
@@ -128,7 +131,7 @@ func convertSFNExecution(item sfntypes.ExecutionListItem) resource.Resource {
 
 	redriveDate := ""
 	if item.RedriveDate != nil {
-		redriveDate = item.RedriveDate.UTC().Format("2006-01-02 15:04")
+		redriveDate = item.RedriveDate.UTC().Format(time.RFC3339)
 	}
 
 	return withWave1(resource.Resource{
@@ -151,23 +154,4 @@ func convertSFNExecution(item sfntypes.ExecutionListItem) resource.Resource {
 		},
 		RawStruct: item,
 	}, withState("sfn_executions", status, nil)...)
-}
-
-// FormatHumanDuration formats a time.Duration into a human-readable string.
-// Examples: "45s", "2m 47s", "2h 30m", "3d 12h".
-func FormatHumanDuration(d time.Duration) string {
-	totalSeconds := int(d.Seconds())
-	totalMinutes := int(d.Minutes())
-	totalHours := int(d.Hours())
-
-	switch {
-	case d < time.Minute:
-		return fmt.Sprintf("%ds", totalSeconds)
-	case d < time.Hour:
-		return fmt.Sprintf("%dm %ds", totalMinutes, totalSeconds%60)
-	case d < 24*time.Hour:
-		return fmt.Sprintf("%dh %dm", totalHours, totalMinutes%60)
-	default:
-		return fmt.Sprintf("%dd %dh", totalHours/24, totalHours%24)
-	}
 }

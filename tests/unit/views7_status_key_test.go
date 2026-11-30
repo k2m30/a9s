@@ -136,7 +136,7 @@ func views7StatusColumn(t *testing.T, td *resource.ResourceTypeDef) app.ColumnDe
 	}
 	for _, lc := range resource.ResolveListColumnCascade(nil, td.ShortName, td) {
 		if config.IsStatusColumn(lc.Key, lifecycleKey) {
-			return app.ColumnDef{Key: lc.Key, Title: lc.Title, Width: lc.Width, Path: lc.Path, SortKey: lc.SortKey}
+			return app.ColumnDef{Key: lc.Key, Title: lc.Title, Width: lc.Width, Path: lc.Path, Kind: td.ColumnKind(lc.Key, lc.Path)}
 		}
 	}
 	t.Fatalf("%s declares no status column", td.ShortName)

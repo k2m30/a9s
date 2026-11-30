@@ -76,7 +76,7 @@ func convertAlarmHistoryItem(item cwtypes.AlarmHistoryItem, alarmName string) re
 	at := time.Time{}
 	if item.Timestamp != nil {
 		at = *item.Timestamp
-		timestamp = at.UTC().Format("2006-01-02 15:04")
+		timestamp = at.UTC().Format(time.RFC3339)
 	}
 
 	historyItemType := string(item.HistoryItemType)
@@ -94,7 +94,7 @@ func convertAlarmHistoryItem(item cwtypes.AlarmHistoryItem, alarmName string) re
 
 	return withWave1(resource.Resource{
 		ID:   eventRowID(at, historyItemType, historySummary, historyData),
-		Name: timestamp,
+		Name: timeText(timestamp),
 		Fields: map[string]string{
 			"timestamp":         timestamp,
 			"history_item_type": historyItemType,

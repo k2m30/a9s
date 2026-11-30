@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/aws/smithy-go"
 
@@ -226,12 +227,12 @@ func isInstanceARN(ref string) bool {
 	return ok && strings.HasPrefix(a.Resource, "db:")
 }
 
-// formatDate formats a *time.Time as "2006-01-02" or returns "" for nil.
-func formatDate(t interface{ Format(string) string }) string {
+// formatDate renders a *time.Time in the one time layout, "" for nil.
+func formatDate(t *time.Time) string {
 	if t == nil {
 		return ""
 	}
-	return t.Format("2006-01-02")
+	return domain.FormatTime(*t)
 }
 
 // Wave2EmissionObserver, when non-nil, receives every Finding setWave2Finding

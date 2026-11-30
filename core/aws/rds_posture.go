@@ -139,7 +139,7 @@ func rdsCACertFinding(caID string, validTill *time.Time, now time.Time) (*domain
 	f, tier := wave1Finding(code, strconv.Itoa(days)), tierOf(code)
 	rows := []domain.DetailRow{
 		{Label: "Certificate authority", Value: caID, Tier: tier},
-		{Label: "Valid till", Value: validTill.Format("2006-01-02"), Tier: tier},
+		{Label: "Valid till", Value: validTill.UTC().Format(domain.TimeLayout), Tier: tier},
 	}
 	return &f, rows
 }

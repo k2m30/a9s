@@ -311,7 +311,7 @@ func TestFetchCfnResources_NilOptionalFields(t *testing.T) {
 }
 
 // TestFetchCfnResources_TimestampFormatting verifies that a known time.Time
-// produces a formatted string in Fields[last_updated].
+// is stored in Fields[last_updated] as its RFC 3339 UTC instant.
 func TestFetchCfnResources_TimestampFormatting(t *testing.T) {
 	ts := time.Date(2024, 12, 25, 14, 30, 45, 0, time.UTC)
 

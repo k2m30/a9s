@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
@@ -200,7 +201,6 @@ func TestT9bDev_DetailPathsShowTheStructAtEveryLevel(t *testing.T) {
 				} else if catalog.Humanizes(humanized, df.Path, df.DisplayLabel()) {
 					want = domain.HumanizeStatusPhrase(want)
 				}
-				want = config.CanonicalValue(want)
 				if _, value, _ := strings.Cut(got[0], "="); value != want && !strings.ContainsAny(value, "*…") {
 					report(key+" struct", fmt.Sprintf("%s %s: shows %q, the struct holds %q", key, row.res.ID, value, want))
 				}
@@ -216,7 +216,9 @@ func TestT9bDev_DetailPathsShowTheStructAtEveryLevel(t *testing.T) {
 			if catalog.Humanizes(humanized, df.Path, df.DisplayLabel()) {
 				readable = domain.HumanizeStatusPhrase(readable)
 			}
-			readable = config.CanonicalValue(readable)
+			if k := td.PathKind(df.Path); k == domain.KindTime || k == domain.KindBool {
+				readable = domain.FormatValue(k, readable, time.Now())
+			}
 			if len(got) != 1 || !strings.HasSuffix(got[0], "="+readable) {
 				report(key+" fields", fmt.Sprintf("%s %s: shows %q, the fetcher stores %q under Fields[%q]; declare it key-form or show the struct readably", key, row.res.ID, got, readable, fk))
 			}

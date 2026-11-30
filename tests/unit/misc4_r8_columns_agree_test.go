@@ -76,11 +76,11 @@ func TestCatalogAndDefaultColumnsAgreeTitleByTitle(t *testing.T) {
 			isHumanized := catalog.Humanizes(humanized, mergedKey, lc.Path)
 			fromCatalog := app.ColumnDef{
 				Key: c.Key, Title: c.Title, Width: c.Width,
-				Path: lc.Path, SortKey: lc.SortKey, Humanize: isHumanized,
+				Path: lc.Path, Kind: td.ColumnKind(mergedKey, lc.Path), Humanize: isHumanized,
 			}
 			fromDefaults := app.ColumnDef{
 				Key: lc.Key, Title: lc.Title, Width: lc.Width,
-				Path: lc.Path, SortKey: lc.SortKey, Humanize: isHumanized,
+				Path: lc.Path, Kind: td.ColumnKind(mergedKey, lc.Path), Humanize: isHumanized,
 			}
 			for _, r := range byType[td.ShortName] {
 				a := app.ExtractCellValue(fromCatalog, &td, r)

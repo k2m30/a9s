@@ -54,7 +54,7 @@ func FetchSSMParametersPage(ctx context.Context, api SSMDescribeParametersAPI, c
 
 		lastModified := ""
 		if param.LastModifiedDate != nil {
-			lastModified = param.LastModifiedDate.Format("2006-01-02 15:04")
+			lastModified = param.LastModifiedDate.UTC().Format(time.RFC3339)
 		}
 
 		description := ""

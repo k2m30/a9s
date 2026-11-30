@@ -5,7 +5,6 @@ package aws
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -41,10 +40,9 @@ func ddbTableResource(table *ddbtypes.TableDescription) resource.Resource {
 		itemCount = fmt.Sprintf("%d", *table.ItemCount)
 	}
 
-	sizeBytes, sizeBytesRaw := "", ""
+	sizeBytes := ""
 	if table.TableSizeBytes != nil {
-		sizeBytes = formatBytes(*table.TableSizeBytes)
-		sizeBytesRaw = strconv.FormatInt(*table.TableSizeBytes, 10)
+		sizeBytes = domain.BytesValue(*table.TableSizeBytes)
 	}
 
 	// DynamoDB omits BillingModeSummary entirely for a table that has
@@ -64,13 +62,12 @@ func ddbTableResource(table *ddbtypes.TableDescription) resource.Resource {
 		ID:   name,
 		Name: name,
 		Fields: map[string]string{
-			"table_name":     name,
-			"status":         string(table.TableStatus),
-			"item_count":     itemCount,
-			"size_bytes":     sizeBytes,
-			"size_bytes_raw": sizeBytesRaw,
-			"billing_mode":   billingMode,
-			"arn":            arn,
+			"table_name":   name,
+			"status":       string(table.TableStatus),
+			"item_count":   itemCount,
+			"size_bytes":   sizeBytes,
+			"billing_mode": billingMode,
+			"arn":          arn,
 		},
 		RawStruct:        table,
 		AttentionDetails: attentionDetails,

@@ -491,11 +491,11 @@ func TestLambdaInvocations_JSONFormatListsReportRecords(t *testing.T) {
 	}
 
 	wantText := []map[string]string{
-		{"duration_ms": "3003.52 ms", "billed_duration_ms": "3000 ms", "memory_size_mb": "128", "memory_used_mb": "90", "init_duration_ms": ""},
-		{"duration_ms": "41.07 ms", "billed_duration_ms": "42 ms", "memory_size_mb": "128", "memory_used_mb": "86", "init_duration_ms": ""},
-		{"duration_ms": "693.92 ms", "billed_duration_ms": "694 ms", "memory_size_mb": "128", "memory_used_mb": "84", "init_duration_ms": "397.68 ms"},
+		{"duration_ms": "3004", "billed_duration_ms": "3000", "memory_size_mb": "128", "memory_used": "94371840", "init_duration_ms": ""},
+		{"duration_ms": "41", "billed_duration_ms": "42", "memory_size_mb": "128", "memory_used": "90177536", "init_duration_ms": ""},
+		{"duration_ms": "694", "billed_duration_ms": "694", "memory_size_mb": "128", "memory_used": "88080384", "init_duration_ms": "398"},
 	}
-	keys := []string{"duration_ms", "duration_ms_raw", "billed_duration_ms", "billed_duration_ms_raw", "memory_size_mb", "memory_used_mb", "memory_used", "init_duration_ms", "cold_start", "status"}
+	keys := []string{"duration_ms", "billed_duration_ms", "memory_size_mb", "memory_used", "init_duration_ms", "cold_start", "status"}
 	for i := range textRows {
 		for k, v := range wantText[i] {
 			if textRows[i].Fields[k] != v {

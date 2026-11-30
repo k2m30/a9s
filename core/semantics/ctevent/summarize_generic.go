@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/jsonyaml"
 )
 
@@ -62,10 +65,7 @@ func renderGenericValue(v any) string {
 	case string:
 		return val
 	case bool:
-		if val {
-			return "true"
-		}
-		return "false"
+		return domain.FormatValue(domain.KindBool, strconv.FormatBool(val), time.Time{})
 	case int:
 		return fmt.Sprintf("%d", val)
 	case int64:

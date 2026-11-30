@@ -5,7 +5,6 @@ package aws
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -69,16 +68,7 @@ var logsSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 			if len(out.LogStreams) == 0 || out.LogStreams[0].LastEventTimestamp == nil {
 				return "", nil
 			}
-			t := time.UnixMilli(*out.LogStreams[0].LastEventTimestamp)
-			switch dur := time.Since(t); {
-			case dur < time.Hour:
-				return fmt.Sprintf("%dm ago", int(dur.Minutes())), nil
-			case dur < 24*time.Hour:
-				return fmt.Sprintf("%dh ago", int(dur.Hours())), nil
-			case dur < 7*24*time.Hour:
-				return fmt.Sprintf("%dd ago", int(dur.Hours()/24)), nil
-			}
-			return t.Format("2006-01-02"), nil
+			return domain.TimeValue(time.UnixMilli(*out.LogStreams[0].LastEventTimestamp)), nil
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, last string) error {
 			if last != "" {

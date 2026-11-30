@@ -189,10 +189,10 @@ var replayShadowedCells = []replayShadowedCell{
 	// int over a phrase: the fetcher's Fields value is not a retention at all.
 	// The retention policy is one field carrying words: "30 days".
 	{"logs", "/aws/lambda/process-orders", "Retention", "30 days"},
-	// timestamp: the fetcher writes a date and no time of day, and the cell
-	// says exactly that, with no "00:00" the fetcher never reported.
-	{"secrets", "prod/app/long-lived-signing-key", "Last Changed", "2024-12-01"},
-	{"secrets", "prod/legacy/archive-decrypt-key", "Last Accessed", "2025-09-01"},
+	// timestamp: the fetcher stores the instant, and the cell reads it in the
+	// one time layout on both frames.
+	{"secrets", "prod/app/long-lived-signing-key", "Last Changed", "2024-12-01 00:00"},
+	{"secrets", "prod/legacy/archive-decrypt-key", "Last Accessed", "2025-09-01 00:00"},
 	// The identifier column: the defaults read the fetcher's task_id, so a
 	// column headed "Task ID" and 38 wide shows the ID rather than a
 	// 78-character ARN cut in half.

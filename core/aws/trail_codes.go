@@ -100,7 +100,7 @@ func trailStatusFindings(isLogging, latestDeliveryError, latestDeliveryTime stri
 		findings = append(findings, wave2Finding(CodeTrailDeliveryError, StripAWSErrorCode(latestDeliveryError)))
 	}
 	if trailDeliveryIsStale(isLogging, latestDeliveryTime) {
-		findings = append(findings, wave2Finding(CodeTrailDeliveryStale, latestDeliveryTime))
+		findings = append(findings, wave2Finding(CodeTrailDeliveryStale, domain.FormatValue(domain.KindTime, latestDeliveryTime, time.Now())))
 	}
 	return findings
 }

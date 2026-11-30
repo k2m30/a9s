@@ -112,8 +112,8 @@ func TestBackup_Fetcher_MapsHealthyPlanFields(t *testing.T) {
 			t.Fatalf("Fields[plan_id] mismatch: got %q, want %q", r.Fields["plan_id"], fixtures.HealthyDailyPlanID)
 		}
 
-		if r.Fields["last_execution"] != "2026-04-22 02:00" {
-			t.Fatalf("Fields[last_execution] must be formatted '2006-01-02 15:04': got %q", r.Fields["last_execution"])
+		if r.Fields["last_execution"] != "2026-04-22T02:00:00Z" {
+			t.Fatalf("Fields[last_execution] must be the RFC 3339 instant: got %q", r.Fields["last_execution"])
 		}
 
 		sels, complete := awsclient.BackupPlanSelections(r)

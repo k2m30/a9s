@@ -4,9 +4,9 @@ package ctevent
 
 import (
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
+	"github.com/k2m30/a9s/v3/core/domain"
 )
 
 // BuildSections builds the ordered list of detail sections for the given parsed event.
@@ -249,7 +249,7 @@ func buildContextRows(event *Event) []Row {
 
 	// Time: row — when non-zero.
 	if !event.EventTime.IsZero() {
-		rows = append(rows, Row{Key: "Time", Value: event.EventTime.Format(time.RFC3339)})
+		rows = append(rows, Row{Key: "Time", Value: domain.FormatTime(event.EventTime)})
 	}
 
 	return rows

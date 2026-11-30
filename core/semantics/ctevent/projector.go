@@ -137,13 +137,13 @@ func buildEnvelopeSection(sdkEv cloudtrailtypes.Event) domain.Section {
 		addField("EventSource", *sdkEv.EventSource)
 	}
 	if sdkEv.EventTime != nil {
-		addField("EventTime", sdkEv.EventTime.Format(time.RFC3339))
+		addField("EventTime", domain.FormatTime(*sdkEv.EventTime))
 	}
 	if sdkEv.Username != nil {
 		addField("Username", *sdkEv.Username)
 	}
 	if sdkEv.ReadOnly != nil {
-		addField("ReadOnly", *sdkEv.ReadOnly)
+		addField("ReadOnly", domain.FormatValue(domain.KindBool, *sdkEv.ReadOnly, time.Time{}))
 	}
 	if sdkEv.AccessKeyId != nil {
 		addField("AccessKeyId", *sdkEv.AccessKeyId)

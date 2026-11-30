@@ -89,9 +89,9 @@ func assertFindings(t *testing.T, r resource.Resource, wantPhrases []string) {
 
 func assertClusterStatusField(t *testing.T, r resource.Resource, want string) {
 	t.Helper()
-	got := r.Fields["cluster_status"]
+	got := r.Fields["status"]
 	if got != want {
-		t.Errorf("Resource.Fields[\"cluster_status\"] = %q, want %q", got, want)
+		t.Errorf("Resource.Fields[\"status\"] = %q, want %q", got, want)
 	}
 }
 
@@ -343,7 +343,7 @@ func TestRedshift_Fetch_Pagination(t *testing.T) {
 func TestRedshift_Fetch_RequiredFieldsPresent(t *testing.T) {
 	r := fetchSingleCluster(t, redshiftFixtureByID(t, fixtures.AcmeWarehouseID))
 	required := []string{
-		"cluster_id", "status", "cluster_status", "cluster_availability_status",
+		"cluster_id", "status", "cluster_availability_status",
 		"publicly_accessible", "encrypted", "node_type", "num_nodes",
 		"db_name", "endpoint",
 	}

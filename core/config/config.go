@@ -136,13 +136,6 @@ type ListColumn struct {
 	Path  string `yaml:"path"`
 	Key   string `yaml:"key"`
 	Width int    `yaml:"width"`
-	// SortKey is the Fields key the comparator reads when the displayed value
-	// does not sort the way the value does (a size rendered "900 B", a status
-	// rendered as a finding phrase). It is a stored key and not a RawStruct
-	// path on purpose: the list opens on cache rows that have no RawStruct, so
-	// a path-based comparison would order the warm frame differently from the
-	// frame the fetch lands, and the rows would move under the operator.
-	SortKey string `yaml:"sort_key"`
 }
 
 // TitleFieldKey is the single Fields-map spelling a column title answers to:

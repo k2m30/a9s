@@ -2,7 +2,7 @@ generated: 12
 list_hashes:
   Cluster ID: 0ad8ec61ecfcb494
   Version: 82273529d2f8ea4b
-  Status: de81d4d25f6b3255
+  Status: 567ed47cf133ae50
   Instances: 4ae7fa99e7858bea
   Endpoint: 01b528d66e153482
 detail_hashes:
@@ -33,7 +33,6 @@ list:
   Status:
     key: status
     width: 32
-    sort_key: status_raw
   Instances:
     key: instances
     width: 10

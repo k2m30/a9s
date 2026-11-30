@@ -102,9 +102,10 @@ func TestSort_TheSameColumnOrdersTheSameWarmOrLive(t *testing.T) {
 	for i, r := range tf.Rows {
 		// A warm row that reached the sort without the key the Launch Time
 		// column reads would render blank and tie with every other such row.
-		if got := r.Fields["launch_time"]; got != "2026-01-02 10:30" {
-			t.Errorf("row %s reached the warm frame with launch_time %q, want %q — the sort would read a different cell from the one the live frame renders; persisted fields: %v",
-				r.ID, got, "2026-01-02 10:30", r.Fields)
+		want := map[string]string{"i-0000000000000late": "2026-01-02T10:30:40Z", "i-000000000000early": "2026-01-02T10:30:10Z"}[r.ID]
+		if got := r.Fields["launch_time"]; got != want {
+			t.Errorf("row %s reached the warm frame with launch_time %q, want %q — the sort would read a different value from the one the live frame sorts by; persisted fields: %v",
+				r.ID, got, want, r.Fields)
 		}
 		replay[i] = resource.Resource{ID: r.ID, Name: r.Name, Type: "ec2", Fields: r.Fields, Findings: r.Findings}
 	}

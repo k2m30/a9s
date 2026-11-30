@@ -15,7 +15,6 @@ import (
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
-	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/fieldpath"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -179,6 +178,9 @@ func (c *Controller) buildDetailFieldItems(ds *DetailState) detailItems {
 		r.Type = ds.ResourceType
 	}
 	td := resource.FindResourceType(ds.ResourceType)
+	if td == nil {
+		td = resource.GetChildType(ds.ResourceType)
+	}
 
 	// Inject findings from DetailState into the resource for the projector.
 	// This mirrors what the TUI does: m.res.Findings carries the live data.
@@ -216,7 +218,7 @@ func (c *Controller) buildDetailFieldItems(ds *DetailState) detailItems {
 	if td != nil {
 		humanized = td.HumanizedFields()
 	}
-	content := sectionsToFieldItemsDetail(sections, humanized)
+	content := sectionsToFieldItemsDetail(sections, humanized, td)
 	c.resolveNavIDs(ds.ResourceType, r, content, c.detailRegionLocked(ds))
 	check, marked := c.detailNotInspected(ds)
 	attention, keys := buildAttentionSectionDetail(ds, td, marked, check)
@@ -377,8 +379,9 @@ var quotedSections = map[string]bool{"RAW EVENT": true}
 // why the conventions are applied here and in neither projector: this is the
 // only point that knows both the value and the section it sits under.
 // humanizePaths carries the fields whose own type asks for readable wording;
-// see humanizedDetailPaths.
-func sectionsToFieldItemsDetail(sections []domain.Section, humanizePaths map[string]bool) []fieldpath.FieldItem {
+// see humanizedDetailPaths. A value of a kind (detailKind) goes through the
+// formatter the list cell of the same key goes through.
+func sectionsToFieldItemsDetail(sections []domain.Section, humanizePaths map[string]bool, td *resource.ResourceTypeDef) []fieldpath.FieldItem {
 	if len(sections) == 0 {
 		return nil
 	}
@@ -399,13 +402,37 @@ func sectionsToFieldItemsDetail(sections []domain.Section, humanizePaths map[str
 					it = humanizeDetailItem(it)
 				}
 				if it.Kind != domain.ItemSubfield {
-					it.Value = config.CanonicalValue(it.Value)
+					it.Value = detailValue(td, it.Path, it.Value)
 				}
 			}
 			items = append(items, domainItemToFieldItemDetail(it, sec.Title))
 		}
 	}
 	return items
+}
+
+// detailValue renders one top-level detail row's value. A key a column
+// declares a kind for reads by that kind, so the row and the list cell of
+// that key read alike; any other key the type produces is text. A struct path
+// reads by its SDK leaf: a value the projector read off the struct is already
+// text, and a replayed row's value is the machine form the cache stored. An
+// enum and a count read off a path are left to the projector and to the
+// type's declared wording.
+func detailValue(td *resource.ResourceTypeDef, path, v string) string {
+	if td == nil || v == domain.NotApplicable {
+		return v
+	}
+	if k := td.ColumnKind(path, ""); k != domain.KindText {
+		return formatCell(ColumnDef{Key: path}, td, v, k)
+	}
+	if slices.Contains(td.FieldKeys, path) || slices.Contains(td.IssueEnricherFieldKeys, path) {
+		return v
+	}
+	switch k := td.PathKind(path); k {
+	case domain.KindTime, domain.KindBool:
+		return domain.FormatValue(k, v, Now())
+	}
+	return v
 }
 
 // redactCredential returns the item's value with a credential masked: a
@@ -597,14 +624,7 @@ func buildAttentionEntries(findings []domain.Finding, attentionDetails map[domai
 		var rows []domain.DetailRow
 		if attentionDetails != nil {
 			if det, ok := attentionDetails[f.Code]; ok {
-				// An attention row's value is row text, so it reads the way the
-				// field rows one section below it read — through CanonicalValue, so an
-				// SDK timestamp shows as the same day the field rows show.
-				rows = make([]domain.DetailRow, len(det.Rows))
-				for i, row := range det.Rows {
-					row.Value = config.CanonicalValue(row.Value)
-					rows[i] = row
-				}
+				rows = append([]domain.DetailRow(nil), det.Rows...)
 			}
 		}
 		entries = append(entries, attentionEntry{tier: tier, code: string(f.Code), primary: f.Phrase, detailLines: wrapSentence(f.Detail, width), rows: rows, splitKeyValue: true})

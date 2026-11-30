@@ -6,10 +6,12 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -52,8 +54,8 @@ func FetchEcsSvcEvents(
 		timestamp := ""
 		name := ""
 		if event.CreatedAt != nil {
-			timestamp = event.CreatedAt.UTC().Format("2006-01-02 15:04")
-			name = event.CreatedAt.UTC().Format("2006-01-02 15:04")
+			timestamp = event.CreatedAt.UTC().Format(time.RFC3339)
+			name = domain.FormatTime(*event.CreatedAt)
 		}
 
 		message := ""

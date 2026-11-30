@@ -141,12 +141,10 @@ func ltResource(tpl ec2types.LaunchTemplate, ver ec2types.LaunchTemplateVersion)
 	}
 }
 
-// ltFormatTime formats *time.Time as the house "Created" column format
-// ("2006-01-02 15:04" — the ebs.go/dbi_snap.go/pipeline.go convention),
-// returning "" for nil.
+// ltFormatTime is the machine form of *time.Time, "" for nil.
 func ltFormatTime(t *time.Time) string {
 	if t == nil {
 		return ""
 	}
-	return t.Format("2006-01-02 15:04")
+	return domain.TimeValue(*t)
 }

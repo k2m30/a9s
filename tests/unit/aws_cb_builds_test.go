@@ -3,6 +3,7 @@ package unit
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -111,8 +112,8 @@ func TestFetchCBBuilds_Basic(t *testing.T) {
 		if r.Fields["start_time"] == "" {
 			t.Error("Fields[start_time] should not be empty")
 		}
-		if !strings.Contains(r.Fields["start_time"], "2024-06-15 10:00") {
-			t.Errorf("Fields[start_time] expected '2024-06-15 10:00', got %q", r.Fields["start_time"])
+		if !strings.Contains(r.Fields["start_time"], "2024-06-15T10:00:00Z") {
+			t.Errorf("Fields[start_time] expected '2024-06-15T10:00:00Z', got %q", r.Fields["start_time"])
 		}
 	})
 
@@ -378,12 +379,8 @@ func TestFetchCBBuilds_Duration(t *testing.T) {
 		t.Fatalf("expected 1 resource, got %d", len(result.Resources))
 	}
 
-	duration := result.Resources[0].Fields["duration"]
-	if !strings.Contains(duration, "4m") {
-		t.Errorf("Fields[duration] should contain '4m', got %q", duration)
-	}
-	if !strings.Contains(duration, "12s") {
-		t.Errorf("Fields[duration] should contain '12s', got %q", duration)
+	if duration := result.Resources[0].Fields["duration"]; duration != "252000" {
+		t.Errorf("Fields[duration] = %q, want 4m 12s in milliseconds %q", duration, "252000")
 	}
 }
 
@@ -431,8 +428,8 @@ func TestFetchCBBuilds_InProgressDuration(t *testing.T) {
 	}
 
 	duration := result.Resources[0].Fields["duration"]
-	if !strings.Contains(duration, "~") {
-		t.Errorf("in-progress Fields[duration] should contain '~', got %q", duration)
+	if ms, err := strconv.ParseInt(duration, 10, 64); err != nil || ms <= 0 {
+		t.Errorf("in-progress Fields[duration] = %q, want the milliseconds it has run for", duration)
 	}
 }
 

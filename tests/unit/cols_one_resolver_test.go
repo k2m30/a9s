@@ -360,12 +360,12 @@ func TestCols_SortingCloudTrailByTimeIsChronological(t *testing.T) {
 	}
 	rawByID := make(map[string]string, len(rows))
 	for _, r := range rows {
-		rawByID[r.ID] = r.Fields["event_time"]
+		rawByID[r.ID] = r.Fields["time"]
 	}
 	for i := 1; i < len(lb.Rows); i++ {
 		prev, cur := rawByID[lb.Rows[i-1].ResourceID], rawByID[lb.Rows[i].ResourceID]
 		if prev == "" || cur == "" {
-			t.Fatalf("%s: fixture assumption broken — a rendered row carries no event_time", shortName)
+			t.Fatalf("%s: fixture assumption broken — a rendered row carries no event instant", shortName)
 		}
 		if prev > cur {
 			t.Fatalf("%s: sorting ascending by TIME put %s before %s — the comparator compared the displayed text, not the event time",

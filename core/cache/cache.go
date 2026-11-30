@@ -36,24 +36,10 @@ import (
 // single chokepoint inside this package; a version bump only changes this
 // constant plus the encode/decode logic, never callers.
 //
-// LoadDirIn also reads versions 1 and 2. Their value under a type's status key
-// is a finding phrase, not a lifecycle value AWS reported, so it is dropped on
-// load; a version 1 file has no FindingFirstSeen and gets it backfilled from
-// the file's own SavedAt. Either still loads instead of reading as "no cache".
-const SchemaVersion = 3
-
-// dropPhraseStatus removes the status-key value a pre-v3 file stored for a
-// type with a state table. The row keeps its findings, which carry the
-// phrase; the lifecycle value comes back with the next fetch.
-func dropPhraseStatus(shortName string, rows []Row) {
-	td := resource.FindResourceType(resource.CanonicalShortName(shortName))
-	if td == nil || len(td.StateEnum) == 0 {
-		return
-	}
-	for _, r := range rows {
-		delete(r.Fields, td.StatusKey())
-	}
-}
+// LoadDirIn reads this version only. Version 4 stores each value of a kind in
+// its machine form (domain.Kind); a file of any other version holds values in
+// another form, so it is skipped and the type is fetched again.
+const SchemaVersion = 4
 
 // dropUndeclaredFindings removes from each row the findings whose code the
 // row's type does not declare. A file another build wrote can carry a code
@@ -383,29 +369,8 @@ func LoadDirIn(root, profile, region string) *Store {
 			logging.L().Warn("cache skip", "file", path, "reason", err)
 			continue
 		}
-		switch tf.Version {
-		case SchemaVersion:
-			// current format, nothing to backfill.
-		case 2:
-			dropPhraseStatus(shortName, tf.Rows)
-		case 1:
-			// v1 file: it has no FindingFirstSeen, so every finding
-			// currently on the row is stamped with the file's own SavedAt —
-			// the closest available approximation of when it was first
-			// observed — rather than losing the row.
-			for i, r := range tf.Rows {
-				if len(r.Findings) == 0 {
-					continue
-				}
-				stamped := make(map[domain.FindingCode]time.Time, len(r.Findings))
-				for _, f := range r.Findings {
-					stamped[f.Code] = tf.SavedAt
-				}
-				tf.Rows[i].FindingFirstSeen = stamped
-			}
-			dropPhraseStatus(shortName, tf.Rows)
-		default:
-			logging.L().Warn("cache skip", "file", path, "reason", fmt.Sprintf("unsupported schema version %d (want 1 to %d)", tf.Version, SchemaVersion))
+		if tf.Version != SchemaVersion {
+			logging.L().Warn("cache skip", "file", path, "reason", fmt.Sprintf("schema version %d (want %d)", tf.Version, SchemaVersion))
 			continue
 		}
 		dropUndeclaredFindings(shortName, tf.Rows)

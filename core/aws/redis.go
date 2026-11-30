@@ -114,7 +114,6 @@ func FetchRedisPage(ctx context.Context, api ElastiCacheDescribeReplicationGroup
 				"nodes":      nodes,
 				"endpoint":   endpoint,
 				"status":     status,
-				"status_raw": status,
 				"arn":        arn,
 			},
 			RawStruct:        rg,

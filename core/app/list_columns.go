@@ -4,19 +4,19 @@ package app
 
 import (
 	"maps"
+	"slices"
 	"strings"
 
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/domain"
-	"github.com/k2m30/a9s/v3/core/fieldpath"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/semantics/projection"
 )
 
 // MaterializeListFields returns a copy of r with Fields populated for every
 // Path-based column in columns, extracting the scalar via
-// fieldpath.ExtractScalar(r.RawStruct, col.Path) and writing it under the key
+// projection.PathValue(r.RawStruct, col.Path), the value's machine form, and writing it under the key
 // that column's cell is read from — its own Key, or its title key
 // (config.TitleFieldKey, the spelling the extraction cascade reads first) when
 // it has none. This is the generic render-sufficiency step: running it
@@ -53,7 +53,7 @@ func materializeListFields(r resource.Resource, columns []ColumnDef, td *resourc
 		if v, ok := out.Fields[key]; ok && v != "" {
 			continue
 		}
-		val := fieldpath.ExtractScalar(out.RawStruct, col.Path)
+		val, _ := projection.PathValue(out.RawStruct, col.Path)
 		if val == "" {
 			continue
 		}
@@ -96,7 +96,7 @@ func resolveListColumnsForBuild(vc *config.ViewsConfig, typeName string, td *res
 		cols[i] = ColumnDef{
 			Key: lc.Key, Title: lc.Title, Width: lc.Width, Path: lc.Path,
 			Humanize: catalog.Humanizes(humanized, lc.Key, lc.Path),
-			SortKey:  lc.SortKey,
+			Kind:     td.ColumnKind(lc.Key, lc.Path),
 		}
 	}
 	cols[IdentityColumnIndex(cols, td)].Identity = true
@@ -169,24 +169,15 @@ func lookupListDecorator(decs map[string]func(resource.Resource, string) string,
 	return nil
 }
 
-// ExtractCellValue resolves the value one column shows for one row. It is the
-// single cascade the list body, the sort comparator and every render path
-// share, and it works from ColumnDef (Key+Title+Path) so that path-only
-// columns (e.g. EC2 Name/State/Type with key="") resolve correctly.
+// ExtractCellValue resolves the text one column shows for one row. It is the
+// single cascade the list body, the filter and every render path share, and
+// it works from ColumnDef (Key+Title+Path) so that path-only columns (e.g.
+// EC2 Name/State/Type with key="") resolve correctly.
+//
+// It is the one exit of a cell: the value cellValue answers is a machine form
+// (domain.Kind), and domain.FormatValue is the one formatter that turns it
+// into text. A text value is shown as it is, however it looks.
 func ExtractCellValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Resource) string {
-	return config.CanonicalValue(extractCellText(col, td, r))
-}
-
-// extractCellText resolves which of the row's several representations answers
-// for this column. It says where the value came from; ExtractCellValue, the
-// one exit, says how it reads.
-func extractCellText(col ColumnDef, td *resource.ResourceTypeDef, r resource.Resource) string {
-	if col.Key == "@id" {
-		// A cell is painted: the identity column shows the displayed form,
-		// while the copy surface and every AWS call keep r.ID as it is.
-		return resource.DisplayID(r.ID)
-	}
-
 	// Status/lifecycle column — OWNER CONTRACT: the type DECLARES its status
 	// column by giving it the type's lifecycle key (config.IsStatusColumn),
 	// and this reads that key and no other: a cascade over the lifecycle key,
@@ -195,20 +186,11 @@ func extractCellText(col ColumnDef, td *resource.ResourceTypeDef, r resource.Res
 	// whichever other spelling is in Fields.
 	//
 	// A finding still outranks every stored value: the phrase is what the
-	// operator is being told about this row. Below it, one key, then the
-	// struct. Every qualifying column routes through the same
-	// domain.StatusPhrase + HumanizeStatusPhrase chokepoint — otherwise it
-	// falls through to the raw fieldpath/Fields value further down and a raw
-	// AWS enum ("FAILED", "STALE") reaches the screen.
-	//
-	// A key the type's producers write is the column's one source: Fields
-	// answers, an empty value included, and the path is not read.
-	lifecycleKey := "state"
-	readsPath := r.RawStruct != nil && td.ReadsPath(col.Key, col.Path)
-	if td != nil {
-		lifecycleKey = td.StatusKey()
-	}
-	if config.IsStatusColumn(col.Key, lifecycleKey) {
+	// operator is being told about this row. Below it, the stored value in
+	// words: every qualifying column routes through the same
+	// domain.StatusPhrase + HumanizeStatusPhrase chokepoint, so a raw AWS enum
+	// ("FAILED", "STALE") never reaches the screen.
+	if config.IsStatusColumn(col.Key, statusKeyOf(td)) {
 		if phrase := domain.StatusPhrase(r.Findings); phrase != "" {
 			return phrase
 		}
@@ -218,37 +200,104 @@ func extractCellText(col ColumnDef, td *resource.ResourceTypeDef, r resource.Res
 		if td != nil && len(td.StateEnum) > 0 {
 			return ""
 		}
-		if v, ok := r.Fields[col.Key]; ok && v != "" {
-			return domain.HumanizeStatusPhrase(v)
-		}
-		if readsPath {
-			return domain.HumanizeStatusPhrase(fieldpath.ExtractScalar(r.RawStruct, col.Path))
-		}
+		return domain.HumanizeStatusPhrase(statusValue(col, td, r))
+	}
+	v, kind := cellValue(col, td, r)
+	return formatCell(col, td, v, kind)
+}
+
+// formatCell renders one machine-form value of a column. col.Humanize is the
+// TYPE's declaration as it was resolved onto this column
+// (ResourceTypeDef.HumanizeFields): the field carries an AWS constant an
+// operator should not have to read. The column carries the answer; it does
+// not own the question, which is why the detail row for the same field reads
+// the same words.
+//
+// An empty value that only the type's enricher writes is one it has not
+// written: blank says "not known", where the placeholder of an empty time,
+// size or count says the row has no such fact.
+func formatCell(col ColumnDef, td *resource.ResourceTypeDef, v string, kind domain.Kind) string {
+	if v == "" && td != nil && enricherOnlyKey(td, col.Key) {
 		return ""
 	}
+	if col.Humanize && kind == domain.KindText {
+		return domain.HumanizeStatusPhrase(v)
+	}
+	return domain.FormatValue(kind, v, Now())
+}
 
-	// Fields map (key-based) takes priority.
+func enricherOnlyKey(td *resource.ResourceTypeDef, key string) bool {
+	return key != "" && slices.Contains(td.IssueEnricherFieldKeys, key) && !slices.Contains(td.FieldKeys, key)
+}
+
+// statusValue is the stored lifecycle value a status column reads: its one
+// key, then its path, and no other spelling.
+func statusValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Resource) string {
+	if v := r.Fields[col.Key]; v != "" {
+		return v
+	}
+	if r.RawStruct != nil && td.ReadsPath(col.Key, col.Path) {
+		v, _ := projection.PathValue(r.RawStruct, col.Path)
+		return v
+	}
+	return ""
+}
+
+// sortValue is the machine-form value a column sorts its rows by, and its
+// kind: the stored lifecycle value for the status column, which shows a
+// finding phrase over it, and the cell's own value for every other column.
+func sortValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Resource) (string, domain.Kind) {
+	if config.IsStatusColumn(col.Key, statusKeyOf(td)) {
+		return statusValue(col, td, r), domain.KindText
+	}
+	return cellValue(col, td, r)
+}
+
+func statusKeyOf(td *resource.ResourceTypeDef) string {
+	if td == nil {
+		return "state"
+	}
+	return td.StatusKey()
+}
+
+// cellValue resolves which of the row's several representations answers for
+// this column, in its machine form, and the kind of that value: the column's
+// declared kind, else, for a value read off the struct, the kind of its SDK
+// leaf. It says where the value came from; ExtractCellValue, the one exit,
+// says how it reads, and the comparator orders by it.
+func cellValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Resource) (string, domain.Kind) {
+	if col.Key == "@id" {
+		// A cell is painted: the identity column shows the displayed form,
+		// while the copy surface and every AWS call keep r.ID as it is.
+		return resource.DisplayID(r.ID), domain.KindText
+	}
+
+	// A key the type's producers write is the column's one source: Fields
+	// answers, an empty value included, and the path is not read.
+	readsPath := r.RawStruct != nil && td.ReadsPath(col.Key, col.Path)
+
 	if col.Key != "" {
 		if v, ok := r.Fields[col.Key]; ok && v != "" {
-			return humanizeListCell(col, v)
+			return v, col.Kind
 		}
 	}
 
-	// Path-based fallback via fieldpath.ExtractScalar. col.Humanize opts a
-	// non-status enum column (e.g. acm's Type: "AMAZON_ISSUED") into the same
-	// HumanizeStatusPhrase chokepoint the isStatusCol branch above uses,
-	// without touching identity-column RawStruct-over-Fields precedence
-	// (e.g. EC2 InstanceType, which never sets Humanize).
 	if readsPath {
-		if val := fieldpath.ExtractScalar(r.RawStruct, col.Path); val != "" {
-			return humanizeListCell(col, val)
+		val, kind := projection.PathValue(r.RawStruct, col.Path)
+		if col.Kind != domain.KindText {
+			kind = col.Kind
+		} else if td != nil {
+			kind = td.VerbatimKind(col.Path, kind)
+		}
+		if val != "" {
+			return val, kind
 		}
 	}
 
 	// Second-pass: accept explicit empty-string values stored in Fields.
 	if col.Key != "" {
 		if v, ok := r.Fields[col.Key]; ok {
-			return humanizeListCell(col, v)
+			return v, col.Kind
 		}
 	}
 
@@ -269,7 +318,7 @@ func extractCellText(col ColumnDef, td *resource.ResourceTypeDef, r resource.Res
 			}
 		}
 		if found {
-			return humanizeListCell(col, r.Fields[best])
+			return r.Fields[best], col.Kind
 		}
 	}
 
@@ -278,24 +327,10 @@ func extractCellText(col ColumnDef, td *resource.ResourceTypeDef, r resource.Res
 	// degraded fetch) leaves every other path-only column with nothing to
 	// say, and blank is what it has to say.
 	if r.Name != "" && col.Identity {
-		return r.Name
+		return r.Name, domain.KindText
 	}
 
-	return ""
-}
-
-// humanizeListCell applies the TYPE's declaration as it was resolved onto this
-// column: col.Humanize is set by resolveListColumnsForBuild from
-// ResourceTypeDef.HumanizeFields, and says that the field this column reads
-// carries an AWS constant an operator should not have to read. The column
-// carries the answer; it does not own the question, which is why the detail
-// row for the same field reads the same words. What every value reads like
-// regardless of its column is ExtractCellValue's exit, not this.
-func humanizeListCell(col ColumnDef, v string) string {
-	if col.Humanize {
-		return domain.HumanizeStatusPhrase(v)
-	}
-	return v
+	return "", col.Kind
 }
 
 // hasWave2Finding reports whether findings already contains a Wave-2 entry

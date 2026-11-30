@@ -343,7 +343,7 @@ func buildDBISnapInstances() []rdstypes.DBSnapshot {
 			SourceRegion:         aws.String("us-east-1"),
 		},
 
-		// SnapshotCreateTime computed relative to time.Now() so the enricher
+		// SnapshotCreateTime computed relative to time.Now().UTC() so the enricher
 		// always sees this as past-retention regardless of test date.
 		{
 			DBSnapshotIdentifier: aws.String(WarnDBISnapPastRetentionID),

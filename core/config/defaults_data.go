@@ -14,7 +14,7 @@ func dataDefaultViews() map[string]ViewDef {
 		"glue_runs": {
 			Detail: []DetailField{
 				{Path: "Id"}, {Path: "JobRunState"}, {Path: "StartedOn"}, {Path: "CompletedOn"},
-				{Path: "ExecutionTime"}, {Path: "ErrorMessage"}, {Path: "Attempt"}, {Path: "PreviousRunId"},
+				{Key: "execution_time", Label: "ExecutionTime"}, {Path: "ErrorMessage"}, {Path: "Attempt"}, {Path: "PreviousRunId"},
 				{Path: "TriggerName"}, {Path: "JobName"}, {Path: "AllocatedCapacity"}, {Path: "MaxCapacity"},
 				{Path: "WorkerType"}, {Path: "NumberOfWorkers"}, {Path: "Timeout"}, {Path: "GlueVersion"},
 				{Path: "DPUSeconds"}, {Path: "ExecutionClass"}, {Path: "LogGroupName"},

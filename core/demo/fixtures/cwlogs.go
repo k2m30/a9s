@@ -907,7 +907,7 @@ var sharedCWLogsFixtures = shared(func() *CWLogsFixtures {
 			}
 		}
 	}
-	shift := time.Now().Add(-5*time.Minute).UnixMilli() - lambdaNewest
+	shift := time.Now().UTC().Add(-5*time.Minute).UnixMilli() - lambdaNewest
 	for group, events := range logEvents {
 		if strings.HasPrefix(group, "/aws/lambda/") {
 			for i := range events {

@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -49,7 +50,7 @@ func FetchIAMGroupsPage(ctx context.Context, api IAMListGroupsAPI, continuationT
 
 		createDate := ""
 		if group.CreateDate != nil {
-			createDate = group.CreateDate.Format("2006-01-02 15:04")
+			createDate = group.CreateDate.UTC().Format(time.RFC3339)
 		}
 
 		arn := ""

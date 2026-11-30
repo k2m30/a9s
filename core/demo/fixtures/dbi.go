@@ -210,7 +210,7 @@ func dbiBaselineHealthy(id, arn string) rdstypes.DBInstance {
 		IAMDatabaseAuthenticationEnabled: aws.Bool(true),
 		CertificateDetails: &rdstypes.CertificateDetails{
 			CAIdentifier: aws.String(DBICurrentCAIdentifier),
-			ValidTill:    aws.Time(time.Now().Add(3 * 365 * 24 * time.Hour)),
+			ValidTill:    aws.Time(time.Now().UTC().Add(3 * 365 * 24 * time.Hour)),
 		},
 		Endpoint: &rdstypes.Endpoint{
 			Address: aws.String(id + ".xxxxxxx.us-east-1.rds.amazonaws.com"),
@@ -352,13 +352,13 @@ func buildDBIInstances() []rdstypes.DBInstance {
 	caCertExpiring := dbiBaselineHealthy(DBICACertExpiring, dbiCACertExpiringARN)
 	caCertExpiring.CertificateDetails = &rdstypes.CertificateDetails{
 		CAIdentifier: aws.String("rds-ca-2019"),
-		ValidTill:    aws.Time(time.Now().Add(60*24*time.Hour + time.Hour)),
+		ValidTill:    aws.Time(time.Now().UTC().Add(60*24*time.Hour + time.Hour)),
 	}
 
 	caCertUrgent := dbiBaselineHealthy(DBICACertUrgent, dbiCACertUrgentARN)
 	caCertUrgent.CertificateDetails = &rdstypes.CertificateDetails{
 		CAIdentifier: aws.String("rds-ca-2019"),
-		ValidTill:    aws.Time(time.Now().Add(20*24*time.Hour + time.Hour)),
+		ValidTill:    aws.Time(time.Now().UTC().Add(20*24*time.Hour + time.Hour)),
 	}
 
 	engineDeprecated := dbiBaselineHealthy(DBIEngineDeprecated, dbiEngineDeprecatedARN)

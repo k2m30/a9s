@@ -115,8 +115,8 @@ func TestEveryCatalogColumnNamesItsValueSource(t *testing.T) {
 // one of each thing a column can carry, so a derivation that drops a field is
 // visible rather than merely equal.
 var views7OverrideColumns = []domain.Column{
-	{Key: "widget_name", Title: "Widget Name", Path: "WidgetName", Width: 24, SortKey: "widget_name_raw"},
-	{Key: "widget_size", Title: "Size", Path: "SizeBytes", Width: 12, SortKey: "size_bytes_raw"},
+	{Key: "widget_name", Title: "Widget Name", Path: "WidgetName", Width: 24},
+	{Key: "widget_size", Title: "Size", Path: "SizeBytes", Width: 12},
 }
 
 // TestCascadeDerivesEveryTypeTheSameWay: the cascade's arm for a type no view
@@ -159,18 +159,17 @@ func views7AssertCascadeCarriesTheColumns(t *testing.T, name string, td *resourc
 	}
 	for i, want := range td.Columns {
 		resolved := config.ListColumn{
-			Title:   want.Title,
-			Path:    want.Path,
-			Key:     want.Key,
-			Width:   want.Width,
-			SortKey: want.SortKey,
+			Title: want.Title,
+			Path:  want.Path,
+			Key:   want.Key,
+			Width: want.Width,
 		}
 		if got[i] != resolved {
-			t.Errorf("%s column %d resolves to {Title:%q Path:%q Key:%q Width:%d SortKey:%q}, "+
-				"the type declares {Title:%q Path:%q Key:%q Width:%d SortKey:%q} — one derivation, "+
+			t.Errorf("%s column %d resolves to {Title:%q Path:%q Key:%q Width:%d}, "+
+				"the type declares {Title:%q Path:%q Key:%q Width:%d} — one derivation, "+
 				"whether the type came from the catalog or from a test",
-				name, i, got[i].Title, got[i].Path, got[i].Key, got[i].Width, got[i].SortKey,
-				resolved.Title, resolved.Path, resolved.Key, resolved.Width, resolved.SortKey)
+				name, i, got[i].Title, got[i].Path, got[i].Key, got[i].Width,
+				resolved.Title, resolved.Path, resolved.Key, resolved.Width)
 		}
 	}
 }

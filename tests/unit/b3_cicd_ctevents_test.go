@@ -245,7 +245,7 @@ func TestCBBuildLogTimestampsCarrySeconds(t *testing.T) {
 	if first == second {
 		t.Errorf("two events 17 seconds apart share the timestamp %q", first)
 	}
-	if !strings.HasSuffix(first, ":00") || !strings.HasSuffix(second, ":17") {
+	if !strings.HasSuffix(first, ":00Z") || !strings.HasSuffix(second, ":17Z") {
 		t.Errorf("timestamps = %q, %q; want them to carry seconds", first, second)
 	}
 }

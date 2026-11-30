@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/arn"
@@ -134,7 +133,7 @@ func FetchCloudTrailEventsPageFiltered(ctx context.Context, api CloudTrailLookup
 		}
 	}
 	slices.SortStableFunc(out.Resources, func(a, b resource.Resource) int {
-		return strings.Compare(b.Fields["event_time"], a.Fields["event_time"])
+		return strings.Compare(b.Fields["time"], a.Fields["time"])
 	})
 	out.Pagination = &resource.PaginationMeta{IsTruncated: len(next) > 0, PageSize: len(out.Resources), TotalHint: -1}
 	if len(next) > 0 {
@@ -259,11 +258,10 @@ func buildCTResource(event cloudtrailtypes.Event) resource.Resource {
 		eventName = *event.EventName
 	}
 
-	eventTimeRaw := ""
+	eventTime := ""
 	if event.EventTime != nil {
-		eventTimeRaw = event.EventTime.Format(time.RFC3339)
+		eventTime = domain.TimeValue(*event.EventTime)
 	}
-	eventTimeDisplay := FormatCTTimestamp(eventTimeRaw)
 
 	user := ""
 	if event.Username != nil {
@@ -359,8 +357,7 @@ func buildCTResource(event cloudtrailtypes.Event) resource.Resource {
 		Fields: map[string]string{
 			"event_name":    eventName,
 			"status":        status,
-			"time":          eventTimeDisplay,
-			"event_time":    eventTimeRaw,
+			"time":          eventTime,
 			"user":          iamUserName,
 			"source":        source,
 			"resource_type": resourceType,
@@ -857,19 +854,6 @@ func isSensitiveRead(eventSource, eventName string) bool {
 		return true
 	}
 	return false
-}
-
-// FormatCTTimestamp formats an RFC3339 timestamp as "Jan 02 15:04:05" (15 chars).
-// Empty input returns "". Invalid input returns the raw input unchanged.
-func FormatCTTimestamp(rfc3339 string) string {
-	if rfc3339 == "" {
-		return ""
-	}
-	t, err := time.Parse(time.RFC3339, rfc3339)
-	if err != nil {
-		return rfc3339
-	}
-	return t.UTC().Format("Jan 02 15:04:05")
 }
 
 func cloudTrailResourceFields(resources []cloudtrailtypes.Resource) (string, string) {

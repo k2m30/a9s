@@ -257,12 +257,12 @@ func buildBackupVaultSNSTopics() map[string]string {
 // buildBackupJobs returns the account-wide BackupJob list.
 // The enricher filters by CreatedBy.BackupPlanId and the 24h cutoff window.
 //
-// Timestamps are computed relative to time.Now() at fixture-construction time
+// Timestamps are computed relative to time.Now().UTC() at fixture-construction time
 // so the demo (and the integration scenario harness) always sees jobs inside
 // the enricher's rolling 24h window — no matter what date the test runs on.
 // The plan-old-failure job is 48h old, outside that window.
 func buildBackupJobs() []backuptypes.BackupJob {
-	now := time.Now()
+	now := time.Now().UTC()
 	inWindow := func(hoursAgo int) *time.Time {
 		t := now.Add(-time.Duration(hoursAgo) * time.Hour)
 		return &t

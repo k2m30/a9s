@@ -514,7 +514,7 @@ func TestDBI_Fetch_DetailFieldsPopulated(t *testing.T) {
 		"engine":                  "postgres",
 		"engine_version":          "16.2",
 		"class":                   "db.r6g.large",
-		"multi_az":                "Yes",
+		"multi_az":                "true",
 		"arn":                     fixtures.ProdDbiARN,
 	}
 	for key, want := range checks {

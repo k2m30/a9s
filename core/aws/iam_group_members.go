@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 
@@ -64,7 +65,7 @@ func FetchIAMGroupMembers(
 
 		createDate := ""
 		if user.CreateDate != nil {
-			createDate = user.CreateDate.UTC().Format("2006-01-02 15:04")
+			createDate = user.CreateDate.UTC().Format(time.RFC3339)
 		}
 
 		resources = append(resources, resource.Resource{

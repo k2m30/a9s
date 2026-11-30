@@ -135,7 +135,7 @@ func judgeBackupPlanJobs(out *IssueEnricherResult, r resource.Resource, b backup
 		if mostRecent != nil {
 			rows = append(rows, domain.DetailRow{
 				Label: "Most recent",
-				Value: mostRecent.UTC().Format("2006-01-02 15:04 UTC"),
+				Value: mostRecent.UTC().Format(domain.TimeLayout),
 				Tier:  "!",
 			})
 		}

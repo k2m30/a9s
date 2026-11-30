@@ -395,7 +395,7 @@ func buildRedshiftClusters() []redshifttypes.Cluster {
 
 	// redshift-maintenance-deferred — active DeferredMaintenanceWindow → Warning
 	// DeferMaintenanceStartTime = now-1h, DeferMaintenanceEndTime = now+48h
-	now := time.Now()
+	now := time.Now().UTC()
 	maintenanceDeferred := redshiftBaselineHealthy(RedshiftMaintenanceDeferredID)
 	maintenanceDeferred.DeferredMaintenanceWindows = []redshifttypes.DeferredMaintenanceWindow{
 		{

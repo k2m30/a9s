@@ -9,6 +9,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Every column of a time, an age, a size, a duration, a count or a yes/no
+  value reads one way on every screen, and sorts by its value:
+  - A time reads `2026-04-07 14:02` (UTC) everywhere, in the list and the
+    detail. Secrets' Last Accessed and Last Changed, which read the day
+    alone, and CloudTrail's TIME column, which read `Apr 07 14:02:11`, read
+    the same way now.
+  - A size reads on one 1024 scale up to TB: an S3 object of 1 KiB reads
+    `1 KB` like a log group of the same size, and 1 TiB reads `1 TB`, not
+    `1024.0 GB`. A Lambda invocation's Memory column is the memory used
+    (`137 MB`).
+  - A duration reads `250ms`, `9s`, `2m 5s`, `1h 4m` or `3d 2h`. A Step
+    Functions execution or a CodeBuild build still running shows how long it
+    had run when it was read, without the `~`.
+  - A log group's Last Event is worked out from the event's time when the
+    list is drawn, so a list replayed from the cache an hour later reads an
+    hour older.
+  - Sorting a duration, size, count, time or age column orders the rows by
+    the value: a 10-minute execution sorts after a 2-minute one, and a 10 GB
+    Athena cost cap before a 2 TB one.
+  - A time, size, duration, count or yes/no value that a row does not have
+    reads `-`: an S3 prefix's size, a workgroup with no cost cap, a stack
+    never updated, a user who never signed in with a password.
+- Text is shown as AWS wrote it: an S3 object key or an SSM parameter named
+  `true`, `false` or like a timestamp, and an AMI's deprecation time, are no
+  longer rewritten.
+- A NAT gateway's failure code reads as AWS wrote it
+  (`InsufficientFreeAddressesInSubnet`), in the list and the detail. An ECS
+  task's Health reads in words (`healthy`).
+- A column an operator adds to a view file with a `path:` reads that value by
+  its SDK type: a time as a time and sorted by time, an AWS enum in words.
+- `sort_key` is no longer a view-file column setting; a column sorts by its
+  own value.
+- The disk cache is fetched again once after the upgrade: files of the
+  earlier format are not read.
+
 - An ECS task definition revision is read once for the task list and its
   background check, and the Region's instance metadata defaults once for
   launch templates and Auto Scaling groups; image metadata is read only for

@@ -111,11 +111,11 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Columns: []domain.Column{
 			{Key: "log_group_name", Title: "Log Group Name", Width: 48},
 			{Key: "state", Title: "Status", Width: 12},
-			{Key: "stored_bytes", Title: "Size", Width: 14, SortKey: "stored_bytes_raw"},
+			{Key: "stored_bytes", Title: "Size", Width: 14, Kind: domain.KindBytes},
 			{Key: "retention", Title: "Retention", Width: 12},
 			{Title: "Metric Filters", Path: "MetricFilterCount", Width: 8},
-			{Key: "last_event_at", Title: "Last Event", Width: 22},
-			{Key: "creation_time", Title: "Created", Width: 16},
+			{Key: "last_event_at", Title: "Last Event", Width: 22, Kind: domain.KindAge},
+			{Key: "creation_time", Title: "Created", Width: 16, Kind: domain.KindTime},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:         "log_streams",
@@ -133,7 +133,7 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 			return FetchCloudWatchLogGroupsPage(ctx, c.CloudWatchLogs, continuationToken)
 		}),
 		Wave2:                  IssueEnricher{Priority: 100, Signals: logsSignals, Reads: []string{"trail"}},
-		FieldKeys:              []string{"log_group_name", "stored_bytes", "stored_bytes_raw", "retention", "creation_time", "kms_key_id", "encryption", "log_group_class"},
+		FieldKeys:              []string{"log_group_name", "stored_bytes", "retention", "creation_time", "kms_key_id", "encryption", "log_group_class"},
 		IssueEnricherFieldKeys: signalFields(logsSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "lambda", DisplayName: "Lambda Functions", Checker: checkLogsLambda, NeedsTargetCache: true, Truncated: true, Distinct: "the function this group's /aws/lambda/<name> name carries"},
@@ -176,7 +176,7 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 			{Key: "state", Title: "Status", Width: 12},
 			{Key: "s3_bucket", Title: "S3 Bucket", Width: 28},
 			{Key: "home_region", Title: "Home Region", Width: 16},
-			{Key: "multi_region", Title: "Multi-Region", Width: 14},
+			{Key: "multi_region", Title: "Multi-Region", Width: 14, Kind: domain.KindBool},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.CloudTrail} }),
@@ -228,7 +228,7 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		Category:     "MONITORING",
 		Columns: []domain.Column{
 			{Key: "_ct.verb", Title: "V", Width: 1},
-			{Key: "time", Title: "TIME", Width: 15, SortKey: "event_time"},
+			{Key: "time", Title: "TIME", Width: 16, Kind: domain.KindTime},
 			{Key: "status", Title: "Status", Width: 12},
 			{Key: "_ct.actor", Title: "ACTOR", Width: 36},
 			{Key: "_ct.origin", Title: "ORIGIN", Width: 7},
@@ -246,7 +246,7 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 		FilteredFetcher: filteredFetcherWithClients(func(ctx context.Context, c *ServiceClients, filter map[string]string, continuationToken string) (resource.FetchResult, error) {
 			return ctLocalPrincipals(c)(FetchCloudTrailEventsPageFiltered(ctx, c.CloudTrailIn(filter[resource.CTRegionFilterKey]), filter, continuationToken))
 		}),
-		FieldKeys: []string{"event_name", "time", "event_time", "user", "_ct.username", "source", "resource_type", "resource_name", "read_only", "role_name", "status", "_ct.verb", "_ct.actor", "_ct.origin", "_ct.target", "_ct.outcome", "_ct.cause", "_ct.error_code", "_ct.account_id", "_ct.cross_account", "_ct.event_category", "_ct.event_type", "_ct.is_root", "_ct.recipient_account", "_ct.region", "_ct.source_ip", "shared_event_id"},
+		FieldKeys: []string{"event_name", "time", "user", "_ct.username", "source", "resource_type", "resource_name", "read_only", "role_name", "status", "_ct.verb", "_ct.actor", "_ct.origin", "_ct.target", "_ct.outcome", "_ct.cause", "_ct.error_code", "_ct.account_id", "_ct.cross_account", "_ct.event_category", "_ct.event_type", "_ct.is_root", "_ct.recipient_account", "_ct.region", "_ct.source_ip", "shared_event_id"},
 		Related: []domain.RelatedDef{
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkCtEventsRole, NeedsTargetCache: false, Truncated: true},
 			{TargetType: "iam-user", DisplayName: "IAM Users", Checker: checkCtEventsUser, NeedsTargetCache: false, Truncated: true},

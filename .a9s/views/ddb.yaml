@@ -3,7 +3,7 @@ list_hashes:
   Table Name: e0128639c0da473b
   Status: 567ed47cf133ae50
   Items: c1df2030a3d7ec22
-  Size: 7b795da6d38c7c11
+  Size: 06fb73f07c16f235
   Billing: b2b2877ee72409f8
 detail_hashes:
   TableName: b27c47f538a61878
@@ -35,7 +35,6 @@ list:
   Size:
     key: size_bytes
     width: 14
-    sort_key: size_bytes_raw
   Billing:
     key: billing_mode
     width: 16

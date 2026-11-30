@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
@@ -77,8 +78,8 @@ func convertAsgActivity(activity asgtypes.Activity, asgName string) resource.Res
 	startTime := ""
 	name := ""
 	if activity.StartTime != nil {
-		startTime = activity.StartTime.UTC().Format("2006-01-02 15:04")
-		name = startTime
+		startTime = activity.StartTime.UTC().Format(time.RFC3339)
+		name = timeText(startTime)
 	}
 
 	statusCode := string(activity.StatusCode)

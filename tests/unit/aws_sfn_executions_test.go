@@ -3,6 +3,7 @@ package unit
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/config"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -104,8 +106,8 @@ func TestFetchSFNExecutions_Basic(t *testing.T) {
 		if r.Fields["start_date"] == "" {
 			t.Error("Fields[start_date] should not be empty")
 		}
-		if !strings.Contains(r.Fields["start_date"], "2024-06-15 10:00") {
-			t.Errorf("Fields[start_date] expected '2024-06-15 10:00', got %q", r.Fields["start_date"])
+		if !strings.Contains(r.Fields["start_date"], "2024-06-15T10:00:00Z") {
+			t.Errorf("Fields[start_date] expected '2024-06-15T10:00:00Z', got %q", r.Fields["start_date"])
 		}
 	})
 
@@ -113,8 +115,8 @@ func TestFetchSFNExecutions_Basic(t *testing.T) {
 		if r.Fields["stop_date"] == "" {
 			t.Error("Fields[stop_date] should not be empty")
 		}
-		if !strings.Contains(r.Fields["stop_date"], "2024-06-15 10:02") {
-			t.Errorf("Fields[stop_date] expected '2024-06-15 10:02', got %q", r.Fields["stop_date"])
+		if !strings.Contains(r.Fields["stop_date"], "2024-06-15T10:02:47Z") {
+			t.Errorf("Fields[stop_date] expected '2024-06-15T10:02:47Z', got %q", r.Fields["stop_date"])
 		}
 	})
 
@@ -122,8 +124,8 @@ func TestFetchSFNExecutions_Basic(t *testing.T) {
 		if r.Fields["duration"] == "" {
 			t.Error("Fields[duration] should not be empty")
 		}
-		if !strings.Contains(r.Fields["duration"], "2m") {
-			t.Errorf("Fields[duration] should contain '2m', got %q", r.Fields["duration"])
+		if r.Fields["duration"] != "167000" {
+			t.Errorf("Fields[duration] = %q, want 2m 47s in milliseconds %q", r.Fields["duration"], "167000")
 		}
 	})
 
@@ -611,18 +613,9 @@ func TestFetchSFNExecutions_DurationComputed(t *testing.T) {
 
 	duration := result.Resources[0].Fields["duration"]
 
-	t.Run("contains_minutes_and_seconds", func(t *testing.T) {
-		if !strings.Contains(duration, "2m") {
-			t.Errorf("duration should contain '2m', got %q", duration)
-		}
-		if !strings.Contains(duration, "47s") {
-			t.Errorf("duration should contain '47s', got %q", duration)
-		}
-	})
-
-	t.Run("no_approximate_prefix", func(t *testing.T) {
-		if strings.HasPrefix(duration, "~") {
-			t.Errorf("completed execution duration should not have '~' prefix, got %q", duration)
+	t.Run("milliseconds", func(t *testing.T) {
+		if duration != "167000" {
+			t.Errorf("duration = %q, want 2m 47s in milliseconds %q", duration, "167000")
 		}
 	})
 }
@@ -664,9 +657,9 @@ func TestFetchSFNExecutions_DurationRunning(t *testing.T) {
 
 	duration := result.Resources[0].Fields["duration"]
 
-	t.Run("starts_with_tilde", func(t *testing.T) {
-		if !strings.HasPrefix(duration, "~") {
-			t.Errorf("running execution duration should start with '~', got %q", duration)
+	t.Run("elapsed_milliseconds", func(t *testing.T) {
+		if ms, err := strconv.ParseInt(duration, 10, 64); err != nil || ms < time.Since(startTs).Milliseconds()-60000 {
+			t.Errorf("running execution duration = %q, want the milliseconds it has run for", duration)
 		}
 	})
 }
@@ -913,7 +906,8 @@ func TestFormatHumanDuration(t *testing.T) {
 		duration time.Duration
 		want     string
 	}{
-		{"zero", 0, "0s"},
+		{"zero", 0, "0ms"},
+		{"sub_second", 250 * time.Millisecond, "250ms"},
 		{"seconds_only", 45 * time.Second, "45s"},
 		{"one_minute", 60 * time.Second, "1m 0s"},
 		{"minutes_and_seconds", 2*time.Minute + 47*time.Second, "2m 47s"},
@@ -925,9 +919,9 @@ func TestFormatHumanDuration(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := awsclient.FormatHumanDuration(tc.duration)
+			got := domain.FormatValue(domain.KindDuration, domain.DurationValue(tc.duration), time.Time{})
 			if got != tc.want {
-				t.Errorf("FormatHumanDuration(%v): expected %q, got %q", tc.duration, tc.want, got)
+				t.Errorf("duration %v reads %q, want %q", tc.duration, got, tc.want)
 			}
 		})
 	}

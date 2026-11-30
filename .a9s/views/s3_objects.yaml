@@ -1,7 +1,7 @@
 generated: 12
 list_hashes:
   Key: 690c2af3252425dd
-  Size: 6d758d8df7ae2046
+  Size: c5624b0f97877f37
   Storage Class: 2977b95098f136df
   Last Modified: f8051c8ba1a2c983
 detail_hashes:
@@ -20,7 +20,6 @@ list:
   Size:
     key: size
     width: 12
-    sort_key: size_raw
   Storage Class:
     key: storage_class
     width: 16

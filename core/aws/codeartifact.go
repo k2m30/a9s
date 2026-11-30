@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/codeartifact"
@@ -61,7 +62,7 @@ func FetchCodeArtifactReposPage(ctx context.Context, api CodeArtifactListReposit
 
 		createdTime := ""
 		if repo.CreatedTime != nil {
-			createdTime = repo.CreatedTime.Format("2006-01-02 15:04")
+			createdTime = repo.CreatedTime.UTC().Format(time.RFC3339)
 		}
 
 		r := resource.Resource{

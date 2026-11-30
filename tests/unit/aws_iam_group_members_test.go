@@ -299,8 +299,8 @@ func TestFetchIAMGroupMembers_Pagination(t *testing.T) {
 	})
 }
 
-// TestFetchIAMGroupMembers_DateFormat verifies that CreateDate is formatted
-// as "2006-01-02 15:04".
+// TestFetchIAMGroupMembers_DateFormat verifies that CreateDate is stored as
+// its RFC 3339 UTC instant.
 func TestFetchIAMGroupMembers_DateFormat(t *testing.T) {
 	createDate := time.Date(2024, 3, 15, 9, 30, 45, 0, time.UTC)
 
@@ -332,7 +332,7 @@ func TestFetchIAMGroupMembers_DateFormat(t *testing.T) {
 		t.Fatalf("expected 1 resource, got %d", len(resources))
 	}
 
-	expected := "2024-03-15 09:30"
+	expected := "2024-03-15T09:30:45Z"
 	if resources[0].Fields["create_date"] != expected {
 		t.Errorf("Fields[create_date]: expected %q, got %q", expected, resources[0].Fields["create_date"])
 	}

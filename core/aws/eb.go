@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
@@ -71,7 +72,7 @@ func FetchEBEnvironmentsPage(ctx context.Context, api EBDescribeEnvironmentsAPI,
 
 		dateCreated := ""
 		if env.DateCreated != nil {
-			dateCreated = env.DateCreated.Format("2006-01-02 15:04")
+			dateCreated = env.DateCreated.UTC().Format(time.RFC3339)
 		}
 
 		envArn := ""

@@ -113,6 +113,9 @@ func imageResource(img ec2types.Image) resource.Resource {
 	creationDate := ""
 	if img.CreationDate != nil {
 		creationDate = *img.CreationDate
+		if t, err := time.Parse(time.RFC3339, creationDate); err == nil {
+			creationDate = domain.TimeValue(t)
+		}
 	}
 
 	public := "false"

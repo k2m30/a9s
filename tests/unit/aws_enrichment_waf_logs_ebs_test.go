@@ -482,8 +482,17 @@ func TestEnrichLogsMetricFilters_DescribeMetricFiltersErrorMarksRowNotBadge(t *t
 	}
 }
 
+// logsLastEventIsInstant reports whether v is the RFC 3339 UTC instant of the
+// epoch milliseconds ms, to the second.
+func logsLastEventIsInstant(t *testing.T, v string, ms int64) bool {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339, v)
+	return err == nil && at.Equal(time.UnixMilli(ms).Truncate(time.Second))
+}
+
 // TestEnrichLogsMetricFilters_LastEventAt_MinutesAgo verifies that the last_event_at
-// FieldUpdate is formatted as "%dm ago" when the most-recent stream event is < 1 hour ago.
+// FieldUpdate is the instant of the most-recent stream event, which reads as
+// "%dm ago" when it is < 1 hour ago.
 func TestEnrichLogsMetricFilters_LastEventAt_MinutesAgo(t *testing.T) {
 	logGroup := "/aws/lambda/recent-func"
 	tsMillis := time.Now().Add(-25 * time.Minute).UnixMilli()
@@ -509,14 +518,14 @@ func TestEnrichLogsMetricFilters_LastEventAt_MinutesAgo(t *testing.T) {
 		t.Fatalf("FieldUpdates[%q] must not be nil", logGroup)
 	}
 	lastEventAt := fu["last_event_at"]
-	if !strings.HasSuffix(lastEventAt, "m ago") {
-		t.Errorf("last_event_at = %q, want format \"%%dm ago\" (< 1 hour)", lastEventAt)
+	if !logsLastEventIsInstant(t, lastEventAt, tsMillis) || !strings.HasSuffix(domain.FormatValue(domain.KindAge, lastEventAt, time.Now()), "m ago") {
+		t.Errorf("last_event_at = %q, want the instant, which reads as \"%%dm ago\" (< 1 hour)", lastEventAt)
 	}
 }
 
 // TestEnrichLogsMetricFilters_LastEventAt_HoursAgo verifies that the last_event_at
-// FieldUpdate is formatted as "%dh ago" when the most-recent stream event is ≥1h but
-// < 24h ago.
+// FieldUpdate is the instant, which reads as "%dh ago" when the most-recent
+// stream event is ≥1h but < 24h ago.
 func TestEnrichLogsMetricFilters_LastEventAt_HoursAgo(t *testing.T) {
 	logGroup := "/aws/lambda/hours-ago-func"
 	tsMillis := time.Now().Add(-5 * time.Hour).UnixMilli()
@@ -542,14 +551,14 @@ func TestEnrichLogsMetricFilters_LastEventAt_HoursAgo(t *testing.T) {
 		t.Fatalf("FieldUpdates[%q] must not be nil", logGroup)
 	}
 	lastEventAt := fu["last_event_at"]
-	if !strings.HasSuffix(lastEventAt, "h ago") {
-		t.Errorf("last_event_at = %q, want format \"%%dh ago\" (1h–24h)", lastEventAt)
+	if !logsLastEventIsInstant(t, lastEventAt, tsMillis) || !strings.HasSuffix(domain.FormatValue(domain.KindAge, lastEventAt, time.Now()), "h ago") {
+		t.Errorf("last_event_at = %q, want the instant, which reads as \"%%dh ago\" (1h–24h)", lastEventAt)
 	}
 }
 
 // TestEnrichLogsMetricFilters_LastEventAt_DaysAgo verifies that the last_event_at
-// FieldUpdate is formatted as "%dd ago" when the most-recent stream event is ≥1d but
-// < 7d ago.
+// FieldUpdate is the instant, which reads as "%dd ago" when the most-recent
+// stream event is ≥1d ago.
 func TestEnrichLogsMetricFilters_LastEventAt_DaysAgo(t *testing.T) {
 	logGroup := "/aws/lambda/days-ago-func"
 	tsMillis := time.Now().Add(-3 * 24 * time.Hour).UnixMilli()
@@ -575,13 +584,13 @@ func TestEnrichLogsMetricFilters_LastEventAt_DaysAgo(t *testing.T) {
 		t.Fatalf("FieldUpdates[%q] must not be nil", logGroup)
 	}
 	lastEventAt := fu["last_event_at"]
-	if !strings.HasSuffix(lastEventAt, "d ago") {
-		t.Errorf("last_event_at = %q, want format \"%%dd ago\" (1d–7d)", lastEventAt)
+	if !logsLastEventIsInstant(t, lastEventAt, tsMillis) || !strings.HasSuffix(domain.FormatValue(domain.KindAge, lastEventAt, time.Now()), "d ago") {
+		t.Errorf("last_event_at = %q, want the instant, which reads as \"%%dd ago\" (1d–7d)", lastEventAt)
 	}
 }
 
 // TestEnrichLogsMetricFilters_LastEventAt_DateFormat verifies that the last_event_at
-// FieldUpdate is formatted as "YYYY-MM-DD" when the most-recent stream event is ≥7d ago.
+// FieldUpdate is the instant for an event ≥7d ago too, which reads in days.
 func TestEnrichLogsMetricFilters_LastEventAt_DateFormat(t *testing.T) {
 	logGroup := "/aws/lambda/old-func"
 	tsMillis := time.Now().Add(-10 * 24 * time.Hour).UnixMilli()
@@ -607,11 +616,8 @@ func TestEnrichLogsMetricFilters_LastEventAt_DateFormat(t *testing.T) {
 		t.Fatalf("FieldUpdates[%q] must not be nil", logGroup)
 	}
 	lastEventAt := fu["last_event_at"]
-	if len(lastEventAt) != 10 || strings.Contains(lastEventAt, "ago") {
-		t.Errorf("last_event_at = %q, want \"YYYY-MM-DD\" date format (>=7d ago)", lastEventAt)
-	}
-	if lastEventAt[4] != '-' || lastEventAt[7] != '-' {
-		t.Errorf("last_event_at = %q, expected format 2006-01-02", lastEventAt)
+	if !logsLastEventIsInstant(t, lastEventAt, tsMillis) || domain.FormatValue(domain.KindAge, lastEventAt, time.Now()) != "10d ago" {
+		t.Errorf("last_event_at = %q, want the instant, which reads as \"10d ago\"", lastEventAt)
 	}
 }
 

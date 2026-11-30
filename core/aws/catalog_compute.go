@@ -190,7 +190,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "private_ip", Title: "Private IP", Width: 16},
 			{Key: "public_ip", Title: "Public IP", Width: 16},
 			{Key: "instance_id", Title: "Instance ID", Width: 20},
-			{Key: "launch_time", Title: "Launch Time", Width: 22},
+			{Key: "launch_time", Title: "Launch Time", Width: 22, Kind: domain.KindTime},
 		},
 		Color:          colorEC2,
 		StateEnum:      enumValues[ec2types.InstanceStateName](),
@@ -523,7 +523,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "timeout", Title: "Timeout", Width: 8},
 			{Key: "state", Title: "Status", Width: 10},
 			{Key: "handler", Title: "Handler", Width: 30},
-			{Key: "last_modified", Title: "Last Modified", Width: 22},
+			{Key: "last_modified", Title: "Last Modified", Width: 22, Kind: domain.KindTime},
 		},
 		Children: []domain.ChildViewDef{
 			{
@@ -690,12 +690,12 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "size", Title: "Size (GiB)", Width: 10},
 			{Key: "type", Title: "Type", Width: 8},
 			{Key: "iops", Title: "IOPS", Width: 8},
-			{Key: "encrypted", Title: "Encrypted", Width: 10},
+			{Key: "encrypted", Title: "Encrypted", Width: 10, Kind: domain.KindBool},
 			// Wide enough for the two instance ids a Multi-Attach volume
 			// commonly carries; the related panel counts them all.
 			{Key: "attached_to", Title: "Attached To", Width: 40},
 			{Key: "az", Title: "AZ", Width: 16},
-			{Key: "created", Title: "Created", Width: 18},
+			{Key: "created", Title: "Created", Width: 18, Kind: domain.KindTime},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		StateEnum:      enumValues[ec2types.VolumeState](),
@@ -749,9 +749,9 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "state", Title: "Status", Width: 12},
 			{Key: "volume_id", Title: "Volume ID", Width: 22},
 			{Key: "size", Title: "Size (GiB)", Width: 10},
-			{Key: "encrypted", Title: "Encrypted", Width: 10},
+			{Key: "encrypted", Title: "Encrypted", Width: 10, Kind: domain.KindBool},
 			{Key: "description", Title: "Description", Width: 30},
-			{Key: "started", Title: "Started", Width: 18},
+			{Key: "started", Title: "Started", Width: 18, Kind: domain.KindTime},
 			{Key: "progress", Title: "Progress", Width: 10},
 		},
 		Color:          colorAnyFindingOrHealthy,
@@ -809,8 +809,8 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "architecture", Title: "Arch", Width: 10},
 			{Key: "platform", Title: "Platform", Width: 16},
 			{Key: "root_device_type", Title: "Root Device", Width: 14},
-			{Key: "creation_date", Title: "Created", Width: 22},
-			{Key: "public", Title: "Public", Width: 8},
+			{Key: "creation_date", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "public", Title: "Public", Width: 8, Kind: domain.KindBool},
 		},
 		StubCreator: func(id string) domain.Resource {
 			return domain.Resource{
@@ -879,7 +879,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "default_version", Title: "Default", Width: 10},
 			{Key: "latest_version", Title: "Latest", Width: 10},
 			{Key: "created_by", Title: "Created By", Width: 24},
-			{Key: "created", Title: "Created", Width: 18},
+			{Key: "created", Title: "Created", Width: 18, Kind: domain.KindTime},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.EC2} }),
@@ -925,10 +925,9 @@ var computeChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // 
 		Color:   colorAnyFindingOrHealthy,
 		FieldKeys: []string{
 			"request_id", "timestamp", "status", "duration_ms",
-			"billed_duration_ms", "memory_size_mb", "memory_used_mb",
+			"billed_duration_ms", "memory_size_mb",
 			"memory_used", "init_duration_ms", "restore_duration_ms", "cold_start",
 			"error_type", "xray_trace_id", "log_group", "log_stream", "report_ms",
-			"billed_duration_ms_raw", "duration_ms_raw",
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "lambda_invocation_logs",

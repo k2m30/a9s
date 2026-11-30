@@ -171,8 +171,8 @@ func TestFetchAMIs_FieldExtraction(t *testing.T) {
 	if r.Fields["root_device_type"] != "ebs" {
 		t.Errorf("Fields[\"root_device_type\"]: expected %q, got %q", "ebs", r.Fields["root_device_type"])
 	}
-	if r.Fields["creation_date"] != "2025-01-15T10:30:00.000Z" {
-		t.Errorf("Fields[\"creation_date\"]: expected %q, got %q", "2025-01-15T10:30:00.000Z", r.Fields["creation_date"])
+	if r.Fields["creation_date"] != "2025-01-15T10:30:00Z" {
+		t.Errorf("Fields[\"creation_date\"]: expected %q, got %q", "2025-01-15T10:30:00Z", r.Fields["creation_date"])
 	}
 	if r.Fields["public"] != "false" {
 		t.Errorf("Fields[\"public\"]: expected %q, got %q", "false", r.Fields["public"])

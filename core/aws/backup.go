@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/backup"
@@ -52,12 +53,12 @@ func FetchBackupPlansPage(ctx context.Context, api BackupListBackupPlansAPI, con
 
 		creationDate := ""
 		if plan.CreationDate != nil {
-			creationDate = plan.CreationDate.Format("2006-01-02 15:04")
+			creationDate = plan.CreationDate.UTC().Format(time.RFC3339)
 		}
 
 		lastExecution := ""
 		if plan.LastExecutionDate != nil {
-			lastExecution = plan.LastExecutionDate.Format("2006-01-02 15:04")
+			lastExecution = plan.LastExecutionDate.UTC().Format(time.RFC3339)
 		}
 
 		sels, complete := enumerateBackupSelections(ctx, selectionAPI, getSelectionAPI, planID)

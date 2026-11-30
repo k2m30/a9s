@@ -84,7 +84,7 @@ func logsGroupFindings(retention, storedBytes, creationTime, encryption string) 
 	switch {
 	case retention == logsRetentionNeverExpires:
 		out = append(out, wave1Finding(logsCodeRetentionNeverExpire))
-	case storedBytes == "0 B" && olderThan(creationTime, days(logsStaleEmptyAfterDays)):
+	case storedBytes == "0" && olderThan(creationTime, days(logsStaleEmptyAfterDays)):
 		out = append(out, wave1Finding(logsCodeStaleEmpty, strconv.Itoa(logsStaleEmptyAfterDays)))
 	}
 	if encryption == logsEncryptionNone {
@@ -115,10 +115,9 @@ func FetchCloudWatchLogGroupsPage(ctx context.Context, api CWLogsDescribeLogGrou
 			logGroupName = *lg.LogGroupName
 		}
 
-		storedBytes, storedBytesRaw := "", ""
+		storedBytes := ""
 		if lg.StoredBytes != nil {
-			storedBytes = formatBytes(*lg.StoredBytes)
-			storedBytesRaw = strconv.FormatInt(*lg.StoredBytes, 10)
+			storedBytes = domain.BytesValue(*lg.StoredBytes)
 		}
 
 		creationTime := ""
@@ -147,14 +146,13 @@ func FetchCloudWatchLogGroupsPage(ctx context.Context, api CWLogsDescribeLogGrou
 			ID:   logGroupName,
 			Name: logGroupName,
 			Fields: map[string]string{
-				"log_group_name":   logGroupName,
-				"stored_bytes":     storedBytes,
-				"stored_bytes_raw": storedBytesRaw,
-				"creation_time":    creationTime,
-				"kms_key_id":       kmsKeyID,
-				"retention":        retention,
-				"encryption":       encryption,
-				"log_group_class":  string(lg.LogGroupClass),
+				"log_group_name":  logGroupName,
+				"stored_bytes":    storedBytes,
+				"creation_time":   creationTime,
+				"kms_key_id":      kmsKeyID,
+				"retention":       retention,
+				"encryption":      encryption,
+				"log_group_class": string(lg.LogGroupClass),
 			},
 			RawStruct: lg,
 		}

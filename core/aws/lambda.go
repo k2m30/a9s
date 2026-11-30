@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -60,9 +61,12 @@ func FetchLambdaFunctionsPage(ctx context.Context, api LambdaListFunctionsAPI, c
 		lastModified := ""
 		if fn.LastModified != nil {
 			lastModified = *fn.LastModified
+			if t, ok := lambdaTime(lastModified); ok {
+				lastModified = domain.TimeValue(t)
+			}
 		}
 
-		codeSize := formatBytes(fn.CodeSize)
+		codeSize := domain.BytesValue(fn.CodeSize)
 
 		logGroup := "/aws/lambda/" + functionName
 		if fn.LoggingConfig != nil && fn.LoggingConfig.LogGroup != nil && *fn.LoggingConfig.LogGroup != "" {

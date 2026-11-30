@@ -214,14 +214,14 @@ var sharedIAMFixtures = shared(func() *IAMFixtures {
 		IAMUserConsoleNeverUsed: {{
 			UserName:     aws.String(IAMUserConsoleNeverUsed),
 			SerialNumber: aws.String("arn:aws:iam::123456789012:mfa/" + IAMUserConsoleNeverUsed),
-			EnableDate:   aws.Time(time.Now().AddDate(0, 0, -400)),
+			EnableDate:   aws.Time(time.Now().UTC().AddDate(0, 0, -400)),
 		}},
 		// MFA registered so IAMUserConsoleSignInStale carries the dormant
 		// finding alone and not the no-MFA one.
 		IAMUserConsoleSignInStale: {{
 			UserName:     aws.String(IAMUserConsoleSignInStale),
 			SerialNumber: aws.String("arn:aws:iam::123456789012:mfa/" + IAMUserConsoleSignInStale),
-			EnableDate:   aws.Time(time.Now().AddDate(0, 0, -400)),
+			EnableDate:   aws.Time(time.Now().UTC().AddDate(0, 0, -400)),
 		}},
 	}
 	const (
@@ -235,35 +235,35 @@ var sharedIAMFixtures = shared(func() *IAMFixtures {
 			{
 				AccessKeyId: aws.String(freshKeyID),
 				Status:      iamtypes.StatusTypeActive,
-				CreateDate:  aws.Time(time.Now().AddDate(0, 0, -20)),
+				CreateDate:  aws.Time(time.Now().UTC().AddDate(0, 0, -20)),
 			},
 		},
 		IAMUserKeyUnused: {
 			{
 				AccessKeyId: aws.String(staleKeyID),
 				Status:      iamtypes.StatusTypeActive,
-				CreateDate:  aws.Time(time.Now().AddDate(0, 0, -400)),
+				CreateDate:  aws.Time(time.Now().UTC().AddDate(0, 0, -400)),
 			},
 		},
 		IAMUserTwoKeys: {
 			{
 				AccessKeyId: aws.String(dualKeyID1),
 				Status:      iamtypes.StatusTypeActive,
-				CreateDate:  aws.Time(time.Now().AddDate(0, 0, -30)),
+				CreateDate:  aws.Time(time.Now().UTC().AddDate(0, 0, -30)),
 			},
 			{
 				AccessKeyId: aws.String(dualKeyID2),
 				Status:      iamtypes.StatusTypeActive,
-				CreateDate:  aws.Time(time.Now().AddDate(0, 0, -10)),
+				CreateDate:  aws.Time(time.Now().UTC().AddDate(0, 0, -10)),
 			},
 		},
 	}
 	// staleKeyID has never been used, which raises the unused-key finding.
 	// Every other active key was used in the last week.
 	f.AccessKeyLastUsed = map[string]time.Time{
-		freshKeyID: time.Now().AddDate(0, 0, -2),
-		dualKeyID1: time.Now().AddDate(0, 0, -3),
-		dualKeyID2: time.Now().AddDate(0, 0, -1),
+		freshKeyID: time.Now().UTC().AddDate(0, 0, -2),
+		dualKeyID1: time.Now().UTC().AddDate(0, 0, -3),
+		dualKeyID2: time.Now().UTC().AddDate(0, 0, -1),
 	}
 	return f
 })
@@ -408,7 +408,7 @@ func buildIAMRoles() []iamtypes.Role {
 			// Recently assumed, so the scoped-trust role renders with a
 			// blank status rather than the dormant-role warning every other
 			// demo role carries.
-			RoleLastUsed: &iamtypes.RoleLastUsed{LastUsedDate: aws.Time(time.Now().AddDate(0, 0, -3))},
+			RoleLastUsed: &iamtypes.RoleLastUsed{LastUsedDate: aws.Time(time.Now().UTC().AddDate(0, 0, -3))},
 		},
 		iamtypes.Role{
 			RoleName:                 aws.String(RoleUnreadableTrust),
@@ -418,7 +418,7 @@ func buildIAMRoles() []iamtypes.Role {
 			CreateDate:               aws.Time(time.Date(2025, 7, 9, 10, 0, 0, 0, time.UTC)),
 			Description:              aws.String("Role whose trust policy document is cut off mid-statement"),
 			AssumeRolePolicyDocument: aws.String(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"*"},"Action":"sts:AssumeRole"`),
-			RoleLastUsed:             &iamtypes.RoleLastUsed{LastUsedDate: aws.Time(time.Now().AddDate(0, 0, -5))},
+			RoleLastUsed:             &iamtypes.RoleLastUsed{LastUsedDate: aws.Time(time.Now().UTC().AddDate(0, 0, -5))},
 		},
 		iamtypes.Role{
 			RoleName:                 aws.String(RoleAdminAttached),
@@ -927,7 +927,7 @@ func buildIAMUsers() []iamtypes.User {
 			Arn:              aws.String("arn:aws:iam::123456789012:user/alice.johnson"),
 			Path:             aws.String("/"),
 			CreateDate:       aws.Time(time.Date(2024, 6, 15, 9, 0, 0, 0, time.UTC)),
-			PasswordLastUsed: aws.Time(time.Now().AddDate(0, 0, -10)),
+			PasswordLastUsed: aws.Time(time.Now().UTC().AddDate(0, 0, -10)),
 			Tags:             []iamtypes.Tag{{Key: aws.String("department"), Value: aws.String("engineering")}},
 		},
 		{
@@ -936,7 +936,7 @@ func buildIAMUsers() []iamtypes.User {
 			Arn:              aws.String("arn:aws:iam::123456789012:user/bob.smith"),
 			Path:             aws.String("/"),
 			CreateDate:       aws.Time(time.Date(2024, 9, 1, 10, 30, 0, 0, time.UTC)),
-			PasswordLastUsed: aws.Time(time.Now().AddDate(0, 0, -36)),
+			PasswordLastUsed: aws.Time(time.Now().UTC().AddDate(0, 0, -36)),
 			// A boundary that allows every action caps nothing, so the
 			// escalation bob.smith holds through IAMGroupPowerUser stands.
 			PermissionsBoundary: &iamtypes.AttachedPermissionsBoundary{
@@ -962,7 +962,7 @@ func buildIAMUsers() []iamtypes.User {
 			Arn:              aws.String("arn:aws:iam::333333333333:user/bob"),
 			Path:             aws.String("/"),
 			CreateDate:       aws.Time(time.Date(2025, 11, 1, 9, 0, 0, 0, time.UTC)),
-			PasswordLastUsed: aws.Time(time.Now().AddDate(0, 0, -17)),
+			PasswordLastUsed: aws.Time(time.Now().UTC().AddDate(0, 0, -17)),
 		},
 		{
 			UserName:   aws.String("charlie"),
@@ -995,7 +995,7 @@ func buildIAMUsers() []iamtypes.User {
 			Arn:              aws.String("arn:aws:iam::123456789012:user/" + IAMUserConsoleSignInStale),
 			Path:             aws.String("/"),
 			CreateDate:       aws.Time(time.Date(2024, 3, 1, 9, 0, 0, 0, time.UTC)),
-			PasswordLastUsed: aws.Time(time.Now().AddDate(0, 0, -200)),
+			PasswordLastUsed: aws.Time(time.Now().UTC().AddDate(0, 0, -200)),
 		},
 		// One active access key, old and never used.
 		{

@@ -226,8 +226,8 @@ func TestFetchCloudTrailEvents_FieldExtraction(t *testing.T) {
 	if r.Fields["event_name"] != "RunInstances" {
 		t.Errorf("Fields[\"event_name\"]: expected %q, got %q", "RunInstances", r.Fields["event_name"])
 	}
-	if r.Fields["time"] != "Mar 15 12:00:00" {
-		t.Errorf("Fields[\"time\"]: expected %q, got %q", "Mar 15 12:00:00", r.Fields["time"])
+	if r.Fields["time"] != "2025-03-15T12:00:00Z" {
+		t.Errorf("Fields[\"time\"]: expected %q, got %q", "2025-03-15T12:00:00Z", r.Fields["time"])
 	}
 	if r.Fields["user"] != "admin" {
 		t.Errorf("Fields[\"user\"]: expected %q, got %q", "admin", r.Fields["user"])
@@ -594,8 +594,8 @@ func TestFetchCloudTrailEventsPage_FieldExtraction(t *testing.T) {
 	if r.Fields["event_name"] != "PutObject" {
 		t.Errorf("Fields[\"event_name\"]: expected %q, got %q", "PutObject", r.Fields["event_name"])
 	}
-	if r.Fields["time"] != "Jun 20 09:30:00" {
-		t.Errorf("Fields[\"time\"]: expected %q, got %q", "Jun 20 09:30:00", r.Fields["time"])
+	if r.Fields["time"] != "2025-06-20T09:30:00Z" {
+		t.Errorf("Fields[\"time\"]: expected %q, got %q", "2025-06-20T09:30:00Z", r.Fields["time"])
 	}
 	if r.Fields["user"] != "deploy-bot" {
 		t.Errorf("Fields[\"user\"]: expected %q, got %q", "deploy-bot", r.Fields["user"])

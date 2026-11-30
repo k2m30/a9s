@@ -116,7 +116,7 @@ func FetchEcsSvcLogs(
 
 		ingestionTime := ""
 		if event.IngestionTime != nil {
-			ingestionTime = formatEpochMillis(*event.IngestionTime)
+			ingestionTime = epochMillisText(*event.IngestionTime)
 		}
 
 		streamShort := ""

@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/codebuild"
 	cbtypes "github.com/aws/aws-sdk-go-v2/service/codebuild/types"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -110,19 +111,21 @@ func convertCBBuild(build cbtypes.Build) resource.Resource {
 
 	startTime := ""
 	if build.StartTime != nil {
-		startTime = build.StartTime.UTC().Format("2006-01-02 15:04")
+		startTime = build.StartTime.UTC().Format(time.RFC3339)
 	}
 
 	endTime := ""
 	if build.EndTime != nil {
-		endTime = build.EndTime.UTC().Format("2006-01-02 15:04")
+		endTime = build.EndTime.UTC().Format(time.RFC3339)
 	}
 
+	// A build still running has run for as long as it has been running when
+	// it was read.
 	duration := ""
 	if build.EndTime != nil && build.StartTime != nil {
-		duration = FormatHumanDuration(build.EndTime.Sub(*build.StartTime))
-	} else if build.EndTime == nil && build.StartTime != nil {
-		duration = "~" + FormatHumanDuration(time.Now().UTC().Sub(*build.StartTime))
+		duration = domain.DurationValue(build.EndTime.Sub(*build.StartTime))
+	} else if build.StartTime != nil {
+		duration = domain.DurationValue(time.Since(*build.StartTime))
 	}
 
 	sourceVersion := ""

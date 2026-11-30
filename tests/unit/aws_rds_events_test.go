@@ -88,8 +88,8 @@ func TestFetchRDSEvents_Basic(t *testing.T) {
 		if r.Fields["timestamp"] == "" {
 			t.Error("Fields[timestamp] should not be empty")
 		}
-		if !strings.Contains(r.Fields["timestamp"], "2024-06-15 10:00") {
-			t.Errorf("Fields[timestamp] expected '2024-06-15 10:00', got %q", r.Fields["timestamp"])
+		if !strings.Contains(r.Fields["timestamp"], "2024-06-15T10:00:00Z") {
+			t.Errorf("Fields[timestamp] expected '2024-06-15T10:00:00Z', got %q", r.Fields["timestamp"])
 		}
 	})
 
@@ -334,8 +334,8 @@ func TestFetchRDSEvents_TimestampFormatting(t *testing.T) {
 	}
 
 	tsField := result.Resources[0].Fields["timestamp"]
-	if tsField != "2024-12-25 14:30" {
-		t.Errorf("Fields[timestamp]: expected %q, got %q", "2024-12-25 14:30", tsField)
+	if tsField != "2024-12-25T14:30:45Z" {
+		t.Errorf("Fields[timestamp]: expected %q, got %q", "2024-12-25T14:30:45Z", tsField)
 	}
 }
 

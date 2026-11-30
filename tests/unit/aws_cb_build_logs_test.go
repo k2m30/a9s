@@ -207,7 +207,7 @@ func TestFetchCBBuildLogs_NilFields(t *testing.T) {
 }
 
 // TestFetchCBBuildLogs_TimestampFormatting verifies that a known epoch ms
-// value is formatted to the expected human-readable string.
+// value is stored as its RFC 3339 UTC instant.
 func TestFetchCBBuildLogs_TimestampFormatting(t *testing.T) {
 	// 1718445600000 ms = 2024-06-15 10:00:00 UTC
 	mock := &mockCWLogsGetLogEventsClient{

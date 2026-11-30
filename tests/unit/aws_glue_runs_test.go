@@ -83,14 +83,14 @@ func TestFetchGlueJobRuns_Basic(t *testing.T) {
 	})
 
 	t.Run("Fields_started_on", func(t *testing.T) {
-		if r.Fields["started_on"] != "2024-08-10 14:30" {
-			t.Errorf("Fields[started_on]: expected %q, got %q", "2024-08-10 14:30", r.Fields["started_on"])
+		if r.Fields["started_on"] != "2024-08-10T14:30:00Z" {
+			t.Errorf("Fields[started_on]: expected %q, got %q", "2024-08-10T14:30:00Z", r.Fields["started_on"])
 		}
 	})
 
-	t.Run("Fields_execution_time_human", func(t *testing.T) {
-		if r.Fields["execution_time_human"] != "47m 23s" {
-			t.Errorf("Fields[execution_time_human]: expected %q, got %q", "47m 23s", r.Fields["execution_time_human"])
+	t.Run("Fields_execution_time", func(t *testing.T) {
+		if r.Fields["execution_time"] != "2843000" {
+			t.Errorf("Fields[execution_time]: expected 47m 23s in milliseconds %q, got %q", "2843000", r.Fields["execution_time"])
 		}
 	})
 
@@ -134,7 +134,7 @@ func TestFetchGlueJobRuns_Basic(t *testing.T) {
 	t.Run("required_fields_present", func(t *testing.T) {
 		requiredFields := []string{
 			"run_id_short", "job_run_state", "started_on",
-			"execution_time_human", "error_message", "dpu_hours",
+			"execution_time", "error_message", "dpu_hours",
 			"run_id", "job_name",
 		}
 		for _, key := range requiredFields {
@@ -345,23 +345,23 @@ func TestFetchGlueJobRuns_ExecutionTimeHuman(t *testing.T) {
 	}
 
 	t.Run("2843s_is_47m_23s", func(t *testing.T) {
-		dur := result.Resources[0].Fields["execution_time_human"]
-		if dur != "47m 23s" {
-			t.Errorf("Fields[execution_time_human]: expected %q, got %q", "47m 23s", dur)
+		dur := result.Resources[0].Fields["execution_time"]
+		if dur != "2843000" {
+			t.Errorf("Fields[execution_time]: expected %q, got %q", "2843000", dur)
 		}
 	})
 
 	t.Run("7200s_is_2h_0m", func(t *testing.T) {
-		dur := result.Resources[1].Fields["execution_time_human"]
-		if dur != "2h 0m" {
-			t.Errorf("Fields[execution_time_human]: expected %q, got %q", "2h 0m", dur)
+		dur := result.Resources[1].Fields["execution_time"]
+		if dur != "7200000" {
+			t.Errorf("Fields[execution_time]: expected %q, got %q", "7200000", dur)
 		}
 	})
 
 	t.Run("0s_is_empty", func(t *testing.T) {
-		dur := result.Resources[2].Fields["execution_time_human"]
+		dur := result.Resources[2].Fields["execution_time"]
 		if dur != "" {
-			t.Errorf("Fields[execution_time_human]: expected empty for 0s, got %q", dur)
+			t.Errorf("Fields[execution_time]: expected empty for 0s, got %q", dur)
 		}
 	})
 }
@@ -778,7 +778,7 @@ func TestGlueRunColumns(t *testing.T) {
 
 	expectedKeys := []string{
 		"run_id_short", "job_run_state", "started_on",
-		"execution_time_human", "error_message", "dpu_hours",
+		"execution_time", "error_message", "dpu_hours",
 	}
 
 	t.Run("column_count", func(t *testing.T) {

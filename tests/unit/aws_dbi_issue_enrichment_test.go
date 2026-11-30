@@ -105,7 +105,7 @@ func TestDBI_Enrich_MaintenancePending_HealthyRow(t *testing.T) {
 	wantRows := map[string]string{
 		"Action":          "system-update",
 		"Description":     "New minor engine patch 16.2.3",
-		"Earliest Target": "2026-04-01",
+		"Earliest Target": "2026-04-01 00:00",
 	}
 	gotRows := map[string]string{}
 	for _, r := range result.AttentionDetails[fixtures.MaintDbiScheduledID][finding.Code].Rows {

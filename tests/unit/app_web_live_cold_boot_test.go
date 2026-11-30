@@ -749,11 +749,11 @@ func TestTypeFile_FirstFieldIsFormatVersion(t *testing.T) {
 	}
 }
 
-// Version 3 is the format whose status key holds the lifecycle value AWS
-// reported.
+// Version 4 is the format whose values of a kind are stored in their machine
+// form.
 func TestCacheSchemaVersion_Exported(t *testing.T) {
-	if cache.SchemaVersion != 3 {
-		t.Errorf("cache.SchemaVersion = %d, want 3", cache.SchemaVersion)
+	if cache.SchemaVersion != 4 {
+		t.Errorf("cache.SchemaVersion = %d, want 4", cache.SchemaVersion)
 	}
 }
 

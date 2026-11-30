@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -38,12 +37,12 @@ func FetchCBBuildLogs(
 		tsVal := int64(0)
 		if event.Timestamp != nil {
 			tsVal = *event.Timestamp
-			ts = formatEpochMillisSec(tsVal)
+			ts = formatEpochMillis(tsVal)
 		}
 
 		ingestionTime := ""
 		if event.IngestionTime != nil {
-			ingestionTime = formatEpochMillisSec(*event.IngestionTime)
+			ingestionTime = epochMillisText(*event.IngestionTime)
 		}
 
 		id := ids.at(tsVal, message)
@@ -74,12 +73,6 @@ func FetchCBBuildLogs(
 	}
 
 	return resource.FetchResult{Resources: resources, Pagination: logReadPagination(len(resources), next)}, nil
-}
-
-// formatEpochMillisSec converts epoch milliseconds to a human-readable
-// timestamp string including seconds.
-func formatEpochMillisSec(ms int64) string {
-	return time.UnixMilli(ms).UTC().Format("2006-01-02 15:04:05")
 }
 
 // classifyBuildLogStatus classifies a build log message into a status category.
