@@ -203,7 +203,7 @@ Each read is a signal, answered and marked on its own: `DescribeInstanceStatus` 
 
 - **Signal**: `Events[]` containing a scheduled retirement or reboot whose `NotBefore` or `NotBeforeDeadline` falls within 7 days → Warning.
   - **State bucket**: Warning.
-  - **API call**: `DescribeInstanceStatus(IncludeAllInstances=true)` — one account-wide call; inspects `InstanceStatus.Events[].Code` in `instance-retirement`/`system-reboot`/`instance-reboot`/`system-maintenance`/`instance-stop` with `NotBefore <= now + 7d`.
+  - **API call**: `DescribeInstanceStatus(IncludeAllInstances=true)` — one account-wide call; inspects `InstanceStatus.Events[].Code` in `instance-retirement`/`system-reboot`/`instance-reboot`/`system-maintenance`/`instance-stop` with `NotBefore` or `NotBeforeDeadline` <= now + 7d.
   - **Cost shape**: account-wide.
 
 - **Signal**: public address behind a security group open on a sensitive port (`sg` cache cross-ref).

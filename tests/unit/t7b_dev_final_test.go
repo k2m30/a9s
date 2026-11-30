@@ -298,8 +298,8 @@ func (t7bDevKinesis) DescribeStreamSummary(context.Context, *kinesis.DescribeStr
 func TestT7bDev_KinesisEmptySummaryCause(t *testing.T) {
 	rows := []resource.Resource{{ID: "clicks", Name: "clicks", Fields: map[string]string{}}}
 	res, _ := awsclient.EnrichKinesisStreamSummary(context.Background(), &awsclient.ServiceClients{Kinesis: t7bDevKinesis{}}, rows, nil)
-	if got := res.TruncatedIDs["clicks"]; got != "no stream summary in response" {
-		t.Errorf("cause = %q, want %q", got, "no stream summary in response")
+	if got, want := res.TruncatedIDs["clicks"], "DescribeStreamSummary returned no stream summary"; got != want {
+		t.Errorf("cause = %q, want %q", got, want)
 	}
 }
 

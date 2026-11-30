@@ -356,9 +356,6 @@ func skipCause(id string, err error) (cause string, failure Failure, failed bool
 	if c, ok := errors.AsType[checkErr](err); ok {
 		return string(c), Failure{}, false
 	}
-	if _, ok := errors.AsType[unknownFieldErr](err); ok {
-		return "", Failure{}, false
-	}
 	if unusable, ok := errors.AsType[UnusableAnswerErr](err); ok {
 		return unusable.Error(), UnusableAnswer(id, unusable.Error()), true
 	}
@@ -516,16 +513,45 @@ var causeSentences = map[string]string{
 	checkOwnerBlockUnknown:             "Another account owns this bucket, and it is public unless that account's public access block closes it, which this session cannot read. Read the block public access settings from inside the owning account.",
 	checkVersionUnlisted:               "The versions AWS lists for this service do not include the one this resource runs, so a9s cannot say whether it is still supported. Check the service's version support page.",
 	checkLambdaURLModelUndetermined:    "The function's policy grants one of the two actions a URL call may need, and the URL's creation date does not say whether the second is needed. Read the policy in the detail view and judge the URL's access by hand.",
+	checkECRImageNotScanned:            "AWS answered, and the repository's newest image has never been scanned, so its vulnerabilities are not known. Scan the image, or turn on scan on push for the repository.",
 }
 
+type causeFamily struct {
+	is       func(cause string) bool
+	sentence string
+}
+
+// causeFamilies is the one sentence of each cause a function builds, each
+// recognised by the producer's own form.
+var causeFamilies = []causeFamily{
+	{isListIncomplete, "The rule joins this row against a list a9s has not loaded in full or whose rows were not all read, so a row missing from it may be on a page nobody read. Open that list and load every page, then press Ctrl+R on this row's list."},
+	{isECRImageScan, "AWS answered, and the newest scan of the repository's newest image holds no findings to read. Scan the image again, or wait for a scan in progress to finish, then press Ctrl+R on the list."},
+	{isUnusableAnswer, "AWS answered without the field this check reads, so the row's posture is unknown rather than clean. Ctrl+R on the list reads it again."},
+	{isSignalFault, "a9s failed while judging this row, a fault in a9s and not in the account, so the row's posture is unknown rather than clean. Report it with the line above."},
+}
+
+// isOperationName reports whether cause is an API operation's name, which
+// checkOf reads off an SDK error.
+func isOperationName(cause string) bool {
+	if cause == "" || cause[0] < 'A' || cause[0] > 'Z' {
+		return false
+	}
+	return !strings.ContainsFunc(cause, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9')
+	})
+}
+
+// notAnsweredSentence is the sentence of a row whose mark names no cause.
+const notAnsweredSentence = "A check for this row did not answer, so its posture is unknown rather than clean. Ctrl+R on the list runs it again."
+
 // NotInspectedSentence is the Attention sentence under a not-inspected
-// headline naming check, the causes projectMarks joins: each declared cause's
-// own sentence, then one for the operation names among the rest. checkOf
-// returns an operation name for any error of that call, so that sentence
-// names the calls and claims no refusal.
+// headline naming check, the causes projectMarks joins: each declared
+// cause's own sentence, each cause family's, then one for the operation
+// names. checkOf returns an operation name for any error of that call, so
+// that sentence names the calls and claims no refusal.
 func NotInspectedSentence(check string) string {
 	if check == "" {
-		return "A check for this row did not answer, so its posture is unknown rather than clean. Ctrl+R on the list runs it again."
+		return notAnsweredSentence
 	}
 	var sentences, calls []string
 	add := func(s string) {
@@ -534,17 +560,18 @@ func NotInspectedSentence(check string) string {
 		}
 	}
 	for cause := range strings.SplitSeq(check, ", ") {
-		s, declared := causeSentences[cause]
-		switch {
-		case declared:
+		if s, declared := causeSentences[cause]; declared {
 			add(s)
-		case isListIncomplete(cause):
-			add("The rule joins this row against a list a9s has not loaded in full or whose rows were not all read, so a row missing from it may be on a page nobody read. Open that list and load every page, then press Ctrl+R on this row's list.")
-		case strings.Contains(cause, " "):
-			// An unusable answer or a fault states its own wording.
-			add("The answer this check got cannot be judged, so the row's posture is unknown rather than clean. Ctrl+R on the list reads it again.")
-		default:
+			continue
+		}
+		family := slices.IndexFunc(causeFamilies, func(f causeFamily) bool { return f.is(cause) })
+		switch {
+		case family >= 0:
+			add(causeFamilies[family].sentence)
+		case isOperationName(cause):
 			calls = append(calls, cause)
+		default:
+			add(notAnsweredSentence)
 		}
 	}
 	if len(calls) > 0 {
@@ -680,14 +707,15 @@ type UnusableAnswerErr struct {
 	Call string
 	// Field names what was missing, in the words the operator reads.
 	Field string
-	// Wording, when set, is the whole cause the row records in place of
-	// "<Call> returned no <Field>".
-	Wording string
 }
 
-func (e UnusableAnswerErr) Error() string {
-	return cmp.Or(e.Wording, e.Call+" returned no "+e.Field)
-}
+// unusableAnswerSep joins an unusable answer's call and field in its cause;
+// isUnusableAnswer recognises the cause by it.
+const unusableAnswerSep = " returned no "
+
+func (e UnusableAnswerErr) Error() string { return e.Call + unusableAnswerSep + e.Field }
+
+func isUnusableAnswer(cause string) bool { return strings.Contains(cause, unusableAnswerSep) }
 
 // IssueEnricherResult is the typed return value of a Wave 2 issue enricher.
 //

@@ -47,8 +47,11 @@ type sessionEntry struct {
 	// inFlight dedups background task drains keyed by runtime.TaskKey (kind +
 	// scope): re-opening the same detail mid-flight must not stack a second
 	// concurrent related-check/enrich fan-out for the same key. The map value
-	// is the DetailOperation.ID (runtime.TaskOpID) the running task carries —
-	// zero for non-detail kinds, which fall back to plain same-key dedup. A
+	// is the op ID (runtime.TaskOpID) the running task carries: a detail
+	// kind's DetailOperation.ID, a Wave 2 sweep's dispatch number, which is
+	// new for every dispatch so the runtime admits a sweep by its work
+	// (runtime.sweepAdmission), and zero for the other kinds, which fall back
+	// to plain same-key dedup. A
 	// new dispatch under the same key is admitted when its op ID is strictly
 	// newer than the recorded one (a fresh detail open/refresh superseding an
 	// older, still-draining fan-out for the same key), not just "not already
@@ -348,8 +351,10 @@ const backgroundTaskTimeout = 30 * time.Second
 // (runtime.TaskOpID) is strictly newer than the recorded one, in which case
 // it supersedes the running entry — otherwise a refresh dispatched while the
 // original open's fan-out is still draining would be silently dropped for
-// sharing the same Key. Non-detail kinds carry a zero op ID and fall back to
-// plain same-key dedup (running == skip). Each
+// sharing the same Key. A Wave 2 sweep's op ID is its dispatch number, new
+// for every dispatch, so the host never drops one and the runtime admits it
+// by its work; the other kinds carry a zero op ID and fall back to plain
+// same-key dedup (running == skip). Each
 // drained key is removed from entry.inFlight on completion (success or
 // timeout) via compare-and-delete, so a superseded task's own completion
 // cannot clear the newer task's entry.
@@ -361,12 +366,6 @@ func (s *Server) drainBackgroundTasks(entry *sessionEntry, pending []runtime.Tas
 	entry.inFlightMu.Lock()
 	deduped := pending[:0:0]
 	for _, t := range pending {
-		// A sweep is admitted by its work, by the runtime both hosts share;
-		// a page's sweep and the type's whole sweep share one key.
-		if t.Key.Kind == runtime.TaskKindProbeEnrich {
-			deduped = append(deduped, t)
-			continue
-		}
 		opID := runtime.TaskOpID(t.Payload)
 		if running, ok := entry.inFlight[t.Key]; ok && (opID == 0 || opID <= running) {
 			continue

@@ -520,7 +520,7 @@ func (c *Core) startEnrichment() ([]UIIntent, []TaskRequest) {
 		c.session.EnrichmentRanDelete(name)
 		c.session.EnrichSweepMembers[name] = true
 
-		tasks = append(tasks, TaskRequest{Key: TaskKey{Kind: TaskKindProbeEnrich, Scope: name}})
+		tasks = append(tasks, c.sweepTask(name, nil))
 	}
 	return intents, tasks
 }
@@ -553,7 +553,7 @@ func (c *Core) refillEnrichSweep() []TaskRequest {
 		c.session.EnrichmentRanDelete(next)
 		c.session.EnrichSweepMembers[next] = true
 
-		return []TaskRequest{{Key: TaskKey{Kind: TaskKindProbeEnrich, Scope: next}}}
+		return []TaskRequest{c.sweepTask(next, nil)}
 	}
 	return nil
 }

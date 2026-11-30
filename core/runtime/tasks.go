@@ -349,9 +349,11 @@ func (RelatedCheckPayload) isTaskPayload() {}
 
 // TaskOpID returns the DetailOperation.ID carried by a task's payload, for
 // the detail-scope kinds dispatched under one (EnrichDetailPayload,
-// RelatedCheckPayload). Zero for every other kind — those carry no operation
-// identity, so a host doing op-aware in-flight admission (core/web/server.go)
-// treats them as plain same-key dedup, unaffected by op-awareness. A helper
+// RelatedCheckPayload), and a Wave 2 sweep's dispatch number
+// (ProbeEnrichPayload), new for every dispatch, so a host's op-aware
+// in-flight admission (core/web/server.go) never drops a sweep the executor
+// admits by its work. Zero for every other kind — those carry no operation
+// identity, so the host treats them as plain same-key dedup. A helper
 // here (rather than a type-switch at each call site) keeps the payload set
 // this recognizes in one place as new detail-scope kinds are added.
 func TaskOpID(p TaskPayload) domain.Gen {
@@ -362,6 +364,8 @@ func TaskOpID(p TaskPayload) domain.Gen {
 		return v.Op.ID
 	case RelatedCheckPayload:
 		return v.Op.ID
+	case ProbeEnrichPayload:
+		return v.Dispatch
 	default:
 		return 0
 	}

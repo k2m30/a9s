@@ -231,13 +231,24 @@ func ecrReadScanResults(ctx context.Context, api ECRDescribeImageScanFindingsAPI
 func ecrScanUnread(img ecrtypes.ImageDetail) string {
 	if st := img.ImageScanStatus; st != nil && st.Status != "" &&
 		st.Status != ecrtypes.ScanStatusComplete && st.Status != ecrtypes.ScanStatusActive {
-		return "image scan " + string(st.Status)
+		return checkECRImageScan(string(st.Status))
 	}
 	if img.ImageScanFindingsSummary == nil {
-		return "image not scanned"
+		return checkECRImageNotScanned
 	}
 	return ""
 }
+
+// checkECRImageNotScanned is the cause of a repository whose newest image
+// was never scanned, and checkECRImageScan of one whose newest scan stopped
+// at status; isECRImageScan recognises the second family.
+const checkECRImageNotScanned = "image not scanned"
+
+const ecrImageScanPrefix = "image scan "
+
+func checkECRImageScan(status string) string { return ecrImageScanPrefix + status }
+
+func isECRImageScan(cause string) bool { return strings.HasPrefix(cause, ecrImageScanPrefix) }
 
 // convertECRImage converts a single ecrtypes.ImageDetail into a generic Resource.
 func convertECRImage(img ecrtypes.ImageDetail, repositoryURI, repositoryName string) resource.Resource {
