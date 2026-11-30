@@ -334,7 +334,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A stopped task on a service's task list whose termination verdict needs a
   task definition AWS did not return reads "not inspected:
   DescribeTaskDefinition" in its detail, as the same task does on the ECS
-  task list. Before, it read as a routine stop.
+  task list. Before, it read as a routine stop. On every list, a row whose
+  check did not answer reads "not inspected" over a routine phrase such as
+  "stopped (task exited)"; a Warning or Broken phrase still wins.
 - The not-inspected entry in a detail says what was not read and the next
   step for its cause. It does not repeat the cause. A call that did not
   answer names the call and says Ctrl+R on the list reads it again, and

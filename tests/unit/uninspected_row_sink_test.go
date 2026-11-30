@@ -147,8 +147,8 @@ func TestUninspectedRow_ListStatusCellSaysNotInspected(t *testing.T) {
 }
 
 // TestUninspectedRow_FindingPhraseWinsOverNotInspected pins the precedence: a
-// row that carries a finding phrase keeps it. "not inspected" only fills a
-// cell that would otherwise say nothing about the check.
+// row that carries an issue phrase keeps it, since that phrase is a verdict.
+// "not inspected" fills a cell that would otherwise state no verdict.
 func TestUninspectedRow_FindingPhraseWinsOverNotInspected(t *testing.T) {
 	c, core := newTestControllerAndCore(t)
 	c.Apply(app.Action{Kind: app.ActionCommand, Arg: "ec2"})
