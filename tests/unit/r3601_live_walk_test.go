@@ -333,33 +333,17 @@ func r3601Wave2Rows(t *testing.T, td resource.ResourceTypeDef, rows []resource.R
 	return out
 }
 
+// r3601HealthyClass is false for a row whose own status value is in a
+// non-normal class of its state table. A parent whose newest child item is
+// not normal carries a finding for it, so it leaves the check by that.
+func r3601HealthyClass(td resource.ResourceTypeDef, r resource.Resource) bool {
+	return catalog.RowLifecycle(td, r) == catalog.LifecycleNormal
+}
+
 // The Status cell tells the operator what is wrong with a row; a row with
 // nothing wrong reads blank there, on every type, whatever status value
 // the fetcher or the background check stored. The value stays in Fields
 // and the detail.
-// r3601HealthyClass is false for a row whose status value is in a non-normal
-// class of a state table: its own, or, for a parent whose status column
-// reports its newest child item (cb's last build), the child kind's. An
-// in-flight item keeps its word.
-func r3601HealthyClass(td resource.ResourceTypeDef, r resource.Resource) bool {
-	value := r.Fields[td.StatusKey()]
-	if catalog.RowLifecycle(td, r) != catalog.LifecycleNormal {
-		return false
-	}
-	for _, child := range td.Children {
-		cd := catalog.FindAny(child.ChildType)
-		if cd == nil {
-			continue
-		}
-		for _, raw := range cd.StateEnum {
-			if class, _ := catalog.LifecycleOf(cd.ShortName, raw); class != catalog.LifecycleNormal && strings.EqualFold(domain.HumanizeStatusPhrase(raw), value) {
-				return false
-			}
-		}
-	}
-	return true
-}
-
 func TestR3601_HealthyRowHasAnEmptyStatusCell(t *testing.T) {
 	byType, cache := buildVisibilityTypeCache(t)
 	clients := demo.NewServiceClients()
