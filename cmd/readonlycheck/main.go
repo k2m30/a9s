@@ -84,6 +84,18 @@ func isSDKReceiver(info *types.Info, x ast.Expr) bool {
 	return strings.HasPrefix(obj.Pkg().Path(), sdkServicePkgPrefix)
 }
 
+// isNonAWSPackageFunc reports whether x names an imported package outside
+// github.com/aws/ (slices.DeleteFunc, maps.DeleteFunc): an AWS API call is a
+// method on a client value, never a package-level function of another module.
+func isNonAWSPackageFunc(info *types.Info, x ast.Expr) bool {
+	id, ok := x.(*ast.Ident)
+	if !ok {
+		return false
+	}
+	pn, ok := info.Uses[id].(*types.PkgName)
+	return ok && !strings.HasPrefix(pn.Imported().Path(), "github.com/aws/")
+}
+
 func main() {
 	hits, err := run()
 	if err != nil {
@@ -131,6 +143,9 @@ func run() ([]string, error) {
 				}
 				name := sel.Sel.Name
 				if !isWriteVerbCall(name) {
+					return true
+				}
+				if isNonAWSPackageFunc(pkg.TypesInfo, sel.X) {
 					return true
 				}
 				if !isSDKReceiver(pkg.TypesInfo, sel.X) && exemptNames[name] {
