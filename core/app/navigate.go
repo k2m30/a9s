@@ -202,14 +202,7 @@ func (c *Controller) applyNavResult(res runtime.NavigateResult) []runtime.TaskRe
 		}
 		c.applyIntents([]runtime.UIIntent{intent})
 		c.ensureTextState(lines)
-		// Dispatch the operation's COMPLETE workload, not just enrich: the
-		// related-check task's result still writes RelatedCache (via
-		// foldRelatedCheckResultLocked's stack-wide merge) for the detail
-		// screen beneath this YAML overlay, or for the next plain-detail open
-		// of this same resource — a YAML/JSON view showing no related panel
-		// itself is not a reason to strand that write-through.
-		_, tasks := c.beginDetailWorkloadLocked(res.ResolvedType, *res.Resource, false, false)
-		return tasks
+		return c.textViewWorkloadLocked(res.ResolvedType, *res.Resource)
 
 	case runtime.NavigateKindPushJSON:
 		if res.Resource == nil {
@@ -226,9 +219,7 @@ func (c *Controller) applyNavResult(res runtime.NavigateResult) []runtime.TaskRe
 		}
 		c.applyIntents([]runtime.UIIntent{intent})
 		c.ensureTextState(lines)
-		// See NavigateKindPushYAML above — same complete-workload dispatch.
-		_, tasks := c.beginDetailWorkloadLocked(res.ResolvedType, *res.Resource, false, false)
-		return tasks
+		return c.textViewWorkloadLocked(res.ResolvedType, *res.Resource)
 
 	case runtime.NavigateKindFetchReveal:
 		// No stack push yet — the push happens when Handle receives
@@ -489,7 +480,7 @@ func (c *Controller) BeginDetailWorkload(rt string, res resource.Resource, refre
 // Sticky refresh: an explicit refresh (refresh=true) is a demand on the
 // RESOURCE, not on the one operation that happened to carry it — a
 // non-refresh operation for the same resource beginning before the refresh's
-// enrichment has folded (a YAML or JSON open) must not
+// enrichment has folded (a reopen of the detail) must not
 // silently downgrade back to cached enrichment. effectiveRefresh inherits any
 // still-pending refresh recorded for this resource key
 // (session.PendingDetailRefresh, cleared only by a successful
@@ -560,21 +551,41 @@ func (c *Controller) RecheckDetailRelated(rt string, res resource.Resource, forc
 
 // recheckDetailRelatedLocked is the workload of a path whose purpose is the
 // related panel of an open detail: Back onto it, resolving a blank related
-// row in place, toggling the panel on. A return to a detail is not a reopen,
-// so it re-dispatches the related checks only and leaves the detail's
-// enrichment as it reported; Ctrl+R is the retry. A detail still owed its
-// enrichment (core/runtime's DetailEnrichOwed) gets its full workload.
-// Callers must hold c.mu (write).
+// row in place, toggling the panel on. A return to a detail is not a reopen:
+// it re-dispatches the related checks, and runs again only the part of the
+// workload a newer operation discarded before it reported
+// (core/runtime's RecheckDetail); Ctrl+R is the retry. Callers must hold
+// c.mu (write).
 func (c *Controller) recheckDetailRelatedLocked(rt string, res resource.Resource, forceRelated bool) []runtime.TaskRequest {
 	region := c.topRegionLocked()
-	if c.core.DetailEnrichOwed(rt, res, region) {
-		_, tasks := c.beginDetailWorkloadLocked(rt, res, false, forceRelated)
-		return tasks
+	_, pendingRefresh := c.core.PendingDetailRefreshGet(runtime.RelatedCacheKeyIn(rt, region, res.ID))
+	related := len(resource.GetRelated(rt)) > 0 && !c.relatedCachedLocked(rt, region, res, forceRelated)
+	return c.core.RecheckDetail(rt, res, region, pendingRefresh, related)
+}
+
+// TextViewWorkload is the locked form of textViewWorkloadLocked for the TUI
+// adapter, which holds no Controller lock of its own.
+func (c *Controller) TextViewWorkload(rt string, res resource.Resource) []runtime.TaskRequest {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.stampDispatchSnapshotLocked(c.textViewWorkloadLocked(rt, res))
+}
+
+// textViewWorkloadLocked is the workload of a YAML or JSON view just pushed
+// for rt/res. A view of a detail already open below it is a view of that
+// detail, not a reopen, so it runs what a return to the detail runs; a view
+// opened from a list is an open and runs the complete workload — the
+// related-check result still writes RelatedCache for the next plain-detail
+// open of the resource. Callers must hold c.mu (write).
+func (c *Controller) textViewWorkloadLocked(rt string, res resource.Resource) []runtime.TaskRequest {
+	region := c.topRegionLocked()
+	for i := range len(c.stack) - 1 {
+		if s := &c.stack[i]; s.ID == runtime.ScreenDetail && c.showsLocked(s, rt, region, res.ID) {
+			return c.recheckDetailRelatedLocked(rt, res, false)
+		}
 	}
-	if len(resource.GetRelated(rt)) == 0 || c.relatedCachedLocked(rt, region, res, forceRelated) {
-		return nil
-	}
-	return []runtime.TaskRequest{c.core.RelatedRecheck(rt, res, region)}
+	_, tasks := c.beginDetailWorkloadLocked(rt, res, false, false)
+	return tasks
 }
 
 // openRelatedDetail pushes a detail screen for the already-fetched resource

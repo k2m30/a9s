@@ -30,14 +30,11 @@ func resolveNGImageID(ctx context.Context, api EC2DescribeLaunchTemplateVersions
 	if api == nil {
 		return "", nil
 	}
-	data, err := ngLaunchTemplateData(ctx, api, lt)
+	data, _, err := ngLaunchTemplateData(ctx, api, lt)
 	if err != nil {
 		return "", err
 	}
-	if data == nil {
-		return "", nil
-	}
-	return aws.ToString(data.ImageId), nil
+	return aws.ToString(cmp.Or(data, &ec2types.ResponseLaunchTemplateData{}).ImageId), nil
 }
 
 // ngNamesLaunchTemplate reports whether a node group names a launch template
@@ -48,22 +45,16 @@ func ngNamesLaunchTemplate(lt *ekstypes.LaunchTemplateSpecification) bool {
 
 // ngLaunchTemplateData reads the version of the launch template a node group
 // names by id or by name: nil for a node group that names none, which runs
-// the template EKS generates from its own settings.
-func ngLaunchTemplateData(ctx context.Context, api EC2DescribeLaunchTemplateVersionsAPI, lt *ekstypes.LaunchTemplateSpecification) (*ec2types.ResponseLaunchTemplateData, error) {
+// the template EKS generates from its own settings; gone as launchTemplateData
+// reports it.
+func ngLaunchTemplateData(ctx context.Context, api EC2DescribeLaunchTemplateVersionsAPI, lt *ekstypes.LaunchTemplateSpecification) (data *ec2types.ResponseLaunchTemplateData, gone bool, err error) {
 	if !ngNamesLaunchTemplate(lt) {
-		return nil, nil
+		return nil, false, nil
 	}
 	if api == nil {
-		return nil, errClientMissing
+		return nil, false, errClientMissing
 	}
-	versions, err := launchTemplateVersions(ctx, api, lt.Id, lt.Name, lt.Version)
-	if err != nil {
-		return nil, err
-	}
-	if len(versions) == 0 {
-		return nil, UnusableAnswerErr{Call: "DescribeLaunchTemplateVersions", Field: "launch template version"}
-	}
-	return cmp.Or(versions[0].LaunchTemplateData, &ec2types.ResponseLaunchTemplateData{}), nil
+	return launchTemplateData(ctx, api, lt.Id, lt.Name, lt.Version)
 }
 
 // healthIssueRows is one Attention row per already-humanized Health.Issues

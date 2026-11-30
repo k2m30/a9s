@@ -116,7 +116,7 @@ func NoDuplicateAWSCalls(ledger *awsclient.CallLedger) error {
 	}
 	lines := make([]string, 0, len(dups))
 	for k, n := range dups {
-		lines = append(lines, fmt.Sprintf("op=%d %s(%s) executed %d times", k.Operation, k.API, k.Args, n))
+		lines = append(lines, fmt.Sprintf("op=%d.%d %s(%s) executed %d times", k.Operation, k.Pass, k.API, k.Args, n))
 	}
 	sort.Strings(lines)
 	return fmt.Errorf("apptest: duplicate AWS calls: %s", strings.Join(lines, "; "))

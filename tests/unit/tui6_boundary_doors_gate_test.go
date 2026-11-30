@@ -87,6 +87,7 @@ var doorsThatWriteNoText = map[string]string{ //nolint:gochecknoglobals // test-
 	"ApplyReapplyCheckerAgainst": "merges the matched IDs of a page into RelatedIDSet; no text off the page is kept",
 	"BeginDetailWorkload":        "hands its resource to the detail lane, which sanitises at ensureDetailState",
 	"RecheckDetailRelated":       "hands the open detail's resource to its related checks; writes no painted text",
+	"TextViewWorkload":           "hands a pushed text view's resource to the detail lane, which sanitises at ensureDetailState",
 }
 
 // typeIdents collects every named type in e — the leaves of a slice, map,

@@ -893,7 +893,8 @@ func (c *Core) runRelatedCheckers(
 // function, so a checker's NeedsTargetCache prefetch, timeout, panic
 // recovery, and lazy-add behavior can never diverge between them.
 //
-// ctx is wrapped with awsclient.WithDetailOp(ctx, op.ID) once here so every
+// ctx is wrapped with awsclient.WithDetailOp(ctx, op.ID) and the pass
+// (awsclient.WithDetailPass(ctx, op.Pass)) once here so every
 // AWS call this def's checker (and any NeedsTargetCache prefetch or
 // lazy-add FetchByIDs call) makes shares one coalescing namespace scoped to
 // this operation (core/aws/coalesce.go) — an operation's enricher and every
@@ -925,7 +926,7 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 		}
 	}
 
-	checkCtx, cancel := context.WithTimeout(awsclient.WithDetailOp(ctx, op.ID), RelatedCheckerTimeout)
+	checkCtx, cancel := context.WithTimeout(awsclient.WithDetailPass(awsclient.WithDetailOp(ctx, op.ID), op.Pass), RelatedCheckerTimeout)
 	defer cancel()
 
 	// An operation in another Region reads that Region's lists: the

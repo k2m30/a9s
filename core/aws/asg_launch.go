@@ -82,12 +82,12 @@ func readASGLaunch(ctx context.Context, clients any, asg asgtypes.AutoScalingGro
 			missed++
 			continue
 		}
-		data, err := launchTemplateData(ctx, ltAPI, spec)
+		data, gone, err := launchTemplateData(ctx, ltAPI, spec.LaunchTemplateId, spec.LaunchTemplateName, spec.Version)
 		if err != nil {
 			failures = append(failures, FailedCall(cmp.Or(aws.ToString(spec.LaunchTemplateId), aws.ToString(spec.LaunchTemplateName)), err))
 			continue
 		}
-		if data == nil {
+		if gone {
 			continue
 		}
 		out.images = append(out.images, aws.ToString(data.ImageId))
@@ -114,28 +114,36 @@ func readASGLaunch(ctx context.Context, clients any, asg asgtypes.AutoScalingGro
 	return out, relatedRead{partial: len(failures)+missed > 0, failure: failure}
 }
 
-// launchTemplateData reads the version of the template spec names, by id or
-// by name; a spec that names no version takes "$Default"
+// launchTemplateData is the one reader of a launch template version a group
+// launches from: the template named by id, else by name, at version, which
+// takes "$Default" when unset — the template's default version, not
+// necessarily its latest
 // (https://docs.aws.amazon.com/autoscaling/ec2/APIReference/API_LaunchTemplateSpecification.html).
-func launchTemplateData(ctx context.Context, api EC2DescribeLaunchTemplateVersionsAPI, spec asgtypes.LaunchTemplateSpecification) (*ec2types.ResponseLaunchTemplateData, error) {
-	in := &ec2.DescribeLaunchTemplateVersionsInput{Versions: []string{cmp.Or(aws.ToString(spec.Version), "$Default")}}
-	if id := aws.ToString(spec.LaunchTemplateId); id != "" {
-		in.LaunchTemplateId = aws.String(id)
+// gone reports a template deleted since it was named, which EC2 answers with
+// the NotFound code of the way it was named (IsNotFoundErr): there is no
+// version to read, and nothing failed.
+func launchTemplateData(ctx context.Context, api EC2DescribeLaunchTemplateVersionsAPI, id, name, version *string) (data *ec2types.ResponseLaunchTemplateData, gone bool, err error) {
+	in := &ec2.DescribeLaunchTemplateVersionsInput{Versions: []string{cmp.Or(aws.ToString(version), "$Default")}}
+	if aws.ToString(id) != "" {
+		in.LaunchTemplateId = id
 	} else {
-		in.LaunchTemplateName = spec.LaunchTemplateName
+		in.LaunchTemplateName = name
 	}
 	out, err := firstPage(func() (*ec2.DescribeLaunchTemplateVersionsOutput, error) {
 		return api.DescribeLaunchTemplateVersions(ctx, in)
 	})
+	if IsNotFoundErr(err) {
+		return nil, true, nil
+	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	// no finding: a version DescribeLaunchTemplateVersions cannot find is an
-	// error, so an empty answer names no version to read.
+	// A version DescribeLaunchTemplateVersions cannot find is an error, so an
+	// answer naming none is one the call did not give.
 	if len(out.LaunchTemplateVersions) == 0 {
-		return nil, nil
+		return nil, false, UnusableAnswerErr{Call: "DescribeLaunchTemplateVersions", Field: "launch template version"}
 	}
-	return out.LaunchTemplateVersions[0].LaunchTemplateData, nil
+	return cmp.Or(out.LaunchTemplateVersions[0].LaunchTemplateData, &ec2types.ResponseLaunchTemplateData{}), false, nil
 }
 
 // asgMembers is the one reader of which instances an Auto Scaling group

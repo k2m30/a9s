@@ -354,9 +354,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A detail enrichment failure in the error log names the resource, and a
   refused read of a Transfer agreement's profile or certificate names that
   profile or certificate.
-- Going back to a detail, toggling its related panel or resolving a blank
-  related row re-checks the related panel only: the detail's own checks do
-  not run again, so their failure is logged once. Ctrl+R still re-runs them.
+- Going back to a detail, toggling its related panel, resolving a blank
+  related row or opening the YAML or JSON view of the open detail re-checks
+  the related panel only, reading AWS again: the detail's own checks do not
+  run again, so their failure is logged once. A check that another detail
+  opened on top cut short still runs. Ctrl+R still re-runs them all.
+- A launch template deleted since a node group or an Auto Scaling group
+  named it reads as no image, not as a failure.
 - A page loaded with "load more" is checked for issues like the first page,
   and a check that was running when it arrived no longer clears the
   findings of its rows.

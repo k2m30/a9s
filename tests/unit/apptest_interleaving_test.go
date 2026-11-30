@@ -211,11 +211,12 @@ func TestApptestExplorer_FailureReplay_IsHumanReadable(t *testing.T) {
 	}
 }
 
-// Ctrl+R arms session.PendingDetailRefresh; opening the JSON view before the
-// refresh's enrichment folds begins a non-refresh successor operation for the
-// same resource. That successor inherits SkipCache=true, and the latch clears
-// only once a fresh enrichment fold lands.
-func TestApptestScheduler_StickyRefreshSupersededByJSONOpen_LatchOnlyClearsOnGenuineFreshFold(t *testing.T) {
+// Ctrl+R arms session.PendingDetailRefresh; going back to the list and
+// reopening the detail before the refresh's enrichment folds begins a
+// non-refresh successor operation for the same resource. That successor
+// inherits SkipCache=true, and the latch clears only once a fresh enrichment
+// fold lands.
+func TestApptestScheduler_StickyRefreshSupersededByReopen_LatchOnlyClearsOnGenuineFreshFold(t *testing.T) {
 	const id = "sfn-sticky-0000001"
 	ctx := context.Background()
 	c, core := newDetailParityHeadlessController(t)
@@ -242,15 +243,16 @@ func TestApptestScheduler_StickyRefreshSupersededByJSONOpen_LatchOnlyClearsOnGen
 		t.Fatalf("completing refresh's related-check: %v", err)
 	}
 
-	_, jsonTasks := c.Apply(app.Action{Kind: app.ActionOpenJSON})
-	sched.Submit(jsonTasks...)
+	c.Apply(app.Action{Kind: app.ActionBack})
+	_, reopenTasks := c.Apply(app.Action{Kind: app.ActionSelect})
+	sched.Submit(reopenTasks...)
 
-	if !enrichSkipCache(t, jsonTasks) {
-		t.Error("the JSON open's enrich task has SkipCache=false — the still-pending refresh demand was silently downgraded to cached enrichment")
+	if !enrichSkipCache(t, reopenTasks) {
+		t.Error("the reopen's enrich task has SkipCache=false — the still-pending refresh demand was silently downgraded to cached enrichment")
 	}
 
 	if err := sched.DrainRemaining(); err != nil {
-		t.Fatalf("draining the JSON-open workload (plus the leftover stale op2 enrich): %v", err)
+		t.Fatalf("draining the reopen workload (plus the leftover stale op2 enrich): %v", err)
 	}
 
 	// Without a real RawStruct every enrich is an ErrDetailEnrichSkipped no-op, so

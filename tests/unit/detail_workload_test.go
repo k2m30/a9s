@@ -534,20 +534,18 @@ func TestDetailWorkload_RelatedPanelToggle(t *testing.T) {
 // beginDetailWorkloadLocked doc comment). A non-refresh successor operation
 // for the same resource, beginning before the refresh's own enrichment result
 // has folded, inherits SkipCache=true from session.PendingDetailRefresh —
-// otherwise a JSON or YAML open fired mid-refresh would silently downgrade
-// back to cached (pre-refresh) enrichment. The pending
+// otherwise reopening the detail mid-refresh would silently downgrade back to
+// cached (pre-refresh) enrichment. The pending
 // demand is cleared only by foldEnrichDetailResultLocked's success path (an
 // error fold returns before reaching the clear), and by Session.Rotate().
 
-// mintSuccessorWorkload opens the JSON view of the detail on top of it — a
-// brand-new, non-refresh (refresh=false) DetailOperation for the same
-// resource that carries its enrichment — and returns to the detail. It is the
-// vehicle every test below uses to mint a "successor" operation after an
-// initial Ctrl+R.
+// mintSuccessorWorkload mints the "successor" operation every test below
+// needs after an initial Ctrl+R: a non-refresh (refresh=false) operation for
+// the same resource that carries its enrichment, which only a reopen does.
 func mintSuccessorWorkload(t *testing.T, c *app.Controller) []runtime.TaskRequest {
 	t.Helper()
-	_, tasks := c.Apply(app.Action{Kind: app.ActionOpenJSON})
 	c.Apply(app.Action{Kind: app.ActionBack})
+	_, tasks := c.Apply(app.Action{Kind: app.ActionSelect})
 	return tasks
 }
 
@@ -574,7 +572,7 @@ func enrichSkipCache(t *testing.T, tasks []runtime.TaskRequest) bool {
 // TestStickyRefresh_SuccessorInheritsSkipCacheWhilePending: Ctrl+R
 // begins a refresh operation N (its own enrich task's SkipCache is true, the
 // existing per-op contract); a successor operation N+1 minted before N's
-// enrichment result folds (mintSuccessorWorkload's JSON open)
+// enrichment result folds (mintSuccessorWorkload's reopen)
 // must ALSO carry SkipCache=true — inherited from the still-pending refresh,
 // not the successor's own refresh=false.
 func TestStickyRefresh_SuccessorInheritsSkipCacheWhilePending(t *testing.T) {
@@ -615,7 +613,7 @@ func TestStickyRefresh_SuccessfulFoldAtOpGreaterOrEqualClearsIt(t *testing.T) {
 		// EnrichedRes replaces ds.Resource wholesale on a successful fold
 		// (applyDetailEnrichmentForResourceLocked) — must carry the same
 		// identity as the resource under test, or the detail's Resource.ID
-		// goes blank and mintSuccessorWorkload's JSON open names another
+		// goes blank and mintSuccessorWorkload's reopen names another
 		// resource.
 		EnrichedRes: workloadRes(id),
 		OperationID: refreshOp,

@@ -393,6 +393,9 @@ type Session struct {
 	// DetailOpKey is the resource key (runtime.RelatedCacheKey format) of the
 	// operation DetailOpGen names, "" when none began since the last Rotate.
 	DetailOpKey string
+	// DetailOpPass is the latest related re-check pass of that operation
+	// (core/runtime.DetailOperation.Pass), 0 before its first re-check.
+	DetailOpPass uint64
 	// DetailEnrichDone holds the resource keys whose detail enrichment has
 	// reported since its last dispatch, as a success or as a failure.
 	DetailEnrichDone map[string]bool
@@ -402,7 +405,7 @@ type Session struct {
 	// (Ctrl+R) requested for that resource whose enrichment has not yet
 	// folded successfully. An explicit refresh is a demand on the resource,
 	// not on the one operation that happened to carry it: a later
-	// non-refresh operation for the same resource (a YAML or JSON open)
+	// non-refresh operation for the same resource (a reopen of the detail)
 	// beginning before the refresh's own result lands must inherit its
 	// SkipCache semantics too, or the fresh fetch the user asked for is
 	// silently replaced by a stale cached document. Cleared only when an
@@ -994,7 +997,7 @@ func (s *Session) Rotate() {
 	s.EnrichmentGen.Bump()
 	s.ConnectGen.Bump()
 	s.DetailOpGen.Bump()
-	s.DetailOpKey = ""
+	s.DetailOpKey, s.DetailOpPass = "", 0
 	s.PendingDetailRefresh = make(map[string]domain.Gen)
 	s.DetailEnrichDone = make(map[string]bool)
 

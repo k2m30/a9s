@@ -27,9 +27,28 @@ const ecrImagesPerScreen = 100
 // repository may hold; a repository past it shows the images read so far.
 const ecrImagesPageCap = 20
 
-// FetchECRImages shows a repository's images newest push first. DescribeImages
-// documents no order, so every screen reads every page (1000 images a page),
-// sorts the whole list once and serves the screen after the image the
+// ecrImagesNewestFirst is the one reader of a repository's images in push
+// order, newest first: DescribeImages documents no order, so it reads every
+// page, up to ecrImagesPageCap pages of ecrPageSize, and sorts them once by
+// ecrNewestFirst. complete is false when the walk stopped at the cap.
+func ecrImagesNewestFirst(ctx context.Context, api ECRDescribeImagesAPI, repo string) (images []ecrtypes.ImageDetail, complete bool, err error) {
+	images, complete, err = PageAll(ctx, ecrImagesPageCap, func(ctx context.Context, token *string) ([]ecrtypes.ImageDetail, *string, error) {
+		out, readErr := api.DescribeImages(ctx, &ecr.DescribeImagesInput{
+			RepositoryName: aws.String(repo),
+			MaxResults:     aws.Int32(ecrPageSize),
+			NextToken:      token,
+		})
+		if readErr != nil {
+			return nil, nil, readErr
+		}
+		return out.ImageDetails, out.NextToken, nil
+	})
+	slices.SortFunc(images, ecrNewestFirst)
+	return images, complete, err
+}
+
+// FetchECRImages shows a repository's images newest push first: every screen
+// reads the whole list through ecrImagesNewestFirst and serves the screen after the image the
 // continuation token names. Only the images of the screen get their scan
 // results read through DescribeImageScanFindings. A walk stopped at its page
 // cap sorts the images it read, and the page says rows are missing.
@@ -37,21 +56,10 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 	repositoryName := parentCtx["repository_name"]
 	repositoryURI := parentCtx["repository_uri"]
 
-	images, listed, err := PageAll(ctx, ecrImagesPageCap, func(ctx context.Context, token *string) ([]ecrtypes.ImageDetail, *string, error) {
-		out, err := api.DescribeImages(ctx, &ecr.DescribeImagesInput{
-			RepositoryName: &repositoryName,
-			MaxResults:     aws.Int32(1000),
-			NextToken:      token,
-		})
-		if err != nil {
-			return nil, nil, err
-		}
-		return out.ImageDetails, out.NextToken, nil
-	})
+	images, listed, err := ecrImagesNewestFirst(ctx, api, repositoryName)
 	if err != nil {
 		return resource.FetchResult{}, fmt.Errorf("describing images for %s: %w", repositoryName, err)
 	}
-	slices.SortFunc(images, ecrNewestFirst)
 
 	start := 0
 	if continuationToken != "" {

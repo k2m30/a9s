@@ -379,12 +379,9 @@ func (m Model) pushTextScreen(result runtime.NavigateResult, screenID runtime.Sc
 	w, h := m.innerSize()
 	textRS.width, textRS.height = w, h
 	m.pushRS(textRS)
-	// Dispatch the operation's COMPLETE workload, not just enrich: the
-	// related-check task's result still writes RelatedCache for the detail
-	// screen beneath this YAML/JSON overlay, or for the next plain-detail
-	// open of this same resource — mirrors core/app/navigate.go's
-	// NavigateKindPushYAML/JSON cases (applyNavResult).
-	_, tasks := m.ctrl.BeginDetailWorkload(result.ResolvedType, res, false, false)
+	// The same workload core/app/navigate.go's NavigateKindPushYAML/JSON
+	// cases dispatch (applyNavResult).
+	tasks := m.ctrl.TextViewWorkload(result.ResolvedType, res)
 	if len(tasks) == 0 {
 		return m, nil
 	}
