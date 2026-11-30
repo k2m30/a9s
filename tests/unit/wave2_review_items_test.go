@@ -310,8 +310,8 @@ func TestKMSRotation_DeniedOnCustomerKeyIsUninspected(t *testing.T) {
 
 	res, _ := awsclient.EnrichKMSRotation(context.Background(), clients, keys, nil) //nolint:errcheck // judged by its marks
 
-	if got := res.TruncatedIDs[denied]; got != "GetKeyRotationStatus" {
-		t.Errorf("TruncatedIDs[%s] = %q, want %q — the rotation check never ran and the key reads as checked", denied, got, "GetKeyRotationStatus")
+	if got := res.TruncatedIDs[denied]; got != "GetKeyRotationStatus denied" {
+		t.Errorf("TruncatedIDs[%s] = %q, want %q — the rotation check never ran and the key reads as checked", denied, got, "GetKeyRotationStatus denied")
 	}
 	if !bkHasCode(res.Findings[answered], "kms.rotation-disabled") {
 		t.Errorf("the answered key carries %v, want kms.rotation-disabled", bkCodes(res.Findings[answered]))
@@ -856,8 +856,8 @@ func TestS3Public_ACLRouteNeedsTheBlockItWasJudgedAgainst(t *testing.T) {
 	if bkHasCode(refused.Findings[bucket], "s3.public") {
 		t.Error("GetPublicAccessBlock was refused, yet the ACL grant was judged as if IgnorePublicAcls were off and s3.public raised")
 	}
-	if got := refused.TruncatedIDs[bucket]; got != "GetPublicAccessBlock" {
-		t.Errorf("TruncatedIDs[%s] = %q, want %q", bucket, got, "GetPublicAccessBlock")
+	if got := refused.TruncatedIDs[bucket]; got != "GetPublicAccessBlock denied" {
+		t.Errorf("TruncatedIDs[%s] = %q, want %q", bucket, got, "GetPublicAccessBlock denied")
 	}
 
 	read, _ := awsclient.EnrichS3Posture(context.Background(), //nolint:errcheck // judged by its findings

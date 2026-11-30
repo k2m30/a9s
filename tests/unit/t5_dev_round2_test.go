@@ -166,8 +166,8 @@ func TestT5Dev_PermissionsBoundaryCapsTheVerdict(t *testing.T) {
 	if !t5Has(roles.findings["acme-open-role"], t5d2RolePrivEsc) {
 		t.Errorf("acme-open-role: no %s under a boundary that allows everything", t5d2RolePrivEsc)
 	}
-	if t5Has(roles.findings["acme-unread-role"], t5d2RolePrivEsc) || roles.truncated["acme-unread-role"] != "GetPolicyVersion" {
-		t.Errorf("acme-unread-role: findings=%+v check=%q, want none and GetPolicyVersion", roles.findings["acme-unread-role"], roles.truncated["acme-unread-role"])
+	if t5Has(roles.findings["acme-unread-role"], t5d2RolePrivEsc) || roles.truncated["acme-unread-role"] != "iam:GetPolicyVersion denied" {
+		t.Errorf("acme-unread-role: findings=%+v check=%q, want none and iam:GetPolicyVersion denied", roles.findings["acme-unread-role"], roles.truncated["acme-unread-role"])
 	}
 	users := t5d2Run(t, f, "iam-user")
 	if t5Has(users.findings["acme-bounded-user"], t5d2PrivEscCode) {

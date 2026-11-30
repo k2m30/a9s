@@ -290,8 +290,8 @@ func TestEBRuleDeniedTargetCall_RaisesNoNoTargetsFinding(t *testing.T) {
 		if len(res.Findings[id]) != 0 {
 			t.Errorf("%s: ListTargetsByRule was refused, yet the rule carries %v", id, bkCodes(res.Findings[id]))
 		}
-		if got := res.TruncatedIDs[id]; got != "ListTargetsByRule" {
-			t.Errorf("%s: TruncatedIDs = %q, want %q", id, got, "ListTargetsByRule")
+		if got := res.TruncatedIDs[id]; got != "ListTargetsByRule denied" {
+			t.Errorf("%s: TruncatedIDs = %q, want %q", id, got, "ListTargetsByRule denied")
 		}
 	}
 	if got := bkCodes(res.Findings[empty]); !slices.Equal(got, []domain.FindingCode{bkNoTargets}) {
@@ -456,8 +456,8 @@ func TestEBSSnapPublicWalk_RefusedCallIsNotReportedAsTheCap(t *testing.T) {
 		t.Error("a refused DescribeSnapshots returned no error")
 	}
 	for _, s := range snaps {
-		if got := res.TruncatedIDs[s.ID]; got != "DescribeSnapshots" {
-			t.Errorf("%s: TruncatedIDs = %q, want %q — a refused call is reported as a9s's own bound", s.ID, got, "DescribeSnapshots")
+		if got := res.TruncatedIDs[s.ID]; got != "DescribeSnapshots denied" {
+			t.Errorf("%s: TruncatedIDs = %q, want %q — a refused call is reported as a9s's own bound", s.ID, got, "DescribeSnapshots denied")
 		}
 	}
 }
@@ -548,8 +548,8 @@ func TestBackupJobWalk_RefusedPageNamesTheCall(t *testing.T) {
 	res, _ := awsclient.EnrichBackupJobs(context.Background(), &awsclient.ServiceClients{Backup: &bkBackupFake{}}, plans, nil) //nolint:errcheck // the refused page's error is not under test
 
 	for _, p := range plans {
-		if got := res.TruncatedIDs[p.ID]; got != "ListBackupJobs" {
-			t.Errorf("%s: TruncatedIDs = %q, want %q", p.ID, got, "ListBackupJobs")
+		if got := res.TruncatedIDs[p.ID]; got != "ListBackupJobs denied" {
+			t.Errorf("%s: TruncatedIDs = %q, want %q", p.ID, got, "ListBackupJobs denied")
 		}
 	}
 }

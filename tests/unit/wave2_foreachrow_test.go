@@ -121,9 +121,9 @@ func TestEBRuleDeadline_RulesNeverAskedAreMarkedAndTheErrorSurfaces(t *testing.T
 			continue
 		}
 		unasked++
-		if mark != "stopped at the Wave 2 deadline" {
+		if mark != awsclient.CheckDeadline {
 			t.Errorf("rule %q was never asked: TruncatedIDs = (%q, %v), want (%q, true)",
-				r.ID, mark, marked, "stopped at the Wave 2 deadline")
+				r.ID, mark, marked, awsclient.CheckDeadline)
 		}
 		if len(res.Findings[r.ID]) != 0 {
 			t.Errorf("rule %q was never asked yet carries findings %v", r.ID, res.Findings[r.ID])

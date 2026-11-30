@@ -84,8 +84,8 @@ func TestT7bDev_ELBRefusedListenersKeepDeletionProtection(t *testing.T) {
 	if len(detail) != 1 || detail[0].Label != "Deletion Protection" {
 		t.Errorf("rows = %v, want the deletion protection row alone", detail)
 	}
-	if got := res.Marks["web"]["deletion protection and access logs"]; got != "DescribeListeners" {
-		t.Errorf("mark = %q, want DescribeListeners: the access-log half is unread", got)
+	if got := res.Marks["web"]["deletion protection and access logs"]; got != "DescribeListeners denied" {
+		t.Errorf("mark = %q, want DescribeListeners denied: the access-log half is unread", got)
 	}
 }
 

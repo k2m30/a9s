@@ -38,8 +38,8 @@ func TestCBBatchGetBuildsRefused_ProjectsAreMarked(t *testing.T) {
 		t.Error("a refused BatchGetBuilds returned no error")
 	}
 	for _, p := range projects {
-		if got := res.TruncatedIDs[p.ID]; got != "BatchGetBuilds" {
-			t.Errorf("%s: TruncatedIDs = %q, want %q", p.ID, got, "BatchGetBuilds")
+		if got := res.TruncatedIDs[p.ID]; got != "BatchGetBuilds denied" {
+			t.Errorf("%s: TruncatedIDs = %q, want %q", p.ID, got, "BatchGetBuilds denied")
 		}
 	}
 	if len(res.TruncatedIDs) == 0 {

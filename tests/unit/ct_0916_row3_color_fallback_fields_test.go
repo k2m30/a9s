@@ -8,7 +8,6 @@ package unit
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -117,8 +116,8 @@ func TestCT_0916_DeniedCall_CarriesTheErrorCodeAndNamesTheError(t *testing.T) {
 	if r.Findings[0].Code != awsclient.CodeCTEventFailedCall {
 		t.Errorf("finding code = %q, want %q", r.Findings[0].Code, awsclient.CodeCTEventFailedCall)
 	}
-	if !strings.Contains(r.Findings[0].Phrase, "access denied") {
-		t.Errorf("finding phrase = %q, want it to name %q", r.Findings[0].Phrase, "access denied")
+	if r.Findings[0].Phrase != "failed: AccessDenied" {
+		t.Errorf("finding phrase = %q, want %q", r.Findings[0].Phrase, "failed: AccessDenied")
 	}
 }
 

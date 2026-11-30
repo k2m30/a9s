@@ -159,7 +159,7 @@ func TestT7aDev_OpenDetailKeepsTheFoldedRow(t *testing.T) {
 type t7aDevStateRefused struct{ awsclient.LambdaAPI }
 
 func (t7aDevStateRefused) GetFunction(context.Context, *lambda.GetFunctionInput, ...func(*lambda.Options)) (*lambda.GetFunctionOutput, error) {
-	return nil, uninspectedDenied("GetFunction")
+	return nil, t576APIError("Lambda", "GetFunction", "AccessDeniedException", "User: arn:aws:sts::123456789012:assumed-role/example-readonly/a9s is not authorized to perform: lambda:GetFunction on resource: arn:aws:lambda:us-east-1:123456789012:function:acme-orders-handler")
 }
 
 func (t7aDevStateRefused) ListFunctionEventInvokeConfigs(context.Context, *lambda.ListFunctionEventInvokeConfigsInput, ...func(*lambda.Options)) (*lambda.ListFunctionEventInvokeConfigsOutput, error) {
@@ -177,7 +177,7 @@ func TestT7aDev_DeadLetterVerdictNeedsThisPassState(t *testing.T) {
 	if slices.Contains(t7aDevCodes(res.Findings[id]), awsclient.CodeLambdaNoDLQ) {
 		t.Errorf("%s carries %v, judged on a state this pass did not read", id, res.Findings[id])
 	}
-	if got := res.Marks[id]["ListFunctionEventInvokeConfigs"]; got != "GetFunction" {
+	if got := res.Marks[id]["ListFunctionEventInvokeConfigs"]; got != "lambda:GetFunction denied" {
 		t.Errorf("%s dead-letter verdict marked %q, want GetFunction's cause %q", id, got, "GetFunction")
 	}
 	if mark := res.TruncatedIDs[id]; !strings.Contains(mark, "GetFunction") || strings.Contains(mark, "function state unknown") {
