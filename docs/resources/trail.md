@@ -103,12 +103,13 @@ One bullet per distinct signal.
   - **Cost shape**: per-resource.
 
 - **Signal**: the S3 bucket this trail delivers to is public by the same verdict as the bucket's `s3.public` finding: a public policy status with the bucket's `RestrictPublicBuckets` off, or an ACL grant to a public group with the bucket's `IgnorePublicAcls` off.
+  - **Owner's block**: "S3 takes the most restrictive policy between bucket-level, account-level, and organization-level settings" ([Block Public Access](https://aws.amazon.com/s3/features/block-public-access/)), and the account-level block that applies is the bucket owner's. The loaded `s3` list says which buckets the session's account owns. A bucket the account owns is judged on its own block and the account's. For a bucket another account owns, that account's block is not readable: a bucket its own block closes, or with nothing public, is decided; one public by its own block alone is not inspected, never reported public. With the `s3` list not loaded in full, a verdict that depends on the owner is not inspected.
   - **State bucket**: Broken.
-  - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
+  - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type. Trails that deliver to one bucket share one read of it in a pass.
 
 - **Signal**: the S3 bucket this trail delivers to carries the `s3.access-logging-off` finding.
   - **State bucket**: Warning.
-  - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
+  - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type. Trails that deliver to one bucket share one `GetBucketLogging` read in a pass.
 
 ### 3.3 Wave 3 — OUT OF SCOPE
 

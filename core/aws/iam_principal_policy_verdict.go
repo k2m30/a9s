@@ -158,25 +158,20 @@ func principalPolicyVerdict(ctx context.Context, clients *ServiceClients, sets [
 		v.admin = admin
 		return v
 	}
-	withinBoundary := func(combos []string) []string {
-		if !hasBoundary {
-			return combos
-		}
-		bounded := boundary.PrivilegeEscalation()
-		var both []string
-		for _, c := range combos {
-			if slices.Contains(bounded, c) {
-				both = append(both, c)
-			}
-		}
-		return both
+	var bound *iampolicy.Document
+	if hasBoundary {
+		bound = &boundary
 	}
-	v.privEsc = withinBoundary(held.escalation())
+	privEsc, decided := held.union.Escalation(bound)
+	v.privEsc = privEsc
 	if len(v.privEsc) == 0 {
+		if !decided {
+			v.errs = append(v.errs, notInspected(checkPolicyScopeUnresolved))
+		}
 		return v
 	}
 	v.grantedBy = held.grantedBy(v.privEsc)
-	withoutInline := withinBoundary(held.withoutInline().escalation())
+	withoutInline, _ := held.withoutInline().union.Escalation(bound)
 	v.inlineNeeded = !slices.ContainsFunc(v.privEsc, func(c string) bool { return slices.Contains(withoutInline, c) })
 	return v
 }
@@ -187,14 +182,6 @@ func policyNameOf(policyARN string) string {
 		return policyARN
 	}
 	return path.Base(a.Resource)
-}
-
-// managedPolicyDocument is a managed policy's default document, read once per
-// session for every list that judges it.
-func managedPolicyDocument(ctx context.Context, clients *ServiceClients, policyARN string) (any, error) {
-	return clients.PolicyDocs().load(ctx, ManagedKey(policyARN), func(ctx context.Context) (any, error) {
-		return FetchManagedPolicyDocument(ctx, clients.IAM, clients.IAM, policyARN)
-	})
 }
 
 // inlinePolicyReader returns the read of kind's inline policies and the call

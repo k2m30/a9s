@@ -203,9 +203,19 @@ func w6aTrailRes(name, bucket string) resource.Resource {
 	return r
 }
 
+// w6aOwnBuckets is the loaded bucket list naming every bucket rs deliver to:
+// the session's account owns them.
+func w6aOwnBuckets(rs []resource.Resource) resource.ResourceCache {
+	var names []string
+	for _, r := range rs {
+		names = append(names, r.Fields["s3_bucket"])
+	}
+	return resource.ResourceCache{"s3": {Resources: t4Buckets(names...)}}
+}
+
 func w6aEnrichTrail(t *testing.T, fake *w6aTrailS3Fake, rs ...resource.Resource) awsclient.IssueEnricherResult {
 	t.Helper()
-	res, err := w2Enricher(t, "trail")(context.Background(), t4WithAccount(&awsclient.ServiceClients{S3: fake}), rs, nil)
+	res, err := w2Enricher(t, "trail")(context.Background(), t4WithAccount(&awsclient.ServiceClients{S3: fake}), rs, w6aOwnBuckets(rs))
 	w2AssertEnricherInvariants(t, res, err)
 	return res
 }
@@ -215,7 +225,7 @@ func w6aEnrichTrail(t *testing.T, fake *w6aTrailS3Fake, rs ...resource.Resource)
 // the invariants is checked and the error is returned.
 func w6aEnrichTrailErr(t *testing.T, fake *w6aTrailS3Fake, rs ...resource.Resource) (awsclient.IssueEnricherResult, error) {
 	t.Helper()
-	res, err := w2Enricher(t, "trail")(context.Background(), t4WithAccount(&awsclient.ServiceClients{S3: fake}), rs, nil)
+	res, err := w2Enricher(t, "trail")(context.Background(), t4WithAccount(&awsclient.ServiceClients{S3: fake}), rs, w6aOwnBuckets(rs))
 	w2AssertEnricherShape(t, res)
 	return res, err
 }

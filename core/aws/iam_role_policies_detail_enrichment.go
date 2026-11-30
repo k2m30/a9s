@@ -10,18 +10,18 @@ import (
 )
 
 // enrichRolePolicy fetches the policy document for a role_policies resource
-// and returns an enriched copy with Document set on RawStruct. Session-cached
-// via the PolicyDocs cache provided on DetailEnrichmentCtx — inline and
-// managed policies use distinct cache-key namespaces (InlineKey/ManagedKey)
-// since a role's inline PolicyName and a managed PolicyArn are drawn from
-// different identifier spaces.
+// and returns an enriched copy with Document set on RawStruct. Both kinds are
+// read through the session's policy document cache the context delivers, the
+// reads every role verdict makes: an inline policy under its InlineKey, a
+// managed policy through managedDocument, so the document is the version
+// GetPolicy last named, the one the policy detail shows.
 func enrichRolePolicy(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
 	return enrichDetail(ctx, clients, res, detailEnrichSpec[RolePolicyRow, any]{
 		unwrap: unwrapEnriched(func(w RolePolicyRow) RolePolicyRow { return w }),
-		// id is a pure validation gate here — inline vs. managed cache keys
-		// and API calls are drawn from different identifier spaces
-		// (res.Fields["role_name"]/PolicyName vs. PolicyArn), so cacheKey and
-		// fetch below re-branch on row.PolicyType instead of consuming id.
+		// id is a pure validation gate here — inline and managed policies
+		// are drawn from different identifier spaces (res.Fields["role_name"]/
+		// PolicyName vs. PolicyArn), so fetch re-branches on row.PolicyType
+		// instead of consuming id.
 		id: func(row RolePolicyRow, res resource.Resource) (string, error) {
 			if row.PolicyType == "Inline" {
 				if res.Fields["role_name"] == "" {
@@ -34,27 +34,25 @@ func enrichRolePolicy(ctx context.Context, clients any, res resource.Resource) (
 			}
 			return "", nil
 		},
-		cache: policyDocsCache,
-		cacheKey: func(_ string, row RolePolicyRow, res resource.Resource) string {
-			if row.PolicyType == "Inline" {
-				return InlineKey(res.Fields["role_name"], row.PolicyName)
-			}
-			return ManagedKey(row.PolicyArn)
-		},
 		fetch: func(ctx context.Context, c *ServiceClients, _ string, row RolePolicyRow, res resource.Resource) (any, error) {
+			docs, err := detailPolicyDocs(ctx)
+			if err != nil {
+				return nil, err
+			}
 			if row.PolicyType == "Inline" {
 				api, ok := c.IAM.(IAMGetRolePolicyAPI)
 				if !ok {
 					return nil, fmt.Errorf("IAM client does not support GetRolePolicy")
 				}
-				return FetchInlinePolicyDocument(ctx, api, res.Fields["role_name"], row.PolicyName)
+				roleName := res.Fields["role_name"]
+				return docs.load(ctx, InlineKey(roleName, row.PolicyName), func(ctx context.Context) (any, error) {
+					return FetchInlinePolicyDocument(ctx, api, roleName, row.PolicyName)
+				})
 			}
-			getPolicyAPI, ok1 := c.IAM.(IAMGetPolicyAPI)
-			getPolicyVersionAPI, ok2 := c.IAM.(IAMGetPolicyVersionAPI)
-			if !ok1 || !ok2 {
+			if c.IAM == nil {
 				return nil, fmt.Errorf("IAM client does not support GetPolicy/GetPolicyVersion")
 			}
-			return FetchManagedPolicyDocument(ctx, getPolicyAPI, getPolicyVersionAPI, row.PolicyArn)
+			return managedDocument(ctx, docs, c.IAM, c.IAM, row.PolicyArn)
 		},
 		wrap: func(row RolePolicyRow, doc any) any {
 			row.Document = doc

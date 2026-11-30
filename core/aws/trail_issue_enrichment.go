@@ -76,6 +76,7 @@ var trailSignals = []signal{ //nolint:gochecknoglobals // static declaration, re
 		Name:    "log bucket public access",
 		Codes:   []domain.FindingCode{CodeTrailLogBucketPublic},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["s3_bucket"] != "" },
+		Key:     trailBucket,
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (trailBucketPublicAnswer, error) {
 			bucket := r.Fields["s3_bucket"]
 			api, ok := trailBucketAPI[s3PublicAPI](ctx, p, bucket)
@@ -109,13 +110,16 @@ var trailSignals = []signal{ //nolint:gochecknoglobals // static declaration, re
 			}
 			_, public := a.pub.public(false)
 			if a.ownerNeeded {
-				_, foreignPublic := a.pub.public(true)
+				foreignDecided, foreignPublic := a.pub.public(true)
 				switch {
 				case !a.known:
 					public = false
 					errs = append(errs, notInspected(checkListIncomplete("s3")))
 				case !a.owned:
 					public = foreignPublic
+					if !foreignDecided && a.pub.foreignPABRead {
+						errs = append(errs, notInspected(checkOwnerBlockUnknown))
+					}
 				}
 			}
 			if public {
@@ -128,6 +132,7 @@ var trailSignals = []signal{ //nolint:gochecknoglobals // static declaration, re
 		Name:    "GetBucketLogging",
 		Codes:   []domain.FindingCode{CodeTrailLogBucketNoAccessLogging},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["s3_bucket"] != "" },
+		Key:     trailBucket,
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*s3.GetBucketLoggingOutput, error) {
 			bucket := r.Fields["s3_bucket"]
 			api, ok := trailBucketAPI[S3GetBucketLoggingAPI](ctx, p, bucket)
@@ -149,6 +154,10 @@ var trailSignals = []signal{ //nolint:gochecknoglobals // static declaration, re
 		},
 	},
 }
+
+// trailBucket is the bucket a trail delivers to: every trail that names it
+// is answered by one read in a pass.
+func trailBucket(r resource.Resource) string { return r.Fields["s3_bucket"] }
 
 // trailBucketAPI is the S3 client of the region a trail's bucket lives in,
 // which is commonly not the one the session is browsing, resolved once per

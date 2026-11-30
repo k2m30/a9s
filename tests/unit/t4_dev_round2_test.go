@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -145,8 +146,8 @@ func (h *t4r2RESTTransport) Do(req *http.Request) (*http.Response, error) {
 }
 
 // "GetResources | 5 requests every 2 seconds per account | can't be
-// increased": a pass over more REST APIs than that sends no more than five in
-// its first two seconds, each asking for the largest page.
+// increased": the related panel's reads of more REST APIs than that send no
+// more than five in their first two seconds, each asking for the largest page.
 func TestT4R2_APIGW_GetResourcesStaysInsideTheAccountQuota(t *testing.T) {
 	transport := &t4r2RESTTransport{}
 	v1 := apigateway.NewFromConfig(aws.Config{
@@ -155,14 +156,21 @@ func TestT4R2_APIGW_GetResourcesStaysInsideTheAccountQuota(t *testing.T) {
 		HTTPClient:  transport,
 		Retryer:     func() aws.Retryer { return aws.NopRetryer{} },
 	})
-	var rows []resource.Resource
-	for i := range 8 {
-		rows = append(rows, w6aRESTRes(fmt.Sprintf("rstr2q%04d", i), fmt.Sprintf("acme-q%d", i), "REGIONAL", ""))
+	i := slices.IndexFunc(resource.GetRelated("apigw"), func(d resource.RelatedDef) bool { return d.TargetType == "lambda" && d.Checker != nil })
+	if i < 0 {
+		t.Fatal("apigw has no lambda related checker")
 	}
+	checker := resource.GetRelated("apigw")[i].Checker
+	clients := &awsclient.ServiceClients{APIGatewayV1: v1, APIGatewayV2: &w6aAPIGWV2Fake{}}
 	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 	defer cancel()
-	clients := &awsclient.ServiceClients{APIGatewayV1: v1, APIGatewayV2: &w6aAPIGWV2Fake{}}
-	_, _ = w2Enricher(t, "apigw")(ctx, clients, rows, nil) //nolint:errcheck // the deadline cuts the pass short on purpose
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Go(func() {
+			checker(ctx, clients, w6aRESTRes(fmt.Sprintf("rstr2q%04d", i), fmt.Sprintf("acme-q%d", i), "REGIONAL", ""), nil)
+		})
+	}
+	wg.Wait()
 	transport.mu.Lock()
 	defer transport.mu.Unlock()
 	if len(transport.sent) != 5 {
@@ -175,7 +183,7 @@ func TestT4R2_APIGW_GetResourcesStaysInsideTheAccountQuota(t *testing.T) {
 	}
 }
 
-func TestT4R2_Trail_AForeignLogBucketIsJudgedOnItsOwnBlock(t *testing.T) {
+func TestT4R2_Trail_OnlyAnOwnLogBucketIsJudgedOnTheAccountBlock(t *testing.T) {
 	trails, err := awsclient.FetchCloudTrailTrails(context.Background(), t562TrailListFake{})
 	if err != nil {
 		t.Fatalf("FetchCloudTrailTrails: %v", err)
@@ -185,13 +193,17 @@ func TestT4R2_Trail_AForeignLogBucketIsJudgedOnItsOwnBlock(t *testing.T) {
 	run := func(listed ...string) awsclient.IssueEnricherResult {
 		cache := resource.ResourceCache{"s3": {Resources: t4Buckets(listed...)}}
 		res, err := awsclient.EnrichTrail(context.Background(), t4S3Clients(&t562S3Fake{grants: t4AllUsersRead()}, account), trails, cache)
-		if err != nil {
+		if err != nil && len(res.TruncatedIDs) == 0 {
 			t.Fatalf("EnrichTrail: %v", err)
 		}
 		return res
 	}
-	if foreign := run("acme-other-bucket"); !hasCode(foreign.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic) {
-		t.Errorf("bucket absent from the account's complete bucket list: findings = %v, want %s", foreign.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic)
+	foreign := run("acme-other-bucket")
+	if hasCode(foreign.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic) {
+		t.Errorf("bucket another account owns, its owner's block unread: findings = %v, want no %s", foreign.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic)
+	}
+	if _, marked := foreign.TruncatedIDs[trails[0].ID]; !marked {
+		t.Error("bucket another account owns, its owner's block unread: trail not marked not inspected")
 	}
 	if own := run(bucket); hasCode(own.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic) {
 		t.Errorf("bucket on the account's list, the account ignores public ACLs: findings = %v, want none", own.Findings[trails[0].ID])

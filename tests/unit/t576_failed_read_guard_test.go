@@ -102,14 +102,16 @@ var t576DocumentVerdicts = map[string]struct {
 // prerequisite read already answered for: sqs asks whether a lambda, an SNS
 // subscription or an EventBridge target names a queue as its dead-letter
 // queue only for a queue whose attributes were read and that no queue
-// targets. With the prerequisite refused, such a read has nothing to decide
-// once every row its own refusal would mark is marked. An image's IMDS support
-// is read only for a launch the Region's instance metadata defaults leave
-// undecided.
+// targets; apigw reads an HTTP or WebSocket API's current routes only for a
+// stage the stage list shows auto-deploying them. An image's IMDS support is
+// read only for a launch the Region's instance metadata defaults leave
+// undecided. With the prerequisite refused, such a read has nothing to decide
+// once every row its own refusal would mark is marked.
 var t576DependentReads = map[string]map[string][]string{
-	"sqs": {"SQS.GetQueueAttributes": {"EventBridge.ListTargetsByRule", "SNS.GetSubscriptionAttributes"}},
-	"lt":  {"EC2.GetInstanceMetadataDefaults": {"EC2.DescribeImages"}},
-	"asg": {"EC2.GetInstanceMetadataDefaults": {"EC2.DescribeImages"}},
+	"sqs":   {"SQS.GetQueueAttributes": {"EventBridge.ListTargetsByRule", "SNS.GetSubscriptionAttributes"}},
+	"apigw": {"APIGatewayV2.GetStages": {"APIGatewayV2.GetRoutes"}},
+	"lt":    {"EC2.GetInstanceMetadataDefaults": {"EC2.DescribeImages"}},
+	"asg":   {"EC2.GetInstanceMetadataDefaults": {"EC2.DescribeImages"}},
 }
 
 // A failed read is one of two things on a row: data the row still gets from

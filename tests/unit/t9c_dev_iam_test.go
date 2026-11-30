@@ -106,9 +106,10 @@ func TestT9cDev_GetAnswerFillsOmissionsOnceASession(t *testing.T) {
 	}
 }
 
-// A policy's document is read for the version the row shows, and GetPolicy is
-// read once a session beside it, so the shown version and the document are
-// one read.
+// A policy's document is read for the default version GetPolicy names when
+// the detail opens, which may be newer than the version the row listed; the
+// shown version is that one, and a version's document is read once a
+// session.
 func TestT9cDev_PolicyDocumentIsTheShownVersion(t *testing.T) {
 	api := &t9cDevIAM{}
 	dctx := t9cDevCtx(api)
@@ -125,14 +126,14 @@ func TestT9cDev_PolicyDocumentIsTheShownVersion(t *testing.T) {
 	if !ok {
 		t.Fatalf("RawStruct = %T", got.RawStruct)
 	}
-	if aws.ToString(p.DefaultVersionId) != "v2" || aws.ToString(p.Description) != "from GetPolicy" {
-		t.Errorf("DefaultVersionId %q Description %q, want the row's v2 and GetPolicy's description", aws.ToString(p.DefaultVersionId), aws.ToString(p.Description))
+	if aws.ToString(p.DefaultVersionId) != "v9" || aws.ToString(p.Description) != "from GetPolicy" {
+		t.Errorf("DefaultVersionId %q Description %q, want GetPolicy's v9 and description", aws.ToString(p.DefaultVersionId), aws.ToString(p.Description))
 	}
-	if api.version != "v2" {
-		t.Errorf("document read for version %q, want the row's v2", api.version)
+	if api.version != "v9" {
+		t.Errorf("document read for version %q, want GetPolicy's v9", api.version)
 	}
-	if api.getPolicy != 1 || api.getVersion != 1 {
-		t.Errorf("GetPolicy %d, GetPolicyVersion %d over two opens, want 1 and 1", api.getPolicy, api.getVersion)
+	if api.getPolicy != 2 || api.getVersion != 1 {
+		t.Errorf("GetPolicy %d, GetPolicyVersion %d over two opens, want 2 and 1", api.getPolicy, api.getVersion)
 	}
 }
 

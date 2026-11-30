@@ -281,31 +281,19 @@ func (d Document) denied(action string, resources []string, p Principal, keys []
 // but still shapes who passes. A NotAction Deny is always shown.
 func (st Statement) touches(action string, resources []string) bool {
 	actionOK := len(st.NotAction) > 0 || slices.ContainsFunc(st.Action, func(p string) bool { return overlaps(p, action) })
-	resourceOK := len(st.Resource) == 0 || slices.ContainsFunc(st.Resource, func(p string) bool {
-		return slices.ContainsFunc(resources, func(r string) bool { return overlapsIn(exactCase, p, r) })
+	resourceOK := len(st.Resource) == 0 || slices.ContainsFunc(resources, func(r string) bool {
+		return resourceExists(matching(r), matching(st.Resource...)) != no
 	})
 	return actionOK && resourceOK
 }
 
 // coversResources reports whether a Deny matches every resource in
-// resources, each of which may be a pattern. A Deny with no Resource element
-// (a trust policy) matches every resource; a NotResource Deny matches those
-// no listed entry overlaps. A Resource pattern contains a granted one when
-// the granted pattern, read literally, matches it and it has no '?' that a
-// granted '*' could stand for.
+// resources, each of which may be a pattern: no resource of them is left
+// once the Deny is applied (spared). An answer that depends on a policy
+// variable does not cover.
 func (st Statement) coversResources(resources []string) bool {
-	switch {
-	case len(st.NotResource) > 0:
-		return !slices.ContainsFunc(resources, func(r string) bool {
-			return slices.ContainsFunc(st.NotResource, func(p string) bool { return overlapsIn(exactCase, p, r) })
-		})
-	case len(st.Resource) == 0:
-		return true
-	}
 	return !slices.ContainsFunc(resources, func(r string) bool {
-		return !slices.ContainsFunc(st.Resource, func(p string) bool {
-			return p == r || !strings.Contains(p, "?") && matchIn(exactCase, p, r)
-		})
+		return resourceExists(matching(r), st.spared()) != no
 	})
 }
 

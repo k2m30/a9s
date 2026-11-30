@@ -525,14 +525,20 @@ func TestEnrichRolePolicy_InlineUnknownPolicyType_FallsToManagedMissingARN(t *te
 	}
 }
 
+// A managed policy's document is cached per version: the open asks GetPolicy
+// which version is the default, and a cached version is not read again.
 func TestEnrichRolePolicy_ManagedCacheHit(t *testing.T) {
 	policyArn := "arn:aws:iam::123456789012:policy/cached-policy"
 	cachedDoc := map[string]any{"Version": "2012-10-17", "cached": true}
 	cache := &awsclient.PolicyDocumentCache{}
-	cache.Set(awsclient.ManagedKey(policyArn), cachedDoc)
+	cache.Set(awsclient.ManagedVersionKey(policyArn, "v1"), cachedDoc)
 
 	enricher := rolePoliciesEnricher(t)
-	dctx := makeRolePoliciesCtxWithCache(&fakeIAMBase{}, cache)
+	mock := &combinedIAMMock{
+		getPolicyOut:    &iam.GetPolicyOutput{Policy: &iamtypes.Policy{DefaultVersionId: aws.String("v1")}},
+		getPolicyVerErr: errFake("GetPolicyVersion must not be called for a cached version"),
+	}
+	dctx := makeRolePoliciesCtxWithCache(mock, cache)
 	res := makeManagedRes("cached-policy", policyArn)
 
 	enriched, err := enricher(context.Background(), dctx, res)
@@ -567,7 +573,7 @@ func TestEnrichRolePolicy_ManagedCacheMiss_FetchSuccess(t *testing.T) {
 	if doc["Version"] != "2012-10-17" {
 		t.Errorf("expected Version 2012-10-17, got %v", doc["Version"])
 	}
-	if cache.Get(awsclient.ManagedKey(policyArn)) == nil {
+	if cache.Get(awsclient.ManagedVersionKey(policyArn, "v1")) == nil {
 		t.Error("cache should be populated after managed fetch")
 	}
 }

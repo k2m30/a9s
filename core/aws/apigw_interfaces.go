@@ -74,6 +74,18 @@ type APIGatewayV1GetResourcesAPI interface {
 	GetResources(ctx context.Context, params *apigateway.GetResourcesInput, optFns ...func(*apigateway.Options)) (*apigateway.GetResourcesOutput, error)
 }
 
+// APIGatewayV1GetDeploymentAPI reads one deployment of a REST API; with the
+// "apisummary" embed it answers the methods that deployment serves.
+type APIGatewayV1GetDeploymentAPI interface {
+	GetDeployment(ctx context.Context, params *apigateway.GetDeploymentInput, optFns ...func(*apigateway.Options)) (*apigateway.GetDeploymentOutput, error)
+}
+
+// APIGatewayV2ExportAPI exports an HTTP API's definition, of one stage when
+// a stage is named.
+type APIGatewayV2ExportAPI interface {
+	ExportApi(ctx context.Context, params *apigatewayv2.ExportApiInput, optFns ...func(*apigatewayv2.Options)) (*apigatewayv2.ExportApiOutput, error)
+}
+
 // APIGatewayV1GetVpcLinksAPI lists the account's REST API VPC links.
 type APIGatewayV1GetVpcLinksAPI interface {
 	GetVpcLinks(ctx context.Context, params *apigateway.GetVpcLinksInput, optFns ...func(*apigateway.Options)) (*apigateway.GetVpcLinksOutput, error)

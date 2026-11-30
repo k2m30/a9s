@@ -48,6 +48,19 @@ func (s *opAwareDocStore) set(key string, doc any) {
 	s.m[key] = doc
 }
 
+func (s *opAwareDocStore) fill(key string, doc any) any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if held := s.m[key]; held != nil {
+		return held
+	}
+	if s.m == nil {
+		s.m = make(map[string]any)
+	}
+	s.m[key] = doc
+	return doc
+}
+
 // setIfNewer stores doc under key unless opID is strictly older than the
 // opID a prior setIfNewer call recorded for that key, in which case the
 // write is refused (a stale, already-superseded detail-refresh's write must

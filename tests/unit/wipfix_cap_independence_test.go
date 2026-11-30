@@ -268,7 +268,7 @@ func (f *apigwCappedStagesFake) GetRoutes(_ context.Context, _ *apigatewayv2.Get
 // routes and must reach the row.
 func TestEnrichAPIGateway_CappedStageWalkKeepsAuthorizerFinding(t *testing.T) {
 	const apiID = "acme-http-api"
-	fake := &apigwCappedStagesFake{stageOutput: []apigwv2types.Stage{{StageName: aws.String("prod")}}}
+	fake := &apigwCappedStagesFake{stageOutput: []apigwv2types.Stage{{StageName: aws.String("prod"), DeploymentId: aws.String("dpl0cap"), AutoDeploy: aws.Bool(true)}}}
 	rows := []resource.Resource{{
 		ID:     apiID,
 		Name:   "acme-http",

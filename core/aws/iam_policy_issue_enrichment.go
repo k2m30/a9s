@@ -72,6 +72,7 @@ var policySignals = []signal{ //nolint:gochecknoglobals // static declaration, r
 				return nil
 			}
 			riskVal := ""
+			var undecided error
 			// The orphan finding itself is wave1 (orphanUnattachedPolicyFinding);
 			// only the Risk column value is decided here, by the same predicate.
 			if p, ok := policyStructOf(r); ok && policyUnused(p) {
@@ -83,16 +84,18 @@ var policySignals = []signal{ //nolint:gochecknoglobals // static declaration, r
 					{Label: "Allowed actions", Value: "all (*)", Tier: "!"},
 					{Label: "On resources", Value: "all (*)", Tier: "!"},
 				})
-			} else if combos := policyPrivEscCombos(d.body); len(combos) > 0 {
+			} else if combos, decided := policyPrivEscCombos(d.body); len(combos) > 0 {
 				// An admin policy matches nearly every combination; reporting it
 				// twice would say the same thing in two voices, so admin wins.
 				riskVal = riskPrivEsc
 				setWave2Finding(result, r.ID, iamPolicyCodePrivEsc, privEscComboRows(combos))
+			} else if !decided {
+				undecided = notInspected(checkPolicyScopeUnresolved)
 			}
 			result.FieldUpdates[r.ID] = map[string]string{
 				"risk": riskVal,
 			}
-			return nil
+			return undecided
 		},
 	},
 }
@@ -147,13 +150,13 @@ func isAdminStarPolicy(doc any) bool {
 }
 
 // policyPrivEscCombos runs the decoded policy document through iampolicy's
-// privilege-escalation matcher.
-func policyPrivEscCombos(doc any) []string {
+// privilege-escalation matcher, and says whether its answer is decided.
+func policyPrivEscCombos(doc any) ([]string, bool) {
 	parsed, ok := parsePolicyDoc(doc)
 	if !ok {
-		return nil
+		return nil, true
 	}
-	return parsed.PrivilegeEscalation()
+	return parsed.Escalation(nil)
 }
 
 // privEscComboRows lists the matched combinations. The sink bounds the list.

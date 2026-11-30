@@ -269,19 +269,27 @@ type s3PublicRead struct {
 	accountPAB *s3controltypes.PublicAccessBlockConfiguration
 	// foreignRows and foreignPABRead are the same verdict for a bucket
 	// another account owns, judged on the bucket's own block alone: the
-	// account-level block that applies to a bucket is its owner's.
+	// account-level block that applies to a bucket is its owner's, and S3
+	// enforces the most restrictive of the two.
 	foreignRows    []domain.DetailRow
 	foreignPABRead bool
 	failures       []error
 	unreachable    error
 }
 
+// public is the bucket's verdict. For a bucket another account owns, whose
+// owner's account block is not readable, only "not public" is decided: a way
+// in the bucket's own block leaves open may be the one the owner's closes.
 func (v s3PublicRead) public(foreign bool) (decided, public bool) {
 	if foreign {
-		return v.foreignPABRead, v.foreignPABRead && v.foreignRows != nil
+		return v.foreignPABRead && v.foreignRows == nil, false
 	}
 	return v.pabRead, v.pabRead && v.rows != nil
 }
+
+// checkOwnerBlockUnknown is the cause for a bucket another account owns that
+// is public unless that account's public access block closes it.
+const checkOwnerBlockUnknown = "bucket owner's account block unknown"
 
 // s3PublicVerdict is the one answer to "is this bucket public", for the
 // bucket's own posture and for every resource that delivers into it. A bucket

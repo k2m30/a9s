@@ -33,6 +33,23 @@ func newRuntimeCore(t *testing.T) (*runtime.Core, *session.Session) {
 	return c, s
 }
 
+// assertTaskRequests compares what a task asks for: its key, cache policy and
+// payload. A task built outside a Controller boundary carries no dispatch
+// snapshot.
+func assertTaskRequests(t *testing.T, got, want []runtime.TaskRequest) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("tasks = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		g, w := got[i], want[i]
+		if g.Key != w.Key || g.Cache != w.Cache || !reflect.DeepEqual(g.Payload, w.Payload) || g.Snap != nil {
+			t.Errorf("task %d = {Key %+v, Cache %v, Payload %+v, Snap %v}, want {Key %+v, Cache %v, Payload %+v, Snap nil}",
+				i, g.Key, g.Cache, g.Payload, g.Snap, w.Key, w.Cache, w.Payload)
+		}
+	}
+}
+
 // Unknown target type → Flash with FlashIsError true, no tasks.
 func TestHandleRelatedNavigate_UnknownType_Flash(t *testing.T) {
 	c, _ := newRuntimeCore(t)
@@ -148,9 +165,7 @@ func TestHandleRelatedNavigate_FetchFilter_RegisteredFetcher_FilteredList(t *tes
 		Key:   runtime.TaskKey{Kind: runtime.KindFetchFiltered, Scope: "ec2"},
 		Cache: runtime.CacheNone,
 	}}
-	if !reflect.DeepEqual(tasks, wantTasks) {
-		t.Errorf("tasks = %+v, want %+v", tasks, wantTasks)
-	}
+	assertTaskRequests(t, tasks, wantTasks)
 }
 
 // TargetID cache miss (no filtered fetcher, no cache entry) on a
@@ -178,9 +193,7 @@ func TestHandleRelatedNavigate_TargetIDCacheMiss_FilteredList(t *testing.T) {
 		Cache:   runtime.CacheNone,
 		Payload: runtime.FetchByIDDetailPayload{TargetType: "ec2", ID: "i-missing"},
 	}}
-	if !reflect.DeepEqual(tasks, wantTasks) {
-		t.Errorf("tasks = %+v, want %+v", tasks, wantTasks)
-	}
+	assertTaskRequests(t, tasks, wantTasks)
 }
 
 // Multiple RelatedIDs cache miss, no further pages → FilteredList
@@ -205,9 +218,7 @@ func TestHandleRelatedNavigate_MultipleRelatedIDs_CacheMiss_FetchResources(t *te
 		Cache:   runtime.CacheNone,
 		Payload: runtime.FetchResourcesPayload{Provenance: messages.FetchProvenanceFilteredList},
 	}}
-	if !reflect.DeepEqual(tasks, wantTasks) {
-		t.Errorf("tasks = %+v, want %+v", tasks, wantTasks)
-	}
+	assertTaskRequests(t, tasks, wantTasks)
 }
 
 // Multiple RelatedIDs, partial coverage + truncated cache →
@@ -238,9 +249,7 @@ func TestHandleRelatedNavigate_MultipleRelatedIDs_PartialCoverage_Truncated_Fetc
 			ContinuesInitialLoad: true,
 		},
 	}}
-	if !reflect.DeepEqual(tasks, wantTasks) {
-		t.Errorf("tasks = %+v, want %+v", tasks, wantTasks)
-	}
+	assertTaskRequests(t, tasks, wantTasks)
 }
 
 // Multiple RelatedIDs fully covered by ResourceCache → FilteredList

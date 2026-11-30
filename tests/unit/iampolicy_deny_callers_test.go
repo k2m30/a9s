@@ -213,14 +213,17 @@ func enrichCodeArtifactPolicy(doc string) awsclient.IssueEnricherResult {
 	return res
 }
 
-// A REST API with no authorizer is exposed or not by its resource policy alone.
+// A REST API with no authorizer is exposed or not by its resource policy
+// alone, read for each open method's ARN in the session's Region and account.
 func enrichRESTAPIPolicy(t *testing.T, id, policy string) ([]domain.Finding, bool) {
 	t.Helper()
-	res := w6aEnrichAPIGW(t,
-		&w6aAPIGWV1Fake{stages: []apigwtypes.Stage{w6aV1Stage("prod")}},
-		&w6aAPIGWV2Fake{},
-		w6aRESTRes(id, "acme-orders-rest", "REGIONAL", policy),
-	)
+	clients := identityResolved(&awsclient.ServiceClients{
+		APIGatewayV1: &w6aAPIGWV1Fake{stages: []apigwtypes.Stage{w6aV1Stage("prod")}},
+		APIGatewayV2: &w6aAPIGWV2Fake{},
+		Region:       "eu-central-1",
+	})
+	res, _ := w2Enricher(t, "apigw")(context.Background(), clients, []resource.Resource{w6aRESTRes(id, "acme-orders-rest", "REGIONAL", policy)}, nil) //nolint:errcheck // the findings and the mark are the assertion
+	w2AssertEnricherShape(t, res)
 	_, unknown := res.TruncatedIDs[id]
 	return res.Findings[id], unknown
 }

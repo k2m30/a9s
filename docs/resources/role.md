@@ -113,7 +113,8 @@ Transcribed from `docs/attention-signals.md § Signals § SECURITY & IAM` row `r
   - **Cost shape**: per-resource, with documents shared across roles.
 
 - **Signal**: the joined policies grant a known privilege-escalation action combination that the attached policies alone grant, the boundary allows every action of it too, and the role is not an administrator. The rows name each policy that grants an action of the combination.
-  - **Explicit Deny**: an action an unconditional Deny in any of the role's policies covers is not granted; a Deny with `NotAction` covers every action no listed entry overlaps. A conditioned Deny removes nothing.
+  - **Explicit Deny**: an action an unconditional Deny in any of the role's policies covers is not granted on the resources it covers; a Deny with `NotAction` covers every action no listed entry overlaps.
+  - **Resource scope**: an action is granted on the resources its Allow statements name (every resource but its `NotResource` ones), less what the unconditional Denies cover together, so a Deny on some resources leaves the action on the others; a permissions boundary allows it only where its own resources meet the grant's, and the Denies are taken from what both allow. A grant whose reach depends on a policy variable (`${aws:username}`) and meets a Deny or a boundary it may or may not fall inside is not inspected, never reported escalating or clean. A conditioned Deny removes nothing; an Allow's conditions are not read.
   - **State bucket**: Broken.
   - **How obtained**: the same Wave 2 reads as the administrator signal.
 

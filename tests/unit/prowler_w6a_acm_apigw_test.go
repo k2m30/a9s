@@ -346,24 +346,27 @@ func TestW6AAPIGWRESTNoAuthorizer_PrivateEndpointIsOnlyAWarning(t *testing.T) {
 // TestW6AAPIGWRESTNoAuthorizer_ScopedResourcePolicyClosesIt pins that a
 // resource policy that grants access under a condition is a real control, so
 // the API is not unauthorized. A policy open to everyone is not, and the
-// finding stands.
+// finding stands. The policy is read for each open method's ARN, which names
+// the session's Region and account.
 func TestW6AAPIGWRESTNoAuthorizer_ScopedResourcePolicyClosesIt(t *testing.T) {
 	scoped := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"execute-api:Invoke","Resource":"arn:aws:execute-api:eu-central-1:123456789012:rst006scoped/*","Condition":{"IpAddress":{"aws:SourceIp":["203.0.113.0/24"]}}}]}`
 	open := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"execute-api:Invoke","Resource":"arn:aws:execute-api:eu-central-1:123456789012:rst007open/*"}]}`
+	run := func(r resource.Resource) awsclient.IssueEnricherResult {
+		clients := identityResolved(&awsclient.ServiceClients{
+			APIGatewayV1: &w6aAPIGWV1Fake{stages: []apigwtypes.Stage{w6aV1Stage("prod")}},
+			APIGatewayV2: &w6aAPIGWV2Fake{},
+			Region:       "eu-central-1",
+		})
+		res, _ := w2Enricher(t, "apigw")(context.Background(), clients, []resource.Resource{r}, nil) //nolint:errcheck // the findings are the assertion
+		w2AssertEnricherShape(t, res)
+		return res
+	}
 
-	guarded := w6aEnrichAPIGW(t,
-		&w6aAPIGWV1Fake{stages: []apigwtypes.Stage{w6aV1Stage("prod")}},
-		&w6aAPIGWV2Fake{},
-		w6aRESTRes("rst006scoped", "acme-scoped-rest", "REGIONAL", scoped),
-	)
+	guarded := run(w6aRESTRes("rst006scoped", "acme-scoped-rest", "REGIONAL", scoped))
 	w2AssertNoCode(t, guarded.Findings["rst006scoped"], w6aAPIGWNoAuthPublic)
 	w2AssertNoCode(t, guarded.Findings["rst006scoped"], w6aAPIGWNoAuth)
 
-	exposed := w6aEnrichAPIGW(t,
-		&w6aAPIGWV1Fake{stages: []apigwtypes.Stage{w6aV1Stage("prod")}},
-		&w6aAPIGWV2Fake{},
-		w6aRESTRes("rst007open", "acme-open-rest", "REGIONAL", open),
-	)
+	exposed := run(w6aRESTRes("rst007open", "acme-open-rest", "REGIONAL", open))
 	w2AssertFinding(t, exposed.Findings["rst007open"], w6aAPIGWNoAuthPublic,
 		"internet-facing with no authorizer", domain.SevBroken, "wave2")
 }
