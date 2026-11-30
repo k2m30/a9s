@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.60.0] - 2026-11-30
+
 ### Changed
 
 - Every column of a time, an age, a size, a duration, a count or a yes/no
@@ -220,8 +222,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Health column shows the status checks.
 - The security group detail view no longer has a Risk Summary row; the same
   text is in its Attention section.
-- The disk cache moves to version 3. A cache from an earlier version still
-  loads, without the old status text.
 - A CloudFormation stack in `DELETE_FAILED` is a failed stack that still
   exists: it keeps its "credential in stack outputs" finding and its recent
   resource failure, which names the resource that blocked the delete. Neither
@@ -708,8 +708,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leaves the grant public, by the rule the S3 "meaning of public" page states. An organization path
   ending in a `*` below a fixed organization ID (`o-…/*`, `…/ou-*`) and `aws:userid` naming every
   session of one role (`AROA…:*`) still scope the grant.
-- A role whose trust policy lets any AWS principal (`"*"`) assume it is now flagged "anyone can
-  assume this role" even with an `sts:ExternalId` condition: any caller that presents the value
+- A role whose trust policy lets any AWS principal (`"*"`) assume it is now flagged "trust policy open
+  to anyone" even with an `sts:ExternalId` condition: any caller that presents the value
   passes it. Name the partner's account as the principal and keep the external ID beside it.
 - A resource policy that grants every principal under `aws:PrincipalIsAWSService = true` is now
   flagged open: it admits every AWS service acting for any account. A Deny that spares AWS service
@@ -4401,6 +4401,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Pre-existing lint warning in `cmd/preview/main.go` (if-else chain → switch)
 
+[3.60.0]: https://github.com/k2m30/a9s/compare/v3.59.0...v3.60.0
 [3.46.0]: https://github.com/k2m30/a9s/compare/v3.45.0...v3.46.0
 [3.45.0]: https://github.com/k2m30/a9s/compare/v3.44.0...v3.45.0
 [3.44.0]: https://github.com/k2m30/a9s/compare/v3.43.0...v3.44.0
