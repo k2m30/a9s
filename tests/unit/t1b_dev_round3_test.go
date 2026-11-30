@@ -85,7 +85,7 @@ func t1bDev3Parents() []t1bDev3Parent {
 // the cell that shows it, for every value AWS reports and for one it does
 // not. Only a failed item is a fault of the parent and turns it red; a cb
 // project's Status cell then carries the failed finding's words around the
-// phrase, and is blank for any other item.
+// phrase.
 func TestT1bDev4_ParentCellReadsItsNewestItem(t *testing.T) {
 	for _, p := range t1bDev3Parents() {
 		parent := t1bDemoParent(t, p.short, p.keep)
@@ -104,11 +104,6 @@ func TestT1bDev4_ParentCellReadsItsNewestItem(t *testing.T) {
 			want := t1bStatusCell(t, p.child, child)
 			got := app.ExtractCellValue(app.ColumnDef{Key: p.cell, Title: p.cell}, parentTD, row)
 			failed := childTD.Color(child) == domain.ColorBroken
-			// A parent's Status cell shows a finding phrase or nothing, and only
-			// a failed item raises one on the parent.
-			if p.cell == parentTD.StatusKey() && !failed {
-				want = ""
-			}
 			if (!failed && got != want) || (failed && !strings.Contains(got, want)) {
 				t.Errorf("%s newest %s %q: parent %s cell = %q, want it to read the item's %q", p.short, p.child, v, p.cell, got, want)
 			}

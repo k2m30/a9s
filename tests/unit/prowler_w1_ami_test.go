@@ -71,8 +71,8 @@ func TestAMI_Public_SharedWithEveryAccount(t *testing.T) {
 	rs := pw1FetchAMIs(t, &pw1AMIFake{images: []ec2types.Image{pw1Image("ami-0public00aaaaaa1", aws.Bool(true))}})
 	r := pw1ResourceByID(t, rs, "ami-0public00aaaaaa1")
 	pw1RequireFinding(t, r.Findings, pw1AMICodePublic, "shared with all AWS accounts", domain.SevBroken, "wave1")
-	// The value is a word, not the SDK field's shape.
-	pw1RequireRow(t, r.AttentionDetails[pw1AMICodePublic].Rows, "Public", "yes")
+	// The value reads like the list's yes/no columns, not the SDK field's shape.
+	pw1RequireRow(t, r.AttentionDetails[pw1AMICodePublic].Rows, "Public", "Yes")
 }
 
 // TestAMI_Public_PrivateIsHealthy pins the negative case.

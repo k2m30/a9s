@@ -264,6 +264,7 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 			"create_date":          domain.KindTime,
 			"password_last_used":   domain.KindTime,
 			"has_console_password": domain.KindBool,
+			"mfa":                  domain.KindBool,
 		},
 		Columns: []domain.Column{
 			{Key: "user_name", Title: "User Name", Width: 32},

@@ -84,7 +84,7 @@ func rdsPostureFindings(p rdsPosture, c rdsPostureCodes) ([]domain.Finding, map[
 	}
 
 	if p.MultiAZ != nil && !*p.MultiAZ {
-		add(c.singleAZ, []domain.DetailRow{{Label: "Multi-AZ", Value: "no", Tier: "~"}})
+		add(c.singleAZ, []domain.DetailRow{{Label: "Multi-AZ", Value: domain.FormatValue(domain.KindBool, "false", time.Time{}), Tier: "~"}})
 	}
 	if p.AutoMinorVersionUpgrade != nil && !*p.AutoMinorVersionUpgrade {
 		add(c.minorUpgrade, nil)

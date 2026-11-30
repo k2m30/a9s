@@ -24,9 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (kms:DescribeKey)` in red and counted as a broken key.
 - The Status cell of a row with nothing wrong is blank on every type. An
   associated Elastic IP read `attached`, a target group `3/3 healthy` or `no
-  targets`, a CodeBuild project with a build in progress `in progress`, a
-  Lambda invocation `ok` and an SNS subscription `confirmed`. The value stays
-  in the detail.
+  targets`, a Lambda invocation `ok` and an SNS subscription `confirmed`. The
+  value stays in the detail. A CodeBuild project still shows its newest
+  build's word while that build is in progress, stopped or unrecognised.
 - An AWS error or failure code reads as AWS wrote it: a failed CloudTrail call
   reads `failed: PolicyNotFoundException` (it read `failed: policy not found
   exception`), its OUTCOME column the same code, an Airflow environment's last
@@ -34,6 +34,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   EKS cluster and node group health issue codes.
 - A row the time limit stopped reads `not inspected: stopped at the time
   limit`; it read `stopped at the Wave 2 deadline`.
+- The network interface list loads in a Region that does not know
+  `IncludeManagedResources` (it answered `UnknownParameter` and the list
+  failed); it is read again without the parameter, and its count reads as a
+  lower bound since AWS-managed interfaces may be missing. The Network
+  Interfaces panel of a DB instance, an Elastic IP and a NAT gateway loads
+  there too.
+- An IAM user's MFA reads `Yes` or `No`, and `-` for a user with no console
+  password; it read `true`, `false` and `n/a`.
+- An Attention row that states yes or no reads `Yes` or `No` like the list
+  column of the same fact: a DB instance's `Multi-AZ: No`, a public AMI's or
+  EBS snapshot's `Public: Yes`.
+- A value the background check read and found absent reads `-`, where it
+  read blank like a value not yet read: the Last Used of a role never used,
+  the Last Event of a log group with no streams.
 - A failed background check or related-panel read names the work in plain
   words: `background check of ec2 i-0123456789abcdef0: …` and `related panel:
   …`, where it read `enrich ec2 …` and `related-fetch: …`.

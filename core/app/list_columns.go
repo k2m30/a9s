@@ -183,12 +183,17 @@ func ExtractCellValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Re
 	// The cell tells the operator what is wrong with the row: the finding
 	// phrase, or nothing. The stored value stays in Fields, the detail and
 	// the sort order (sortValue); a healthy row reads blank on every type
-	// (docs/attention-signals.md).
+	// (docs/attention-signals.md). A type whose status column reports its
+	// newest item (StatusItemKind) shows that item's word, which its writer
+	// leaves empty for an item in a normal state.
 	if config.IsStatusColumn(col.Key, statusKeyOf(td)) {
-		return domain.StatusPhrase(r.Findings)
+		if phrase := domain.StatusPhrase(r.Findings); phrase != "" || td == nil || td.StatusItemKind == "" {
+			return phrase
+		}
+		return statusValue(col, td, r)
 	}
 	v, kind := cellValue(col, td, r)
-	return formatCell(col, td, v, kind)
+	return formatCell(col, td, r, v, kind)
 }
 
 // formatCell renders one machine-form value of a column. col.Humanize is the
@@ -198,11 +203,11 @@ func ExtractCellValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Re
 // not own the question, which is why the detail row for the same field reads
 // the same words.
 //
-// An empty value that only the type's enricher writes is one it has not
-// written: blank says "not known", where the placeholder of an empty time,
-// size or count says the row has no such fact.
-func formatCell(col ColumnDef, td *resource.ResourceTypeDef, v string, kind domain.Kind) string {
-	if v == "" && td != nil && enricherOnlyKey(td, col.Key) {
+// A key only the type's background check writes reads blank until the check
+// writes it; once written empty, the check read the value and found none, and
+// it reads as any other absent value of its kind.
+func formatCell(col ColumnDef, td *resource.ResourceTypeDef, r resource.Resource, v string, kind domain.Kind) string {
+	if _, written := r.Fields[col.Key]; v == "" && !written && td != nil && enricherOnlyKey(td, col.Key) {
 		return ""
 	}
 	if col.Humanize && kind == domain.KindText {

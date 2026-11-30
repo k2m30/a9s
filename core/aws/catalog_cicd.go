@@ -185,6 +185,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		RowTypes:       []reflect.Type{reflect.TypeFor[cbtypes.Project]()},
 		RefToID:        cbRefToID,
 		LifecycleKey:   "last_build",
+		StatusItemKind: "cb_builds",
 		HumanizeFields: []string{"source_type"},
 		Aliases:        []string{"cb", "codebuild"},
 		Category:       "CI/CD",
