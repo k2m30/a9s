@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -98,7 +98,7 @@ func convertCfnEvent(event cfntypes.StackEvent) resource.Resource {
 	timestamp := ""
 	name := ""
 	if event.Timestamp != nil {
-		timestamp = event.Timestamp.UTC().Format(time.RFC3339)
+		timestamp = domain.TimeValue(*event.Timestamp)
 		name = timeText(timestamp)
 	}
 

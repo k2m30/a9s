@@ -98,6 +98,12 @@ type ResourceTypeDef struct {
 	// detail path is checked against these types, and
 	// core/config/views_reference.yaml is generated from them.
 	RowTypes []reflect.Type
+	// FieldKinds declares the kind of each Fields key the type's fetcher or
+	// enricher writes in a machine form other than text (domain.Kind). It is
+	// the one source of a key's kind: the list column and the detail row of
+	// the key both read it (ColumnKind). A key it does not name is text; a
+	// struct path takes the kind of its SDK leaf instead (PathKind).
+	FieldKinds map[string]domain.Kind
 	// ComputedDetailPaths lists the detail-view paths of this type whose value
 	// is assembled outside the RowTypes structs — a policy document or an
 	// attribute map fetched on detail open, a value the projector synthesises.

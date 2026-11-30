@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -67,15 +68,12 @@ func FetchSubnetsPage(ctx context.Context, api EC2DescribeSubnetsAPI, continuati
 			availableIPs = fmt.Sprintf("%d", *subnet.AvailableIpAddressCount)
 		}
 
-		autoPublicIP := "no"
-		if subnet.MapPublicIpOnLaunch != nil && *subnet.MapPublicIpOnLaunch {
-			autoPublicIP = "yes"
-		}
+		autoPublicIP := strconv.FormatBool(aws.ToBool(subnet.MapPublicIpOnLaunch))
 
 		findings := subnetFindings(state, autoPublicIP)
 
 		var attentionDetails map[domain.FindingCode]domain.AttentionDetail
-		if autoPublicIP == "yes" {
+		if autoPublicIP == "true" {
 			attentionDetails = map[domain.FindingCode]domain.AttentionDetail{
 				CodeSubnetAutoPublicIP: {Rows: []domain.DetailRow{
 					{Label: "Public address on launch", Value: "enabled", Tier: "~"},
@@ -128,7 +126,7 @@ func FetchSubnetsPage(ctx context.Context, api EC2DescribeSubnetsAPI, continuati
 
 func subnetFindings(state, autoPublicIP string) []domain.Finding {
 	var posture []domain.Finding
-	if autoPublicIP == "yes" {
+	if autoPublicIP == "true" {
 		posture = append(posture, wave1Finding(CodeSubnetAutoPublicIP))
 	}
 	return withState("subnet", state, posture)

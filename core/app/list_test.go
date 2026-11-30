@@ -1200,15 +1200,16 @@ func TestBug2_ListSelected_ClampsWhenVisibleShrinks(t *testing.T) {
 	}
 }
 
-// TestBug3_SortUsesViewConfig_CustomSortKeyApplied tests that listSortResources
+// TestSort_ViewConfigColumnSortsByItsDeclaredKind tests that listSortResources
 // resolves column definitions from the controller's viewConfig (not just the
-// built-in defaults), so a user-configured column sorts by the correct field —
-// mirroring the exact same priority as buildListBody and resourcelist.go.
-func TestBug3_SortUsesViewConfig_CustomSortKeyApplied(t *testing.T) {
+// built-in defaults), so a user-configured column sorts by the kind its type
+// declares for the key — mirroring the exact same resolution as
+// buildListBody and resourcelist.go.
+func TestSort_ViewConfigColumnSortsByItsDeclaredKind(t *testing.T) {
 	// Build a ViewsConfig that overrides the ec2 column set with a "Score"
-	// column reading a numeric "score" field.  The built-in
+	// column reading a "score" field the type declares a count. The built-in
 	// ec2 defaults do not have this column, so a sort that ignored viewConfig
-	// would compare lexicographically on the wrong key.
+	// would compare it as text.
 	vc := &config.ViewsConfig{
 		Views: map[string]config.ViewDef{
 			"ec2": {
@@ -1221,6 +1222,9 @@ func TestBug3_SortUsesViewConfig_CustomSortKeyApplied(t *testing.T) {
 	}
 
 	c := newListController(t, "ec2")
+	ec2 := *resource.FindResourceType("ec2")
+	ec2.FieldKinds = map[string]domain.Kind{"score": domain.KindCount}
+	c.RegisterFallbackTypeDef(ec2)
 	c.SetViewConfig(vc)
 
 	// Resources with numeric scores stored in Fields["score"].  Lexicographic

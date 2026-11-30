@@ -3,7 +3,6 @@ package unit
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -657,9 +656,9 @@ func TestFetchSFNExecutions_DurationRunning(t *testing.T) {
 
 	duration := result.Resources[0].Fields["duration"]
 
-	t.Run("elapsed_milliseconds", func(t *testing.T) {
-		if ms, err := strconv.ParseInt(duration, 10, 64); err != nil || ms < time.Since(startTs).Milliseconds()-60000 {
-			t.Errorf("running execution duration = %q, want the milliseconds it has run for", duration)
+	t.Run("no_duration_yet", func(t *testing.T) {
+		if duration != "" {
+			t.Errorf("running execution duration = %q, want none: a running execution has no duration yet", duration)
 		}
 	})
 }

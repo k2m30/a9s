@@ -42,6 +42,11 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "gluestudio/home?region="+region+"#/editor/job/"+url.PathEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"last_modified": domain.KindTime,
+			"created_on":    domain.KindTime,
+			"num_workers":   domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "job_name", Title: "Job Name", Width: 32},
 			{Key: "state", Title: "Status", Width: 12},
@@ -49,7 +54,7 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{Key: "glue_version", Title: "Version", Width: 10},
 			{Key: "worker_type", Title: "Worker Type", Width: 14},
 			{Key: "num_workers", Title: "Workers", Width: 9},
-			{Key: "last_modified", Title: "Last Modified", Width: 22, Kind: domain.KindTime},
+			{Key: "last_modified", Title: "Last Modified", Width: 22},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "glue_runs",
@@ -99,10 +104,15 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "athena/home?region="+region+"#/workgroups/details/"+url.PathEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"cost_cap":             domain.KindBytes,
+			"result_config_unread": domain.KindBool,
+			"creation_time":        domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "workgroup_name", Title: "Workgroup", Width: 28},
 			{Key: "state", Title: "Status", Width: 12},
-			{Key: "cost_cap", Title: "Cost Cap", Width: 12, Kind: domain.KindBytes},
+			{Key: "cost_cap", Title: "Cost Cap", Width: 12},
 			{Key: "description", Title: "Description", Width: 30},
 			{Key: "engine_version", Title: "Engine", Width: 28},
 		},
@@ -144,6 +154,11 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "mwaa/home?region="+region+"#environments/"+url.PathEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"created_at":  domain.KindTime,
+			"max_workers": domain.KindCount,
+			"schedulers":  domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 32},
 			{Key: "status", Title: "Status", Width: 32},
@@ -152,7 +167,7 @@ var dataTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{Key: "max_workers", Title: "Workers", Width: 9},
 			{Key: "schedulers", Title: "Schedulers", Width: 10},
 			{Key: "webserver_access_mode", Title: "Access", Width: 16},
-			{Key: "created_at", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "created_at", Title: "Created", Width: 22},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		StateEnum:      enumValues[mwaatypes.EnvironmentStatus](),
@@ -220,6 +235,10 @@ var dataChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			}
 			return consolelink.Regional(region, "gluestudio/home?region="+region+"#/editor/job/"+url.PathEscape(job))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"started_on":     domain.KindTime,
+			"execution_time": domain.KindDuration,
+		},
 		Columns:      resource.GlueRunColumns(),
 		CopyField:    "error_message",
 		Color:        colorAnyFindingOrHealthy,
@@ -258,6 +277,10 @@ var dataChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 				return ""
 			}
 			return consolelink.Global(region, "s3/object/"+url.PathEscape(bucket)+"?prefix="+url.QueryEscape(key))
+		},
+		FieldKinds: map[string]domain.Kind{
+			"size":          domain.KindBytes,
+			"last_modified": domain.KindTime,
 		},
 		Columns:   resource.S3ObjectColumns(),
 		FieldKeys: []string{"key", "size", "last_modified", "storage_class", "kind", "bucket"},

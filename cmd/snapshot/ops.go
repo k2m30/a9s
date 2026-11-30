@@ -33,6 +33,7 @@ import (
 	ostypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
 	"github.com/aws/aws-sdk-go-v2/service/route53"
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
+	"github.com/k2m30/a9s/v3/core/domain"
 )
 
 // ---------------------------------------------------------------------------
@@ -577,8 +578,7 @@ func opsFormatEpochMillis(ms *int64) string {
 	if ms == nil {
 		return ""
 	}
-	t := time.UnixMilli(*ms).UTC()
-	return t.Format("2006-01-02 15:04")
+	return domain.FormatTime(time.UnixMilli(*ms))
 }
 
 // ---------------------------------------------------------------------------

@@ -122,7 +122,7 @@ func FetchCloudWatchLogGroupsPage(ctx context.Context, api CWLogsDescribeLogGrou
 
 		creationTime := ""
 		if lg.CreationTime != nil {
-			creationTime = formatEpochMillis(*lg.CreationTime)
+			creationTime = epochMillisValue(*lg.CreationTime)
 		}
 
 		kmsKeyID := ""

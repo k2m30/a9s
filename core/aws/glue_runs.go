@@ -81,7 +81,7 @@ func convertGlueJobRun(run gluetypes.JobRun) resource.Resource {
 
 	startedOn := ""
 	if run.StartedOn != nil {
-		startedOn = run.StartedOn.UTC().Format(time.RFC3339)
+		startedOn = domain.TimeValue(*run.StartedOn)
 	}
 
 	executionTime := ""

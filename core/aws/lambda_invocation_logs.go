@@ -146,7 +146,7 @@ func readInvocationLog(ctx context.Context, api CWLogsFilterLogEventsAPI, input 
 
 			ts := ""
 			if event.Timestamp != nil {
-				ts = formatEpochMillis(*event.Timestamp)
+				ts = epochMillisValue(*event.Timestamp)
 			}
 
 			id := ""

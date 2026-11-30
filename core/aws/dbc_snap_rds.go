@@ -6,11 +6,11 @@ import (
 	"context"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -59,7 +59,7 @@ func FetchRDSDBClusterSnapshotsPage(ctx context.Context, api RDSDescribeDBCluste
 
 		snapshotCreateTime := ""
 		if snapshot.SnapshotCreateTime != nil {
-			snapshotCreateTime = snapshot.SnapshotCreateTime.UTC().Format(time.RFC3339)
+			snapshotCreateTime = domain.TimeValue(*snapshot.SnapshotCreateTime)
 		}
 
 		storageType := ""

@@ -20,10 +20,6 @@ type Column struct {
 	Path string
 	// Width is the fixed column width; 0 means flexible.
 	Width int
-	// Kind is what the value under Key is, for a key the type's fetcher or
-	// enricher computes. A column reading a struct path takes its kind from
-	// the SDK leaf type instead (catalog.ResourceTypeDef.PathKind).
-	Kind Kind
 }
 
 // ChildViewDef describes a child view that can be drilled into from a parent

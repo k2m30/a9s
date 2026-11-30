@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/codebuild"
@@ -104,7 +103,7 @@ func codeBuildProjectResource(project cbtypes.Project) resource.Resource {
 
 	lastModified := ""
 	if project.LastModified != nil {
-		lastModified = project.LastModified.UTC().Format(time.RFC3339)
+		lastModified = domain.TimeValue(*project.LastModified)
 	}
 
 	arn := ""

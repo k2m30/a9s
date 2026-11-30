@@ -26,7 +26,7 @@ detail_hashes:
   EnaSupport: e6e426c149fb6be3
   BootMode: 974536a35ba246df
   "key:creation_date": 245a56a541b4d6a9
-  DeprecationTime: 91c7caeeed218f8d
+  "key:deprecation_time": e85caf624a1bf5f8
   Public: 2640b1d32579cebe
   OwnerId: ecd0ef57f1a859e4
   ImageLocation: afdbbf2fca6da030
@@ -78,7 +78,7 @@ detail:
   - EnaSupport
   - BootMode
   - { key: creation_date, label: CreationDate }
-  - DeprecationTime
+  - { key: deprecation_time, label: DeprecationTime }
   - Public
   - OwnerId
   - ImageLocation

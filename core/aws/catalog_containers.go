@@ -97,11 +97,14 @@ var containersTypes = []catalog.ResourceTypeDef{
 		},
 	},
 	{
-		Name:           "EKS Node Groups",
-		ShortName:      "ng",
+		Name:      "EKS Node Groups",
+		ShortName: "ng",
+		FieldKinds: map[string]domain.Kind{
+			"desired_size": domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[*ekstypes.Nodegroup]()},
 		RefToID:        ngRefToID,
-		HumanizeFields: []string{"status", "CapacityType"},
+		HumanizeFields: []string{"status"},
 		Aliases:        []string{"ng", "nodegroups", "node-groups"},
 		Category:       "CONTAINERS",
 		// The row id is "<cluster>/<nodegroup>"; both the console path and
@@ -259,6 +262,10 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 			}
 			return consolelink.Regional(region, "ecr/repositories/"+url.PathEscape(repo)+"/?region="+region)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"pushed_at":  domain.KindTime,
+			"image_size": domain.KindBytes,
+		},
 		Columns:   resource.ECRImageColumns(),
 		CopyField: "image_uri",
 		Color:     colorAnyFindingOrHealthy,
@@ -291,6 +298,9 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 			}
 			return consolelink.Regional(region, "ecs/v2/redirect?arn="+url.QueryEscape(arn)+"&region="+region)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"started_at": domain.KindTime,
+		},
 		Columns: resource.EcsSvcTaskColumns(),
 		FieldKeys: []string{
 			"task_id", "status", "health", "task_def_short",
@@ -320,6 +330,9 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 			}
 			return consolelink.Regional(region, "ecs/v2/redirect?arn="+url.QueryEscape(arn)+"&region="+region)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"timestamp": domain.KindTime,
+		},
 		Columns:   resource.EcsSvcEventColumns(),
 		FieldKeys: []string{"timestamp", "message", "service_arn"},
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
@@ -336,6 +349,10 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 				region = lr
 			}
 			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group"], r.Fields["log_stream"])
+		},
+		FieldKinds: map[string]domain.Kind{
+			"timestamp":      domain.KindTime,
+			"ingestion_time": domain.KindTime,
 		},
 		Columns:   resource.EcsSvcLogColumns(),
 		Color:     colorAnyFindingOrHealthy,

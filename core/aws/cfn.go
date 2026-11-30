@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
@@ -40,12 +39,12 @@ func FetchCloudFormationStacksPage(ctx context.Context, api CFNDescribeStacksAPI
 
 		creationTime := ""
 		if stack.CreationTime != nil {
-			creationTime = stack.CreationTime.UTC().Format(time.RFC3339)
+			creationTime = domain.TimeValue(*stack.CreationTime)
 		}
 
 		lastUpdated := ""
 		if stack.LastUpdatedTime != nil {
-			lastUpdated = stack.LastUpdatedTime.UTC().Format(time.RFC3339)
+			lastUpdated = domain.TimeValue(*stack.LastUpdatedTime)
 		}
 
 		description := ""
@@ -141,8 +140,8 @@ const (
 	cfnProtectionOn  = "on"
 	cfnProtectionOff = "off"
 
-	cfnOutputSecretPresent = "yes"
-	cfnOutputSecretAbsent  = "no"
+	cfnOutputSecretPresent = "true"
+	cfnOutputSecretAbsent  = "false"
 )
 
 // cfnPostureOf derives the two words. The protection word is empty for a

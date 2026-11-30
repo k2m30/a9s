@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/codepipeline"
 	cptypes "github.com/aws/aws-sdk-go-v2/service/codepipeline/types"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -107,7 +108,7 @@ func convertPipelineStageAction(stageName, stageStatus string, action cptypes.Ac
 		actionStatus = string(action.LatestExecution.Status)
 		if action.LatestExecution.LastStatusChange != nil {
 			lastStatusChange = action.LatestExecution.LastStatusChange
-			lastChangeTime = action.LatestExecution.LastStatusChange.UTC().Format(time.RFC3339)
+			lastChangeTime = domain.TimeValue(*action.LatestExecution.LastStatusChange)
 		}
 		if action.LatestExecution.ExternalExecutionUrl != nil {
 			externalURL = *action.LatestExecution.ExternalExecutionUrl

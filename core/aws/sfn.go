@@ -5,10 +5,10 @@ package aws
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -43,7 +43,7 @@ func FetchStepFunctionsPage(ctx context.Context, api SFNListStateMachinesAPI, co
 
 		creationDate := ""
 		if sm.CreationDate != nil {
-			creationDate = sm.CreationDate.UTC().Format(time.RFC3339)
+			creationDate = domain.TimeValue(*sm.CreationDate)
 		}
 
 		r := resource.Resource{

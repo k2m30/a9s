@@ -620,9 +620,8 @@ func (b listBodyBuild) run() listBodyMemo {
 	// Apply filters (relatedIDSet -> text -> attention).
 	visible := applyListFiltersWith(b.ls, b.td, b.columns, b.ls.Rows)
 
-	// Sort over the same resolved set the cells come from, so a user-configured
-	// sort_key column resolves correctly and the
-	// comparator sees the identity election.
+	// Sort over the same resolved set the cells come from, so the comparator
+	// reads each column's kind and sees the identity election.
 	visible = listSortResources(b.columns, b.td, b.ls, visible)
 
 	statusCol := resolveListStatusCol(b.columns, b.td)

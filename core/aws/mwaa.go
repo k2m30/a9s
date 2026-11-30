@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/mwaa"
@@ -118,7 +117,7 @@ func buildMWAAResource(name string, env *mwaatypes.Environment) resource.Resourc
 
 	createdAt := ""
 	if env.CreatedAt != nil {
-		createdAt = env.CreatedAt.UTC().Format(time.RFC3339)
+		createdAt = domain.TimeValue(*env.CreatedAt)
 	}
 
 	return withWave1(resource.Resource{

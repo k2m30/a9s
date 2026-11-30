@@ -60,10 +60,7 @@ func FetchLambdaFunctionsPage(ctx context.Context, api LambdaListFunctionsAPI, c
 
 		lastModified := ""
 		if fn.LastModified != nil {
-			lastModified = *fn.LastModified
-			if t, ok := lambdaTime(lastModified); ok {
-				lastModified = domain.TimeValue(t)
-			}
+			lastModified = stringTimeValue(*fn.LastModified)
 		}
 
 		codeSize := domain.BytesValue(fn.CodeSize)

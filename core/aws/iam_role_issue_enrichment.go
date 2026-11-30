@@ -147,6 +147,6 @@ func roleNameOf(r resource.Resource) string {
 // under "last_used".
 func setRoleLastUsed(result *IssueEnricherResult, id string, role *iamtypes.Role) {
 	if role != nil && role.RoleLastUsed != nil && role.RoleLastUsed.LastUsedDate != nil {
-		result.FieldUpdates[id] = map[string]string{"last_used": role.RoleLastUsed.LastUsedDate.UTC().Format(time.RFC3339)}
+		result.FieldUpdates[id] = map[string]string{"last_used": domain.TimeValue(*role.RoleLastUsed.LastUsedDate)}
 	}
 }

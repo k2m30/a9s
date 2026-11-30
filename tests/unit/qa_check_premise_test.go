@@ -303,9 +303,9 @@ func TestSubnetScopedFlowLogCountsAsCoverage(t *testing.T) {
 			"A subnet- or interface-scoped log writes the same records; only a query "+
 			"filtered to the VPC's own id misses it", f.Code, f.Phrase)
 	}
-	if got := res.FieldUpdates[coveredVPC]["flow_logs"]; got != "yes" {
+	if got := res.FieldUpdates[coveredVPC]["flow_logs"]; got != "true" {
 		t.Errorf("flow_logs field for the covered VPC = %q, want %q — the column and "+
-			"the finding read the same fact and must not disagree", got, "yes")
+			"the finding read the same fact and must not disagree", got, "true")
 	}
 	if _, ok := hasFinding(res, bareVPC, "vpc.no-flow-logs"); !ok {
 		t.Error("a VPC with no flow log at any scope is not flagged; the widened " +

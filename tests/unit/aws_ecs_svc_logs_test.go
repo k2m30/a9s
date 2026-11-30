@@ -826,7 +826,7 @@ func TestFetchEcsSvcLogs_IngestionTimeIsFormatted(t *testing.T) {
 	}
 
 	got := result.Resources[0].Fields["ingestion_time"]
-	if got != "2024-03-21 16:00" {
-		t.Errorf("Fields[ingestion_time] = %q, want the settled form %q", got, "2024-03-21 16:00")
+	if got != "2024-03-21T16:00:01Z" {
+		t.Errorf("Fields[ingestion_time] = %q, want the machine form %q", got, "2024-03-21T16:00:01Z")
 	}
 }

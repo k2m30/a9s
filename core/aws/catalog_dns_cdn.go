@@ -44,12 +44,16 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 			zone := strings.TrimPrefix(r.ID, "/hostedzone/")
 			return consolelink.Global(region, "route53/v2/hostedzones#ListRecordSets/"+zone)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"private_zone": domain.KindBool,
+			"record_count": domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 36},
 			{Key: "state", Title: "Status", Width: 12},
 			{Key: "zone_id", Title: "Zone ID", Width: 30},
 			{Key: "record_count", Title: "Records", Width: 9},
-			{Key: "private_zone", Title: "Private", Width: 9, Kind: domain.KindBool},
+			{Key: "private_zone", Title: "Private", Width: 9},
 			{Key: "comment", Title: "Comment", Width: 30},
 		},
 		Children: []domain.ChildViewDef{{
@@ -97,13 +101,16 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Global(region, "cloudfront/v4/home#/distributions/"+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"enabled": domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "domain_name", Title: "Domain Name", Width: 40},
 			{Key: "distribution_id", Title: "Distribution ID", Width: 16},
 			{Key: "status", Title: "Status", Width: 12},
 			{Title: "WAF", Path: "WebACLId", Width: 14},
 			{Title: "TLS", Path: "ViewerCertificate.MinimumProtocolVersion", Width: 14},
-			{Key: "enabled", Title: "Enabled", Width: 9, Kind: domain.KindBool},
+			{Key: "enabled", Title: "Enabled", Width: 9},
 			{Key: "aliases", Title: "Aliases", Width: 30},
 			{Key: "price_class", Title: "Price Class", Width: 16},
 		},
@@ -149,7 +156,7 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 		ShortName:      "acm",
 		RowTypes:       []reflect.Type{reflect.TypeFor[acmtypes.CertificateSummary]()},
 		RefToID:        acmRefToID,
-		HumanizeFields: []string{"Type", "RenewalEligibility", "Status"},
+		HumanizeFields: []string{"Type", "Status"},
 		Aliases:        []string{"acm", "certificates", "certs"},
 		Category:       "DNS & CDN",
 		CloudTrailKey:  "ResourceName:ID",
@@ -161,13 +168,17 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 			}
 			return consolelink.Regional(region, "acm/home?region="+region+"#/certificates/"+uuid)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"not_after": domain.KindTime,
+			"in_use":    domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "domain_name", Title: "Domain Name", Width: 40},
 			{Key: "status", Title: "Status", Width: 14},
 			{Key: "days_left", Title: "Days Left", Width: 10},
 			{Key: "type", Title: "Type", Width: 14},
-			{Key: "not_after", Title: "Expires", Width: 22, Kind: domain.KindTime},
-			{Key: "in_use", Title: "In Use", Width: 8, Kind: domain.KindBool},
+			{Key: "not_after", Title: "Expires", Width: 22},
+			{Key: "in_use", Title: "In Use", Width: 8},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		StateEnum:      enumValues[acmtypes.CertificateStatus](),
@@ -198,8 +209,11 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 		},
 	},
 	{
-		Name:           "API Gateways",
-		ShortName:      "apigw",
+		Name:      "API Gateways",
+		ShortName: "apigw",
+		FieldKinds: map[string]domain.Kind{
+			"stages_count": domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[apigwv1types.RestApi](), reflect.TypeFor[apigwtypes.Api]()},
 		RefToID:        apigwRefToID,
 		HumanizeFields: []string{"protocol"},
@@ -259,7 +273,10 @@ var dnsCdnChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // s
 	{
 		Name:      "R53 Records",
 		ShortName: "r53_records",
-		RowTypes:  []reflect.Type{reflect.TypeFor[r53types.ResourceRecordSet]()},
+		FieldKinds: map[string]domain.Kind{
+			"ttl": domain.KindCount,
+		},
+		RowTypes: []reflect.Type{reflect.TypeFor[r53types.ResourceRecordSet]()},
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			zoneID := r.Fields["zone_id"]
 			if zoneID == "" {

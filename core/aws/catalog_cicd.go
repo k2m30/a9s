@@ -56,7 +56,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		ShortName:      "cfn",
 		RowTypes:       []reflect.Type{reflect.TypeFor[cfntypes.Stack]()},
 		RefToID:        cfnRefToID,
-		HumanizeFields: []string{"status", "StackStatus", "DetailedStatus"},
+		HumanizeFields: []string{"status"},
 		Aliases:        []string{"cfn", "cloudformation", "stacks"},
 		Category:       "CI/CD",
 		CloudTrailKey:  "ResourceName:ID",
@@ -68,13 +68,18 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			}
 			return consolelink.Regional(region, "cloudformation/home?region="+region+"#/stacks/stackinfo?stackId="+arn)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"creation_time": domain.KindTime,
+			"last_updated":  domain.KindTime,
+			"output_secret": domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "stack_name", Title: "Stack Name", Width: 36},
 			{Key: "status", Title: "Status", Width: 24},
 			{Key: "drift_status", Title: "Drift", Width: 14},
 			{Title: "Reason", Path: "StackStatusReason", Width: 32},
-			{Key: "creation_time", Title: "Created", Width: 22, Kind: domain.KindTime},
-			{Key: "last_updated", Title: "Updated", Width: 22, Kind: domain.KindTime},
+			{Key: "creation_time", Title: "Created", Width: 22},
+			{Key: "last_updated", Title: "Updated", Width: 22},
 			{Key: "description", Title: "Description", Width: 30},
 		},
 		Children: []domain.ChildViewDef{
@@ -125,20 +130,25 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		RowTypes:       []reflect.Type{reflect.TypeFor[cptypes.PipelineSummary]()},
 		RefToID:        pipelineRefToID,
 		LifecycleKey:   "last_status",
-		HumanizeFields: []string{"pipeline_type", "ExecutionMode"},
+		HumanizeFields: []string{"pipeline_type"},
 		Aliases:        []string{"pipeline", "codepipeline", "pipelines"},
 		Category:       "CI/CD",
 		CloudTrailKey:  "ResourceName:ID",
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "codesuite/codepipeline/pipelines/"+url.PathEscape(r.ID)+"/view?region="+region)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"created": domain.KindTime,
+			"updated": domain.KindTime,
+			"version": domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Pipeline Name", Width: 30},
 			{Key: "pipeline_type", Title: "Type", Width: 6},
 			{Key: "last_status", Title: "Status", Width: 18},
 			{Key: "version", Title: "Version", Width: 9},
-			{Key: "created", Title: "Created", Width: 22, Kind: domain.KindTime},
-			{Key: "updated", Title: "Updated", Width: 22, Kind: domain.KindTime},
+			{Key: "created", Title: "Created", Width: 22},
+			{Key: "updated", Title: "Updated", Width: 22},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "pipeline_stages",
@@ -189,12 +199,15 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			}
 			return consolelink.Regional(region, "codesuite/codebuild/"+acct+"/projects/"+url.PathEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"last_modified": domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Project Name", Width: 32},
 			{Key: "source_type", Title: "Source Type", Width: 14},
 			{Key: "last_build", Title: "Status", Width: 18},
 			{Key: "description", Title: "Description", Width: 36},
-			{Key: "last_modified", Title: "Last Modified", Width: 22, Kind: domain.KindTime},
+			{Key: "last_modified", Title: "Last Modified", Width: 22},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "cb_builds",
@@ -247,12 +260,19 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		ShortName:      "ecr",
 		RowTypes:       []reflect.Type{reflect.TypeFor[ecrtypes.Repository]()},
 		RefToID:        ecrRefToID,
-		HumanizeFields: []string{"tag_mutability", "ImageTagMutability"},
+		HumanizeFields: []string{"tag_mutability"},
 		Aliases:        []string{"ecr", "container-registry"},
 		Category:       "CI/CD",
 		CloudTrailKey:  "ResourceName:Fields.arn",
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "ecr/repositories/"+url.PathEscape(r.ID)+"/?region="+region)
+		},
+		FieldKinds: map[string]domain.Kind{
+			"created_at":     domain.KindTime,
+			"scan_on_push":   domain.KindBool,
+			"critical_vulns": domain.KindCount,
+			"high_vulns":     domain.KindCount,
+			"images_scanned": domain.KindCount,
 		},
 		Columns: []domain.Column{
 			{Key: "repository_name", Title: "Repository", Width: 36},
@@ -263,7 +283,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{Key: "critical_vulns", Title: "Critical", Width: 8},
 			{Key: "high_vulns", Title: "High", Width: 6},
 			{Key: "images_scanned", Title: "Scanned", Width: 8},
-			{Key: "created_at", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "created_at", Title: "Created", Width: 22},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "ecr_images",
@@ -307,8 +327,12 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Policy: &catalog.PolicyDecl{Noun: "repository", Subject: "repository", Public: ecrCodePublicPolicy, Cross: ecrCodeCrossAccountPolicy, PublicSeverity: domain.SevBroken, Source: "wave2", Required: true},
 	},
 	{
-		Name:          "CodeArtifact Repos",
-		ShortName:     "codeartifact",
+		Name:      "CodeArtifact Repos",
+		ShortName: "codeartifact",
+		FieldKinds: map[string]domain.Kind{
+			"created_time":  domain.KindTime,
+			"package_count": domain.KindCount,
+		},
 		RowTypes:      []reflect.Type{reflect.TypeFor[codeartifacttypes.RepositorySummary]()},
 		RefToID:       codeartifactRefToID,
 		Aliases:       []string{"codeartifact", "artifact", "ca"},
@@ -403,6 +427,12 @@ var cicdChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			}
 			return consolelink.Regional(region, "codesuite/codebuild/"+acct+"/projects/"+url.PathEscape(proj)+"/build/"+url.PathEscape(buildID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"start_time":   domain.KindTime,
+			"duration":     domain.KindDuration,
+			"end_time":     domain.KindTime,
+			"build_number": domain.KindCount,
+		},
 		Columns:      resource.CBBuildColumns(),
 		CopyField:    "build_id",
 		Color:        colorAnyFindingOrHealthy,
@@ -449,6 +479,10 @@ var cicdChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return cloudWatchLogStreamConsoleURL(region, r.Fields["log_group_name"], r.Fields["log_stream_name"])
 		},
+		FieldKinds: map[string]domain.Kind{
+			"timestamp":      domain.KindTime,
+			"ingestion_time": domain.KindTime,
+		},
 		Columns:   resource.CBBuildLogColumns(),
 		CopyField: "message",
 		FieldKeys: []string{"timestamp", "message", "ingestion_time", "event_id", "log_group_name", "log_stream_name", "status"},
@@ -466,6 +500,9 @@ var cicdChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 				return ""
 			}
 			return consolelink.Regional(region, "codesuite/codepipeline/pipelines/"+url.PathEscape(name)+"/view?region="+region)
+		},
+		FieldKinds: map[string]domain.Kind{
+			"last_change_time": domain.KindTime,
 		},
 		Columns:      resource.PipelineStageColumns(),
 		CopyField:    "external_url",

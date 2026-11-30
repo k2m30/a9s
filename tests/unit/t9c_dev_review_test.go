@@ -16,6 +16,7 @@ import (
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/demo"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/fieldpath"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -59,6 +60,9 @@ func TestT9cDev_ReplayedRowShowsEveryStoredDetailValue(t *testing.T) {
 			seen[row.typ+" "+p] = true
 			checked++
 			want := fieldpath.ExtractScalar(row.res.RawStruct, p)
+			if t9bDevHumanizes(td, td.HumanizedFields(), nil, p, "") {
+				want = domain.HumanizeStatusPhrase(want)
+			}
 			if !slices.ContainsFunc(t9bPathRows(shown, p), func(g string) bool { return strings.HasSuffix(g, "="+want) }) {
 				t.Errorf("%s %s: replayed row shows %v, want %q", row.typ, p, t9bPathRows(shown, p), want)
 			}

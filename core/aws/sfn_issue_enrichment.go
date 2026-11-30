@@ -104,7 +104,7 @@ var sfnSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 					{Label: "Latest Status", Value: phrase, Tier: "!"},
 				}
 				if exec.StopDate != nil {
-					rows = append(rows, domain.DetailRow{Label: "Ended", Value: exec.StopDate.UTC().Format(domain.TimeLayout)})
+					rows = append(rows, domain.DetailRow{Label: "Ended", Value: domain.FormatTime(*exec.StopDate)})
 				}
 				if exec.Name != nil && *exec.Name != "" {
 					rows = append(rows, domain.DetailRow{Label: "Execution Name", Value: *exec.Name})

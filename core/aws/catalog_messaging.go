@@ -66,6 +66,12 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 			}
 			return consolelink.Regional(region, "states/home?region="+region+"#/executions/details/"+arn)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"start_date":   domain.KindTime,
+			"stop_date":    domain.KindTime,
+			"duration":     domain.KindDuration,
+			"redrive_date": domain.KindTime,
+		},
 		Columns:       resource.SFNExecutionColumns(),
 		CopyField:     "execution_arn",
 		Color:         colorAnyFindingOrHealthy,
@@ -108,6 +114,9 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 				return ""
 			}
 			return consolelink.Regional(region, "states/home?region="+region+"#/executions/details/"+arn)
+		},
+		FieldKinds: map[string]domain.Kind{
+			"timestamp": domain.KindTime,
 		},
 		Columns:       resource.SFNExecutionHistoryColumns(),
 		CopyField:     "event_detail",
@@ -185,8 +194,14 @@ func colorSFN(r domain.Resource) domain.Color {
 
 var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static catalog: intentional package-level var
 	{
-		Name:          "SQS Queues",
-		ShortName:     "sqs",
+		Name:      "SQS Queues",
+		ShortName: "sqs",
+		FieldKinds: map[string]domain.Kind{
+			"dlq":                domain.KindBool,
+			"approx_messages":    domain.KindCount,
+			"approx_not_visible": domain.KindCount,
+			"delay_seconds":      domain.KindCount,
+		},
 		RowTypes:      []reflect.Type{reflect.TypeFor[SQSQueueAttributesRow]()},
 		RefToID:       sqsRefToID,
 		Aliases:       []string{"sqs", "queues"},
@@ -242,7 +257,10 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 	{
 		Name:      "SNS Topics",
 		ShortName: "sns",
-		RowTypes:  []reflect.Type{reflect.TypeFor[snstypes.Topic]()},
+		FieldKinds: map[string]domain.Kind{
+			"subs_count": domain.KindCount,
+		},
+		RowTypes: []reflect.Type{reflect.TypeFor[snstypes.Topic]()},
 		// Attributes is the GetTopicAttributes map and lands on TopicEnriched
 		// when the detail opens.
 		ComputedDetailPaths: []string{"Attributes"},
@@ -338,8 +356,12 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 	{
 		// Elastic Beanstalk lives in the MESSAGING category (not compute) so the
 		// main menu's category grouping stays contiguous.
-		Name:           "Elastic Beanstalk",
-		ShortName:      "eb",
+		Name:      "Elastic Beanstalk",
+		ShortName: "eb",
+		FieldKinds: map[string]domain.Kind{
+			"date_created": domain.KindTime,
+			"health":       domain.KindEnum,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[ebtypes.EnvironmentDescription]()},
 		RefToID:        ebRefToID,
 		HumanizeFields: []string{"Status"},
@@ -407,8 +429,11 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		},
 	},
 	{
-		Name:           "EventBridge Rules",
-		ShortName:      "eb-rule",
+		Name:      "EventBridge Rules",
+		ShortName: "eb-rule",
+		FieldKinds: map[string]domain.Kind{
+			"target_count": domain.KindCount,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[eventbridgetypes.Rule]()},
 		HumanizeFields: []string{"state"},
 		Aliases:        []string{"eb-rule", "eventbridge"},
@@ -476,7 +501,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		ShortName:      "kinesis",
 		RowTypes:       []reflect.Type{reflect.TypeFor[kinesistypes.StreamSummary]()},
 		RefToID:        kinesisRefToID,
-		HumanizeFields: []string{"stream_mode", "StreamModeDetails.StreamMode", "stream_status", "status"},
+		HumanizeFields: []string{"stream_mode", "stream_status", "status"},
 		Aliases:        []string{"kinesis", "streams"},
 		Category:       "MESSAGING",
 		CloudTrailKey:  "ResourceName:ID",
@@ -484,11 +509,14 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "kinesis/home?region="+region+"#/streams/details/"+url.PathEscape(r.ID)+"/monitoring")
 		},
+		FieldKinds: map[string]domain.Kind{
+			"creation_time": domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "stream_name", Title: "Stream Name", Width: 36},
 			{Key: "status", Title: "Status", Width: 12},
 			{Key: "stream_mode", Title: "Mode", Width: 14},
-			{Key: "creation_time", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "creation_time", Title: "Created", Width: 22},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		StateEnum:      enumValues[kinesistypes.StreamStatus](),
@@ -599,13 +627,16 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			}
 			return consolelink.Regional(region, "states/home?region="+region+"#/statemachines/view/"+arn)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"creation_date": domain.KindTime,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 36},
 			{Key: "type", Title: "Type", Width: 10},
 			{Key: "state", Title: "Status", Width: 12},
 			{Key: "last_run", Title: "Last Run", Width: 18},
 			{Key: "arn", Title: "ARN", Width: 60},
-			{Key: "creation_date", Title: "Created", Width: 22, Kind: domain.KindTime},
+			{Key: "creation_date", Title: "Created", Width: 22},
 		},
 		Children: []domain.ChildViewDef{{
 			ChildType:      "sfn_executions",
@@ -650,8 +681,11 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		},
 	},
 	{
-		Name:           "SES Identities",
-		ShortName:      "ses",
+		Name:      "SES Identities",
+		ShortName: "ses",
+		FieldKinds: map[string]domain.Kind{
+			"sending_enabled": domain.KindBool,
+		},
 		RowTypes:       []reflect.Type{reflect.TypeFor[sesv2types.IdentityInfo]()},
 		HumanizeFields: []string{"verification_status", "status"},
 		Aliases:        []string{"ses", "email", "ses-identities"},

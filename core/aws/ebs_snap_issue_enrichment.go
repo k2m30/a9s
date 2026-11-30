@@ -191,7 +191,7 @@ func ebsSnapAgedAutomated(_ context.Context, p SignalPass) (map[string]ebsSnapAg
 		answers[r.ID] = ebsSnapAged{
 			rows: []domain.DetailRow{
 				{Label: "Lifecycle policy", Value: policy, Tier: tierOf(CodeEBSSnapAgedAutomated)},
-				{Label: "Started", Value: snap.StartTime.UTC().Format(domain.TimeLayout), Tier: tierOf(CodeEBSSnapAgedAutomated)},
+				{Label: "Started", Value: domain.FormatTime(*snap.StartTime), Tier: tierOf(CodeEBSSnapAgedAutomated)},
 			},
 			days: strconv.Itoa(int(age.Hours() / 24)),
 		}

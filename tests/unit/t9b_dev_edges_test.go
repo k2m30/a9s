@@ -269,7 +269,7 @@ func TestT9bDev_OpeningADetailLeavesTheStructAsItWas(t *testing.T) {
 func TestT9bDev_AStatedZeroCodeSizeIsShown(t *testing.T) {
 	fn := t9bFindRow(t, t9bDemoRows(t), "lambda", "api-service-runner").res
 	for _, r := range t9bDetailRows(t, fn, "lambda") {
-		if r.Key == "CodeSize" && r.Value != "0" {
+		if r.Key == "CodeSize" && r.Value != "0 B" {
 			t.Errorf("an image-packaged function's CodeSize reads %q; AWS states 0 bytes", r.Value)
 		}
 	}

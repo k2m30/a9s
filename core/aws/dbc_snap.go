@@ -79,7 +79,7 @@ func FetchDocDBClusterSnapshotsPage(ctx context.Context, api DocDBDescribeDBClus
 
 		snapshotCreateTime := ""
 		if snapshot.SnapshotCreateTime != nil {
-			snapshotCreateTime = snapshot.SnapshotCreateTime.UTC().Format(time.RFC3339)
+			snapshotCreateTime = domain.TimeValue(*snapshot.SnapshotCreateTime)
 		}
 
 		storageType := ""

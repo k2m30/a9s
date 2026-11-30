@@ -179,8 +179,8 @@ func TestEnrichVPCFlowLogs_WritesFlowLogsField(t *testing.T) {
 	if !ok {
 		t.Fatalf("FieldUpdates missing entry for vpc %q", vpcID)
 	}
-	if fu["flow_logs"] != "no" {
-		t.Errorf("vpc flow_logs = %q, want %q", fu["flow_logs"], "no")
+	if fu["flow_logs"] != "false" {
+		t.Errorf("vpc flow_logs = %q, want %q", fu["flow_logs"], "false")
 	}
 }
 
@@ -247,16 +247,16 @@ func TestEnrichSQSAttributes_WritesDLQField(t *testing.T) {
 	if !ok {
 		t.Fatalf("FieldUpdates missing for queue %q", nameWithDLQ)
 	}
-	if fu1["dlq"] != "yes" {
-		t.Errorf("dlq for %q = %q, want %q", nameWithDLQ, fu1["dlq"], "yes")
+	if fu1["dlq"] != "true" {
+		t.Errorf("dlq for %q = %q, want %q", nameWithDLQ, fu1["dlq"], "true")
 	}
 
 	fu2, ok := result.FieldUpdates[nameWithoutDLQ]
 	if !ok {
 		t.Fatalf("FieldUpdates missing for queue %q", nameWithoutDLQ)
 	}
-	if fu2["dlq"] != "no" {
-		t.Errorf("dlq for %q = %q, want %q", nameWithoutDLQ, fu2["dlq"], "no")
+	if fu2["dlq"] != "false" {
+		t.Errorf("dlq for %q = %q, want %q", nameWithoutDLQ, fu2["dlq"], "false")
 	}
 }
 

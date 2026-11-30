@@ -106,7 +106,7 @@ func computeDefaultViews() map[string]ViewDef {
 			Detail: []DetailField{
 				{Key: "request_id"}, {Key: "timestamp"}, {Key: "status"},
 				{Key: "duration_ms"}, {Key: "billed_duration_ms"},
-				{Key: "memory_size_mb"}, {Key: "memory_used"},
+				{Key: "memory_size"}, {Key: "memory_used"},
 				{Key: "init_duration_ms"}, {Key: "restore_duration_ms"},
 				{Key: "error_type"}, {Key: "xray_trace_id"},
 			},
@@ -137,7 +137,7 @@ func computeDefaultViews() map[string]ViewDef {
 				{Path: "Architecture"}, {Path: "PlatformDetails"}, {Path: "UsageOperation"},
 				{Path: "Hypervisor"}, {Path: "ImageOwnerAlias"}, {Path: "RootDeviceName"}, {Path: "RootDeviceType"},
 				{Path: "SriovNetSupport"}, {Path: "VirtualizationType"}, {Path: "EnaSupport"}, {Path: "BootMode"},
-				{Key: "creation_date", Label: "CreationDate"}, {Path: "DeprecationTime"}, {Path: "Public"},
+				{Key: "creation_date", Label: "CreationDate"}, {Key: "deprecation_time", Label: "DeprecationTime"}, {Path: "Public"},
 				{Path: "OwnerId"}, {Path: "ImageLocation"},
 				{Path: "BlockDeviceMappings"}, {Path: "Tags"},
 			},

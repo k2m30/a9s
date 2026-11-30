@@ -33,13 +33,18 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "secretsmanager/secret?region="+region+"&name="+url.QueryEscape(r.ID))
 		},
+		FieldKinds: map[string]domain.Kind{
+			"last_accessed":    domain.KindTime,
+			"last_changed":     domain.KindTime,
+			"rotation_enabled": domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "secret_name", Title: "Secret Name", Width: 36},
 			{Key: "status", Title: "Status", Width: 10},
 			{Key: "description", Title: "Description", Width: 30},
-			{Key: "last_accessed", Title: "Last Accessed", Width: 18, Kind: domain.KindTime},
-			{Key: "last_changed", Title: "Last Changed", Width: 18, Kind: domain.KindTime},
-			{Key: "rotation_enabled", Title: "Rotation", Width: 10, Kind: domain.KindBool},
+			{Key: "last_accessed", Title: "Last Accessed", Width: 18},
+			{Key: "last_changed", Title: "Last Changed", Width: 18},
+			{Key: "rotation_enabled", Title: "Rotation", Width: 10},
 		},
 		Color:          colorAnyFindingOrHealthy,
 		StateEnum:      []string{secretsStateActive, secretsStateDeleted},
@@ -99,12 +104,16 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			name := strings.TrimPrefix(r.ID, "/")
 			return consolelink.Regional(region, "systems-manager/parameters/"+name+"/description?region="+region)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"last_modified": domain.KindTime,
+			"version":       domain.KindCount,
+		},
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 40},
 			{Key: "type", Title: "Type", Width: 14},
 			{Key: "risk", Title: "Status", Width: 10},
 			{Key: "version", Title: "Version", Width: 8},
-			{Key: "last_modified", Title: "Last Modified", Width: 22, Kind: domain.KindTime},
+			{Key: "last_modified", Title: "Last Modified", Width: 22},
 			{Key: "description", Title: "Description", Width: 30},
 		},
 		Color:          colorAnyFindingOrHealthy,
@@ -133,7 +142,7 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		ShortName:      "kms",
 		RowTypes:       []reflect.Type{reflect.TypeFor[*kmstypes.KeyMetadata]()},
 		RefToID:        kmsRefToID,
-		HumanizeFields: []string{"status", "KeyManager", "KeySpec", "KeyState", "KeyUsage", "Origin", "MultiRegionKeyType"},
+		HumanizeFields: []string{"status", "MultiRegionKeyType"},
 		Aliases:        []string{"kms", "keys"},
 		Category:       "SECRETS & CONFIG",
 		CloudTrailKey:  "ResourceName:ID",
@@ -141,11 +150,14 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		ConsoleURL: func(r domain.Resource, region, _ string) string {
 			return consolelink.Regional(region, "kms/home?region="+region+"#/kms/keys/"+r.ID)
 		},
+		FieldKinds: map[string]domain.Kind{
+			"rotation_enabled": domain.KindBool,
+		},
 		Columns: []domain.Column{
 			{Key: "alias", Title: "Alias", Width: 32},
 			{Key: "key_id", Title: "Key ID", Width: 38},
 			{Key: "status", Title: "Status", Width: 12},
-			{Key: "rotation_enabled", Title: "Rotation", Width: 10, Kind: domain.KindBool},
+			{Key: "rotation_enabled", Title: "Rotation", Width: 10},
 			{Key: "description", Title: "Description", Width: 36},
 		},
 		Color:                  colorAnyFindingOrHealthy,

@@ -53,7 +53,6 @@ import (
 	"testing"
 
 	"github.com/k2m30/a9s/v3/core/app"
-	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/demo"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -669,7 +668,7 @@ func TestIssueTextStyleGate_RenderedListCellsNeverRawEnum(t *testing.T) {
 					col := body.Columns[i]
 					// A value on the production exception list is an
 					// identifier an operator types back, shown as AWS wrote it.
-					if _, verbatim := catalog.VerbatimPaths[td.ShortName+"/"+col.Path]; verbatim && col.Path != "" {
+					if td.Verbatim(col.Key, col.Path) {
 						continue
 					}
 					if !findWholeCellEnumViolation(cell, res.ID, res.Name, col) {

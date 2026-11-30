@@ -5,12 +5,12 @@ package aws
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -60,7 +60,7 @@ func FetchECRRepositoriesPage(ctx context.Context, api ECRDescribeRepositoriesAP
 
 		createdAt := ""
 		if repo.CreatedAt != nil {
-			createdAt = repo.CreatedAt.UTC().Format(time.RFC3339)
+			createdAt = domain.TimeValue(*repo.CreatedAt)
 		}
 
 		r := resource.Resource{

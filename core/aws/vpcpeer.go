@@ -98,7 +98,7 @@ func buildVpcPeerResource(pc *ec2types.VpcPeeringConnection) resource.Resource {
 			"requester_owner": requesterOwner,
 			"accepter_vpc":    accepterVPC,
 			"accepter_owner":  accepterOwner,
-			"expires":         ltFormatTime(pc.ExpirationTime),
+			"expires":         ltTimeValue(pc.ExpirationTime),
 		},
 		RawStruct:        pc,
 		AttentionDetails: attention,
@@ -172,7 +172,7 @@ func vpcPeerPendingAcceptance(expiration *time.Time) (int, []domain.DetailRow) {
 				days = d
 			}
 		}
-		rows = []domain.DetailRow{{Label: "Expires", Value: expiration.UTC().Format(domain.TimeLayout), Tier: "~"}}
+		rows = []domain.DetailRow{{Label: "Expires", Value: domain.FormatTime(*expiration), Tier: "~"}}
 	}
 	return days, rows
 }

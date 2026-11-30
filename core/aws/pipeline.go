@@ -5,11 +5,11 @@ package aws
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/codepipeline"
 
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -55,12 +55,12 @@ func fetchCodePipelinesPage(ctx context.Context, api CodePipelineListPipelinesAP
 
 		created := ""
 		if pl.Created != nil {
-			created = pl.Created.UTC().Format(time.RFC3339)
+			created = domain.TimeValue(*pl.Created)
 		}
 
 		updated := ""
 		if pl.Updated != nil {
-			updated = pl.Updated.UTC().Format(time.RFC3339)
+			updated = domain.TimeValue(*pl.Updated)
 		}
 
 		version := ""

@@ -3,7 +3,6 @@ package unit
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -427,9 +426,8 @@ func TestFetchCBBuilds_InProgressDuration(t *testing.T) {
 		t.Fatalf("expected 1 resource, got %d", len(result.Resources))
 	}
 
-	duration := result.Resources[0].Fields["duration"]
-	if ms, err := strconv.ParseInt(duration, 10, 64); err != nil || ms <= 0 {
-		t.Errorf("in-progress Fields[duration] = %q, want the milliseconds it has run for", duration)
+	if duration := result.Resources[0].Fields["duration"]; duration != "" {
+		t.Errorf("in-progress Fields[duration] = %q, want none: a running build has no duration yet", duration)
 	}
 }
 

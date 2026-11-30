@@ -48,12 +48,12 @@ func FetchSecretsPage(ctx context.Context, api SecretsManagerListSecretsAPI, con
 
 		lastAccessed := ""
 		if secret.LastAccessedDate != nil {
-			lastAccessed = secret.LastAccessedDate.UTC().Format(time.RFC3339)
+			lastAccessed = domain.TimeValue(*secret.LastAccessedDate)
 		}
 
 		lastChanged := ""
 		if secret.LastChangedDate != nil {
-			lastChanged = secret.LastChangedDate.UTC().Format(time.RFC3339)
+			lastChanged = domain.TimeValue(*secret.LastChangedDate)
 		}
 
 		rotationEnabled := strconv.FormatBool(aws.ToBool(secret.RotationEnabled))

@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
@@ -228,7 +227,7 @@ func convertEcsTask(ctx context.Context, task ecstypes.Task, defOf ecsTaskDefini
 
 	startedAt := ""
 	if task.StartedAt != nil {
-		startedAt = task.StartedAt.UTC().Format(time.RFC3339)
+		startedAt = domain.TimeValue(*task.StartedAt)
 	}
 
 	stoppedReason := ""

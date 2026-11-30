@@ -37,16 +37,17 @@ func filterHits(t *testing.T, shortName, query string) (int, *app.ListBody) {
 	return len(body.Rows), body
 }
 
-// TestFilterMatchesRenderedCell_HumanizedPathColumn pins both directions on
-// the two columns the humanize flag reaches: the words on screen find the row,
-// and the raw constant no surface shows finds nothing.
-func TestFilterMatchesRenderedCell_HumanizedPathColumn(t *testing.T) {
+// TestFilterMatchesRenderedCell_PathColumn pins both directions on a path
+// column: the form on screen finds the row, and a form no surface shows finds
+// nothing. The ecs-task stop code is shown as AWS wrote it, so its words find
+// nothing.
+func TestFilterMatchesRenderedCell_PathColumn(t *testing.T) {
 	for _, tc := range []struct {
 		shortName string
 		rendered  string // what the cell says
-		raw       string // the AWS constant behind it
+		raw       string // a form of the same value no surface shows
 	}{
-		{"ecs-task", "task failed to start", "TaskFailedToStart"},
+		{"ecs-task", "TaskFailedToStart", "task failed to start"},
 	} {
 		t.Run(tc.shortName, func(t *testing.T) {
 			if n, _ := filterHits(t, tc.shortName, tc.rendered); n == 0 {

@@ -16,6 +16,7 @@ import (
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/fieldpath"
 	"github.com/k2m30/a9s/v3/core/resource"
+	"github.com/k2m30/a9s/v3/core/semantics/projection"
 	unit "github.com/k2m30/a9s/v3/tests/unit"
 )
 
@@ -198,7 +199,7 @@ func TestT9bDev_DetailPathsShowTheStructAtEveryLevel(t *testing.T) {
 				want := sub
 				if want == "" {
 					want = "-"
-				} else if catalog.Humanizes(humanized, df.Path, df.DisplayLabel()) {
+				} else if t9bDevHumanizes(td, humanized, row.res.RawStruct, df.Path, df.DisplayLabel()) {
 					want = domain.HumanizeStatusPhrase(want)
 				}
 				if _, value, _ := strings.Cut(got[0], "="); value != want && !strings.ContainsAny(value, "*…") {
@@ -213,7 +214,7 @@ func TestT9bDev_DetailPathsShowTheStructAtEveryLevel(t *testing.T) {
 				continue
 			}
 			readable := row.res.Fields[fk]
-			if catalog.Humanizes(humanized, df.Path, df.DisplayLabel()) {
+			if t9bDevHumanizes(td, humanized, row.res.RawStruct, df.Path, df.DisplayLabel()) {
 				readable = domain.HumanizeStatusPhrase(readable)
 			}
 			if k := td.PathKind(df.Path); k == domain.KindTime || k == domain.KindBool {
@@ -309,4 +310,19 @@ func TestT9bDev_DetailRowsRenderOnceInDeclaredOrder(t *testing.T) {
 		}
 	}
 	t9bReport(t, "detail rows not rendered once in the declared order", problems)
+}
+
+// t9bDevHumanizes is the detail's rule for putting a value in words: a field
+// the type declares in words, or an SDK enum leaf on the type or on the row's
+// own struct, unless the value is on the verbatim list.
+func t9bDevHumanizes(td *catalog.ResourceTypeDef, humanized map[string]bool, raw any, path, label string) bool {
+	if td.Verbatim(path, label) {
+		return false
+	}
+	if raw != nil {
+		if _, k := projection.PathValue(raw, path); k == domain.KindEnum {
+			return true
+		}
+	}
+	return catalog.Humanizes(humanized, path, label) || td.PathKind(path) == domain.KindEnum
 }

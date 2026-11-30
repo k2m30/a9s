@@ -14,10 +14,10 @@ import (
 // controller (applyListDefaults via ensureListState), not by the per-keystroke
 // view constructor.
 //
-// The seeded column is "time", a name the column answers to; the Fields key
-// it compares is carried on the column as its sort_key. A Fields key such as
-// "event_time" names no column, so a sort seeded with it could never be
-// saved or restored and the header arrow would never appear.
+// The seeded column is "time", a name the column answers to, and its value is
+// the event's instant, which the comparator orders by time. A Fields key no
+// column names could never be saved or restored as a sort, and the header
+// arrow would never appear.
 func TestEnsureListState_SeedsCTEventsDefaultSort(t *testing.T) {
 	c := New(runtime.New(session.New(), nil))
 	c.ApplyIntents([]runtime.UIIntent{

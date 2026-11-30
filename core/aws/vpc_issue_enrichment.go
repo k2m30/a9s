@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ec2svc "github.com/aws/aws-sdk-go-v2/service/ec2"
@@ -41,9 +42,8 @@ var vpcSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			if !covered && vpcSubnetsUnread(r) {
 				return notInspected(checkListIncomplete("subnet"))
 			}
-			flowLogsVal := "yes"
+			flowLogsVal := strconv.FormatBool(covered)
 			if !covered {
-				flowLogsVal = "no"
 				if !vpcSharedFromAnotherAccount(r, a.ownAccount) {
 					setWave2Finding(out, r.ID, vpcCodeNoFlowLogs, rows)
 				}

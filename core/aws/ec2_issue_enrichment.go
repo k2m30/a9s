@@ -209,7 +209,7 @@ func judgeEC2StatusEntry(out *IssueEnricherResult, id string, is ec2types.Instan
 		}
 		conditions[ec2CodeScheduledEvent] = append(conditions[ec2CodeScheduledEvent], domain.DetailRow{
 			Label: "Scheduled Event",
-			Value: fmt.Sprintf("%s at %s", ev.Code, eventDate.UTC().Format(domain.TimeLayout)),
+			Value: fmt.Sprintf("%s at %s", ev.Code, domain.FormatTime(*eventDate)),
 			Tier:  "~",
 		})
 	}

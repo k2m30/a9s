@@ -10,6 +10,7 @@ import (
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3control"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/k2m30/a9s/v3/core/domain"
 )
 
 // s3Data is the normalized, raw view of S3 buckets the checklist generator reads. It records
@@ -278,11 +279,11 @@ func capturePAB(ctx context.Context, client *s3.Client, bucket string) s3PAB {
 }
 
 // snapFormatTime is the single formatTime implementation shared by every
-// capture file in this package (each AWS SDK service response uses the same
-// *time.Time -> "2006-01-02 15:04" convention).
+// capture file in this package: an SDK *time.Time in the app's one time
+// layout (domain.FormatTime).
 func snapFormatTime(t *time.Time) string {
 	if t == nil {
 		return ""
 	}
-	return t.Format("2006-01-02 15:04")
+	return domain.FormatTime(*t)
 }
