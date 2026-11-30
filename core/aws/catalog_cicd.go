@@ -89,7 +89,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCloudFormationStacksPage(ctx, c.CloudFormation, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichCFNCombined, Priority: 100, Signals: cfnSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: cfnSignals},
 		FieldKeys: []string{"stack_name", "status", "creation_time", "last_updated", "description", "arn", "output_secret", "termination_protection"},
 		Related: []domain.RelatedDef{
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkCfnRole},
@@ -149,7 +149,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Color:                  colorPipeline,
 		FetcherClients:         clientsOf(func(c *ServiceClients) []any { return []any{c.CodePipeline} }),
 		Fetcher:                fetcherWithClients(FetchCodePipelinesPageWithClients),
-		Wave2:                  IssueEnricher{Fn: EnrichCodePipelineStatus, Priority: 10, Signals: pipelineSignals},
+		Wave2:                  IssueEnricher{Priority: 10, Signals: pipelineSignals},
 		FieldKeys:              []string{"name", "pipeline_type", "version", "created", "updated", "arn"},
 		IssueEnricherFieldKeys: signalFields(pipelineSignals...),
 		Related: []domain.RelatedDef{
@@ -207,7 +207,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCodeBuildProjectsPage(ctx, c.CodeBuild, c.CodeBuild, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichCodeBuildStatus, Priority: 10, Signals: cbSignals},
+		Wave2:                  IssueEnricher{Priority: 10, Signals: cbSignals},
 		FieldKeys:              []string{"name", "source_type", "description", "last_modified", "arn", "degraded_finding"},
 		IssueEnricherFieldKeys: signalFields(cbSignals...),
 		Related: []domain.RelatedDef{
@@ -276,7 +276,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchECRRepositoriesPage(ctx, c.ECR, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichECRRepository, Priority: 100, Signals: ecrSignals},
+		Wave2: IssueEnricher{Priority: 100, Signals: ecrSignals},
 		FieldKeys: []string{
 			"repository_name", "arn", "uri", "tag_mutability", "scan_on_push", "created_at",
 		},
@@ -357,7 +357,7 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCodeArtifactReposPage(ctx, c.CodeArtifact, continuationToken)
 		}),
-		Wave2:                  IssueEnricher{Fn: EnrichCodeArtifactRepository, Priority: 100, Signals: codeartifactSignals},
+		Wave2:                  IssueEnricher{Priority: 100, Signals: codeartifactSignals},
 		FieldKeys:              []string{"repo_name", "domain_name", "description", "domain_owner", "arn", "admin_account", "created_time"},
 		IssueEnricherFieldKeys: signalFields(codeartifactSignals...),
 		Related: []domain.RelatedDef{

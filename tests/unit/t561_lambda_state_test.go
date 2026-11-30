@@ -121,10 +121,10 @@ func t561LambdaRows(t *testing.T, fake *t561LambdaFake) ([]resource.Resource, aw
 		t.Fatalf("FetchLambdaFunctionsPage: %v", err)
 	}
 	enricher, ok := awsclient.Wave2EnricherFor("lambda")
-	if !ok || enricher.Fn == nil {
+	if !ok || len(enricher.Signals) == 0 {
 		t.Fatal("lambda has no wave-2 enricher")
 	}
-	res, _ := enricher.Fn(context.Background(), &awsclient.ServiceClients{Lambda: fake}, page.Resources, nil) //nolint:errcheck // a failed read is part of the scenario; its row is asserted instead
+	res, _ := enricher.Run(context.Background(), &awsclient.ServiceClients{Lambda: fake}, page.Resources, nil, false, nil) //nolint:errcheck // a failed read is part of the scenario; its row is asserted instead
 	td := resource.FindResourceType("lambda")
 	rows := page.Resources
 	for i := range rows {

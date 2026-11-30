@@ -29,10 +29,10 @@ func spHas(fs []domain.Finding, code domain.FindingCode) bool {
 func spEnricher(t *testing.T, shortName string) awsclient.IssueEnricherFunc {
 	t.Helper()
 	e, ok := awsclient.Wave2EnricherFor(shortName)
-	if !ok || e.Fn == nil {
+	if !ok || len(e.Signals) == 0 {
 		t.Fatalf("no Wave 2 enricher registered for %s", shortName)
 	}
-	return e.Fn
+	return wave2Sweep(e)
 }
 
 // A parent that is not expected in the local list proves nothing by being

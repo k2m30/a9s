@@ -31,7 +31,7 @@ func (h headBucketAnswering) HeadBucket(context.Context, *s3.HeadBucketInput, ..
 // reported, never read as an origin bucket that exists.
 func TestT576Dev_HeadBucketErrorThatIsNoAnswerMarksTheDistribution(t *testing.T) {
 	_, rows, cache := t576Bench(t, "cf")
-	fn := t576Enricher(t, "cf").Fn
+	fn := wave2Sweep(t576Enricher(t, "cf"))
 
 	run := func(code string) awsclient.IssueEnricherResult {
 		t.Helper()

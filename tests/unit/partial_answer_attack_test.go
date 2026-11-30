@@ -22,6 +22,7 @@ import (
 	redshifttypes "github.com/aws/aws-sdk-go-v2/service/redshift/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/demo"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/session"
@@ -444,20 +445,32 @@ func (f *partialECRNoLifecycleAPI) GetRepositoryPolicy(_ context.Context, _ *ecr
 // ── the surface: the demo bench shows what it demonstrates ────────────────
 
 // TestPartialAttackEKS_DemoBenchStillPlacesEveryCluster pins the demo's
-// version catalogue. "unknown" is the default, so if the catalogue is not
-// read every cluster slides to unknown, the out-of-support row demonstrates
-// nothing, and the demo looks healthy while showing less.
+// version catalogue. A cluster no catalogue answer decided carries no support
+// word, so if the catalogue is not read every cluster reads empty, the
+// out-of-support row demonstrates nothing, and the demo looks healthy while
+// showing less.
 func TestPartialAttackEKS_DemoBenchStillPlacesEveryCluster(t *testing.T) {
-	rows := d4Rows(t, "eks")
-	if len(rows) == 0 {
+	fetched := d4Rows(t, "eks")
+	if len(fetched) == 0 {
 		t.Fatal("no demo EKS rows, so this invariant would hold vacuously")
 	}
+	e, ok := awsclient.Wave2EnricherFor("eks")
+	if !ok {
+		t.Fatal("eks has no Wave 2 enricher")
+	}
+	res, err := e.Run(context.Background(), demo.NewServiceClients(), fetched, nil, false, nil)
+	if err != nil {
+		t.Fatalf("eks Wave 2 pass over the demo bench: %v", err)
+	}
+	listed := t8Fold(t, "eks", fetched, res)
 
 	var carriers []string
-	for _, r := range rows {
-		if got := r.Fields["version_support"]; got == partialEKSSupportUnknown {
-			t.Errorf("demo cluster %s reads %q; the demo catalogue covers every fixture version, so an unknown here means it was not read",
-				r.ID, got)
+	for _, f := range fetched {
+		r := listed[f.ID]
+		// A cluster being torn down, or one whose describe failed, has no
+		// version verdict to give.
+		if f.Fields["status"] == string(ekstypes.ClusterStatusActive) && r.Fields["version_support"] == "" {
+			t.Errorf("demo cluster %s carries no support word; the demo catalogue covers every fixture version, so an empty one means it was not read", r.ID)
 		}
 		for _, f := range r.Findings {
 			if f.Code == awsclient.CodeEKSVersionUnsupported {

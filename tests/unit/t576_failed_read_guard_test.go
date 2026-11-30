@@ -103,9 +103,13 @@ var t576DocumentVerdicts = map[string]struct {
 // subscription or an EventBridge target names a queue as its dead-letter
 // queue only for a queue whose attributes were read and that no queue
 // targets. With the prerequisite refused, such a read has nothing to decide
-// once every row its own refusal would mark is marked.
+// once every row its own refusal would mark is marked. An image's IMDS support
+// is read only for a launch the Region's instance metadata defaults leave
+// undecided.
 var t576DependentReads = map[string]map[string][]string{
 	"sqs": {"SQS.GetQueueAttributes": {"EventBridge.ListTargetsByRule", "SNS.GetSubscriptionAttributes"}},
+	"lt":  {"EC2.GetInstanceMetadataDefaults": {"EC2.DescribeImages"}},
+	"asg": {"EC2.GetInstanceMetadataDefaults": {"EC2.DescribeImages"}},
 }
 
 // A failed read is one of two things on a row: data the row still gets from
@@ -146,7 +150,7 @@ func TestT576_FailedEnricherReadIsMarkedAndHidesNoOtherSignal(t *testing.T) {
 			continue
 		}
 		reads := t576ReadsOf(cache, w.Enricher.Reads)
-		base := t576Enrich(t, w.Enricher.Fn, rows, reads, nil)
+		base := t576Enrich(t, wave2Sweep(w.Enricher), rows, reads, nil)
 		if base.err != nil {
 			t.Errorf("%s: clean demo run returned an error: %v", w.ShortName, base.err)
 			continue
@@ -170,7 +174,7 @@ func TestT576_FailedEnricherReadIsMarkedAndHidesNoOtherSignal(t *testing.T) {
 			if ids, ok := needsOf[o]; ok {
 				return ids
 			}
-			alone := t576Enrich(t, w.Enricher.Fn, rows, reads, func(s, n string, _ any) error {
+			alone := t576Enrich(t, wave2Sweep(w.Enricher), rows, reads, func(s, n string, _ any) error {
 				if s == service && n == name {
 					return t576Denied(s, n)
 				}
@@ -184,7 +188,7 @@ func TestT576_FailedEnricherReadIsMarkedAndHidesNoOtherSignal(t *testing.T) {
 		for _, o := range ops {
 			pairs++
 			label := w.ShortName + "/" + o.service + "." + o.name
-			got := t576Enrich(t, w.Enricher.Fn, rows, reads, func(service, name string, _ any) error {
+			got := t576Enrich(t, wave2Sweep(w.Enricher), rows, reads, func(service, name string, _ any) error {
 				if service == o.service && name == o.name {
 					return t576Denied(service, name)
 				}
@@ -228,8 +232,23 @@ func TestT576_FailedEnricherReadIsMarkedAndHidesNoOtherSignal(t *testing.T) {
 				}
 			}
 			_, fieldOnly := t576FieldOnlyReads[w.ShortName+"/"+o.service+"."+o.name]
+			columnRows := map[string]bool{}
+			if columns, ok := t7bColumnSignals(t, w); ok {
+				for _, c := range t576Enrich(t, wave2Sweep(columns), rows, reads, func(service, name string, _ any) error {
+					if service == o.service && name == o.name {
+						return t576Denied(service, name)
+					}
+					return nil
+				}).calls {
+					for _, r := range rows {
+						if c.Failed && t576Names(t576Leaves(c.In), r) {
+							columnRows[r.ID] = true
+						}
+					}
+				}
+			}
 			for _, r := range rows {
-				if namedRows[r.ID] && !marked(r.ID) && !fieldOnly {
+				if namedRows[r.ID] && !marked(r.ID) && !fieldOnly && !columnRows[r.ID] {
 					report("row %s: its %s was refused, row not marked not inspected", r.ID, o.name)
 				}
 			}

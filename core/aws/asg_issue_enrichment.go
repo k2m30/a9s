@@ -115,11 +115,7 @@ var asgSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				}
 				launches = append(launches, l)
 			}
-			var imagesAPI EC2DescribeImagesAPI
-			if p.Clients.EC2 != nil {
-				imagesAPI = p.Clients.EC2
-			}
-			verdicts := imdsVerdicts(ctx, imagesAPI, launches)
+			verdicts := imdsVerdicts(ctx, p.Clients, launches, func(ids []string) imageFacts { return imagesByID(ctx, p.Clients.EC2, ids) })
 			for _, l := range launches {
 				answers[l.ID] = asgIMDSAnswer{tokens: l.Tokens, imds: verdicts[l.ID]}
 			}

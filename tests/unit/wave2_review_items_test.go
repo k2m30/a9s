@@ -451,9 +451,9 @@ func TestWave2CacheGate_EveryEnricherMarksRowsItCouldNotJudge(t *testing.T) {
 			cut[k] = e
 		}
 		t.Run(w.ShortName, func(t *testing.T) {
-			full, _ := w.Enricher.Fn(context.Background(), clients, rows, cache) //nolint:errcheck // judged by its findings
+			full, _ := w.Enricher.Run(context.Background(), clients, rows, cache, false, nil) //nolint:errcheck // judged by its findings
 			for name, variant := range map[string]resource.ResourceCache{"siblings absent": own, "siblings cut": cut} {
-				got, _ := w.Enricher.Fn(context.Background(), clients, rows, variant) //nolint:errcheck // judged by its rows
+				got, _ := w.Enricher.Run(context.Background(), clients, rows, variant, false, nil) //nolint:errcheck // judged by its rows
 				for _, r := range rows {
 					for _, f := range full.Findings[r.ID] {
 						if bkHasCode(got.Findings[r.ID], f.Code) {

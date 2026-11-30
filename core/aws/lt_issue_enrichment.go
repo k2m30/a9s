@@ -3,24 +3,19 @@
 // Package aws — lt_issue_enrichment.go: IMDSv1, user-data secret and
 // deprecated-AMI signals for Launch Templates.
 //
-// The deprecated-AMI signal makes no AWS API call: it scans the
-// already-loaded "ami" ResourceCache entry, in the same cache-scan layer as
-// snapshot_cross_ref.go. The IMDSv1 signal reads the AMIs of templates that
-// leave HttpTokens unset in one batched DescribeImages walk.
-//
-// The deprecated-ami signal (docs/resources/lt.md):
-//   - fires only when the "$Default" version's ImageId is ami-prefixed AND
-//     present in the loaded "ami" cache AND that AMI's DeprecationTime is
-//     past.
-//   - NOT-in-cache (a public/marketplace AMI, or a resolve:ssm: reference,
-//     which never matches the ami- prefix) is never a signal — absence is
-//     non-definitive, not "deregistered".
-//   - Idempotent: ApplyWave2ToRow (core/runtime/helpers.go) strips prior
-//     wave2: findings before merging fresh ones, so repeated runs never
-//     double-append.
+// The deprecated-AMI signal (docs/resources/lt.md) judges the "$Default"
+// version's ami-prefixed ImageId on the image AWS describes: from the loaded
+// "ami" list, which holds the images the account owns, or, for an image the
+// complete list does not hold (shared or Marketplace), from one DescribeImages
+// by ID for the pass, the walk the IMDSv1 signal reads too. An
+// image whose DeprecationTime is past raises the finding. An image absent from
+// an unloaded or truncated list, one DescribeImages does not return, or a
+// refused describe leaves the template not inspected. A resolve:ssm:
+// reference never matches the ami- prefix and is not judged.
 package aws
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -35,12 +30,8 @@ import (
 )
 
 // EnrichLTDeprecatedAMI runs ltSignals: the IMDSv1 finding, the unencrypted
-// block device finding, the user-data scan, and the cross-reference of each
-// Launch Template's "$Default" ImageId against the already-loaded "ami" cache:
-// an ami-prefixed id whose cached AMI has a past DeprecationTime is a
-// "deprecated AMI" Warning. When the "ami" list has not been loaded this
-// session, every template on an ami- image is marked not inspected, as
-// EnrichSnapshotCrossRef requires its parent list to be loaded.
+// block device finding, the user-data scan, and the deprecated-AMI verdict on
+// each Launch Template's "$Default" ImageId.
 func EnrichLTDeprecatedAMI(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
 	return runSignals(ctx, clients, resources, cache, ltSignals...)
 }
@@ -61,21 +52,11 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 		Codes:   []domain.FindingCode{ltCodeIMDSv1},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return ltData(r) != nil },
 		Account: func(ctx context.Context, p SignalPass) (map[string]imdsVerdict, error) {
-			var imagesAPI EC2DescribeImagesAPI
-			if p.Clients.EC2 != nil {
-				imagesAPI = p.Clients.EC2
-			}
 			launches := make([]imdsLaunch, 0, len(p.Rows))
 			for _, r := range p.Rows {
-				data := ltData(r)
-				l := imdsLaunch{ID: r.ID, ImageID: aws.ToString(data.ImageId)}
-				if md := data.MetadataOptions; md != nil {
-					l.Endpoint = string(md.HttpEndpoint)
-					l.Tokens = string(md.HttpTokens)
-				}
-				launches = append(launches, l)
+				launches = append(launches, ltLaunch(r))
 			}
-			return imdsVerdicts(ctx, imagesAPI, launches), nil
+			return imdsVerdicts(ctx, p.Clients, launches, func([]string) imageFacts { return ltImages(ctx, p) }), nil
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, v imdsVerdict) error {
 			if v.raise {
@@ -149,8 +130,10 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			return nil
 		},
 	},
-	// An AMI absent from an unloaded or truncated ami list may be a
-	// deprecated one on a page nobody read, so the template reads not
+	// The ami list holds the images the account owns. An image absent from
+	// the complete list (shared, or from the Marketplace) is judged as EC2
+	// describes it by ID; one absent from an unloaded or truncated list may
+	// be a deprecated one on a page nobody read, so the template reads not
 	// inspected.
 	&Signal[ltAMIVerdict]{
 		Name:  "ami list",
@@ -159,28 +142,26 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			data := ltData(r)
 			return data != nil && strings.HasPrefix(aws.ToString(data.ImageId), "ami-")
 		},
-		Account: func(_ context.Context, p SignalPass) (map[string]ltAMIVerdict, error) {
-			images, amiCheck := completeList(p.Cache, "ami")
-			listed := make(map[string]bool, len(images))
-			deprecatedByID := make(map[string]bool, len(images))
-			for _, amiRes := range images {
-				listed[amiRes.ID] = true
-				img, ok := assertStruct[ec2types.Image](amiRes.RawStruct)
-				if !ok || img.DeprecationTime == nil || *img.DeprecationTime == "" {
-					continue
-				}
-				if t, err := time.Parse(time.RFC3339, *img.DeprecationTime); err == nil && time.Now().After(t) {
-					deprecatedByID[amiRes.ID] = true
-				}
-			}
+		Account: func(ctx context.Context, p SignalPass) (map[string]ltAMIVerdict, error) {
+			owned, amiCheck := ltOwnedImages(p.Cache)
 			answers := make(map[string]ltAMIVerdict, len(p.Rows))
 			for _, r := range p.Rows {
 				imageID := aws.ToString(ltData(r).ImageId)
+				img, ok := owned[imageID]
 				switch {
-				case deprecatedByID[imageID]:
-					answers[r.ID] = ltAMIVerdict{imageID: imageID, deprecated: true}
-				case !listed[imageID] && amiCheck != "":
+				case ok:
+				case amiCheck != "":
 					answers[r.ID] = ltAMIVerdict{unread: notInspected(amiCheck)}
+					continue
+				default:
+					facts := ltImages(ctx, p)
+					if img, ok = facts.images[imageID]; !ok {
+						answers[r.ID] = ltAMIVerdict{unread: cmp.Or(facts.unread[imageID], notInspected(imdsCheckAMINotFound))}
+						continue
+					}
+				}
+				if imageDeprecated(img) {
+					answers[r.ID] = ltAMIVerdict{imageID: imageID, deprecated: true}
 				}
 			}
 			return answers, nil
@@ -192,6 +173,70 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			return v.unread
 		},
 	},
+}
+
+// ltLaunch is the IMDS settings a template's default version states.
+func ltLaunch(r resource.Resource) imdsLaunch {
+	data := ltData(r)
+	l := imdsLaunch{ID: r.ID, ImageID: aws.ToString(data.ImageId)}
+	if md := data.MetadataOptions; md != nil {
+		l.Endpoint = string(md.HttpEndpoint)
+		l.Tokens = string(md.HttpTokens)
+	}
+	return l
+}
+
+// ltOwnedImages is the session's ami list by image ID, and the check that
+// leaves an image absent from it undecided ("" when the list is whole).
+func ltOwnedImages(cache resource.ResourceCache) (map[string]ec2types.Image, string) {
+	rows, check := completeList(cache, "ami")
+	owned := make(map[string]ec2types.Image, len(rows))
+	for _, r := range rows {
+		img, _ := assertStruct[ec2types.Image](r.RawStruct)
+		owned[r.ID] = img
+	}
+	return owned, check
+}
+
+// ltImages is the pass's one DescribeImages, by ID, of every image only a
+// read can judge: one a template names that the complete ami list does not
+// hold, for the deprecated-AMI verdict, and one whose image default the IMDS
+// verdict needs.
+func ltImages(ctx context.Context, p SignalPass) imageFacts {
+	facts, _ := passOnce(p, "lt/images", func() (imageFacts, error) {
+		if p.Clients == nil || p.Clients.EC2 == nil {
+			return imageFacts{}, nil
+		}
+		owned, amiCheck := ltOwnedImages(p.Cache)
+		var ids []string
+		var launches []imdsLaunch
+		for _, r := range p.all {
+			data := ltData(r)
+			if data == nil {
+				continue
+			}
+			id := aws.ToString(data.ImageId)
+			if _, ok := owned[id]; !ok && amiCheck == "" && strings.HasPrefix(id, "ami-") {
+				ids = append(ids, id)
+			}
+			launches = append(launches, ltLaunch(r))
+		}
+		if open := imdsOpen(launches); len(open) > 0 {
+			ids = append(ids, imdsImagesNeeded(imdsAccountOf(ctx, p.Clients), open)...)
+		}
+		slices.Sort(ids)
+		return imagesByID(ctx, p.Clients.EC2, slices.Compact(ids)), nil
+	})
+	return facts
+}
+
+// imageDeprecated reports whether AWS's deprecation time for img has passed.
+func imageDeprecated(img ec2types.Image) bool {
+	if img.DeprecationTime == nil {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339, *img.DeprecationTime)
+	return err == nil && time.Now().After(t)
 }
 
 // ltAMIVerdict is one template's answer from the loaded ami list.

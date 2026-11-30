@@ -170,11 +170,6 @@ One bullet per distinct signal.
   - **API call**: same `DescribeCluster` — `EncryptionConfig[].Resources`.
   - **Cost shape**: per-resource.
 
-- **Signal**: the cluster's Kubernetes minor is past standard support.
-  - **State bucket**: Broken.
-  - **API call**: same `DescribeCluster` for `Version`, compared against `DescribeClusterVersions` — one call per sweep, shared by every cluster. A version the answer does not list leaves the cluster not inspected under `version not listed by AWS`, and a refused or missing read under `DescribeClusterVersions` (§3.2).
-  - **Cost shape**: per-sweep.
-
 - **Signal**: `DescribeCluster` was denied for this cluster.
   - **State bucket**: Warning.
   - **API call**: the same describe; only the cluster name is visible after it.
@@ -191,7 +186,10 @@ One bullet per distinct signal.
 
 ### 3.2 Wave 2 — bounded extra API calls
 
-No Wave 2 signals. The registered Wave 2 pass marks not inspected each cluster whose support state the fetcher could not judge (§3.1), the mark `dbi` and `msk` set for the same answer; to name the cause it reads `DescribeClusterVersions` once per sweep, only when such a cluster exists.
+- **Signal**: the cluster's Kubernetes minor is past standard support.
+  - **State bucket**: Broken.
+  - **API call**: the Wave 2 pass alone owns this verdict, as for dbi and msk: `DescribeClusterVersions`, one read per pass shared by every cluster, judges each cluster's `Version` from `DescribeCluster`, writes `version_support` (`standard` or `out of standard support`) and raises the finding. A version the catalogue does not list leaves the cluster not inspected under `version not listed by AWS`, one past the catalogue's page limit under the page limit, and a refused read under `DescribeClusterVersions`, recorded as the pass's failure; a verdict not inspected writes no `version_support`.
+  - **Cost shape**: per-sweep.
 
 ### 3.3 Wave 3 — OUT OF SCOPE
 
@@ -222,7 +220,7 @@ One row per signal from §3. The fetcher's own `DescribeCluster` sets the row co
 | endpoint public but scoped to named ranges | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `cluster endpoint reachable from listed networks` |
 | control-plane log types missing | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `control plane logging incomplete` |
 | no KMS key over secrets, below Kubernetes 1.28 | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `secrets not encrypted with KMS` |
-| Kubernetes minor past standard support | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `Kubernetes <version> is out of standard support` |
+| Kubernetes minor past standard support | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `Kubernetes <version> is out of standard support` |
 | describe denied | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `details denied` |
 | describe answered with nothing | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `details unavailable` |
 | `Status` outside `ClusterStatus.Values()` | 1 | Warning | `~` | S1, S2, S3, S4, S5 | `<status> (unrecognised)` |
@@ -282,7 +280,7 @@ eks — CONTAINERS. Status key: `status` — the key the status cell reads, and 
 | eks.public-endpoint-restricted | cluster endpoint reachable from listed networks | warn | wave1 | The cluster's Kubernetes endpoint is public but only the listed address ranges may reach it, so the exposure is bounded by a list somebody has to keep correct. Check the ranges are still the ones you meant, and prefer reaching the cluster over the VPC. |
 | eks.control-plane-logging-off | control plane logging incomplete | warn | wave1 | Some control-plane log types are not being sent to CloudWatch, so an authentication attempt or an admission decision made during an incident leaves no record to investigate. Enable all five control-plane log types on the cluster. |
 | eks.secrets-not-kms | secrets not encrypted with KMS | warn | wave1 | This cluster's Kubernetes version does not envelope-encrypt secrets on its own, and no customer managed key is attached, so secrets sit in etcd with only the platform's own protection. Attach a KMS key to the cluster's secrets encryption configuration, or upgrade to a version that encrypts by default and attach a key if you need to control it yourself. |
-| eks.version-unsupported | Kubernetes <version> is out of standard support | broken | wave1 | This Kubernetes minor is past standard support, so it no longer receives the full patch stream and AWS will upgrade it on its own schedule if you do not. Plan an upgrade to a version in standard support before the automatic one lands during business hours. |
+| eks.version-unsupported | Kubernetes <version> is out of standard support | broken | wave2 | This Kubernetes minor is past standard support, so it no longer receives the full patch stream and AWS will upgrade it on its own schedule if you do not. Plan an upgrade to a version in standard support before the automatic one lands during business hours. |
 | eks.warn.details_denied | details denied | warn | wave1 | The per-item describe call for this row was denied, so a9s can show its name and nothing about its posture — the row is unjudged, not healthy. Grant the read-only describe permission for this type to the role you browse with, then refresh. |
 | eks.warn.details_unavailable | details unavailable | warn | wave1 | The per-item describe call for this row failed, so a9s can show its name and nothing about its posture — the row is unjudged, not healthy. Retry the refresh; if it persists, check the service's health and whether the call is being throttled. |
 <!-- END GENERATED: findings -->

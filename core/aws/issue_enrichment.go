@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later OR LicenseRef-Commercial
 
 // issue_enrichment.go owns Wave 2 issue-enrichment shared types and helpers:
-// the IssueEnricher metadata struct, InFetcherWave2Sentinel, the result/func
-// contracts, and truly-shared helpers used by more than one enricher file.
+// the IssueEnricher metadata struct, the result contract, and truly-shared helpers used by more than one enricher file.
 //
 // Wave 2 enricher registrations live as the Wave2 field on each
 // catalog.ResourceTypeDef literal in the catalog_<category>.go files. Read
@@ -27,14 +26,13 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// IssueEnricher carries a Wave 2 IssueEnricherFunc plus scheduling metadata.
+// IssueEnricher is a type's Wave 2 signals plus scheduling metadata.
 // Priority controls Wave 2 dispatch order: lower values run first.
 // The default priority is 100; batchable (cheap) enrichers use 10.
 //
 // Distinct from resource.DetailEnricher (core/resource/enricher.go) which
 // is the on-demand detail-view enricher contract.
 type IssueEnricher struct {
-	Fn       IssueEnricherFunc
 	Priority int // lower runs first; default 100
 	// Reads names the resource types whose ResourceCache this enricher scans.
 	// Dispatch (Core.probeEnrichmentRows) hands it those entries and no
@@ -45,10 +43,7 @@ type IssueEnricher struct {
 	// for a pass whose answer exists only once a resource has stopped.
 	ReadsNonLive bool
 	// Signals are the type's independent Wave 2 reads; runSignals answers
-	// and marks each (row, signal) on its own, and Run runs them whenever
-	// they are declared; Fn is then the exported entry that runs the same
-	// signals. An enricher built outside this package, which cannot declare
-	// signals, is its Fn alone.
+	// and marks each (row, signal) on its own, and Run runs them.
 	Signals []signal
 }
 
@@ -68,14 +63,11 @@ type Signal[T any] struct {
 	Codes  []domain.FindingCode
 	Fields []string
 	// FieldOnly is a read that fills Fields and decides no finding, so it
-	// declares no Codes: a row past the cap or the deadline, or whose call
-	// the deadline cut, keeps the value an earlier answer wrote and is not
-	// marked, since none of its checks went unrun.
+	// declares no Codes and never marks a row, since none of its checks can
+	// go unrun: a row past the cap or the deadline, or whose call did not
+	// answer for any other reason than a refusal, keeps the value an earlier
+	// answer wrote; a refusal is recorded as a failure and blanks the fields.
 	FieldOnly bool
-	// RefusalUnmarked is a FieldOnly read whose refusal is recorded as a
-	// failure and blanks its fields without marking the row, for a column no
-	// verdict of the row reads.
-	RefusalUnmarked bool
 	// Applies keeps the rows the signal can answer for; nil keeps every row.
 	// A row it drops is judged answered with nothing, so the signal's codes
 	// clear and its fields are written empty. It runs before the cap, so the
@@ -209,22 +201,6 @@ type checkErr string
 
 func (e checkErr) Error() string { return string(e) }
 
-// InFetcherWave2Sentinel returns zero findings, zero issues, not truncated,
-// and never fails.
-//
-// No catalog entry registers it: a type is Wave-2-covered when it declares
-// a finding with Source "wave2". It is the benign Fn the enrichment-queue
-// and refresh tests register when they need an enricher that is present and
-// does nothing.
-func InFetcherWave2Sentinel(_ context.Context, _ *ServiceClients, _ []resource.Resource, _ resource.ResourceCache) (IssueEnricherResult, error) {
-	return IssueEnricherResult{
-		Findings:         map[string][]domain.Finding{},
-		AttentionDetails: map[string]map[domain.FindingCode]domain.AttentionDetail{},
-		TruncatedIDs:     map[string]string{},
-		FieldUpdates:     map[string]map[string]string{},
-	}, nil
-}
-
 // EnrichmentCap is the maximum number of per-resource API calls for non-batchable enrichers.
 const EnrichmentCap = 50
 
@@ -237,13 +213,11 @@ const EnrichmentCap = 50
 const EnrichmentParallelism = 8
 
 // PerParentPageCap limits per-parent pagination walks in enrichers to avoid
-// runaway enumeration on huge tenants. When hit, the emitted count is marked
-// with a "+" suffix (resource.FormatTruncated) and nothing else: the resource
-// WAS inspected and the enricher's other checks on it stand, so the row must
-// never be added to TruncatedIDs. That is the whole reason this bound is not
-// EnrichmentCap's helper family — EnrichmentCap marks rows nobody looked at,
-// this one marks a number that may be short. See docs/architecture.md,
-// "A cap marks whichever fact it made uncertain".
+// runaway enumeration on huge tenants. When hit, a count from the walk is
+// marked with a "+" suffix (resource.FormatTruncated); a verdict the pages
+// read already decide stands, and one they leave open marks the signal with
+// errPageCap. See docs/architecture.md, "A cap marks whichever fact it made
+// uncertain".
 const PerParentPageCap = 10
 
 // isInstanceARN reports whether ref is an RDS DB instance ARN ("db:<id>"),
@@ -499,6 +473,12 @@ const CheckCap = "stopped at the inspection cap"
 // not run for it.
 const CheckPageCap = "stopped at the page limit for one resource"
 
+// CheckFanOutCap is what a row records when a finding that needs "nothing
+// refers to this row" read the referring items one at a time and stopped at
+// relatedFanOutCap of them. Nothing refused, and the on-demand check would
+// read the same items again, so it is not run for it.
+const CheckFanOutCap = "stopped at the fan-out limit"
+
 // CheckDeadline is what a row records when the Wave 2 deadline stopped the
 // loop before the row's check was sent: nothing refused, and nothing looked.
 const CheckDeadline = "stopped at the Wave 2 deadline"
@@ -540,8 +520,10 @@ func completeIDList(cache resource.ResourceCache, shortName string) (rows []reso
 // the references the answers name, for a finding that needs "nothing refers
 // to this row" from a relation AWS offers no reverse read of. check is op
 // when the session has no client for it (connected false) or a read failed,
-// and CheckCap when the cap or a page cap left items unread; the failures
-// come back under op, each named by idOf.
+// CheckFanOutCap when the cap left items unread and CheckPageCap when an
+// item's walk stopped at its page limit: a rerun reads the same items and
+// pages, so neither is the row cap; the failures come back under op, each
+// named by idOf.
 func fanOutRefs[T any](ctx context.Context, items []T, op string, connected bool, idOf func(T) string, read func(context.Context, T) ([]string, error)) (refs []string, check string, err error) {
 	if len(items) == 0 {
 		return nil, "", nil
@@ -551,7 +533,7 @@ func fanOutRefs[T any](ctx context.Context, items []T, op string, connected bool
 	}
 	items, capped := fanOut(items)
 	if capped {
-		check = CheckCap
+		check = CheckFanOutCap
 	}
 	var mu sync.Mutex
 	var failures []Failure
@@ -563,7 +545,7 @@ func fanOutRefs[T any](ctx context.Context, items []T, op string, connected bool
 		switch {
 		case err == nil || IsNotFoundErr(err):
 		case errors.Is(err, errPageCap):
-			check = cmp.Or(check, CheckCap)
+			check = cmp.Or(check, CheckPageCap)
 		default:
 			check = op
 			failures = append(failures, FailedCall(idOf(items[i]), err))

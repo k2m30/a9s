@@ -52,7 +52,7 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Reveal: revealWithClients(func(ctx context.Context, c *ServiceClients, resourceID string) (string, error) {
 			return RevealSecret(ctx, c.SecretsManager, resourceID)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichSecretsPolicy, Priority: 100, Signals: secretsSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: secretsSignals},
 		FieldKeys: []string{"secret_name", "description", "last_accessed", "last_changed", "rotation_enabled", "arn", "status"},
 		Related: []domain.RelatedDef{
 			{TargetType: "kms", DisplayName: "KMS Keys", Checker: checkSecretsKMS, NeedsTargetCache: true, Truncated: true, Mirror: true},
@@ -156,7 +156,7 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		UnknownState:           CodeKMSUnrecognisedState,
 		FetcherClients:         clientsOf(func(c *ServiceClients) []any { return []any{c.KMS} }),
 		Fetcher:                fetcherWithClients(FetchKMSKeysPage),
-		Wave2:                  IssueEnricher{Fn: EnrichKMSRotation, Priority: 100, Signals: kmsSignals},
+		Wave2:                  IssueEnricher{Priority: 100, Signals: kmsSignals},
 		FetchByIDs:             fetchByIDsWithClients(FetchKMSKeysByIDs),
 		FieldKeys:              []string{"alias", "key_id", "arn", "status", "description", "aliases", "multi_region_key_type", "degraded_finding", "name"},
 		IssueEnricherFieldKeys: signalFields(kmsSignals...),

@@ -43,9 +43,9 @@ func emptyEnricherResult() awsclient.IssueEnricherResult {
 // stubEC2Enricher installs fn as ec2's Wave-2 enricher for the test.
 func stubEC2Enricher(t *testing.T, fn func(resources []resource.Resource) (awsclient.IssueEnricherResult, error)) {
 	t.Helper()
-	awsclient.SetWave2EnricherForTest(t, "ec2", awsclient.IssueEnricher{Fn: func(_ context.Context, _ *awsclient.ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
+	awsclient.SetWave2EnricherForTest(t, "ec2", awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(func(_ context.Context, _ *awsclient.ServiceClients, resources []resource.Resource, _ resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
 		return fn(resources)
-	}})
+	}, onDemandCode)})
 }
 
 // enrichRowTask returns the KindEnrichRow task a detail operation on row
@@ -280,6 +280,8 @@ func TestOnDemandAnswer_KeepsItsAttentionDetailsThroughAStaleSweep(t *testing.T)
 	intents, _ := core.HandleEvent(messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
+		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 	})
 	c.ApplyIntents(intents)
 
@@ -308,6 +310,8 @@ func TestOnDemandAnswer_CleanAnswerSurvivesAStaleSweep(t *testing.T) {
 	intents, _ := core.HandleEvent(messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
+		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 	})
 	c.ApplyIntents(intents)
 
@@ -349,6 +353,8 @@ func TestOnDemandAnswer_AnsweredRowGoneBeforeTheStaleSweepLands(t *testing.T) {
 	intents, _ := core.HandleEvent(messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
+		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 	})
 	c.ApplyIntents(intents)
 

@@ -1332,5 +1332,5 @@ const ECSTaskDeletedID = "a3b8c9d0e1f2a8b9c0d1e2f3"
 func init() {
 	Register(Pin{ShortName: "ecs", Rows: 8, Issues: 5, CoverageGaps: []string{"dim", "ecs.warn.details_denied"}})
 	Register(Pin{ShortName: "ecs-svc", Rows: 28, Issues: 8, CoverageGaps: []string{"dim", "ecs-svc.warn.details_denied"}})
-	Register(Pin{ShortName: "ecs-task", Rows: 22, Issues: 9, CoverageGaps: []string{"ecs-task.warn.details_denied"}})
+	Register(Pin{ShortName: "ecs-task", Rows: 22, Issues: 8, CoverageGaps: []string{"ecs-task.warn.details_denied"}})
 }

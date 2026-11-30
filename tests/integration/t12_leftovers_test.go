@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"context"
 	"maps"
 	"os"
 	"os/exec"
@@ -13,7 +14,11 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/rds"
+	smithy "github.com/aws/smithy-go"
 
+	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/demo"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -135,14 +140,28 @@ func TestT12Scenario_EnterOnARowWithoutItsChildViewNamesTheReason(t *testing.T) 
 	}
 }
 
-// Opening the detail of a dbi row the sweep left uninspected inspects it on
-// demand. While that check runs, the detail says the row's posture is not
-// known yet rather than showing a clean row; once it settles, the detail and
-// the list state the same findings, and neither still says "not inspected"
-// unless both do.
+// t12RefusingRDS refuses DescribeDBEngineVersions for one aurora-postgresql
+// version, so the sweep leaves the instances on it not inspected under that
+// call.
+type t12RefusingRDS struct{ awsclient.RDSAPI }
+
+func (f t12RefusingRDS) DescribeDBEngineVersions(ctx context.Context, in *rds.DescribeDBEngineVersionsInput, opts ...func(*rds.Options)) (*rds.DescribeDBEngineVersionsOutput, error) {
+	if aws.ToString(in.EngineVersion) != "16.4" {
+		return f.RDSAPI.DescribeDBEngineVersions(ctx, in, opts...)
+	}
+	return nil, &smithy.OperationError{ServiceID: "RDS", OperationName: "DescribeDBEngineVersions", Err: &smithy.GenericAPIError{
+		Code: "AccessDenied", Message: "User: arn:aws:sts::123456789012:assumed-role/example-readonly/session is not authorized to perform: rds:DescribeDBEngineVersions",
+	}}
+}
+
+// A dbi row the sweep left uninspected says so in its detail as in the list,
+// rather than showing a clean row; once its detail settles, the detail and
+// the list state the same findings, and neither says "not inspected" unless
+// both do.
 func TestT12Scenario_DBINotInspectedInTheListIsNotInspectedInTheDetail(t *testing.T) {
 	t.Setenv("A9S_CONFIG_FOLDER", t.TempDir())
 	clients := demo.NewServiceClients()
+	clients.RDS = t12RefusingRDS{clients.RDS}
 	m := tui.New(demo.DemoProfile, demo.DemoRegion, tui.WithClients(clients), tui.WithNoCache(true))
 	t.Cleanup(m.CloseController)
 	m, _ = fullIntegrationApplyMsg(m, tea.WindowSizeMsg{Width: 240, Height: 220})
@@ -186,7 +205,7 @@ func TestT12Scenario_DBINotInspectedInTheListIsNotInspectedInTheDetail(t *testin
 			continue
 		}
 		if !strings.Contains(strings.ToLower(s.currentView()), domain.NotInspectedPhrase) {
-			t.Errorf("dbi/%s: while its on-demand check runs, the detail does not say %q and reads as a clean row", r.ID, domain.NotInspectedPhrase)
+			t.Errorf("dbi/%s: the detail does not say %q and reads as a clean row", r.ID, domain.NotInspectedPhrase)
 		}
 		s.drainCmd(follow)
 		for _, msg := range pending {

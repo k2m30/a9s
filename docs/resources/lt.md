@@ -98,21 +98,21 @@ Deliberately not Wave-1 signals (a9s-devops 2026-07-14): `DefaultVersionNumber !
 
 ### 3.2 Wave 2 — bounded extra API calls
 
-The deprecated-AMI and user-data signals ride the fetcher's `DescribeLaunchTemplateVersions(Versions=["$Default"])` call, one per template; the IMDSv1 signal adds one batched `DescribeImages` read, and the encryption signal one `GetEbsEncryptionByDefault` read.
+The deprecated-AMI and user-data signals ride the fetcher's `DescribeLaunchTemplateVersions(Versions=["$Default"])` call, one per template; the IMDSv1 and deprecated-AMI signals share one batched `DescribeImages` read, and the encryption signal one `GetEbsEncryptionByDefault` read.
 
 - **Signal**: any `BlockDeviceMappings[].Ebs.Encrypted == false` — explicitly disabled EBS encryption — while the Region does not encrypt new EBS volumes by default. With encryption by default on, "you cannot disable it for individual volumes or snapshots in that Region" (Amazon EBS User Guide, "Enable Amazon EBS encryption by default"), so the explicit `false` is overridden. `nil` takes the Region default and is never flagged.
   - **State bucket**: Warning.
   - **API call**: `GetEbsEncryptionByDefault`, one per pass, made only when a template sets `Encrypted == false`. A failed read leaves those templates not inspected.
   - **Cost shape**: per-account.
 
-- **Signal**: `ImageId` present in the already-loaded `ami` cache AND that AMI's `DeprecationTime` is past — new launches use a deprecated image. NOT-in-cache ≠ deregistered (public/marketplace AMIs are legitimately absent from the owner-scoped cache) — no signal then on a complete list; on an unloaded or truncated list an absent AMI may sit on an unread page, so the row reads not inspected. `resolve:ssm:` references are skipped.
+- **Signal**: the `ImageId`'s `DeprecationTime` is past — new launches use a deprecated image. The `ami` list holds the images the account owns, so an image it holds is judged from it. An image absent from the complete list (shared, or from the Marketplace) is resolved by ID: one `DescribeImages(image-id=…, IncludeDeprecated=true)` for the pass, the walk the IMDSv1 signal reads too, judges it; an image that read does not return reads not inspected under `AMI not returned by DescribeImages`, and a refused read under `DescribeImages`. On an unloaded or truncated list an absent AMI may sit on an unread page, so the row reads not inspected under the list's cause and no image is read for it. `resolve:ssm:` references are skipped.
   - **State bucket**: Warning.
-  - **API call**: none beyond the same call (cross-ref of the loaded `ami` list).
-  - **Cost shape**: per-resource.
+  - **API call**: none for an owned image; `DescribeImages` by ID, one batched read per pass, for the images the complete list does not hold.
+  - **Cost shape**: per-account.
 
 - **Signal**: `MetadataOptions.HttpTokens != "required"` — IMDSv1 allowed. Each setting follows the EC2 order of precedence: the value the template sets, then the Region's account-level default (`GetInstanceMetadataDefaults`), then, for `HttpTokens` alone, the AMI's `ImdsSupport` (`v2.0` requires IMDSv2; absent allows IMDSv1). An account with `HttpTokensEnforced = enabled` fails every launch that resolves to `optional`, so no signal. A disabled endpoint, set on the template or by the account default, is NOT a risk and produces no signal. A failed account-defaults read, an AMI `DescribeImages` does not return, or one chosen at launch (a `resolve:ssm:` reference, or no `ImageId`) leaves the row not inspected.
   - **State bucket**: Warning.
-  - **API call**: one `GetInstanceMetadataDefaults` and one `DescribeImages` walk (`image-id` filter, up to 200 values per request) for every AMI the templates with an unset `HttpTokens` name; none when every template sets `HttpTokens = required` or disables the endpoint.
+  - **API call**: `GetInstanceMetadataDefaults`, read once for the session and shared with the asg pass, and the pass's one `DescribeImages` walk (`image-id` filter, up to 200 values per request) for every AMI of a template only its image can decide: one that leaves `HttpTokens` unset where the Region's defaults neither enforce IMDSv2, require tokens nor disable the endpoint; none when every template or the defaults decide it.
   - **Cost shape**: per-page batch.
 
 - **Signal**: credential in the `$Default` version's `UserData`.
@@ -125,7 +125,6 @@ The deprecated-AMI and user-data signals ride the fetcher's `DescribeLaunchTempl
 - OUT OF SCOPE: UserData decode / secret-scan.
 - OUT OF SCOPE: `IamInstanceProfile`→role resolution (`iam:GetInstanceProfile`).
 - OUT OF SCOPE: `ssm:GetParameter` AMI-reference resolution.
-- OUT OF SCOPE: `DescribeImages` existence/deprecation checks (the IMDSv1 read uses `DescribeImages` for `ImdsSupport` alone).
 - OUT OF SCOPE: dedicated `DescribeInstances`-by-tag sweep.
 - OUT OF SCOPE: spot/CPU/placement deep-config analysis.
 

@@ -38,6 +38,9 @@ func TestT7b_AnsweredReadClearsItsFindingBesideARefusedRead(t *testing.T) {
 		{"sns", "sns.no-subscribers", "sns.no-kms", "GetTopicAttributes"},
 		{"elb", "elb.desync-mitigation-off", "elb.plain-http-listener", "DescribeListeners"},
 		{"trail", "trail.not-logging", "trail.log-bucket-no-access-logging", "GetBucketLogging"},
+		{"iam-user", "iam-user.no-mfa", "iam-user.admin-attached", "ListAttachedUserPolicies"},
+		{"iam-user", "iam-user.old-key", "iam-user.privilege-escalation", "GetPolicyVersion"},
+		{"iam-group", "iam-group.admin-attached", "iam-group.orphan-or-noop", "GetGroup"},
 	} {
 		t.Run(tc.short, func(t *testing.T) {
 			rows := byType[tc.short]

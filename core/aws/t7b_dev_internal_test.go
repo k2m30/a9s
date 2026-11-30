@@ -104,7 +104,7 @@ func TestT7bDev_BatchIsOneCallPerBatchOfAKey(t *testing.T) {
 
 func TestT7bDev_FieldOnlyReads(t *testing.T) {
 	quiet := &Signal[string]{
-		Name: "quiet", Fields: []string{"col"}, FieldOnly: true, RefusalUnmarked: true,
+		Name: "quiet", Fields: []string{"col"}, FieldOnly: true,
 		Read: func(_ context.Context, _ SignalPass, r resource.Resource) (string, error) {
 			if r.ID == "r-000" {
 				return "", t7aDevOpErr("GetCol")
@@ -205,7 +205,7 @@ func TestT7bDev_SkipCauseClassifies(t *testing.T) {
 
 func TestT7bDev_FieldOnlyCutByTheDeadlineKeepsItsValue(t *testing.T) {
 	cut := &Signal[string]{
-		Name: "cut", Fields: []string{"col"}, FieldOnly: true, RefusalUnmarked: true,
+		Name: "cut", Fields: []string{"col"}, FieldOnly: true,
 		Read: func(context.Context, SignalPass, resource.Resource) (string, error) {
 			return "", fmt.Errorf("DescribeCol: %w", context.DeadlineExceeded)
 		},

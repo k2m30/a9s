@@ -222,13 +222,13 @@ func TestT6Guard_EnricherFieldsAreDeclaredAndWrittenOnEveryJudgedRow(t *testing.
 			var judged []resource.Resource
 			var unreached map[string]struct{}
 			wrapped := w.Enricher
-			inner := w.Enricher.Fn
-			wrapped.Fn = func(ctx context.Context, c *awsclient.ServiceClients, rs []resource.Resource, rc resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
+			inner := wave2Sweep(w.Enricher)
+			wrapped.Signals = awsclient.CannedSignalsForTest(func(ctx context.Context, c *awsclient.ServiceClients, rs []resource.Resource, rc resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
 				judged = append([]resource.Resource(nil), rs...)
 				res, err := inner(ctx, c, rs, rc)
 				unreached = res.Unreached
 				return res, err
-			}
+			})
 			awsclient.SetWave2EnricherForTest(t, w.ShortName, wrapped)
 
 			a := t6NewApp(t, w.ShortName, demo.NewServiceClients(), rows, cache, false)

@@ -124,7 +124,7 @@ func TestBuildEnrichQueue_OrdersByMetadataPriority(t *testing.T) {
 func TestBuildEnrichQueue_StableAlphabeticalWithinPriority(t *testing.T) {
 	tui.Version = "test"
 
-	// Mask every catalog Wave 2 entry with an Fn=nil override so AllWave2
+	// Mask every catalog Wave 2 entry with a signal-free override so AllWave2
 	// excludes them, then inject fresh Priority=10 NoOp overrides for the
 	// seven batchable types. SetWave2EnricherForTest/DeleteWave2EnricherForTest
 	// restore the previous state automatically via t.Cleanup.
@@ -133,7 +133,7 @@ func TestBuildEnrichQueue_StableAlphabeticalWithinPriority(t *testing.T) {
 	}
 	for _, name := range priority10Types {
 		awsclient.SetWave2EnricherForTest(t, name, awsclient.IssueEnricher{
-			Fn:       awsclient.InFetcherWave2Sentinel,
+			Signals:  awsclient.CannedSignalsForTest(noopWave2),
 			Priority: 10,
 		})
 	}
@@ -179,8 +179,8 @@ func TestBuildEnrichQueue_StableAlphabeticalWithinPriority(t *testing.T) {
 
 // TestBuildEnrichQueue_IncludesAllRegisteredEnrichers verifies that every key in
 // EnricherRegistry that has a probeResources entry appears in the dispatch queue.
-// probeEnrichment reads Fn to invoke the enricher, and a zero-value Enricher
-// (Fn=nil) silently skips, so a zero-value entry would drop out of the queue.
+// probeEnrichment runs the enricher's signals, and a zero-value Enricher
+// (no signals) silently skips, so a zero-value entry would drop out of the queue.
 func TestBuildEnrichQueue_IncludesAllRegisteredEnrichers(t *testing.T) {
 	tui.Version = "test"
 
@@ -216,7 +216,7 @@ func TestBuildEnrichQueue_SkipsTypesWithoutProbe(t *testing.T) {
 	// map. SetWave2EnricherForTest accepts sentinel short names (not in the
 	// catalog) and restores state automatically via t.Cleanup.
 	awsclient.SetWave2EnricherForTest(t, probeSkipType, awsclient.IssueEnricher{
-		Fn:       awsclient.InFetcherWave2Sentinel,
+		Signals:  awsclient.CannedSignalsForTest(noopWave2),
 		Priority: 100,
 	})
 
@@ -251,7 +251,7 @@ func TestBuildEnrichQueue_NewEnricherAutoParticipates(t *testing.T) {
 	// priority to prove the Wave 2 entry alone is sufficient to participate in
 	// dispatch ordering. SetWave2EnricherForTest restores state automatically.
 	awsclient.SetWave2EnricherForTest(t, novelType, awsclient.IssueEnricher{
-		Fn:       awsclient.InFetcherWave2Sentinel,
+		Signals:  awsclient.CannedSignalsForTest(noopWave2),
 		Priority: 10, // batchable tier
 	})
 

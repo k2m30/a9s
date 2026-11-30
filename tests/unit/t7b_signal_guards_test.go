@@ -67,10 +67,15 @@ func TestT7b_EveryWave2TypeListsAreItsSignals(t *testing.T) {
 func t7bEnricherFiles(t *testing.T, w awsclient.Wave2Entry) []string {
 	t.Helper()
 	var files []string
-	if w.Enricher.Fn != nil {
-		if fn := runtime.FuncForPC(reflect.ValueOf(w.Enricher.Fn).Pointer()); fn != nil {
-			file, _ := fn.FileLine(fn.Entry())
-			files = append(files, file)
+	for _, s := range w.Enricher.Signals {
+		judge := reflect.ValueOf(s).Elem().FieldByName("Judge")
+		if !judge.IsValid() || judge.IsNil() {
+			continue
+		}
+		if fn := runtime.FuncForPC(judge.Pointer()); fn != nil {
+			if file, _ := fn.FileLine(fn.Entry()); (strings.HasSuffix(file, "_issue_enrichment.go") || strings.HasPrefix(filepath.Base(file), strings.ReplaceAll(w.ShortName, "-", "_")+".")) && !slices.Contains(files, file) {
+				files = append(files, file)
+			}
 		}
 	}
 	own := filepath.Join("..", "..", "core", "aws", strings.ReplaceAll(w.ShortName, "-", "_")+"_issue_enrichment.go")

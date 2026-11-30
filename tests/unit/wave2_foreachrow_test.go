@@ -33,7 +33,7 @@ import (
 )
 
 func bkEmptyResult() awsclient.IssueEnricherResult {
-	r, _ := awsclient.InFetcherWave2Sentinel(context.Background(), nil, nil, nil)
+	r, _ := noopWave2(context.Background(), nil, nil, nil)
 	return r
 }
 
@@ -156,11 +156,11 @@ func TestWave2Deadline_EveryEnricherAccountsForRowsItNeverReached(t *testing.T) 
 			for _, r := range rows {
 				rowIDs[r.ID] = true
 			}
-			full, _ := w.Enricher.Fn(context.Background(), clients, rows, cache) //nolint:errcheck // the full run's error is not under test
+			full, _ := w.Enricher.Run(context.Background(), clients, rows, cache, false, nil) //nolint:errcheck // the full run's error is not under test
 
 			ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 			defer cancel()
-			late, _ := w.Enricher.Fn(ctx, clients, rows, cache) //nolint:errcheck // the late run is judged by its rows
+			late, _ := w.Enricher.Run(ctx, clients, rows, cache, false, nil) //nolint:errcheck // the late run is judged by its rows
 
 			for id, fs := range full.Findings {
 				if !rowIDs[id] {

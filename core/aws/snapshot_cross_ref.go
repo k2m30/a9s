@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later OR LicenseRef-Commercial
 
-// snapshot_cross_ref.go — generic Wave-1 cross-ref enricher pattern shared
-// across snapshot resource types (dbi-snap, dbc-snap, future ebs-snap).
+// snapshot_cross_ref.go — the cross-ref signals shared across snapshot
+// resource types (dbi-snap, dbc-snap, ebs-snap).
 //
 // Two signals fire from sibling-cache scans (zero AWS API calls):
 //
@@ -102,12 +102,12 @@ type SnapshotCrossRefConfig struct {
 	// RetentionEnabled is true.
 	PastRetentionCode domain.FindingCode
 
-	// Held, when non-nil, reads from cache the snapshots something registered
-	// is created from: such a snapshot is no orphan whatever became of its
-	// parent. A non-empty check says the holders were read from an incomplete
-	// list, so a snapshot whose parent is gone and that no read holder names
-	// is not inspected under check.
-	Held func(cache resource.ResourceCache) (held map[string]bool, check string)
+	// Held, when non-nil, reads from the pass's sibling lists the snapshots
+	// something registered is created from: such a snapshot is no orphan
+	// whatever became of its parent. A non-empty check says the holders were
+	// read from an incomplete list, so a snapshot whose parent is gone and
+	// that no read holder names is not inspected under check.
+	Held func(p SignalPass) (held map[string]bool, check string)
 
 	// PublicAttr, when non-nil, reads one snapshot's share attributes from
 	// AWS so the helper can report a snapshot shared with every account.
@@ -235,7 +235,7 @@ func snapshotCrossRef(cfg SnapshotCrossRefConfig, p SignalPass) map[string]snaps
 	var held map[string]bool
 	heldCheck := ""
 	if cfg.Held != nil {
-		held, heldCheck = cfg.Held(p.Cache)
+		held, heldCheck = cfg.Held(p)
 	}
 
 	parentByID := make(map[string]resource.Resource, len(parents))

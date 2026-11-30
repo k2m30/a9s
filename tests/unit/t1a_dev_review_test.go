@@ -20,6 +20,7 @@ import (
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
+	"github.com/k2m30/a9s/v3/core/runtime"
 )
 
 // A stack in DELETE_FAILED still holds the resources that blocked the delete
@@ -181,18 +182,19 @@ func TestT1aDev_OpenSearchProcessingIsOneFindingInEveryState(t *testing.T) {
 	}
 }
 
-// A failing stop code is AWS's account of why a task stopped. AWS sets it
-// once a stop starts, so the finding is declared for every lifecycle class
-// and reaches the row through the composer in each of them.
-func TestT1aDev_ECSStopCodeIsDeclaredForEveryTaskState(t *testing.T) {
+// A task's termination verdict is stated once, as the Wave 2 task-failed its
+// describe gives. AWS sets the stop code once a stop starts, so the finding is
+// declared for every lifecycle class and reaches the row in each of them; the
+// listed row carries no stop-code finding of its own.
+func TestT1aDev_ECSTerminationIsDeclaredForEveryTaskState(t *testing.T) {
 	td := catalog.FindAny("ecs-task")
 	if td == nil || td.Fetcher == nil {
 		t.Fatal("ecs-task has no catalog Fetcher")
 	}
 	for _, raw := range td.StateEnum {
 		class := awsclient.LifecycleClassOf("ecs-task", raw)
-		if !catalog.Applies("ecs-task", awsclient.CodeECSTaskStopCodeFailed, class, raw, "") {
-			t.Errorf("stop-code finding does not apply in %s (%v)", raw, class)
+		if !catalog.Applies("ecs-task", pw1ECSTaskCodeTaskFailed, class, raw, "") {
+			t.Errorf("task-failed does not apply in %s (%v)", raw, class)
 		}
 		t.Run(raw, func(t *testing.T) {
 			const id = "0aaaa1111bbbb2222cccc3333dddd4471"
@@ -200,13 +202,19 @@ func TestT1aDev_ECSStopCodeIsDeclaredForEveryTaskState(t *testing.T) {
 			task.LastStatus = aws.String(raw)
 			task.StopCode = ecstypes.TaskStopCodeEssentialContainerExited
 			fake := &pw1ECSTaskFake{tasks: map[string]ecstypes.Task{id: task}, defs: map[string]ecstypes.TaskDefinition{pw1TaskDefARN: pw1TaskDef(pw1TaskDefARN, pw1HealthyContainer("app"))}}
-			page, err := td.Fetcher(context.Background(), &awsclient.ServiceClients{ECS: fake}, "")
+			clients := &awsclient.ServiceClients{ECS: fake}
+			page, err := td.Fetcher(context.Background(), clients, "")
 			if err != nil {
 				t.Fatalf("ecs-task fetcher: %v", err)
 			}
 			r := pw1ResourceByID(t, page.Resources, id)
-			if !hasCode(r.Findings, awsclient.CodeECSTaskStopCodeFailed) {
-				t.Errorf("%s task with EssentialContainerExited: findings %v lack %s", raw, r.Findings, awsclient.CodeECSTaskStopCodeFailed)
+			if hasCode(r.Findings, awsclient.CodeECSTaskStopCodeFailed) {
+				t.Errorf("%s listed task carries %s beside the Wave 2 verdict", raw, awsclient.CodeECSTaskStopCodeFailed)
+			}
+			res := Wave2Result(t, "ecs-task", clients, page.Resources)
+			runtime.ApplyWave2ToRow(&r, *td, res.Findings, res.AttentionDetails)
+			if !hasCode(r.Findings, pw1ECSTaskCodeTaskFailed) {
+				t.Errorf("%s task with EssentialContainerExited and no exit code: findings %v lack %s", raw, r.Findings, pw1ECSTaskCodeTaskFailed)
 			}
 		})
 	}

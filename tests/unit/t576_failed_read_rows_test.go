@@ -43,7 +43,7 @@ func t576Enricher(t *testing.T, shortName string) awsclient.IssueEnricher {
 
 func t576EnrichType(t *testing.T, shortName string, rows []resource.Resource, cache resource.ResourceCache, fail func(service, op string, in any) error) t576Run {
 	t.Helper()
-	return t576Enrich(t, t576Enricher(t, shortName).Fn, rows, cache, fail)
+	return t576Enrich(t, wave2Sweep(t576Enricher(t, shortName)), rows, cache, fail)
 }
 
 func t576HasCode(fs []domain.Finding, code domain.FindingCode) bool {
@@ -179,7 +179,7 @@ func t576LoadTrails(t *testing.T, fail func(service, op string, in any) error) t
 	}
 	e := t576Enricher(t, "trail")
 	_, cache := buildVisibilityTypeCache(t)
-	res, err := e.Fn(context.Background(), clients, rows, t576ReadsOf(cache, e.Reads))
+	res, err := e.Run(context.Background(), clients, rows, t576ReadsOf(cache, e.Reads), false, nil)
 	return t576TrailLoad{rows: rows, fetchErr: fetchErr, run: t576Run{res: res, err: err, calls: inj.calls}}
 }
 
@@ -334,7 +334,7 @@ func TestT576_SNSDeniedSubscriptionsKeepsPublicPolicy(t *testing.T) {
 // is no selection for it to be matched against.
 func TestT576_EBSEmptyCompleteBackupListReportsUncoveredWithoutARN(t *testing.T) {
 	_, rows, cache := t576Bench(t, "ebs")
-	fn := t576Enricher(t, "ebs").Fn
+	fn := wave2Sweep(t576Enricher(t, "ebs"))
 
 	run := func(t *testing.T, account string, backup resource.ResourceCacheEntry) awsclient.IssueEnricherResult {
 		t.Helper()

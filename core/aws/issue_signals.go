@@ -55,8 +55,6 @@ func (s *Signal[T]) declarationErr() error {
 		return fmt.Errorf("signal %q sets both or neither of Read and Account", s.Name)
 	case s.FieldOnly && len(s.Codes) > 0:
 		return fmt.Errorf("signal %q is FieldOnly and declares codes", s.Name)
-	case s.RefusalUnmarked && !s.FieldOnly:
-		return fmt.Errorf("signal %q is RefusalUnmarked and not FieldOnly", s.Name)
 	case s.Batch > 0 && s.Account == nil:
 		return fmt.Errorf("signal %q batches without an Account read", s.Name)
 	case s.AfterRows && s.Account == nil:
@@ -70,8 +68,6 @@ func (s *Signal[T]) declarationErr() error {
 // cap (every signal when rowMarks is nil); a sweep passes false and nil.
 func (e IssueEnricher) Run(ctx context.Context, clients *ServiceClients, rows []resource.Resource, cache resource.ResourceCache, onDemand bool, rowMarks map[string]string) (IssueEnricherResult, error) {
 	switch {
-	case len(e.Signals) == 0 && e.Fn != nil:
-		return e.Fn(ctx, clients, rows, cache)
 	case len(e.Signals) == 0:
 		return IssueEnricherResult{}, errNoSignals
 	case onDemand && len(rows) == 1:
@@ -80,10 +76,7 @@ func (e IssueEnricher) Run(ctx context.Context, clients *ServiceClients, rows []
 	return runSignals(ctx, clients, rows, cache, e.Signals...)
 }
 
-var errNoSignals = errors.New("the enricher declares no signals and no Fn")
-
-// runnable is the one test registration and Run agree on.
-func (e IssueEnricher) runnable() bool { return len(e.Signals) > 0 || e.Fn != nil }
+var errNoSignals = errors.New("the enricher declares no signals")
 
 // OrderFindings orders fs, a row's findings, the one way every surface shows
 // them: the row's own findings first, then each Wave 2 finding by the signal
@@ -549,12 +542,12 @@ func (s *Signal[T]) settle(p *signalPass, r resource.Resource, answer T, readErr
 	}
 	var got []rowFailure
 	switch {
-	case s.FieldOnly && !refused(err) && (s.RefusalUnmarked || checkOf(err) == CheckDeadline):
+	case s.FieldOnly && !refused(err):
 		p.mu.Lock()
 		p.leaveLocked(s.Name, true, r.ID, CheckDeadline)
 		p.mu.Unlock()
 		return
-	case s.RefusalUnmarked:
+	case s.FieldOnly:
 		s.blank(p, r.ID)
 		got = failuresOf(r.ID, err)
 	default:
@@ -683,7 +676,8 @@ func (s *Signal[T]) start(ctx context.Context, p *signalPass) (signalRead, map[s
 }
 
 // capped counts only the rows that cost a call: a Free row is answered from
-// what the pass already holds.
+// what the pass already holds, and a keyed row whose key a kept row already
+// reads is answered by that read.
 func (s *Signal[T]) capped(p *signalPass, eligible []resource.Resource) []resource.Resource {
 	free := make([]bool, len(eligible))
 	for i, r := range eligible {
@@ -692,12 +686,17 @@ func (s *Signal[T]) capped(p *signalPass, eligible []resource.Resource) []resour
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var kept []resource.Resource
+	keys := map[string]bool{}
 	counted := 0
 	for i, r := range eligible {
+		shared := s.Key != nil && s.Batch == 0 && keys[s.Key(r)]
 		switch {
-		case free[i]:
+		case free[i] || shared:
 		case counted < EnrichmentCap:
 			counted++
+			if s.Key != nil {
+				keys[s.Key(r)] = true
+			}
 		default:
 			p.leaveLocked(s.Name, s.FieldOnly, r.ID, CheckCap)
 			continue

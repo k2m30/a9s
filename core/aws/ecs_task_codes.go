@@ -6,8 +6,10 @@
 package aws
 
 import (
+	"fmt"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -58,18 +60,79 @@ var ecsTaskStatuses = []string{ //nolint:gochecknoglobals // static AWS status d
 }
 
 // ecsTaskFindings is a task's state finding beside its container health and
-// its stop code, a second axis AWS sets once a stop starts; the stop-code
-// FindingDef declares every class, a stopped task's included. shortName is
-// the catalog entry the row is listed under, ecs-task or ecs_tasks.
-func ecsTaskFindings(shortName, status, stopCode, healthStatus string) []domain.Finding {
-	var posture []domain.Finding
+// any posture the caller adds; shortName is the catalog entry the row is
+// listed under, ecs-task or ecs_tasks.
+func ecsTaskFindings(shortName, status, healthStatus string, posture ...domain.Finding) []domain.Finding {
 	if strings.EqualFold(healthStatus, string(ecstypes.HealthStatusUnhealthy)) {
-		posture = append(posture, wave1Finding(CodeECSTaskHealthUnhealthy))
-	}
-	if stopCode != "" && !ecsStopCodeIsRoutine(stopCode) {
-		posture = append(posture, wave1Finding(CodeECSTaskStopCodeFailed, domain.HumanizeStatusPhrase(stopCode)))
+		posture = append([]domain.Finding{wave1Finding(CodeECSTaskHealthUnhealthy)}, posture...)
 	}
 	return withState(shortName, status, posture)
+}
+
+// ecsTaskFailed is a task's one termination verdict, from its stop code and
+// the exit codes of its essential containers. A task that failed to start
+// failed, and so did one whose essential container exited non-zero, whatever
+// stopped it. AWS stops a task once an essential container exits, for any
+// reason, so EssentialContainerExited alone does not say the task failed: a
+// one-shot task whose essential containers all exit 0 completed, and one that
+// shows no essential container or no exit code has not shown it. A stop code
+// that is not routine is a failure. A container the definition does not mark
+// non-essential is essential, the ECS default, and with no definition every
+// container is.
+func ecsTaskFailed(task ecstypes.Task, def *ecstypes.TaskDefinition) bool {
+	if task.StopCode == "" {
+		return false
+	}
+	if task.StopCode == ecstypes.TaskStopCodeTaskFailedToStart {
+		return true
+	}
+	essential, failed := ecsTaskEssentialExits(task, def)
+	unshown := essential == 0
+	for _, c := range failed {
+		if c.ExitCode != nil {
+			return true
+		}
+		unshown = true
+	}
+	if task.StopCode == ecstypes.TaskStopCodeEssentialContainerExited {
+		return unshown
+	}
+	return !ecsStopCodeIsRoutine(string(task.StopCode))
+}
+
+// ecsTaskEssentialExits counts a stopped task's essential containers and
+// returns those that did not exit 0.
+func ecsTaskEssentialExits(task ecstypes.Task, def *ecstypes.TaskDefinition) (essential int, failed []ecstypes.Container) {
+	nonEssential := map[string]bool{}
+	if def != nil {
+		for _, c := range def.ContainerDefinitions {
+			if c.Essential != nil && !*c.Essential {
+				nonEssential[aws.ToString(c.Name)] = true
+			}
+		}
+	}
+	for _, c := range task.Containers {
+		if nonEssential[aws.ToString(c.Name)] {
+			continue
+		}
+		essential++
+		if c.ExitCode == nil || *c.ExitCode != 0 {
+			failed = append(failed, c)
+		}
+	}
+	return essential, failed
+}
+
+// ecsTaskExitRows names each essential container's non-zero exit code.
+func ecsTaskExitRows(task ecstypes.Task, def *ecstypes.TaskDefinition) []domain.DetailRow {
+	var rows []domain.DetailRow
+	_, failed := ecsTaskEssentialExits(task, def)
+	for _, c := range failed {
+		if c.ExitCode != nil {
+			rows = append(rows, domain.DetailRow{Label: "Container", Value: fmt.Sprintf("%s exited with code %d", aws.ToString(c.Name), *c.ExitCode), Tier: "!"})
+		}
+	}
+	return rows
 }
 
 // ecsStopCodeIsRoutine reports whether a StopCode names the platform doing its

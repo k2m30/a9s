@@ -22,10 +22,10 @@ func dbiSnapEnricher(t *testing.T) awsclient.IssueEnricherFunc {
 	if !ok {
 		t.Fatal("awsclient.Wave2EnricherFor(\"dbi-snap\") not registered (catalog Wave2 field missing)")
 	}
-	if e.Fn == nil {
-		t.Fatal("Wave2EnricherFor(\"dbi-snap\").Fn is nil")
+	if len(e.Signals) == 0 {
+		t.Fatal("Wave2EnricherFor(\"dbi-snap\")declares no signals")
 	}
-	return e.Fn
+	return wave2Sweep(e)
 }
 
 func snapResource(snap rdstypes.DBSnapshot) resource.Resource {

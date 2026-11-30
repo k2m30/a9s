@@ -88,9 +88,9 @@ func TestProbeEnrichment_EnricherError_ReturnsErrorMsg(t *testing.T) {
 	prev, _ := awsclient.Wave2EnricherFor("dbi")
 	const sentinel = "simulated enricher failure"
 	awsclient.SetWave2EnricherForTest(t, "dbi", awsclient.IssueEnricher{
-		Fn: func(_ context.Context, _ *awsclient.ServiceClients, _ []resource.Resource, _ resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
+		Signals: awsclient.CannedSignalsForTest(func(_ context.Context, _ *awsclient.ServiceClients, _ []resource.Resource, _ resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
 			return awsclient.IssueEnricherResult{}, fmt.Errorf("%s", sentinel)
-		},
+		}),
 		Priority: prev.Priority,
 	})
 
@@ -143,7 +143,7 @@ func TestProbeEnrichment_TypeGenForwarded(t *testing.T) {
 	}
 }
 
-// DeleteWave2EnricherForTest shadows dbi with an Fn=nil override, so
+// DeleteWave2EnricherForTest shadows dbi with a signal-free override, so
 // buildEnrichQueue skips dbi.
 func TestProbeEnrichment_NoEnricher_NoCmdDispatched(t *testing.T) {
 	tui.Version = "test"

@@ -34,11 +34,6 @@ func FetchEKSClustersPage(ctx context.Context, c *ServiceClients, continuationTo
 		return resource.FetchResult{}, fmt.Errorf("listing EKS clusters: %w", err)
 	}
 
-	// The support state is a property of a Kubernetes minor, not of a cluster,
-	// so the catalogue is read once for the whole page and every cluster is
-	// classified from the same answer.
-	versions := eksVersionCatalogue(ctx, c.EKS)
-
 	var resources []resource.Resource
 	var tally describeTally
 	for _, name := range listOutput.Clusters {
@@ -50,7 +45,7 @@ func FetchEKSClustersPage(ctx context.Context, c *ServiceClients, continuationTo
 			if out.Cluster == nil {
 				return nil, UnusableAnswerErr{Call: "DescribeCluster", Field: "cluster"}
 			}
-			r := buildEKSResource(name, out.Cluster, versions)
+			r := buildEKSResource(name, out.Cluster)
 			return &r, nil
 		}, func(err error) resource.Resource { return degradedRow(name, err) })
 		resources = append(resources, rows...)
@@ -74,7 +69,7 @@ func FetchEKSClustersPage(ctx context.Context, c *ServiceClients, continuationTo
 }
 
 // buildEKSResource constructs a Resource from a cluster name and EKS Cluster struct.
-func buildEKSResource(name string, cluster *ekstypes.Cluster, versions map[string]ekstypes.ClusterVersionInformation) resource.Resource {
+func buildEKSResource(name string, cluster *ekstypes.Cluster) resource.Resource {
 	clusterName := ""
 	if cluster.Name != nil {
 		clusterName = *cluster.Name
@@ -112,7 +107,7 @@ func buildEKSResource(name string, cluster *ekstypes.Cluster, versions map[strin
 		subnetIDs = strings.Join(cluster.ResourcesVpcConfig.SubnetIds, ",")
 	}
 
-	posture := eksPostureOf(cluster, versions)
+	posture := eksPostureOf(cluster)
 
 	r := resource.Resource{
 		ID:   name,
@@ -130,7 +125,6 @@ func buildEKSResource(name string, cluster *ekstypes.Cluster, versions map[strin
 			"public_endpoint":       posture.PublicEndpoint,
 			"control_plane_logging": posture.ControlPlaneLogging,
 			"secrets_encryption":    posture.SecretsEncryption,
-			"version_support":       posture.VersionSupport,
 		},
 		RawStruct: cluster,
 	}
@@ -143,7 +137,7 @@ func buildEKSResource(name string, cluster *ekstypes.Cluster, versions map[strin
 		// finding, and both put that finding first.
 		addWave1Rows(&r, r.Findings[0].Code, issueRows...)
 	}
-	addEKSPostureRows(&r, cluster, versions)
+	addEKSPostureRows(&r, cluster)
 	return r
 }
 
@@ -154,21 +148,26 @@ var eksControlPlaneLogTypes = []ekstypes.LogType{ //nolint:gochecknoglobals // s
 	ekstypes.LogTypeControllerManager, ekstypes.LogTypeScheduler,
 }
 
-// eksVersionCatalogue reads what AWS says about every Kubernetes minor, keyed
-// by version. It returns nil when the catalogue cannot be read, which is the
-// answer "unknown" rather than "old": a9s never asserts a support state it
-// did not get from AWS.
-//
-// One call for the whole page: the support state belongs to the version, not
-// to the cluster, so a per-cluster lookup would ask the same question N times.
-func eksVersionCatalogue(ctx context.Context, api EKSAPI) map[string]ekstypes.ClusterVersionInformation {
+// eksCatalogue is what AWS says about every Kubernetes minor, keyed by
+// version; complete is false when the walk stopped at its page limit, so a
+// version it does not list may be on a page nobody read.
+type eksCatalogue struct {
+	versions map[string]ekstypes.ClusterVersionInformation
+	complete bool
+}
+
+// eksVersionCatalogue reads the catalogue once for the pass: the support state
+// belongs to the version, not to the cluster, so a per-cluster lookup would
+// ask the same question N times. A client that does not serve the call
+// answers nil, which no verdict reads as a support state.
+func eksVersionCatalogue(ctx context.Context, api EKSAPI) (eksCatalogue, error) {
 	versionsAPI, ok := api.(EKSDescribeClusterVersionsAPI)
 	if !ok {
-		return nil
+		return eksCatalogue{}, nil
 	}
 	// DescribeClusterVersions pages by NextToken
 	// (https://docs.aws.amazon.com/eks/latest/APIReference/API_DescribeClusterVersions.html).
-	versions, _, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ekstypes.ClusterVersionInformation, *string, error) {
+	versions, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ekstypes.ClusterVersionInformation, *string, error) {
 		out, err := versionsAPI.DescribeClusterVersions(ctx, &eks.DescribeClusterVersionsInput{IncludeAll: aws.Bool(true), NextToken: token})
 		if err != nil {
 			return nil, nil, err
@@ -176,50 +175,75 @@ func eksVersionCatalogue(ctx context.Context, api EKSAPI) map[string]ekstypes.Cl
 		return out.ClusterVersions, out.NextToken, nil
 	})
 	if err != nil {
-		return nil
+		return eksCatalogue{}, err
 	}
-	catalogue := make(map[string]ekstypes.ClusterVersionInformation, len(versions))
+	catalogue := eksCatalogue{versions: make(map[string]ekstypes.ClusterVersionInformation, len(versions)), complete: complete}
 	for _, v := range versions {
 		if key := aws.ToString(v.ClusterVersion); key != "" && v.VersionStatus != "" {
-			catalogue[key] = v
+			catalogue.versions[key] = v
 		}
 	}
-	return catalogue
+	return catalogue, nil
 }
 
-// EnrichEKSVersionSupport runs eksSignals: it marks not inspected each cluster
-// whose support state the fetcher left unknown, the mark dbi and msk set for
-// the same answer, with the cause versionSupportIn gives: a version
-// DescribeClusterVersions does not list reads checkVersionUnlisted, a read that
-// gave no answer names the call. It reads the catalogue once, and only when a
-// cluster is unknown; it never decides a support state the row does not show.
+// EnrichEKSVersionSupport runs eksSignals: the support verdict of every
+// cluster, from one DescribeClusterVersions catalogue for the pass. A version
+// listed as ended raises the finding; one the catalogue does not list reads
+// checkVersionUnlisted, one past the catalogue's page limit the page limit,
+// and a refused read names the call.
 func EnrichEKSVersionSupport(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
 	return runSignals(ctx, clients, resources, cache, eksSignals...)
 }
 
 var eksSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
-	&Signal[map[string]ekstypes.ClusterVersionInformation]{
-		Name:    "DescribeClusterVersions",
-		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Fields["version_support"] == eksSupportUnknown },
-		Account: func(ctx context.Context, p SignalPass) (map[string]map[string]ekstypes.ClusterVersionInformation, error) {
+	&Signal[eksCatalogue]{
+		Name:   "DescribeClusterVersions",
+		Codes:  []domain.FindingCode{CodeEKSVersionUnsupported},
+		Fields: []string{"version_support"},
+		Applies: func(_ SignalPass, r resource.Resource) bool {
+			return r.Fields["version"] != "" && rowAppliesAny("eks", r, CodeEKSVersionUnsupported)
+		},
+		Account: func(ctx context.Context, p SignalPass) (map[string]eksCatalogue, error) {
 			var api EKSAPI
 			if p.Clients != nil {
 				api = p.Clients.EKS
 			}
-			versions := eksVersionCatalogue(ctx, api)
-			answers := make(map[string]map[string]ekstypes.ClusterVersionInformation, len(p.Rows))
+			catalogue, err := eksVersionCatalogue(ctx, api)
+			if err != nil {
+				return nil, err
+			}
+			answers := make(map[string]eksCatalogue, len(p.Rows))
 			for _, r := range p.Rows {
-				answers[r.ID] = versions
+				answers[r.ID] = catalogue
 			}
 			return answers, nil
 		},
-		Judge: func(_ *IssueEnricherResult, r resource.Resource, versions map[string]ekstypes.ClusterVersionInformation) error {
-			if versionSupportIn(versions, nil, r.Fields["version"], eksVersionEnded) == versionUnlisted {
-				return notInspected(checkVersionUnlisted)
-			}
-			return notInspected("DescribeClusterVersions")
-		},
+		Judge: judgeEKSVersion,
 	},
+}
+
+func judgeEKSVersion(out *IssueEnricherResult, r resource.Resource, c eksCatalogue) error {
+	version := r.Fields["version"]
+	switch versionSupportIn(c.versions, nil, version, eksVersionEnded) {
+	case versionUnread:
+		return notInspected("DescribeClusterVersions")
+	case versionUnlisted:
+		if !c.complete {
+			return errPageCap
+		}
+		return notInspected(checkVersionUnlisted)
+	case versionSupported:
+		out.FieldUpdates[r.ID] = map[string]string{"version_support": eksSupportStandard}
+		return nil
+	}
+	out.FieldUpdates[r.ID] = map[string]string{"version_support": eksSupportEnded}
+	info := c.versions[version]
+	support := eksSupportWords(info.VersionStatus)
+	if info.EndOfStandardSupportDate != nil {
+		support += ", standard support ended " + info.EndOfStandardSupportDate.Format("2006-01-02")
+	}
+	setWave2Finding(out, r.ID, CodeEKSVersionUnsupported, []domain.DetailRow{{Label: "Support", Value: support, Tier: tierOf(CodeEKSVersionUnsupported)}}, version)
+	return nil
 }
 
 func eksVersionEnded(info ekstypes.ClusterVersionInformation) bool {
@@ -251,31 +275,22 @@ const (
 
 	eksSupportStandard = "standard"
 	eksSupportEnded    = "out of standard support"
-	eksSupportUnknown  = "unknown"
 )
 
-// eksPosture is the four config verdicts, each a word the fetcher derives from
-// the DescribeCluster struct and writes into Fields so the classifier can read
-// back what the fetcher decided instead of deciding again.
-//
-// VersionSupport carries the finding's bit plus the third word the closed
-// vocabulary needs: a version off standard support is broken whether AWS calls
-// that extended, unsupported, or something it has not published yet, and a
-// version no catalogue entry covers is unknown rather than either. Which of
-// those it is belongs in the supporting row, where eksSupportWords renders it.
+// eksPosture is the three config verdicts, each a word the fetcher derives
+// from the DescribeCluster struct and writes into Fields so the classifier can
+// read back what the fetcher decided instead of deciding again.
 type eksPosture struct {
 	PublicEndpoint      string // no | restricted | open
 	ControlPlaneLogging string // complete | incomplete
 	SecretsEncryption   string // kms | none
-	VersionSupport      string // unknown | standard | out of standard support
 }
 
-func eksPostureOf(cluster *ekstypes.Cluster, versions map[string]ekstypes.ClusterVersionInformation) eksPosture {
+func eksPostureOf(cluster *ekstypes.Cluster) eksPosture {
 	p := eksPosture{
 		PublicEndpoint:      eksEndpointPrivate,
 		ControlPlaneLogging: eksLoggingComplete,
 		SecretsEncryption:   eksSecretsNone,
-		VersionSupport:      eksSupportUnknown,
 	}
 
 	if vpc := cluster.ResourcesVpcConfig; vpc != nil && vpc.EndpointPublicAccess {
@@ -302,17 +317,6 @@ func eksPostureOf(cluster *ekstypes.Cluster, versions map[string]ekstypes.Cluste
 		if slices.Contains(ec.Resources, "secrets") {
 			p.SecretsEncryption = eksSecretsKMS
 		}
-	}
-
-	// The verdict is only ever read out of a catalogue entry. A version absent
-	// from the catalogue, an entry AWS gave no status, or a catalogue that
-	// could not be read at all leaves it unknown — "standard" is a claim about
-	// what AWS says and needs an answer AWS gave.
-	switch versionSupportIn(versions, nil, aws.ToString(cluster.Version), eksVersionEnded) {
-	case versionSupported:
-		p.VersionSupport = eksSupportStandard
-	case versionEnded:
-		p.VersionSupport = eksSupportEnded
 	}
 	return p
 }
@@ -368,8 +372,8 @@ func eksMissingLogTypes(cluster *ekstypes.Cluster) []string {
 	return missing
 }
 
-// eksPostureFindings decides the four posture findings from the words alone. An
-// absent word is unknown rather than bad — the fetcher always writes all four,
+// eksPostureFindings decides the three posture findings from the words alone. An
+// absent word is unknown rather than bad — the fetcher always writes all three,
 // so a missing one means a row built outside it.
 func eksPostureFindings(version string, p eksPosture) []domain.Finding {
 	var findings []domain.Finding
@@ -389,24 +393,14 @@ func eksPostureFindings(version string, p eksPosture) []domain.Finding {
 	if p.SecretsEncryption == eksSecretsNone && !eksEncryptsByDefault(version) {
 		findings = append(findings, wave1Finding(CodeEKSSecretsNotKMS))
 	}
-	if p.VersionSupport == eksSupportEnded {
-		// The verdict and the version reach this predicate separately: a row
-		// rebuilt from a Fields map that kept the verdict and dropped the
-		// version still has to say the cluster is out of support, and the
-		// phrase needs a word where the number would go.
-		if version == "" {
-			version = "at an unknown version"
-		}
-		findings = append(findings, wave1Finding(CodeEKSVersionUnsupported, version))
-	}
 	return findings
 }
 
 // addEKSPostureRows attaches the supporting rows for whichever posture
-// findings fired. They name the CIDR list, the missing log types and the
-// support dates, none of which Fields carries — a detail row is the fetcher's
-// alone, and only the colour has to survive a stripped row.
-func addEKSPostureRows(r *resource.Resource, cluster *ekstypes.Cluster, versions map[string]ekstypes.ClusterVersionInformation) {
+// findings fired. They name the CIDR list and the missing log types, neither
+// of which Fields carries — a detail row is the fetcher's alone, and only the
+// colour has to survive a stripped row.
+func addEKSPostureRows(r *resource.Resource, cluster *ekstypes.Cluster) {
 	for _, code := range []domain.FindingCode{CodeEKSPublicEndpoint, CodeEKSPublicEndpointRestricted} {
 		if !hasFinding(r.Findings, code) {
 			continue
@@ -422,15 +416,6 @@ func addEKSPostureRows(r *resource.Resource, cluster *ekstypes.Cluster, versions
 			Label: "Not being sent", Value: strings.Join(eksMissingLogTypes(cluster), ", "), Tier: "~",
 		})
 	}
-	if !hasFinding(r.Findings, CodeEKSVersionUnsupported) {
-		return
-	}
-	info := versions[aws.ToString(cluster.Version)]
-	support := eksSupportWords(info.VersionStatus)
-	if info.EndOfStandardSupportDate != nil {
-		support += ", standard support ended " + info.EndOfStandardSupportDate.Format("2006-01-02")
-	}
-	addWave1Rows(r, CodeEKSVersionUnsupported, domain.DetailRow{Label: "Support", Value: support, Tier: "!"})
 }
 
 func eksClusterFindings(status string, healthIssuesCount int, issueCodes []string, version string, p eksPosture) ([]domain.Finding, []domain.DetailRow) {

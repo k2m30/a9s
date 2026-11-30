@@ -60,10 +60,10 @@ func (f *t8EC2) DescribeLaunchTemplateVersions(_ context.Context, in *ec2.Descri
 func t8Enrich(t *testing.T, short string, clients *awsclient.ServiceClients, rows []resource.Resource, cache resource.ResourceCache) awsclient.IssueEnricherResult {
 	t.Helper()
 	e, ok := awsclient.Wave2EnricherFor(short)
-	if !ok || e.Fn == nil {
+	if !ok || len(e.Signals) == 0 {
 		t.Fatalf("no Wave 2 enricher registered for %s", short)
 	}
-	res, err := e.Fn(context.Background(), clients, rows, cache)
+	res, err := e.Run(context.Background(), clients, rows, cache, false, nil)
 	if err != nil {
 		t.Fatalf("%s Wave 2: %v", short, err)
 	}

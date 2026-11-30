@@ -37,9 +37,9 @@ func TestT6Dev_ErroredEmptyAnswerKeepsDeclaredFields(t *testing.T) {
 		t.Fatalf("precondition: status = %q after the first answer", v)
 	}
 
-	awsclient.SetWave2EnricherForTest(t, "s3", awsclient.IssueEnricher{Fn: func(context.Context, *awsclient.ServiceClients, []resource.Resource, resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
+	awsclient.SetWave2EnricherForTest(t, "s3", awsclient.IssueEnricher{Signals: awsclient.CannedSignalsForTest(func(context.Context, *awsclient.ServiceClients, []resource.Resource, resource.ResourceCache) (awsclient.IssueEnricherResult, error) {
 		return awsclient.IssueEnricherResult{}, errors.New("s3: every read refused")
-	}})
+	})})
 	a.wave2(t)
 	if v, _ := t6DevStoredField(t, a, target.ID, "status"); v != "public access block incomplete" {
 		t.Errorf("status = %q after an answer for nobody, want the earlier value kept", v)

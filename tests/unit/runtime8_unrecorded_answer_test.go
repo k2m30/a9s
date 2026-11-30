@@ -226,7 +226,7 @@ func TestUnrecordedAnswer_DBCSnapAttributesWithoutTheField(t *testing.T) {
 	}
 
 	clients := &awsclient.ServiceClients{RDS: unrecordedRDS{}}
-	result, _ := entry.Fn(context.Background(), clients, []resource.Resource{snap}, nil)
+	result, _ := entry.Run(context.Background(), clients, []resource.Resource{snap}, nil, false, nil)
 
 	check, marked := result.TruncatedIDs[snapID]
 	if !marked {

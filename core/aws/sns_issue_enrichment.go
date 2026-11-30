@@ -79,23 +79,25 @@ var snsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			if !a.read {
 				return nil
 			}
+			confirmed := slices.ContainsFunc(a.subs, func(sub snstypes.Subscription) bool {
+				return aws.ToString(sub.SubscriptionArn) != "PendingConfirmation"
+			})
 			if !a.complete {
-				// A page cap, not a failed call: the row is not uninspected,
-				// the "+" on the count is where the cap is reported. A capped
-				// walk can never rule out a confirmed subscriber beyond the
-				// pages inspected, so no finding is drawn from it.
+				// The count is a lower bound. A confirmed subscriber on a page
+				// read rules out all-pending; without one, the pages nobody
+				// read may hold it, so the verdict is open.
 				out.FieldUpdates[r.ID] = map[string]string{"subs_count": resource.FormatTruncated(len(a.subs))}
-				return nil
+				if confirmed {
+					return nil
+				}
+				return errPageCap
 			}
 			out.FieldUpdates[r.ID] = map[string]string{"subs_count": resource.FormatExact(len(a.subs))}
 			if len(a.subs) == 0 {
 				setWave2Finding(out, r.ID, snsCodeNoSubscribers, nil)
 				return nil
 			}
-			allPending := !slices.ContainsFunc(a.subs, func(sub snstypes.Subscription) bool {
-				return aws.ToString(sub.SubscriptionArn) != "PendingConfirmation"
-			})
-			if allPending {
+			if !confirmed {
 				setWave2Finding(out, r.ID, snsCodeAllPending, nil)
 			}
 			return nil

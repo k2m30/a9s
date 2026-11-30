@@ -22,13 +22,14 @@ import (
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 )
 
-// ecsTaskStopCodeFailedDef is the stop-code finding; the task-failed Wave 2
-// finding stands in the same classes.
+// ecsTaskStopCodeFailedDef is the termination finding of the ecs_tasks child
+// kind, which has no Wave 2 pass; ecs-task states the same verdict as its
+// task-failed Wave 2 finding, which stands in the same classes.
 var ecsTaskStopCodeFailedDef = catalog.FindingDef{Code: CodeECSTaskStopCodeFailed, Phrase: "stopped: <reason>", Severity: domain.SevBroken, Source: "wave1", Detail: "The task stopped because something went wrong rather than because the scheduler or the platform stopped it, so whatever it was serving stopped with it. The stop reason names the cause: an essential container exiting, a task that never started, or the host it was placed on going unhealthy are the common ones.", AppliesIn: []catalog.LifecycleClass{catalog.LifecycleNormal, catalog.LifecycleTransitional, catalog.LifecycleFailedLive, catalog.LifecyclePaused, catalog.LifecycleTearingDown, catalog.LifecycleEnded, catalog.LifecyclePendingDeletion}}
 
 // ecsTaskFindingDefs is the ecs-task state table with the task's container
-// health and stop code beside it. The ecs-task and ecs_tasks catalog entries
-// are the same rows reached by two routes, so both declare this one table.
+// health beside it. The ecs-task and ecs_tasks catalog entries are the same
+// rows reached by two routes, so both declare this one table.
 var ecsTaskFindingDefs = []catalog.FindingDef{ //nolint:gochecknoglobals // static catalog: intentional package-level var
 	{Code: CodeECSTaskStateProvisioning, Phrase: "provisioning", Severity: domain.SevWarn, Source: "wave1", Detail: "The task is waiting for its network interface and volumes before its containers start, so it is not serving yet. If it stays here, check the subnet's free addresses and the interface limit on the instance or account.", States: []string{"PROVISIONING"}, Class: catalog.LifecycleTransitional},
 	{Code: CodeECSTaskStatePending, Phrase: "pending", Severity: domain.SevWarn, Source: "wave1", Detail: "The task has been placed but its containers are not up, usually while an image is pulled. A long stay here points at a slow or failing image pull — check the registry credentials and the network path to it.", States: []string{"PENDING"}, Class: catalog.LifecycleTransitional},
@@ -39,7 +40,6 @@ var ecsTaskFindingDefs = []catalog.FindingDef{ //nolint:gochecknoglobals // stat
 	{Code: CodeECSTaskStateStopped, Phrase: "stopped (task exited)", Severity: domain.SevDim, Source: "wave1", States: []string{"STOPPED"}, Class: catalog.LifecycleEnded},
 	{Code: CodeECSTaskStateDeleted, Phrase: "deleted", Severity: domain.SevDim, Source: "wave1", States: []string{"DELETED"}, Class: catalog.LifecycleEnded},
 	unrecognisedStateDef(CodeECSTaskStateUnrecognised, "<status>", "wave1", "Amazon ECS reports a task status a9s does not recognise, so a9s cannot tell whether the task is running its containers. Check the task in the ECS console before relying on it."),
-	ecsTaskStopCodeFailedDef,
 	{Code: CodeECSTaskHealthUnhealthy, Phrase: "unhealthy", Severity: domain.SevBroken, Source: "wave1", Detail: "The container health check inside this task is failing. A task run by a service is replaced by the scheduler under its deployment settings, and a load balancer stops routing to it only if its target group also marks it unhealthy; a task started on its own is neither replaced nor drained. Read the container logs from when the check started failing, and confirm the check command and its grace period suit the application's startup."},
 }
 
@@ -204,7 +204,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		FetchByIDs: fetchByIDsWithClients(func(ctx context.Context, c *ServiceClients, ids []string) ([]resource.Resource, error) {
 			return FetchEC2InstancesByIDs(ctx, c.EC2, ids)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichEC2InstanceStatus, Priority: 100, Reads: []string{"sg", "rtb"}, Signals: ec2Signals},
+		Wave2: IssueEnricher{Priority: 100, Reads: []string{"sg", "rtb"}, Signals: ec2Signals},
 		FieldKeys: []string{
 			"instance_id", "name", "state", "type", "private_ip", "public_ip", "ipv6_address",
 			"launch_time", "lifecycle", "image_id", "vpc_id",
@@ -332,7 +332,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchECSServicesPage(ctx, c.ECS, c.ECS, c.ECS, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichECSServices, Priority: 100, Signals: ecsSvcSignals},
+		Wave2: IssueEnricher{Priority: 100, Signals: ecsSvcSignals},
 		FieldKeys: []string{
 			"service_name", "cluster", "status", "desired_count",
 			"running_count", "launch_type", "task_definition", "arn",
@@ -403,7 +403,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchECSClustersPage(ctx, c.ECS, c.ECS, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichECSClusters, Priority: 100, Signals: ecsClusterSignals},
+		Wave2:     IssueEnricher{Priority: 100, Signals: ecsClusterSignals},
 		FieldKeys: []string{"cluster_name", "status", "running_tasks", "pending_tasks", "services_count", "degraded_finding", "name"},
 		Related: []domain.RelatedDef{
 			{TargetType: "ecs-svc", DisplayName: "ECS Services", Checker: checkECSServices, NeedsTargetCache: true, Truncated: true, Mirror: true},
@@ -463,10 +463,8 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		NormalStates:   []string{"RUNNING"},
 		UnknownState:   CodeECSTaskStateUnrecognised,
 		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.ECS} }),
-		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
-			return fetchECSTasksPageWithJoin(ctx, c.ECS, c.ECS, c.ECS, c.ECS, continuationToken)
-		}),
-		Wave2: IssueEnricher{Fn: EnrichECSTasks, Priority: 100, ReadsNonLive: true, Signals: ecsTaskSignals},
+		Fetcher:        fetcherWithClients(fetchECSTasksPageWithJoin),
+		Wave2:          IssueEnricher{Priority: 100, ReadsNonLive: true, Signals: ecsTaskSignals},
 		// task_role/execution_role/secret_arns/ssm_param_names — emitted by
 		// ecsJoinTaskDefinition's DescribeTaskDefinition join; required by
 		// the ecs-task:role, ecs-task:secrets, and ecs-task:ssm pivots.
@@ -574,7 +572,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{TargetType: "secrets", DisplayName: "Secrets", Checker: checkLambdaSecrets, NeedsTargetCache: true, Truncated: true, Distinct: "the secret ARNs in FunctionConfiguration.Environment.Variables"},
 			{TargetType: "ssm", DisplayName: "SSM Parameters", Checker: checkLambdaSSM, NeedsTargetCache: true, Truncated: true},
 		},
-		Wave2:        IssueEnricher{Fn: EnrichLambdaPosture, Priority: 100, Signals: lambdaSignals},
+		Wave2:        IssueEnricher{Priority: 100, Signals: lambdaSignals},
 		DetailEnrich: enrichLambda,
 		Navigable: []domain.NavigableField{
 			{FieldPath: "Role", TargetType: "role"},
@@ -633,7 +631,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchAutoScalingGroupsPage(ctx, c.AutoScaling, continuationToken)
 		}),
-		Wave2: IssueEnricher{Fn: EnrichASGScalingActivities, Priority: 100, ReadsNonLive: true, Signals: asgSignals},
+		Wave2: IssueEnricher{Priority: 100, ReadsNonLive: true, Signals: asgSignals},
 		FieldKeys: []string{
 			"asg_name", "min_size", "max_size", "desired", "instances", "status",
 			"instances_unhealthy_count", "in_service_count", "suspended_processes",
@@ -705,7 +703,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchEBSVolumesPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichEBSVolumeStatus, Priority: 10, Reads: []string{"backup", "ebs-snap", "ec2"}, Signals: ebsSignals},
+		Wave2:     IssueEnricher{Priority: 10, Reads: []string{"backup", "ebs-snap", "ec2"}, Signals: ebsSignals},
 		FieldKeys: []string{"volume_id", "name", "state", "size", "type", "iops", "encrypted", "attached_to", "az", "created"},
 		Related: []domain.RelatedDef{
 			{TargetType: "ec2", DisplayName: "EC2 Instances", Checker: checkEBSEC2, NeedsTargetCache: false, Mirror: true},
@@ -762,7 +760,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchEBSSnapshotsPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: enrichEBSSnapCrossRef, Priority: 100, Reads: []string{"ebs", "ami"}, Signals: ebsSnapSignals},
+		Wave2:     IssueEnricher{Priority: 100, Reads: []string{"ebs", "ami"}, Signals: ebsSnapSignals},
 		FieldKeys: []string{"snapshot_id", "name", "state", "volume_id", "size", "encrypted", "description", "started", "progress"},
 		FetchByIDs: fetchByIDsWithClients(func(ctx context.Context, c *ServiceClients, ids []string) ([]resource.Resource, error) {
 			return FetchEBSSnapshotsByIDs(ctx, c.EC2, ids)
@@ -886,7 +884,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchLaunchTemplatesPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Fn: EnrichLTDeprecatedAMI, Priority: 100, Reads: []string{"ami"}, Signals: ltSignals},
+		Wave2:     IssueEnricher{Priority: 100, Reads: []string{"ami"}, Signals: ltSignals},
 		FieldKeys: []string{"name", "default_version", "latest_version", "created_by", "created", "degraded_finding"},
 		Related: []domain.RelatedDef{
 			{TargetType: "ami", DisplayName: "AMI", Checker: checkLTAMI},

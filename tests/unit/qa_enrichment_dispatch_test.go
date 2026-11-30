@@ -42,8 +42,8 @@ func TestIssueEnricherRegistry_OriginalSetStillRegistered(t *testing.T) {
 			t.Errorf("awsclient.Wave2EnricherFor missing entry for %q", shortName)
 			continue
 		}
-		if e.Fn == nil {
-			t.Errorf("Wave2EnricherFor(%q).Fn is nil — must be a non-nil IssueEnricherFunc", shortName)
+		if len(e.Signals) == 0 {
+			t.Errorf("Wave2EnricherFor(%q) declares no signals", shortName)
 		}
 	}
 }

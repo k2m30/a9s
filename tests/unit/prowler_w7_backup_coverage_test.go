@@ -741,10 +741,10 @@ func TestW7Bench_EachCodeFiresOnItsWitnessAndNoOtherRow(t *testing.T) {
 		}
 		rows := d4Rows(t, short)
 		enricher, ok := awsclient.Wave2EnricherFor(short)
-		if !ok || enricher.Fn == nil {
+		if !ok || len(enricher.Signals) == 0 {
 			t.Fatalf("%s has no wave-2 enricher", short)
 		}
-		res, err := enricher.Fn(context.Background(), clients, rows, cache)
+		res, err := enricher.Run(context.Background(), clients, rows, cache, false, nil)
 		if err != nil && res.Findings == nil {
 			t.Fatalf("%s wave-2 returned an error and no result: %v", short, err)
 		}

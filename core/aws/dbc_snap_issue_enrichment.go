@@ -69,7 +69,7 @@ var dbcSnapSignals = snapshotCrossRefSignals(SnapshotCrossRefConfig{
 	PublicCode:         dbcSnapPublicCode,
 })
 
-// enrichDBCSnapCrossRef is the IssueEnricherFunc registered for dbc-snap.
+// enrichDBCSnapCrossRef runs dbc-snap's signals.
 func enrichDBCSnapCrossRef(ctx context.Context, clients *ServiceClients, resources []resource.Resource, cache resource.ResourceCache) (IssueEnricherResult, error) {
 	return runSignals(ctx, clients, resources, cache, dbcSnapSignals...)
 }

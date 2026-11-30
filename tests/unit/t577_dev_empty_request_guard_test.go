@@ -51,7 +51,7 @@ func TestT577Dev_NoEnricherRequestCarriesAnEmptyIdentifier(t *testing.T) {
 		if len(rows) == 0 {
 			continue
 		}
-		run := t576Enrich(t, w.Enricher.Fn, rows, t576ReadsOf(cache, w.Enricher.Reads), nil)
+		run := t576Enrich(t, wave2Sweep(w.Enricher), rows, t576ReadsOf(cache, w.Enricher.Reads), nil)
 		for _, c := range run.calls {
 			if empty := t577EmptyStringFields(c.In); len(empty) > 0 {
 				t.Errorf("%s: %s.%s sent with empty %v", w.ShortName, c.Service, c.Op, empty)

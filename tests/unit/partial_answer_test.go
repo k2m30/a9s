@@ -180,9 +180,11 @@ func TestPartialLambda_OneFailedCheckKeepsTheOtherOne(t *testing.T) {
 // eks: an unread version catalogue is unknown, not standard
 // ───────────────────────────────────────────────────────────────────────────
 
-// The third word of the version-support vocabulary. "standard" is a claim
-// about what AWS says, and a claim can only be made from an answer AWS gave.
-const partialEKSSupportUnknown = "unknown"
+// What the column reads when no catalogue answer decided the version: the
+// verdict is not inspected and writes no word, as for dbi and msk. "standard"
+// is a claim about what AWS says, and a claim can only be made from an answer
+// AWS gave.
+const partialEKSSupportUnknown = ""
 
 func partialEKSVersionSupport(t *testing.T, fake *w6bEKSFake, name string) string {
 	t.Helper()

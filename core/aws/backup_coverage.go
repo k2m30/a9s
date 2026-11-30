@@ -16,12 +16,13 @@ import (
 
 // addBackupCoverage reports every resource no cached backup plan selects.
 //
-// It answers from the cached backup list, so it inherits that list's states: a
-// list nobody fetched and a list cut short both mean a plan this resource
-// matches may sit on a page nobody read, so every row is marked not inspected
-// instead. A list read to the end reports, including when it is empty — an
-// account with no plans covers nothing, and that is knowledge rather than a
-// gap.
+// It answers from the cached backup list, through backupMatch, the one match
+// the backup pivot also reads: a plan the session holds that selects the
+// resource covers it whatever else the list holds. A list nobody fetched and a
+// list cut short mean a plan this resource matches may sit on a page nobody
+// read, so a row no held plan covers is marked not inspected instead. A list
+// read to the end reports, including when it is empty — an account with no
+// plans covers nothing, and that is knowledge rather than a gap.
 //
 // targetsOf gives what a selection is evaluated against for each row: the
 // resource itself and each parent a plan backs it up through, the same
@@ -36,32 +37,22 @@ func addBackupCoverage(
 	result *IssueEnricherResult,
 ) {
 	plans, check := completeList(cache, "backup")
-	if check != "" {
-		for _, r := range resources {
-			markUninspected(result, r.ID, check)
-		}
-		return
-	}
 	for _, r := range resources {
 		if r.ID == "" {
 			continue
 		}
 		covered, open, undecided := false, false, ""
 		for _, t := range targetsOf(r) {
-			// An empty ARN decides nothing unless there is no plan to decide
-			// against, the same rule backupPivot applies.
-			if t.arn == "" && len(plans) > 0 {
-				open, undecided = true, cmp.Or(undecided, t.unread)
-				continue
-			}
-			ids, check := backupPlansCovering(plans, t)
-			covered = covered || len(ids) > 0
-			if check != "" {
-				open, undecided = true, cmp.Or(undecided, check)
+			m := backupMatch(plans, t)
+			covered = covered || len(m.ids) > 0
+			if m.open {
+				open, undecided = true, cmp.Or(undecided, m.undecided)
 			}
 		}
 		switch {
 		case covered:
+		case check != "":
+			markUninspected(result, r.ID, check)
 		case !open:
 			setWave2Finding(result, r.ID, code, []domain.DetailRow{{Label: "Backup plans", Value: "0"}})
 		default:

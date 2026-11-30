@@ -52,8 +52,8 @@ func newRowStorePinsTestController(t *testing.T) (*session.Session, *runtime.Cor
 
 // TestScopePoison_PartialOnlyType_NeverInEnrichQueue drives a lazy-add
 // (ObservePartialRows) for "ec2" — a real Wave-2-enricher-registered type
-// (core/aws/catalog_compute.go: Wave2: IssueEnricher{Fn:
-// EnrichEC2InstanceStatus}) — with NO prior canonical Observe/ObserveCount for
+// (core/aws/catalog_compute.go: Wave2: IssueEnricher{Signals:
+// ec2Signals}) — with NO prior canonical Observe/ObserveCount for
 // that type, then asserts "ec2" is absent from BuildEnrichQueue: Partial
 // never enters BuildEnrichQueue, enforced by the TypeRows.Partial flag, not
 // only by Gen == 0 (RowStore.ObservePartial bumps Gen even for a type that
