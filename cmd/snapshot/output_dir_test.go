@@ -14,31 +14,31 @@ import (
 // lets two different pairs collide on one directory and read each other's
 // snapshot.
 func TestSnapshotDir_EncodesPathElements(t *testing.T) {
-	const out = "/tmp/snap"
+	out := filepath.Join(t.TempDir(), "snap")
 
 	cases := []struct {
 		name    string
 		profile string
 		region  string
-		want    string
+		elem    string
 	}{
 		{
 			name:    "ordinary pair passes through byte-identical",
 			profile: "example-readonly",
 			region:  "eu-west-2",
-			want:    "/tmp/snap/example-readonly--eu-west-2",
+			elem:    "example-readonly--eu-west-2",
 		},
 		{
 			name:    "a separator in the profile is escaped, not traversed",
 			profile: "team/a",
 			region:  "eu-west-2",
-			want:    "/tmp/snap/team%2Fa--eu-west-2",
+			elem:    "team%2Fa--eu-west-2",
 		},
 		{
 			name:    "a traversal region stays one element under --out",
 			profile: "example-readonly",
 			region:  "../../../target",
-			want:    "/tmp/snap/example-readonly--..%2F..%2F..%2Ftarget",
+			elem:    "example-readonly--..%2F..%2F..%2Ftarget",
 		},
 	}
 
@@ -49,8 +49,8 @@ func TestSnapshotDir_EncodesPathElements(t *testing.T) {
 				t.Fatalf("snapshotDir(%q, %q, %q) returned error %v, want a resolved directory",
 					out, c.profile, c.region, err)
 			}
-			if got != c.want {
-				t.Errorf("snapshotDir(%q, %q, %q) = %q, want %q", out, c.profile, c.region, got, c.want)
+			if want := filepath.Join(out, c.elem); got != want {
+				t.Errorf("snapshotDir(%q, %q, %q) = %q, want %q", out, c.profile, c.region, got, want)
 			}
 			if clean := filepath.Clean(got); !strings.HasPrefix(clean, filepath.Clean(out)+string(os.PathSeparator)) {
 				t.Errorf("resolved directory %q escapes --out %q", clean, out)
@@ -64,7 +64,7 @@ func TestSnapshotDir_EncodesPathElements(t *testing.T) {
 // hyphen, so ("team-", "eu-west-2") and ("team", "-eu-west-2") keep separate
 // directories instead of one silently overwriting the other's snapshot.
 func TestSnapshotDir_PairsNeverCollide(t *testing.T) {
-	const out = "/tmp/snap"
+	out := filepath.Join(t.TempDir(), "snap")
 
 	a, err := snapshotDir(out, "team-", "eu-west-2")
 	if err != nil {
