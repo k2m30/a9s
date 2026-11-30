@@ -111,6 +111,24 @@ func assertCompleteWorkload(t *testing.T, tasks []runtime.TaskRequest) {
 	}
 }
 
+// assertRelatedOnlyWorkload asserts tasks re-dispatch the related checks
+// under a real operation and run no detail enrichment: a path whose purpose
+// is the related panel returns to a detail whose enrichment already ran.
+func assertRelatedOnlyWorkload(t *testing.T, tasks []runtime.TaskRequest) {
+	t.Helper()
+	if enrich := findTaskKind(tasks, runtime.KindEnrichDetail); enrich != nil {
+		t.Errorf("tasks carry KindEnrichDetail; a related-panel path runs the related checks only. tasks: %v", taskKindsOf(tasks))
+	}
+	related := findTaskKind(tasks, runtime.KindRelatedCheck)
+	if related == nil {
+		t.Errorf("tasks missing KindRelatedCheck; got %v", taskKindsOf(tasks))
+		return
+	}
+	if runtime.TaskOpID(related.Payload) == 0 {
+		t.Error("KindRelatedCheck task's TaskOpID is 0, want a real (non-zero) DetailOperation ID")
+	}
+}
+
 // openWorkloadDetail opens an ec2 list, loads one resource, and selects it —
 // the shared setup every test below builds on. Returns the tasks dispatched
 // by the detail-open itself (already asserted complete by
@@ -161,28 +179,28 @@ func TestDetailWorkload_JSONDirectOpen_BothTasksSameOp(t *testing.T) {
 	assertCompleteWorkload(t, tasks)
 }
 
-// TestDetailWorkload_BackToDetail_BothTasksSameOp covers "Back-to-detail":
-// open a detail, push JSON on top of it (selectedResourceForAction reads the
-// detail's own resource), then Esc back to the detail — handleActionBack's
-// re-dispatch on any revealed detail screen.
-func TestDetailWorkload_BackToDetail_BothTasksSameOp(t *testing.T) {
+// TestDetailWorkload_BackToDetail_RelatedOnly covers "Back-to-detail": open a
+// detail, push JSON on top of it (selectedResourceForAction reads the
+// detail's own resource), then Esc back to the detail. The return re-checks
+// the related panel; the detail's enrichment ran when it was opened.
+func TestDetailWorkload_BackToDetail_RelatedOnly(t *testing.T) {
 	c := newTestController(t)
 	openWorkloadDetail(t, c, "i-workload0000004")
 	c.Apply(app.Action{Kind: app.ActionOpenJSON}) // push JSON on top of the detail
 
 	_, tasks := c.Apply(app.Action{Kind: app.ActionBack})
-	assertCompleteWorkload(t, tasks)
+	assertRelatedOnlyWorkload(t, tasks)
 }
 
-// TestDetailWorkload_RelatedRowRetry_BothTasksSameOp covers "related-row
-// retry": a focused RelatedUnknown row (blank, actionable, no count/IDs/
-// filter) resolves IN PLACE on Enter/click — resource.RelatedEnter returns
-// RelatedEnterResolveInPlace — re-dispatching the source's own workload
+// TestDetailWorkload_RelatedRowRetry_RelatedOnly covers "related-row retry":
+// a focused RelatedUnknown row (blank, actionable, no count/IDs/filter)
+// resolves IN PLACE on Enter/click — resource.RelatedEnter returns
+// RelatedEnterResolveInPlace — re-dispatching the source's related checks
 // rather than navigating. Driven via ActionRelatedSelect (the web click
 // path, actions_nav.go's handleActionRelatedSelect); the keyboard
 // equivalent (handleActionSelect's related-focus branch) has the identical
 // shape.
-func TestDetailWorkload_RelatedRowRetry_BothTasksSameOp(t *testing.T) {
+func TestDetailWorkload_RelatedRowRetry_RelatedOnly(t *testing.T) {
 	c := newTestController(t)
 	const id = "i-workload0000005"
 	openWorkloadDetail(t, c, id)
@@ -192,7 +210,7 @@ func TestDetailWorkload_RelatedRowRetry_BothTasksSameOp(t *testing.T) {
 		domain.RelatedUnknown, 0, false, "", false, nil, nil, "")
 
 	_, tasks := c.Apply(app.Action{Kind: app.ActionRelatedSelect, Arg: strconv.Itoa(idx0)})
-	assertCompleteWorkload(t, tasks)
+	assertRelatedOnlyWorkload(t, tasks)
 }
 
 // TestDetailWorkload_RelatedRowRetry_ForceRelated_CompleteButStaleCache_StillDispatchesRelatedCheck:
@@ -495,10 +513,9 @@ func TestDetailWorkload_JSONOpen_PartialCoverage_RelatedStillDispatched(t *testi
 // TestDetailWorkload_RelatedPanelToggle asserts ActionToggleRelated's two
 // halves: toggling the panel OFF is a pure visibility flip (no tasks — there
 // is nothing to fetch for a hidden panel), and toggling it back ON dispatches
-// the complete detail workload, mirroring the TUI's handleToggleRelated so a
-// panel opened after an earlier failure self-heals identically on both lanes.
-// The related half rides the builder's cache replay: with an unpopulated
-// cache (this harness folds no results) the related task must be present.
+// the related checks, so a panel opened after an earlier failure self-heals.
+// With an unpopulated cache (this harness folds no results) the related task
+// must be present; the detail's enrichment is not the panel's to rerun.
 func TestDetailWorkload_RelatedPanelToggle(t *testing.T) {
 	c := newTestController(t)
 	openWorkloadDetail(t, c, "i-workload0000009")
@@ -509,7 +526,7 @@ func TestDetailWorkload_RelatedPanelToggle(t *testing.T) {
 	}
 
 	_, onTasks := c.Apply(app.Action{Kind: app.ActionToggleRelated})
-	assertCompleteWorkload(t, onTasks)
+	assertRelatedOnlyWorkload(t, onTasks)
 }
 
 // Sticky refresh: an explicit Ctrl+R refresh is a demand on the RESOURCE,
