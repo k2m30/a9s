@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 
@@ -36,12 +37,12 @@ func FetchSFNExecutionHistory(
 	}
 	var lastStateName string
 	if continuationToken != "" {
-		state, awsToken, ok := strings.Cut(continuationToken, sfnHistoryTokenSep)
-		if !ok {
+		i := strings.LastIndex(continuationToken, sfnHistoryTokenSep)
+		if i < 0 {
 			return resource.FetchResult{}, fmt.Errorf("execution history of %s: continuation token %q names no page", executionArn, continuationToken)
 		}
-		lastStateName = state
-		input.NextToken = &awsToken
+		lastStateName = continuationToken[:i]
+		input.NextToken = aws.String(continuationToken[i+len(sfnHistoryTokenSep):])
 	}
 
 	output, err := api.GetExecutionHistory(ctx, input)
@@ -79,8 +80,9 @@ func FetchSFNExecutionHistory(
 	}, nil
 }
 
-// sfnHistoryTokenSep ends the state name in a history continuation token: a
-// state name holds no control character.
+// sfnHistoryTokenSep ends the state name in a history continuation token. The
+// token is split at its last separator, so a newline inside a state name stays
+// in the name.
 const sfnHistoryTokenSep = "\n"
 
 // ConvertHistoryEvent converts a single SFN HistoryEvent into a generic Resource.

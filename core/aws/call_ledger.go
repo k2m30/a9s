@@ -43,9 +43,12 @@ const (
 // parameter — reused verbatim here, not re-derived.
 type CallRecord struct {
 	Operation domain.Gen
-	API       string
-	Args      string
-	Outcome   CallOutcome
+	// Pass is the related re-check pass of Operation the call was made in
+	// (WithDetailPass); a later pass reads AWS again by design.
+	Pass    uint64
+	API     string
+	Args    string
+	Outcome CallOutcome
 }
 
 // CallLedger records every call a coalescing decorator makes when
@@ -63,12 +66,12 @@ func NewCallLedger() *CallLedger {
 }
 
 // record appends one CallRecord. Safe on a nil receiver (no-op).
-func (l *CallLedger) record(operation domain.Gen, api, args string, outcome CallOutcome) {
+func (l *CallLedger) record(operation domain.Gen, pass uint64, api, args string, outcome CallOutcome) {
 	if l == nil {
 		return
 	}
 	l.mu.Lock()
-	l.records = append(l.records, CallRecord{Operation: operation, API: api, Args: args, Outcome: outcome})
+	l.records = append(l.records, CallRecord{Operation: operation, Pass: pass, API: api, Args: args, Outcome: outcome})
 	l.mu.Unlock()
 }
 
@@ -85,7 +88,7 @@ func (l *CallLedger) Records() []CallRecord {
 	return out
 }
 
-// Duplicates returns every (Operation, API, Args) key whose underlying AWS
+// Duplicates returns every (Operation, Pass, API, Args) key whose underlying AWS
 // call EXECUTED more than once, keyed by a CallRecord with Outcome ==
 // CallExecuted, mapped to how many times it executed. This is the ledger's
 // answer to "at most one call per (operation, api, arguments)": a
@@ -107,7 +110,7 @@ func (l *CallLedger) Duplicates() map[CallRecord]int {
 		if r.Operation == 0 || r.Outcome != CallExecuted {
 			continue
 		}
-		counts[CallRecord{Operation: r.Operation, API: r.API, Args: r.Args, Outcome: CallExecuted}]++
+		counts[CallRecord{Operation: r.Operation, Pass: r.Pass, API: r.API, Args: r.Args, Outcome: CallExecuted}]++
 	}
 	dups := make(map[CallRecord]int)
 	for k, c := range counts {

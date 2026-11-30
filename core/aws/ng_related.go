@@ -172,7 +172,7 @@ func checkNGSG(ctx context.Context, clients any, res resource.Resource, _ resour
 	if ng.RemoteAccess != nil {
 		ids = append(ids, ng.RemoteAccess.SourceSecurityGroups...)
 	}
-	data, err := ngLaunchTemplateData(ctx, ngTemplateAPI(clients), ng.LaunchTemplate)
+	data, _, err := ngLaunchTemplateData(ctx, ngTemplateAPI(clients), ng.LaunchTemplate)
 	template := relatedRead{}
 	if err != nil {
 		template = unreadBy(err)
@@ -195,9 +195,9 @@ func checkNGAMI(ctx context.Context, clients any, res resource.Resource, _ resou
 	if !ok {
 		return NotRead("ami")
 	}
-	data, err := ngLaunchTemplateData(ctx, ngTemplateAPI(clients), ng.LaunchTemplate)
+	data, gone, err := ngLaunchTemplateData(ctx, ngTemplateAPI(clients), ng.LaunchTemplate)
 	switch {
-	case ErrCodeIs(err, "InvalidLaunchTemplateId.NotFound"):
+	case gone:
 		// Launch template deleted upstream — that is a true zero, not a
 		// fetch failure: there is no AMI for this NG to relate to.
 		return foundNone("ami", "the API answered that none is configured")

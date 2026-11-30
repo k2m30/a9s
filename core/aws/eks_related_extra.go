@@ -276,20 +276,13 @@ func nodegroupLaunchTemplateAMIs(ctx context.Context, c *ServiceClients, ngs []e
 			continue
 		}
 		read++
-		versions, ltErr := launchTemplateVersions(ctx, ec2API, ng.LaunchTemplate.Id, ng.LaunchTemplate.Name, ng.LaunchTemplate.Version)
+		data, _, ltErr := launchTemplateData(ctx, ec2API, ng.LaunchTemplate.Id, ng.LaunchTemplate.Name, ng.LaunchTemplate.Version)
 		if ltErr != nil {
-			// Soft-skip when the launch template has been deleted upstream:
-			// AWS returns InvalidLaunchTemplateId.NotFound, which is a true
-			// "no AMI to relate to" rather than a fetch failure.
-			if !ErrCodeIs(ltErr, "InvalidLaunchTemplateId.NotFound") {
-				failures = append(failures, FailedCall(aws.ToString(ng.NodegroupName)+"/lt", ltErr))
-			}
+			failures = append(failures, FailedCall(aws.ToString(ng.NodegroupName)+"/lt", ltErr))
 			continue
 		}
-		for _, v := range versions {
-			if v.LaunchTemplateData != nil && aws.ToString(v.LaunchTemplateData.ImageId) != "" {
-				amiSet[*v.LaunchTemplateData.ImageId] = struct{}{}
-			}
+		if data != nil && aws.ToString(data.ImageId) != "" {
+			amiSet[*data.ImageId] = struct{}{}
 		}
 	}
 	aggErr := AggregateFailures("eks-related: DescribeLaunchTemplateVersions", failures, read)

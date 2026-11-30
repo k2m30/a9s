@@ -71,8 +71,9 @@ func (m *Model) popRSOnly() bool {
 // generic by construction, no per-screen-kind special case here.
 //
 // The returned tea.Cmd surfaces the TaskRequests ActionBack itself returns
-// (only ever a KindRelatedCheck re-dispatch — see
-// handleActionBack in core/app/actions_nav.go) translated into the TUI's
+// (the related re-check of a revealed detail, or the full workload of a
+// detail still owed its enrichment — see handleActionBack in
+// core/app/actions_nav.go) translated into the TUI's
 // native trigger via relatedCheckStartedCmdFromTasks. The controller is the
 // single source of truth for "does revealing this screen need a
 // related-check recompute" — the TUI never re-derives that decision;
@@ -93,10 +94,10 @@ func (m *Model) popRSWithCtrlPop(ctrlPop bool) (bool, tea.Cmd) {
 	if ctrlPop && m.activeRS().ctrlBacked {
 		depthBefore := len(m.ctrl.ScreenIDs())
 		_, tasks := m.ctrl.Apply(app.Action{Kind: app.ActionBack})
-		// handleActionBack may return a KindRelatedCheck
-		// task when the pop reveals a detail screen with registered related
-		// defs — dispatchTaskRequests routes it to the same relatedCheckCmd
-		// fan-out every other related-check dispatch uses.
+		// handleActionBack returns the related re-check when the pop reveals
+		// a detail screen, or that detail's full workload when it is still
+		// owed its enrichment — dispatchTaskRequests routes every kind the
+		// same way every other dispatch does.
 		cmd = m.dispatchTaskRequests(tasks)
 		if len(m.ctrl.ScreenIDs()) == depthBefore {
 			return false, cmd

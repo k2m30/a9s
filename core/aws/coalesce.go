@@ -28,7 +28,9 @@
 // result per underlying API key; a refresh begins a brand-new operation — a
 // new ID, a new namespace — so it is structurally unable to join whatever
 // pre-refresh call is still in flight, or reuse whatever pre-refresh result
-// is memoized, under the old ID. No Forget call is needed for this: the
+// is memoized, under the old ID. A related re-check that keeps the active
+// operation's ID runs in a new pass of it (WithDetailPass), which keys a
+// namespace of its own the same way. No Forget call is needed for this: the
 // namespaces simply never collide.
 //
 // The memo lookup and the singleflight join/execute decision are folded into
@@ -95,6 +97,17 @@ func WithDetailOp(ctx context.Context, id domain.Gen) context.Context {
 	return context.WithValue(ctx, detailOpKey{}, id)
 }
 
+type detailPassKey struct{}
+
+// WithDetailPass marks ctx with the pass of its operation a call belongs to:
+// a related re-check under a still-active operation is a later pass of it
+// (core/runtime.DetailOperation.Pass), and its calls coalesce only with
+// calls of the same pass, so none of them is answered from a memo an earlier
+// pass of the operation filled.
+func WithDetailPass(ctx context.Context, pass uint64) context.Context {
+	return context.WithValue(ctx, detailPassKey{}, pass)
+}
+
 // DetailOpFromContext returns the operation ID WithDetailOp attached to ctx,
 // or 0 when none was attached (no operation — coalesces only against other
 // same-key calls that also carry no operation).
@@ -103,12 +116,17 @@ func DetailOpFromContext(ctx context.Context) domain.Gen {
 	return id
 }
 
-// coalesceKey renders the ctx's operation ID (DetailOpFromContext) and the
-// caller's own per-call key into the one singleflight key every decorator
-// below uses, so two calls only coalesce when both the operation AND the
-// underlying resource identifier match.
+// coalesceKey renders the ctx's operation ID (DetailOpFromContext), its pass
+// (WithDetailPass) and the caller's own per-call key into the one singleflight
+// key every decorator below uses, so two calls only coalesce when the
+// operation, its pass AND the underlying resource identifier all match.
 func coalesceKey(ctx context.Context, key string) string {
-	return strconv.FormatUint(uint64(DetailOpFromContext(ctx)), 10) + "/" + key
+	return strconv.FormatUint(uint64(DetailOpFromContext(ctx)), 10) + "." + strconv.FormatUint(detailPassFromContext(ctx), 10) + "/" + key
+}
+
+func detailPassFromContext(ctx context.Context) uint64 {
+	pass, _ := ctx.Value(detailPassKey{}).(uint64)
+	return pass
 }
 
 // maxCompletedResultMemoEntries bounds each decorator's completedResultMemo.
@@ -225,9 +243,9 @@ func (m *completedResultMemo) set(key string, value any) {
 // This does not violate "transport carries no session state" (this
 // package's own convention, e.g. client.go's header comment): singleflight.Group
 // retains nothing once its in-flight call completes, and memo (below) is
-// keyed by operation ID, so a superseded operation's entries are never
-// looked up again by any caller — no code path re-attaches an old operation's
-// ID to a new call — and simply age out under normal LRU eviction pressure
+// keyed by operation ID and pass, so a superseded operation's entries are
+// never looked up again by any caller — a related re-check that keeps an
+// operation's ID runs in a new pass (WithDetailPass) — and simply age out under normal LRU eviction pressure
 // from newer entries (completedResultMemo, bounded). A call made with no
 // active operation (opID == 0), or under any operation other than the one
 // that produced the memoized entry, always re-executes; this is targeted,
@@ -540,12 +558,12 @@ type coalescedResult[T any] struct {
 // recordCoalesceCall records one call outcome to the ledger (nil-receiver
 // safe, a no-op when the caller opted out) and, when enabled, to the
 // process-wide trace stream.
-func recordCoalesceCall(ledger *CallLedger, opID domain.Gen, api, argKey string, executed bool) {
+func recordCoalesceCall(ledger *CallLedger, opID domain.Gen, pass uint64, api, argKey string, executed bool) {
 	outcome, outcomeStr := CallServed, "served"
 	if executed {
 		outcome, outcomeStr = CallExecuted, "executed"
 	}
-	ledger.record(opID, api, argKey, outcome)
+	ledger.record(opID, pass, api, argKey, outcome)
 	if trace.Enabled() {
 		trace.Emit(trace.Event{Kind: trace.KindAWSCall, OperationID: uint64(opID), API: api, Args: argKey, Outcome: outcomeStr})
 	}
@@ -593,7 +611,7 @@ func coalesceCall[T any](
 	call func(context.Context) (T, error),
 	shouldMemoize func(T, error) bool,
 ) (T, error) {
-	opID := DetailOpFromContext(ctx)
+	opID, pass := DetailOpFromContext(ctx), detailPassFromContext(ctx)
 	key := coalesceKey(ctx, argKey)
 
 	memoHit := func() (coalescedResult[T], bool) {
@@ -608,7 +626,7 @@ func coalesceCall[T any](
 	}
 
 	if r, ok := memoHit(); ok {
-		recordCoalesceCall(ledger, opID, api, argKey, false)
+		recordCoalesceCall(ledger, opID, pass, api, argKey, false)
 		return r.out, r.err
 	}
 
@@ -618,7 +636,7 @@ func coalesceCall[T any](
 		// is what closes the race — it runs only once Do has granted this
 		// goroutine sole leadership for key.
 		if r, ok := memoHit(); ok {
-			recordCoalesceCall(ledger, opID, api, argKey, false)
+			recordCoalesceCall(ledger, opID, pass, api, argKey, false)
 			return r, r.err
 		}
 		executed = true
@@ -627,7 +645,7 @@ func coalesceCall[T any](
 		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), coalescedFlightTimeout)
 		defer cancel()
 		out, callErr := call(flightCtx)
-		recordCoalesceCall(ledger, opID, api, argKey, true)
+		recordCoalesceCall(ledger, opID, pass, api, argKey, true)
 		r := coalescedResult[T]{out: out, err: callErr}
 		if opID != 0 && shouldMemoize(out, callErr) {
 			memo.set(key, r)
@@ -646,7 +664,7 @@ func coalesceCall[T any](
 		// second AWS request, so this caller's ask is recorded too, as
 		// served — the ledger must be able to see BOTH askers to prove
 		// dedup happened, not just infer it from a single executed entry.
-		recordCoalesceCall(ledger, opID, api, argKey, false)
+		recordCoalesceCall(ledger, opID, pass, api, argKey, false)
 	}
 	r := res.Val.(coalescedResult[T])
 	return r.out, r.err

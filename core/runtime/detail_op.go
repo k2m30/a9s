@@ -44,6 +44,11 @@ type DetailOperation struct {
 	// lists, and nothing the operation reads enters them.
 	Region  string
 	Refresh bool
+	// Pass numbers the related re-checks run under this ID after its first
+	// pass (Core.RecheckDetail): its calls coalesce under (ID, Pass)
+	// (awsclient.WithDetailPass), so a re-check reads AWS again instead of
+	// the answers an earlier pass memoized.
+	Pass uint64
 }
 
 // BeginDetailOperation starts a new DetailOperation for resourceType/res,
@@ -69,8 +74,7 @@ type DetailOperation struct {
 // core/app's beginDetailWorkloadLocked calls this under Controller.mu.
 func (c *Core) BeginDetailOperation(resourceType string, res resource.Resource, region string, refresh bool) (op DetailOperation, tasks []TaskRequest) {
 	op = c.detailOperation(c.session.DetailOpGen.Bump(), resourceType, res, region, refresh)
-	key := op.key()
-	c.session.DetailOpKey = key
+	c.session.DetailOpKey, c.session.DetailOpPass = op.key(), 0
 
 	if trace.Enabled() {
 		trace.Emit(trace.Event{
@@ -82,50 +86,65 @@ func (c *Core) BeginDetailOperation(resourceType string, res resource.Resource, 
 		})
 	}
 
-	scope := op.ResourceType + "/" + op.Resource.ID
-
-	if resource.GetDetailEnricher(op.ResourceType) != nil {
-		delete(c.session.DetailEnrichDone, key)
-		var dctx *awsclient.DetailEnrichmentCtx
-		if op.Clients != nil || c.session.PolicyDocCache != nil || c.session.DetailDocCache != nil {
-			dctx = &awsclient.DetailEnrichmentCtx{
-				Clients:    op.Clients,
-				PolicyDocs: c.session.PolicyDocCache,
-				DetailDocs: c.session.DetailDocCache,
-				SkipCache:  op.Refresh,
-				OpID:       op.ID,
-			}
-		}
-		tasks = append(tasks, TaskRequest{
-			Key:     TaskKey{Kind: KindEnrichDetail, Scope: scope},
-			Cache:   CacheNone,
-			Payload: EnrichDetailPayload{Op: op, DetailCtx: dctx},
-		})
+	if task, ok := c.enrichDetailTask(op); ok {
+		tasks = append(tasks, task)
 	}
-
-	// A row the sweep left at its cap is checked on demand — from the live
-	// row set only: a disk-seeded row carries no RawStruct, and a rule that
-	// needs one skips silently, which would read as a clean answer. The sweep
-	// and its rows are the session Region's, so a resource read elsewhere is
-	// never one of them, whatever its ID.
-	// A row whose signals carry their own marks is checked when any of them
-	// stopped at the cap, whatever the others say.
-	canon := resource.CanonicalShortName(op.ResourceType)
-	marks := c.session.EnrichmentMarks[canon][op.Resource.ID]
-	capped := slices.Contains(slices.Collect(maps.Values(marks)), awsclient.CheckCap)
-	if check, ok := c.session.EnrichmentTruncatedIDs[canon][op.Resource.ID]; ok && op.Region == "" && (check == awsclient.CheckCap || capped) && c.HasIssueEnricher(op.ResourceType) && c.session.RowStore.Snapshot(canon).Origin != session.OriginDisk {
-		tasks = append(tasks, TaskRequest{
-			Key:     TaskKey{Kind: KindEnrichRow, Scope: scope},
-			Cache:   CacheNone,
-			Payload: EnrichRowPayload{Op: op, Gen: c.session.EnrichmentGen, TypeGen: c.session.EnrichmentTypeGenGet(canon), Marks: maps.Clone(marks)},
-		})
+	if task, ok := c.rowCheckTask(op); ok {
+		tasks = append(tasks, task)
 	}
-
 	if len(resource.GetRelated(op.ResourceType)) > 0 {
 		tasks = append(tasks, op.relatedCheckTask())
 	}
-
 	return op, tasks
+}
+
+// enrichDetailTask is op's detail enrichment, when its type registers an
+// enricher. Building it means the resource's enrichment is in flight again,
+// so it has not reported.
+func (c *Core) enrichDetailTask(op DetailOperation) (TaskRequest, bool) {
+	if resource.GetDetailEnricher(op.ResourceType) == nil {
+		return TaskRequest{}, false
+	}
+	delete(c.session.DetailEnrichDone, op.key())
+	var dctx *awsclient.DetailEnrichmentCtx
+	if op.Clients != nil || c.session.PolicyDocCache != nil || c.session.DetailDocCache != nil {
+		dctx = &awsclient.DetailEnrichmentCtx{
+			Clients:    op.Clients,
+			PolicyDocs: c.session.PolicyDocCache,
+			DetailDocs: c.session.DetailDocCache,
+			SkipCache:  op.Refresh,
+			OpID:       op.ID,
+		}
+	}
+	return TaskRequest{
+		Key:     TaskKey{Kind: KindEnrichDetail, Scope: op.scope()},
+		Cache:   CacheNone,
+		Payload: EnrichDetailPayload{Op: op, DetailCtx: dctx},
+	}, true
+}
+
+// rowCheckTask is op's on-demand row check, for a row the sweep left at its
+// cap — from the live row set only: a disk-seeded row carries no RawStruct,
+// and a rule that needs one skips silently, which would read as a clean
+// answer. The sweep and its rows are the session Region's, so a resource read
+// elsewhere is never one of them, whatever its ID. A row whose signals carry
+// their own marks is checked when any of them stopped at the cap, whatever
+// the others say. The check's answer takes the row off the cap
+// (handleRowEnriched), so a row still capped is one whose check has not
+// reported.
+func (c *Core) rowCheckTask(op DetailOperation) (TaskRequest, bool) {
+	canon := resource.CanonicalShortName(op.ResourceType)
+	marks := c.session.EnrichmentMarks[canon][op.Resource.ID]
+	capped := slices.Contains(slices.Collect(maps.Values(marks)), awsclient.CheckCap)
+	check, ok := c.session.EnrichmentTruncatedIDs[canon][op.Resource.ID]
+	if !ok || op.Region != "" || (check != awsclient.CheckCap && !capped) || !c.HasIssueEnricher(op.ResourceType) || c.session.RowStore.Snapshot(canon).Origin == session.OriginDisk {
+		return TaskRequest{}, false
+	}
+	return TaskRequest{
+		Key:     TaskKey{Kind: KindEnrichRow, Scope: op.scope()},
+		Cache:   CacheNone,
+		Payload: EnrichRowPayload{Op: op, Gen: c.session.EnrichmentGen, TypeGen: c.session.EnrichmentTypeGenGet(canon), Marks: maps.Clone(marks)},
+	}, true
 }
 
 // detailOperation normalizes region to "" when the session's clients read it,
@@ -155,36 +174,62 @@ func (op DetailOperation) key() string {
 	return RelatedCacheKeyIn(op.ResourceType, op.Region, op.Resource.ID)
 }
 
+func (op DetailOperation) scope() string {
+	return op.ResourceType + "/" + op.Resource.ID
+}
+
 func (op DetailOperation) relatedCheckTask() TaskRequest {
 	return TaskRequest{
-		Key:     TaskKey{Kind: KindRelatedCheck, Scope: op.ResourceType + "/" + op.Resource.ID},
+		Key:     TaskKey{Kind: KindRelatedCheck, Scope: op.scope()},
 		Cache:   CacheNone,
 		Payload: RelatedCheckPayload{Op: op},
 	}
 }
 
-// DetailEnrichOwed reports whether the detail of resourceType/res, read in
-// region, is owed its enrichment: it has an enricher, the enrichment has not
-// reported since its last dispatch, and no operation of this resource is
-// still running to report it. A return to such a detail runs its full
-// workload; a return to any other runs its related checks only.
-func (c *Core) DetailEnrichOwed(resourceType string, res resource.Resource, region string) bool {
-	key := c.detailOperation(0, resourceType, res, region, false).key()
-	return resource.GetDetailEnricher(resourceType) != nil && key != c.session.DetailOpKey && !c.session.DetailEnrichDone[key]
-}
-
-// RelatedRecheck is the related-check task of a return to the detail of
-// resourceType/res, read in region. While this resource's operation is the
-// active one the task runs under it, so every result still in flight for
-// it, an explicit refresh's enrichment among them, is still accepted.
-// Otherwise it begins a new operation that carries no enrichment.
-func (c *Core) RelatedRecheck(resourceType string, res resource.Resource, region string) TaskRequest {
-	op := c.detailOperation(c.session.DetailOpGen, resourceType, res, region, false)
-	if key := op.key(); key != c.session.DetailOpKey {
-		op.ID = c.session.DetailOpGen.Bump()
-		c.session.DetailOpKey = key
+// RecheckDetail is the workload of a path whose purpose is the open detail of
+// resourceType/res, read in region, and not a reopen: a return to it, a
+// related-panel action, a YAML or JSON view of it. related says whether the
+// related checks are to run.
+//
+// While this resource's operation is the active one, every part of its
+// workload is still running or has reported, so the related checks run under
+// that operation's ID — a result still in flight for it, an explicit
+// refresh's enrichment among them, is still accepted — in a pass of its own
+// (Pass), so none of their calls reads an answer an earlier pass memoized.
+//
+// Otherwise a newer operation may have discarded part of the workload before
+// it reported: a new operation runs the related checks and every part still
+// owed — the enrichment when it has not reported since its last dispatch
+// (refresh sets its SkipCache), the row check while the row is still capped.
+func (c *Core) RecheckDetail(resourceType string, res resource.Resource, region string, refresh, related bool) []TaskRequest {
+	op := c.detailOperation(c.session.DetailOpGen, resourceType, res, region, refresh)
+	var tasks []TaskRequest
+	if op.key() == c.session.DetailOpKey {
+		if !related {
+			return nil
+		}
+		c.session.DetailOpPass++
+		op.Pass = c.session.DetailOpPass
+		return []TaskRequest{op.relatedCheckTask()}
 	}
-	return op.relatedCheckTask()
+	enrichOwed := resource.GetDetailEnricher(resourceType) != nil && !c.session.DetailEnrichDone[op.key()]
+	_, rowOwed := c.rowCheckTask(op)
+	if !enrichOwed && !rowOwed && !related {
+		return nil
+	}
+	op.ID = c.session.DetailOpGen.Bump()
+	c.session.DetailOpKey, c.session.DetailOpPass = op.key(), 0
+	if enrichOwed {
+		task, _ := c.enrichDetailTask(op)
+		tasks = append(tasks, task)
+	}
+	if task, ok := c.rowCheckTask(op); ok {
+		tasks = append(tasks, task)
+	}
+	if related {
+		tasks = append(tasks, op.relatedCheckTask())
+	}
+	return tasks
 }
 
 // ActiveDetailOp returns the session's current detail-operation ID — the

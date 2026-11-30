@@ -306,24 +306,10 @@ func ecrNewestImage(ctx context.Context, p SignalPass, r resource.Resource) (ecr
 	}
 	scanAPI, _ := p.Clients.ECR.(ECRDescribeImageScanFindingsAPI)
 	repoName := ecrRepoName(r)
-	images, imagesComplete, imagesErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ecrtypes.ImageDetail, *string, error) {
-		out, err := describeAPI.DescribeImages(ctx, &ecr.DescribeImagesInput{
-			RepositoryName: aws.String(repoName),
-			MaxResults:     aws.Int32(ecrPageSize),
-			NextToken:      token,
-		})
-		if err != nil {
-			return nil, nil, err
-		}
-		return out.ImageDetails, out.NextToken, nil
-	})
-	// An image with no push time sorts oldest.
+	images, imagesComplete, imagesErr := ecrImagesNewestFirst(ctx, describeAPI, repoName)
 	var latest *ecrtypes.ImageDetail
-	for j := range images {
-		at := images[j].ImagePushedAt
-		if latest == nil || at != nil && (latest.ImagePushedAt == nil || at.After(*latest.ImagePushedAt)) {
-			latest = &images[j]
-		}
+	if len(images) > 0 {
+		latest = &images[0]
 	}
 	scanComplete := true
 	var scanErr error
