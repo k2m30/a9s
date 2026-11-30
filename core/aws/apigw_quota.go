@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -24,7 +25,9 @@ const (
 )
 
 // callWindow hands each call a send time: now, or the moment the n-th call
-// before it leaves the window, so calls already waiting keep their order.
+// before it leaves the window, so calls already waiting keep their order. A
+// call whose context ends while it waits gives its time back: it is never
+// sent, so it holds no place in the window.
 type callWindow struct {
 	mu       sync.Mutex
 	reserved []time.Time
@@ -32,16 +35,27 @@ type callWindow struct {
 
 func (w *callWindow) admit(ctx context.Context, n int, per time.Duration) error {
 	w.mu.Lock()
-	at := time.Now()
-	if len(w.reserved) >= n {
-		if free := w.reserved[len(w.reserved)-n].Add(per); free.After(at) {
+	now := time.Now()
+	live := 0
+	for _, t := range w.reserved {
+		if t.Add(per).After(now) {
+			w.reserved[live] = t
+			live++
+		}
+	}
+	w.reserved = w.reserved[:live]
+	at := now
+	if live >= n {
+		if free := w.reserved[live-n].Add(per); free.After(at) {
 			at = free
 		}
 	}
-	w.reserved = append(w.reserved, at)
-	if len(w.reserved) > n {
-		w.reserved = w.reserved[len(w.reserved)-n:]
+	// Times stay in order, so the n-th reservation before a new one is the
+	// one that bounds it even after cancellations took others out.
+	if live > 0 && w.reserved[live-1].After(at) {
+		at = w.reserved[live-1]
 	}
+	w.reserved = append(w.reserved, at)
 	w.mu.Unlock()
 
 	wait := time.Until(at)
@@ -52,6 +66,11 @@ func (w *callWindow) admit(ctx context.Context, n int, per time.Duration) error 
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
+		w.mu.Lock()
+		if i := slices.Index(w.reserved, at); i >= 0 {
+			w.reserved = append(w.reserved[:i], w.reserved[i+1:]...)
+		}
+		w.mu.Unlock()
 		return ctx.Err()
 	case <-timer.C:
 		return nil
@@ -81,4 +100,37 @@ func apigwRESTResources(ctx context.Context, c *ServiceClients, api APIGatewayV1
 		}
 		return out.Items, out.Position, nil
 	})
+}
+
+// apigwDeployedMethods maps each deployment the stages send calls to (a
+// stage's own and its canary's) to the methods it serves, read once per
+// deployment: GetDeployment with the "apisummary" embed returns "a
+// summary of the RestApi at the date and time that the deployment resource
+// was created", path by path and verb by verb. GetDeployment has no quota of
+// its own; it shares the account's total for every other operation, which
+// the SDK retryer absorbs.
+func apigwDeployedMethods(ctx context.Context, api APIGatewayV1GetDeploymentAPI, apiID string, stages []apigwv1types.Stage) (map[string]map[string]map[string]apigwv1types.MethodSnapshot, error) {
+	deployed := map[string]map[string]map[string]apigwv1types.MethodSnapshot{}
+	for _, id := range apigwStageDeployments(stages) {
+		if _, seen := deployed[id]; seen {
+			continue
+		}
+		out, err := api.GetDeployment(ctx, &apigateway.GetDeploymentInput{RestApiId: aws.String(apiID), DeploymentId: aws.String(id), Embed: []string{"apisummary"}})
+		if err != nil {
+			return nil, err
+		}
+		if out == nil || out.ApiSummary == nil {
+			return nil, UnusableAnswerErr{Call: "GetDeployment", Field: "apiSummary"}
+		}
+		deployed[id] = out.ApiSummary
+	}
+	return deployed, nil
+}
+
+func apigwStageDeployments(stages []apigwv1types.Stage) []string {
+	var out []string
+	for _, st := range stages {
+		out = append(out, apigwServedDeployments(st)...)
+	}
+	return out
 }

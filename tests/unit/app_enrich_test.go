@@ -501,9 +501,9 @@ func TestPolicyDocCache_SessionScoped_SameClientUsesCache(t *testing.T) {
 	// Same ServiceClients instance, same policy opened twice — second uses cache.
 	var cache awsclient.PolicyDocumentCache
 
-	cache.Set(awsclient.ManagedKey("arn:aws:iam::123456789012:policy/test"), map[string]any{"cached": true})
+	cache.Set(awsclient.ManagedVersionKey("arn:aws:iam::123456789012:policy/test", "v1"), map[string]any{"cached": true})
 
-	got := cache.Get(awsclient.ManagedKey("arn:aws:iam::123456789012:policy/test"))
+	got := cache.Get(awsclient.ManagedVersionKey("arn:aws:iam::123456789012:policy/test", "v1"))
 	if got == nil {
 		t.Fatal("expected cache hit for same key on same cache instance")
 	}
@@ -562,7 +562,7 @@ func TestPolicyDocCache_ZeroValueSafe(t *testing.T) {
 // stale-op write refusal is pinned on each.
 func TestPolicyDocCache_SetIfNewer_StaleOpRefused_NewerOpReplaces(t *testing.T) {
 	var cache awsclient.PolicyDocumentCache
-	key := awsclient.ManagedKey("arn:aws:iam::123456789012:policy/test")
+	key := awsclient.ManagedVersionKey("arn:aws:iam::123456789012:policy/test", "v1")
 
 	if ok := cache.SetIfNewer(key, "op-7-value", domain.Gen(7)); !ok {
 		t.Fatal("SetIfNewer(op 7) on an empty key must succeed")
@@ -613,8 +613,8 @@ func TestPolicyDocCache_SetIfNewer_OpZero_WritesEmptyKey_DoesNotBlockLaterOp(t *
 // scheme, never evict each other.
 func TestPolicyDocCache_SetIfNewer_NoEviction_UnrelatedKeysNeverInterfere(t *testing.T) {
 	var cache awsclient.PolicyDocumentCache
-	keyA := awsclient.ManagedKey("arn:aws:iam::123456789012:policy/policy-a")
-	keyB := awsclient.ManagedKey("arn:aws:iam::123456789012:policy/policy-b")
+	keyA := awsclient.ManagedVersionKey("arn:aws:iam::123456789012:policy/policy-a", "v1")
+	keyB := awsclient.ManagedVersionKey("arn:aws:iam::123456789012:policy/policy-b", "v1")
 
 	if ok := cache.SetIfNewer(keyA, "doc-a", domain.Gen(5)); !ok {
 		t.Fatal("SetIfNewer(keyA) must succeed")

@@ -532,7 +532,8 @@ func t562Verdicts(t *testing.T, fake *t562S3Fake) (trailPublic, s3Public bool) {
 		t.Fatalf("trail rows = %+v, want one delivering to %s", trails, t562TrailBucket)
 	}
 	clients := t4WithAccount(&awsclient.ServiceClients{S3: fake, Region: "us-east-1"})
-	tr, err := awsclient.EnrichTrail(context.Background(), clients, trails, nil)
+	own := resource.ResourceCache{"s3": {Resources: []resource.Resource{{ID: t562TrailBucket, Name: t562TrailBucket}}}}
+	tr, err := awsclient.EnrichTrail(context.Background(), clients, trails, own)
 	if err != nil {
 		t.Fatalf("EnrichTrail: %v", err)
 	}

@@ -230,7 +230,7 @@ func TestEnrichPolicy_CacheHit_ReturnsEnrichedWithoutAPICall(t *testing.T) {
 
 	policyDocs := &awsclient.PolicyDocumentCache{}
 	cachedDoc := map[string]any{"Version": "2012-10-17", "Statement": []any{}}
-	policyDocs.Set(awsclient.ManagedKey(policyArn), cachedDoc)
+	policyDocs.Set(awsclient.ManagedVersionKey(policyArn, "v1"), cachedDoc)
 
 	ctx := &awsclient.DetailEnrichmentCtx{
 		Clients:    &awsclient.ServiceClients{IAM: iamFake},
@@ -307,7 +307,7 @@ func TestEnrichPolicy_CacheMiss_CallsAPIAndStoresResult(t *testing.T) {
 		t.Error("enriched.Document must not be nil after API call")
 	}
 
-	cached := policyDocs.Get(awsclient.ManagedKey(policyArn))
+	cached := policyDocs.Get(awsclient.ManagedVersionKey(policyArn, "v2"))
 	if cached == nil {
 		t.Error("document should be stored in cache after fetch, but cache.Get returned nil")
 	}

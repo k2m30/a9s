@@ -7,24 +7,116 @@ import (
 	"strings"
 )
 
-// AllowsAction reports whether the document's Allow statements grant
-// action and no unconditional Deny statement removes it. Resources and the
-// Allow's conditions are ignored, as Prowler does for privilege escalation;
-// a conditioned Deny is one the caller may satisfy, so it removes nothing.
+// AllowsAction reports whether the document's Allow statements grant action
+// on at least one resource that no unconditional Deny statement takes away.
+// The Allow's conditions are ignored, as Prowler does for privilege
+// escalation; a conditioned Deny is one the caller may satisfy, so it removes
+// nothing. A Deny scoped to some resources leaves the action on the others.
+// An outcome that depends on a policy variable's value is not an allow.
 func (d Document) AllowsAction(action string) bool {
-	allowed := false
-	for _, st := range d.Statement {
-		if !st.covers(action) {
-			continue
-		}
-		switch {
-		case st.Effect == "Deny" && len(st.Condition) == 0:
-			return false
-		case st.Effect == "Allow":
-			allowed = true
+	return d.actionScope(action, nil) == yes
+}
+
+// actionScope says whether action is allowed on some resource by d and, when
+// boundary is set, by the boundary too, with every unconditional Deny of
+// either taken away: IAM grants an action on a resource only where an
+// identity policy and the permissions boundary both allow it and no explicit
+// Deny applies. The Denies are taken from the resources both allow together,
+// so Denies that cover them only between them still remove the action.
+func (d Document) actionScope(action string, boundary *Document) tri {
+	denies := d.denies(action)
+	bounded := [][]constraint{nil}
+	if boundary != nil {
+		denies = append(denies, boundary.denies(action)...)
+		bounded = boundary.grantScopes(action)
+	}
+	var spared []constraint
+	for _, st := range denies {
+		spared = append(spared, st.spared())
+	}
+	answer := no
+	for _, g := range d.grantScopes(action) {
+		for _, b := range bounded {
+			if answer = anyOf(answer, resourceExists(slices.Concat(g, b, spared)...)); answer == yes {
+				return yes
+			}
 		}
 	}
-	return allowed
+	return answer
+}
+
+func (d Document) denies(action string) []Statement {
+	var out []Statement
+	for _, st := range d.Statement {
+		if st.Effect == "Deny" && len(st.Condition) == 0 && st.covers(action) {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+func (d Document) grantScopes(action string) [][]constraint {
+	var out [][]constraint
+	for _, st := range d.Statement {
+		if st.Effect != "Allow" || !st.covers(action) {
+			continue
+		}
+		if scope, ok := st.grantScope(); ok {
+			out = append(out, scope)
+		}
+	}
+	return out
+}
+
+// Request is d as it applies to the requests resource stands for, a pattern
+// when one target serves many requests: every Allow that reaches action on
+// one of them, and every Deny that covers all of them an Allow reaches, their
+// Action and Resource narrowed to action and resource, so Evaluate of it says
+// who may make those requests. decided is false when whether a statement
+// reaches them depends on a policy variable's value.
+func (d Document) Request(action, resource string) (Document, bool) {
+	var out Document
+	var reached [][]constraint
+	for _, st := range d.Statement {
+		if st.Effect != "Allow" || !st.covers(action) {
+			continue
+		}
+		scope, ok := st.grantScope()
+		if !ok {
+			continue
+		}
+		scope = append(scope, matching(resource))
+		switch resourceExists(scope...) {
+		case unknown:
+			return Document{}, false
+		case yes:
+			reached = append(reached, scope)
+			out.Statement = append(out.Statement, narrowed(st, action, resource))
+		}
+	}
+	for _, st := range d.Statement {
+		if st.Effect != "Deny" || !st.covers(action) || len(reached) == 0 {
+			continue
+		}
+		covers := true
+		for _, scope := range reached {
+			left := resourceExists(append(slices.Clone(scope), st.spared())...)
+			if left == unknown {
+				return Document{}, false
+			}
+			covers = covers && left == no
+		}
+		if covers {
+			out.Statement = append(out.Statement, narrowed(st, action, resource))
+		}
+	}
+	return out, true
+}
+
+func narrowed(st Statement, action, resource string) Statement {
+	st.Action, st.NotAction = []string{action}, nil
+	st.Resource, st.NotResource = []string{resource}, nil
+	return st
 }
 
 // covers reports whether st's Action or NotAction reaches action, which may
@@ -130,16 +222,37 @@ func matchIn(m caseMode, pattern, value string) bool {
 
 // PrivilegeEscalation returns the sorted names of every known
 // privilege-escalation combination whose every required action the document
-// allows.
+// allows on some resource.
 func (d Document) PrivilegeEscalation() []string {
+	combos, _ := d.Escalation(nil)
+	return combos
+}
+
+// Escalation returns the sorted names of every known privilege-escalation
+// combination whose every required action the document allows on some
+// resource the boundary also allows (no boundary when nil), and whether that
+// answer is decided: it is not when a combination none of whose actions is
+// refused depends on a policy variable, and such a combination is not in the
+// list.
+func (d Document) Escalation(boundary *Document) ([]string, bool) {
 	var out []string
+	decided := true
 	for name, required := range privEscCombos {
-		if !slices.ContainsFunc(required, func(a string) bool { return !d.AllowsAction(a) }) {
+		answer := yes
+		for _, a := range required {
+			if answer = minTri(answer, d.actionScope(a, boundary)); answer == no {
+				break
+			}
+		}
+		switch answer {
+		case yes:
 			out = append(out, name)
+		case unknown:
+			decided = false
 		}
 	}
 	slices.Sort(out)
-	return out
+	return out, decided
 }
 
 // EscalationActions returns the actions the named privilege-escalation

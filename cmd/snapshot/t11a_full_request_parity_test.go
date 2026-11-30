@@ -41,9 +41,8 @@ const noChecklistFact = "cmd/checklist compares no fact this operation answers"
 // notCaptured lists the operations the app sends for a type and the collector
 // does not, keyed "<type> <Service>.<Operation>", each with the reason.
 var notCaptured = map[string]string{
-	"apigw API Gateway.GetResources":                               noChecklistFact,
+	"apigw API Gateway.GetDeployment":                              noChecklistFact,
 	"apigw API Gateway.GetStages":                                  noChecklistFact,
-	"apigw ApiGatewayV2.GetRoutes":                                 noChecklistFact,
 	"asg Auto Scaling.DescribeLaunchConfigurations":                noChecklistFact,
 	"cf CloudWatch Logs.DescribeDeliveries":                        noChecklistFact,
 	"cf CloudWatch Logs.DescribeDeliverySources":                   noChecklistFact,

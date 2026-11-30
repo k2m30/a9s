@@ -2170,6 +2170,17 @@ func (w t576APIGatewayV1) GetBasePathMappings(ctx context.Context, in *apigatewa
 	return res, err
 }
 
+func (w t576APIGatewayV1) GetDeployment(ctx context.Context, in *apigateway.GetDeploymentInput, o ...func(*apigateway.Options)) (*apigateway.GetDeploymentOutput, error) {
+	if err := w.inj.before("APIGatewayV1", "GetDeployment", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		GetDeployment(context.Context, *apigateway.GetDeploymentInput, ...func(*apigateway.Options)) (*apigateway.GetDeploymentOutput, error)
+	}).GetDeployment(ctx, in, o...)
+	w.inj.after("APIGatewayV1", "GetDeployment", in, res)
+	return res, err
+}
+
 func (w t576APIGatewayV1) GetResources(ctx context.Context, in *apigateway.GetResourcesInput, o ...func(*apigateway.Options)) (*apigateway.GetResourcesOutput, error) {
 	if err := w.inj.before("APIGatewayV1", "GetResources", in); err != nil {
 		return nil, err

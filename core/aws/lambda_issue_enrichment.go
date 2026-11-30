@@ -10,6 +10,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -80,13 +81,11 @@ var lambdaSignals = []signal{ //nolint:gochecknoglobals // static declaration, r
 			if a.policyErr == nil {
 				a.urlPolicies[""] = a.policy
 			}
-			if a.policyErr == nil || isLambdaNoPolicy(a.policyErr) {
-				lambdaExposure(out, r.ID, read, a.urlPolicies, a.urls, a.urlErr == nil, class, state)
-			}
+			undecided := lambdaExposure(out, r.ID, read, a.urlPolicies, a.urls, a.urlErr == nil, class, state)
 			// Two calls refused for two different actions are two grants the
 			// operator needs, so each failed read is its own cause.
 			var errs []error
-			for _, err := range append([]error{a.policyErr, a.urlErr}, a.qualifierErrs...) {
+			for _, err := range append([]error{a.policyErr, a.urlErr, undecided}, a.qualifierErrs...) {
 				if err != nil && !isLambdaNoPolicy(err) {
 					errs = append(errs, err)
 				}
@@ -336,31 +335,80 @@ func lambdaURLPolicies(ctx context.Context, api LambdaGetPolicyAPI, name string,
 // reaches nothing without a URL.
 const lambdaInvokeURLAction = "lambda:InvokeFunctionUrl"
 
+const lambdaInvokeAction = "lambda:InvokeFunction"
+
+// "Starting in October 2025, new function URLs will require both
+// lambda:InvokeFunctionUrl and lambda:InvokeFunction permissions" (Lambda
+// Developer Guide, "Control access to Lambda function URLs"). The day in
+// October is not stated: a URL created before the month is authorized by
+// lambda:InvokeFunctionUrl alone, one created after it needs both, and one
+// created during it falls under either.
+var (
+	lambdaURLOneGrantBefore = time.Date(2025, time.October, 1, 0, 0, 0, 0, time.UTC)  //nolint:gochecknoglobals // a documented AWS date
+	lambdaURLBothGrantsFrom = time.Date(2025, time.November, 1, 0, 0, 0, 0, time.UTC) //nolint:gochecknoglobals // a documented AWS date
+)
+
+// opens says whether g lets everyone call u, and whether that is decided.
+// With both grants or neither the creation time does not matter; with one
+// of the two it decides the permission model, and a URL whose creation time
+// is unknown or inside October 2025 is undecided.
+func (g functionURLGrant) opens(u lambdatypes.FunctionUrlConfig) (open, decided bool) {
+	if g.url == g.invoke {
+		return g.url, true
+	}
+	created, ok := lambdaTime(aws.ToString(u.CreationTime))
+	switch {
+	case !ok:
+		return false, false
+	case created.Before(lambdaURLOneGrantBefore):
+		return g.url, true
+	case created.Before(lambdaURLBothGrantsFrom):
+		return false, false
+	}
+	return false, true
+}
+
+// lambdaTime parses the ISO-8601 time Lambda returns
+// ("YYYY-MM-DDThh:mm:ss.sTZD").
+func lambdaTime(s string) (time.Time, bool) {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.000-0700", "2006-01-02T15:04:05-0700"} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
 // lambdaExposure is the one join of the function's resource policies and its
 // URLs, raising both exposure findings so one fact is one finding. policies
-// holds the document of the function ("", absent when the function has no
-// policy) and of each alias a URL belongs to; an alias missing from it is one
-// whose read failed, and its URLs are undecided. Each URL is judged by the policy of its own qualifier:
-//   - a public URL grant (functionURLGrants) with a URL whose AuthType is NONE
-//     is lambda.function-url-public: anyone on the internet can call it;
+// holds the document of the function (absent when the function has no policy
+// or its read failed) and of each alias a URL belongs to; a qualifier missing from it is
+// one whose read failed, and its URLs are undecided. Each URL is judged by the
+// policy of its own qualifier, through functionURLGrant.opens:
+//   - a URL whose AuthType is NONE that the grants open is
+//     lambda.function-url-public: anyone on the internet can call it;
 //   - a public grant that reaches the function directly is
-//     lambda.public-policy, and so is a public URL grant on the function's
+//     lambda.public-policy, and so are URL grants that open the function's
 //     own URL when that URL requires signed requests, which any AWS account
 //     can sign;
-//   - a public URL grant with no URL raises nothing.
+//   - URL grants with no URL raise nothing.
 //
 // urlsRead is false when the URL read failed: the URL grants are then
-// undecided, and the failed read marks the row.
-func lambdaExposure(result *IssueEnricherResult, id string, read func(doc string) policyReading, policies map[string]string, urls []lambdatypes.FunctionUrlConfig, urlsRead bool, class catalog.LifecycleClass, state string) {
-	urlGrantOf := map[string]bool{}
-	for q, doc := range policies {
-		urlGrantOf[q], _ = read(doc).functionURLGrants()
-	}
+// undecided, and the failed read marks the row. The error names a URL whose
+// grants do not decide it.
+func lambdaExposure(result *IssueEnricherResult, id string, read func(doc string) policyReading, policies map[string]string, urls []lambdatypes.FunctionUrlConfig, urlsRead bool, class catalog.LifecycleClass, state string) error {
 	var open *lambdatypes.FunctionUrlConfig
-	signed := false
+	signed, undecided := false, false
 	for i, u := range urls {
 		q := lambdaURLQualifier(u)
-		if !urlGrantOf[q] {
+		doc, ok := policies[q]
+		if !ok {
+			continue
+		}
+		grant, _ := read(doc).functionURLGrants()
+		opens, decided := grant.opens(u)
+		undecided = undecided || !decided
+		if !opens {
 			continue
 		}
 		switch {
@@ -382,20 +430,30 @@ func lambdaExposure(result *IssueEnricherResult, id string, read func(doc string
 		}
 		setWave2Finding(result, id, lambdaCodeFunctionURLPublic, rows)
 	}
+	var err error
+	if undecided {
+		err = notInspected(checkLambdaURLModelUndetermined)
+	}
 	doc, hasPolicy := policies[""]
 	if !hasPolicy {
-		return
+		return err
 	}
 	p := read(doc)
 	if p.public() {
-		urlGrant, otherGrant := p.functionURLGrants()
+		_, otherGrant := p.functionURLGrants()
 		ownNoneURL := slices.ContainsFunc(urls, func(u lambdatypes.FunctionUrlConfig) bool {
 			return lambdaURLQualifier(u) == "" && u.AuthType == lambdatypes.FunctionUrlAuthTypeNone
 		})
-		p = p.publicOnlyIf(otherGrant || (urlGrant && urlsRead && signed && !ownNoneURL))
+		p = p.publicOnlyIf(otherGrant || (urlsRead && signed && !ownNoneURL))
 	}
 	p.raiseIn(result, id, class, state)
+	return err
 }
+
+// checkLambdaURLModelUndetermined is the cause for a function URL whose
+// policy grants one of the two actions a call may need and whose creation
+// time does not say whether the second is needed.
+const checkLambdaURLModelUndetermined = "function URL permission model undetermined"
 
 // isLambdaNoPolicy reports the wire code Lambda answers when the thing asked
 // for is absent: "no resource policy / no URL config" (healthy) from GetPolicy

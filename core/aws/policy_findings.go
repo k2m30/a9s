@@ -100,7 +100,9 @@ func (p identityPolicies) adminSource() *heldPolicy {
 	return nil
 }
 
-func (p identityPolicies) escalation() []string { return p.union.PrivilegeEscalation() }
+// checkPolicyScopeUnresolved is the cause of a privilege-escalation verdict
+// that depends on the value of a policy variable in a resource scope.
+const checkPolicyScopeUnresolved = "policy resource scope unresolved"
 
 func (p identityPolicies) withoutInline() identityPolicies {
 	var out identityPolicies
@@ -269,19 +271,29 @@ func (p policyReading) absent() bool { return !p.present }
 
 func (p policyReading) public() bool { return p.ex.Public }
 
-// functionURLGrants splits a function policy's public grants into the ones
-// that reach the function through its URL and the ones that reach it any
-// other way, each part evaluated beside the document's Deny statements. A URL
-// call is authorized by lambda:InvokeFunctionUrl and, for URLs made since
-// October 2025, by the lambda:InvokeFunction grant AWS writes beside it under
-// Bool lambda:InvokedViaFunctionUrl=true, which no other call satisfies
-// (Lambda Developer Guide, "Default resource-based policy for NONE auth
-// type"). A grant that names neither in that form, a NotAction grant
-// included, reaches the function directly, and through its URL too when it
-// covers lambda:InvokeFunctionUrl.
-func (p policyReading) functionURLGrants() (urlGrant, otherGrant bool) {
-	if !p.public() {
+// publicFor says whether the policy admits everyone to action on resource,
+// read for that one request, and whether that is decided: it is not when
+// whether a statement reaches resource depends on a policy variable.
+func (p policyReading) publicFor(action, resource string) (public, decided bool) {
+	doc, decided := p.doc.Request(action, resource)
+	if !decided {
 		return false, false
+	}
+	return iampolicy.Evaluate(doc, p.own).Public, true
+}
+
+// functionURLGrants splits a function policy's public grants into the ones a
+// call through the function's URL needs and the ones that reach the function
+// any other way, each part evaluated beside the document's Deny statements.
+// url is lambda:InvokeFunctionUrl granted to everyone; invoke is
+// lambda:InvokeFunction granted to everyone, either as the grant AWS writes
+// beside it under Bool lambda:InvokedViaFunctionUrl=true, which no other call
+// satisfies, or directly (Lambda Developer Guide, "Default resource-based
+// policy for NONE auth type"). other is a grant that names neither in that
+// form, a NotAction grant included, and so reaches the function directly.
+func (p policyReading) functionURLGrants() (g functionURLGrant, other bool) {
+	if !p.public() {
+		return functionURLGrant{}, false
 	}
 	var viaURL, direct, denies []iampolicy.Statement
 	for _, st := range p.doc.Statement {
@@ -300,17 +312,21 @@ func (p policyReading) functionURLGrants() (urlGrant, otherGrant bool) {
 		}
 		return iampolicy.Evaluate(iampolicy.Document{Statement: slices.Concat(allows, denies)}, p.own)
 	}
-	ex := evaluate(direct)
-	if ex.Public {
-		otherGrant = len(ex.PublicActions) == 0
-		urlGrant = otherGrant
-		for _, a := range ex.PublicActions {
-			urlGrant = urlGrant || iampolicy.Match(a, lambdaInvokeURLAction)
-			otherGrant = otherGrant || !strings.EqualFold(a, lambdaInvokeURLAction)
-		}
+	grants := func(ex iampolicy.Exposure, action string) bool {
+		return ex.Public && (len(ex.PublicActions) == 0 || slices.ContainsFunc(ex.PublicActions, func(a string) bool { return iampolicy.Match(a, action) }))
 	}
-	return urlGrant || evaluate(viaURL).Public, otherGrant
+	ex, via := evaluate(direct), evaluate(viaURL)
+	if ex.Public {
+		other = len(ex.PublicActions) == 0 || slices.ContainsFunc(ex.PublicActions, func(a string) bool { return !strings.EqualFold(a, lambdaInvokeURLAction) })
+	}
+	g.url = grants(ex, lambdaInvokeURLAction) || grants(via, lambdaInvokeURLAction)
+	g.invoke = grants(ex, lambdaInvokeAction) || grants(via, lambdaInvokeAction)
+	return g, other
 }
+
+// functionURLGrant is what a policy grants everyone for calls through a
+// function URL.
+type functionURLGrant struct{ url, invoke bool }
 
 // functionURLStatement reports whether every action an Allow names reaches
 // the function only through its URL.

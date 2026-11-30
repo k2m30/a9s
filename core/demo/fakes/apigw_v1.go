@@ -13,8 +13,8 @@ import (
 	"github.com/k2m30/a9s/v3/core/demo/fixtures"
 )
 
-// APIGWV1Fake implements aws.APIGatewayV1API plus the two Wave-2 REST calls
-// the issue enricher reaches by type assertion. The four REST posture rows
+// APIGWV1Fake implements aws.APIGatewayV1API plus the REST calls the issue
+// enricher and the related panel reach by type assertion. The four REST posture rows
 // have no v2 equivalent, so demo mode serves REST APIs to demonstrate them.
 type APIGWV1Fake struct {
 	fix *fixtures.APIGWV1Fixtures
@@ -59,6 +59,29 @@ func (f *APIGWV1Fake) GetResources(_ context.Context, input *apigateway.GetResou
 	}
 	root := apigwv1types.Resource{Id: aws.String(id + "-root"), Path: aws.String("/")}
 	return &apigateway.GetResourcesOutput{Items: append([]apigwv1types.Resource{root}, f.fix.Resources[id]...)}, nil
+}
+
+// GetDeployment answers a deployment of a REST API. With the "apisummary"
+// embed it serves the fixture methods: every demo stage deploys what the
+// API defines.
+func (f *APIGWV1Fake) GetDeployment(_ context.Context, input *apigateway.GetDeploymentInput, _ ...func(*apigateway.Options)) (*apigateway.GetDeploymentOutput, error) {
+	id := aws.ToString(input.RestApiId)
+	if !f.hasRestAPI(id) {
+		return nil, &apigwv1types.NotFoundException{Message: notFoundMessage("RestApi", id)}
+	}
+	out := &apigateway.GetDeploymentOutput{Id: input.DeploymentId}
+	if !slices.Contains(input.Embed, "apisummary") {
+		return out, nil
+	}
+	out.ApiSummary = map[string]map[string]apigwv1types.MethodSnapshot{"/": {}}
+	for _, r := range f.fix.Resources[id] {
+		methods := map[string]apigwv1types.MethodSnapshot{}
+		for verb, m := range r.ResourceMethods {
+			methods[verb] = apigwv1types.MethodSnapshot{AuthorizationType: m.AuthorizationType, ApiKeyRequired: aws.ToBool(m.ApiKeyRequired)}
+		}
+		out.ApiSummary[aws.ToString(r.Path)] = methods
+	}
+	return out, nil
 }
 
 // GetVpcLinks answers the account's REST VPC links: none in the demo.

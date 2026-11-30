@@ -7,7 +7,6 @@ import (
 	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -21,13 +20,15 @@ type PolicyEnriched struct {
 	Document any `json:"Document,omitempty" yaml:"Document,omitempty"`
 }
 
-// enrichPolicy reads the policy through GetPolicy, which returns the members
-// ListPolicies leaves out (the policy catalog entry's ListOmits), and attaches
-// its default version's document. All top-level policies are managed
-// (Scope=Local), so only the managed document path is needed. The document is
-// session-cached via PolicyDocs.
+// enrichPolicy reads the policy through GetPolicy on every open, which
+// returns the members ListPolicies leaves out (the policy catalog entry's
+// ListOmits) and names the default version as it is now, and attaches that
+// version's document, labelled with it. All top-level policies are managed
+// (Scope=Local), so only the managed document path is needed. The answer and
+// the document go through the session's policy document cache the context
+// delivers, where every role, user and group verdict reads them.
 func enrichPolicy(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
-	return enrichDetail(ctx, clients, res, detailEnrichSpec[iamtypes.Policy, any]{
+	return enrichDetail(ctx, clients, res, detailEnrichSpec[iamtypes.Policy, policyVersionDoc]{
 		unwrap: unwrapEnriched(func(w PolicyEnriched) iamtypes.Policy { return w.Policy }),
 		id: func(policy iamtypes.Policy, _ resource.Resource) (string, error) {
 			if policy.Arn == nil || *policy.Arn == "" {
@@ -40,26 +41,23 @@ func enrichPolicy(ctx context.Context, clients any, res resource.Resource) (reso
 			if !ok {
 				return nil, fmt.Errorf("IAM client does not support GetPolicy")
 			}
-			out, err := api.GetPolicy(ctx, &iam.GetPolicyInput{PolicyArn: aws.String(id)})
-			if err != nil {
-				return nil, fmt.Errorf("GetPolicy: %w", err)
-			}
-			return out.Policy, nil
+			return getPolicy(ctx, api, id)
 		},
 		listType: "policy",
-		cache:    policyDocsCache,
-		cacheKey: func(id string, _ iamtypes.Policy, _ resource.Resource) string {
-			return ManagedKey(id)
-		},
-		fetch: func(ctx context.Context, c *ServiceClients, id string, policy iamtypes.Policy, _ resource.Resource) (any, error) {
-			api, ok := c.IAM.(IAMGetPolicyVersionAPI)
-			if !ok {
-				return nil, fmt.Errorf("IAM client does not support GetPolicyVersion")
+		fetch: func(ctx context.Context, c *ServiceClients, id string, policy iamtypes.Policy, _ resource.Resource) (policyVersionDoc, error) {
+			docs, err := detailPolicyDocs(ctx)
+			if err != nil {
+				return policyVersionDoc{}, err
 			}
-			return fetchPolicyVersionDocument(ctx, api, id, policy.DefaultVersionId)
+			docs.SetIfNewer(answerKey("policy", id), &policy, DetailOpFromContext(ctx))
+			doc, err := policyVersionDocument(ctx, docs, c.IAM, id, policy.DefaultVersionId)
+			return policyVersionDoc{version: aws.ToString(policy.DefaultVersionId), document: doc}, err
 		},
-		wrap: func(policy iamtypes.Policy, doc any) any {
-			return PolicyEnriched{Policy: policy, Document: doc}
+		wrap: func(policy iamtypes.Policy, v policyVersionDoc) any {
+			if v.version != "" {
+				policy.DefaultVersionId = aws.String(v.version)
+			}
+			return PolicyEnriched{Policy: policy, Document: v.document}
 		},
 	})
 }

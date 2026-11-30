@@ -176,6 +176,7 @@ func (f *lockScopeAPIGWFake) GetStages(_ context.Context, _ *apigatewayv2.GetSta
 	return &apigatewayv2.GetStagesOutput{Items: []apigwv2types.Stage{{
 		StageName:         aws.String("prod"),
 		DeploymentId:      aws.String("dpl9c3"),
+		AutoDeploy:        aws.Bool(true),
 		AccessLogSettings: &apigwv2types.AccessLogSettings{DestinationArn: aws.String("arn:aws:logs:us-east-1:123456789012:log-group:/aws/apigw/prod")},
 	}}}, nil
 }

@@ -12,7 +12,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"sync"
 
 	"golang.org/x/sync/singleflight"
 
@@ -23,48 +22,44 @@ import (
 // Zero value is ready to use — no constructor needed.
 //
 // Cache keys use explicit prefixes to namespace by policy type:
-//   - managed policies: "managed:<policyArn>"
+//   - a managed policy's version: "managed:<policyArn>@<versionId>"; a
+//     version's document never changes, so this entry is never replaced
+//   - a managed policy's GetPolicy answer, which names the default version:
+//     answerKey("policy", <policyArn>)
 //   - inline policies:  "inline:<roleName>/<policyName>", and
 //     "inline:<user|group>/<name>/<policyName>" for a user's or a group's
 //
-// Unlike DetailDocCache, these keys are stable (never version-stamped), so
-// SetIfNewer never needs the version-eviction bookkeeping opAwareDocStore
-// offers — it always passes resource "".
+// One freshness rule holds for every writer: a read fills a key nothing holds
+// and never replaces what another read stored meanwhile. The detail engine
+// writes through SetIfNewer, so its explicit refresh replaces the entry and an
+// older operation never replaces a newer one's. These keys are stable (never
+// version-evicted), so SetIfNewer always passes resource "".
 type PolicyDocumentCache struct {
 	opAwareDocStore
-	flightOnce sync.Once
-	// flight holds a *singleflight.Group. It is typed any because the
-	// group's call records carry an error field, and govet's deepequalerrors
-	// flags every reflect.DeepEqual over a value an error-typed field is
-	// reachable from, ServiceClients included.
-	flight any
-}
-
-func (c *PolicyDocumentCache) flights() *singleflight.Group {
-	c.flightOnce.Do(func() { c.flight = &singleflight.Group{} })
-	g, _ := c.flight.(*singleflight.Group)
-	return g
+	flight singleflight.Group
 }
 
 // load returns key's document, calling read when the cache does not hold it.
 // Concurrent misses of one key share one read, and the cache is consulted
 // again inside the flight, so a read that finished between a caller's miss
-// and its join is not repeated. A failed read is not kept: the next caller
-// asks again. The shared read runs under the context of the caller that
-// started it; a caller that joined it and is still live does not take that
-// caller's cancellation as its own answer, and reads again, once.
+// and its join is not repeated. The read fills the key only if nothing was
+// stored while it ran; otherwise the stored entry is the answer. A failed
+// read is not kept: the next caller asks again. The shared read runs under
+// the context of the caller that started it; a caller that joined it and is
+// still live does not take that caller's cancellation as its own answer, and
+// reads again, once.
 func (c *PolicyDocumentCache) load(ctx context.Context, key string, read func(context.Context) (any, error)) (any, error) {
 	for attempt := 0; ; attempt++ {
 		if doc := c.get(key); doc != nil {
 			return doc, nil
 		}
-		doc, err, shared := c.flights().Do(key, func() (any, error) {
+		doc, err, shared := c.flight.Do(key, func() (any, error) {
 			if doc := c.get(key); doc != nil {
 				return doc, nil
 			}
 			doc, err := read(ctx)
 			if err == nil {
-				c.set(key, doc)
+				doc = c.fill(key, doc)
 			}
 			return doc, err
 		})
@@ -90,11 +85,6 @@ func (c *PolicyDocumentCache) Set(key string, doc any) { c.set(key, doc) }
 // Returns whether the write was accepted.
 func (c *PolicyDocumentCache) SetIfNewer(key string, doc any, opID domain.Gen) bool {
 	return c.setIfNewer(key, "", doc, opID)
-}
-
-// ManagedKey returns the cache key for a managed policy document.
-func ManagedKey(policyArn string) string {
-	return "managed:" + policyArn
 }
 
 // InlineKey returns the cache key for an inline policy document.

@@ -4,7 +4,9 @@
 package aws
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
@@ -64,22 +66,26 @@ type apigwAnswer struct {
 	read       bool
 	ownAccount string
 
-	// REST lane
+	// REST lane: deployed maps each deployment a stage names to the methods
+	// it serves, path by path and verb by verb.
 	stages        *apigateway.GetStagesOutput
 	stagesErr     error
-	resources     []apigwtypes.Resource
-	resComplete   bool
-	resErr        error
+	deployed      map[string]map[string]map[string]apigwtypes.MethodSnapshot
+	deployErr     error
+	region        string
 	authorizerRan bool
 
 	// HTTP and WebSocket lane
 	v2Stages   []apigatewayv2types.Stage
 	v2Complete bool
 	v2Err      error
-	routes     []apigatewayv2types.Route
-	routesDone bool
-	routesErr  error
-	routesCut  error
+	// routeSets are the routes each deployed stage serves: an auto-deploy
+	// stage the API's current routes, any other stage its own deployment's.
+	routeSets    []apigwRouteSet
+	routesDone   bool
+	routesErr    error
+	routesCut    error
+	routesUnread error
 }
 
 var apigwSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
@@ -121,9 +127,13 @@ func apigwReadREST(ctx context.Context, clients *ServiceClients, api apigwV1API,
 	if a.stagesErr == nil && !slices.ContainsFunc(a.stages.Item, func(st apigwtypes.Stage) bool { return aws.ToString(st.DeploymentId) != "" }) {
 		return a
 	}
+	if a.stagesErr != nil {
+		return a
+	}
 	a.authorizerRan = true
 	a.ownAccount = accountIDFromClients(ctx, clients, clients.IdentityStore())
-	a.resources, a.resComplete, a.resErr = apigwRESTResources(ctx, clients, api, r.ID)
+	a.region = clients.Region
+	a.deployed, a.deployErr = apigwDeployedMethods(ctx, api, r.ID, a.stages.Item)
 	return a
 }
 
@@ -143,7 +153,35 @@ func apigwReadHTTP(ctx context.Context, clients *ServiceClients, r resource.Reso
 	if apigwHTTPUndeployed(a) {
 		return a
 	}
+	if a.v2Err != nil && len(stages) == 0 {
+		return a
+	}
 	a.routesDone = true
+	current := false
+	for _, st := range stages {
+		switch {
+		case aws.ToString(st.DeploymentId) == "":
+		case aws.ToBool(st.AutoDeploy):
+			current = true
+		case apigwKind(r) == "WEBSOCKET":
+			a.routesUnread = notInspected(checkAPIGWDeployedRoutesUnreadable)
+		default:
+			set, err := apigwExportedRoutes(ctx, clients.APIGatewayV2, r.ID, aws.ToString(st.StageName))
+			if err != nil {
+				a.routesErr = cmp.Or(a.routesErr, err)
+				continue
+			}
+			a.routeSets = append(a.routeSets, set)
+		}
+	}
+	// A stage past the walk's last page may serve routes no read here
+	// judged, so with none found open the route verdict is not reached.
+	if !complete {
+		a.routesCut = errPageCap
+	}
+	if !current {
+		return a
+	}
 	api, ok := clients.APIGatewayV2.(APIGatewayV2GetRoutesAPI)
 	if !ok {
 		a.routesErr = errClientMissing
@@ -158,10 +196,18 @@ func apigwReadHTTP(ctx context.Context, clients *ServiceClients, r resource.Reso
 		}
 		return out.Items, out.NextToken, nil
 	})
-	a.routes, a.routesErr = routes, routesErr
-	if routesErr == nil && !routesComplete {
+	if routesErr != nil {
+		a.routesErr = cmp.Or(a.routesErr, routesErr)
+		return a
+	}
+	set := apigwRouteSet{complete: routesComplete}
+	for _, rt := range routes {
+		set.routes = append(set.routes, apigwRoute{key: aws.ToString(rt.RouteKey), open: rt.AuthorizationType == apigatewayv2types.AuthorizationTypeNone})
+	}
+	if !routesComplete {
 		a.routesCut = errPageCap
 	}
+	a.routeSets = append(a.routeSets, set)
 	return a
 }
 
@@ -265,7 +311,7 @@ func apigwUndeployed(result *IssueEnricherResult, r resource.Resource) {
 // APIGatewayV1API, so a client or fake that implements only the aggregate
 // still satisfies it. Same shape as CodeArtifactListPackagesAPI.
 type apigwV1API interface {
-	APIGatewayV1GetResourcesAPI
+	APIGatewayV1GetDeploymentAPI
 	APIGatewayV1GetStagesAPI
 }
 
@@ -278,14 +324,16 @@ func apigwJudgeREST(result *IssueEnricherResult, r resource.Resource, a apigwAns
 	emit := func(code domain.FindingCode, rows ...domain.DetailRow) {
 		setWave2Finding(result, apiID, code, rows)
 	}
-	var errs []error
-	if a.authorizerRan {
-		errs = apigwRESTAuthorizerFindings(result, r, a)
-	}
+	// Without the stage list nothing says which deployment serves callers,
+	// so no verdict that depends on one is reached.
 	if a.stagesErr != nil {
-		return errors.Join(append(errs, a.stagesErr)...)
+		return a.stagesErr
 	}
-	if !a.authorizerRan {
+	result.FieldUpdates[apiID] = map[string]string{"stages_count": resource.FormatExact(len(a.stages.Item))}
+	var err error
+	if a.authorizerRan {
+		err = apigwRESTAuthorizerFindings(result, r, a)
+	} else {
 		apigwUndeployed(result, r)
 	}
 	for _, st := range a.stages.Item {
@@ -304,64 +352,123 @@ func apigwJudgeREST(result *IssueEnricherResult, r resource.Resource, a apigwAns
 				append([]domain.DetailRow{{Label: "Stage", Value: name, Tier: "!"}}, rows...)...)
 		}
 	}
-	return errors.Join(errs...)
+	return err
 }
 
-// apigwRESTAuthorizerFindings is the no-authorizer rule for one REST API. It
-// stands apart from the stage checks so a refused method read cannot take
-// them with it.
+// apigwRESTAuthorizerFindings is the no-authorizer rule for one REST API,
+// judged from what its deployed stages serve: a change to the API reaches
+// callers only once it is deployed. It stands apart from the stage checks so
+// a refused deployment read cannot take them with it.
 //
-// The fact is each method's AuthorizationType: an authorizer the API defines
-// guards only the methods that name it, so the count of authorizers says
-// nothing about whether a caller is checked.
-func apigwRESTAuthorizerFindings(result *IssueEnricherResult, r resource.Resource, a apigwAnswer) []error {
+// The fact is each served method's AuthorizationType: an authorizer the API
+// defines guards only the methods that name it, so the count of authorizers
+// says nothing about whether a caller is checked. A method with no
+// authorization admits an anonymous caller only when the resource policy has
+// none, or grants that stage, verb and resource
+// ("arn:partition:execute-api:region:account-id:api-id/stage/http-method/resource-path")
+// and no Deny matches it.
+func apigwRESTAuthorizerFindings(result *IssueEnricherResult, r resource.Resource, a apigwAnswer) error {
 	apiID := r.ID
-
-	var opens []string
-	for _, res := range a.resources {
-		for verb, m := range res.ResourceMethods {
-			if apigwOpenMethod(verb, aws.ToString(m.AuthorizationType)) {
-				opens = append(opens, verb+" "+aws.ToString(res.Path))
+	if a.deployErr != nil {
+		return a.deployErr
+	}
+	policy := readPolicy("apigw", apigwRESTPolicy(r), a.ownAccount, "")
+	opens := map[string]bool{}
+	undecided := false
+	for _, st := range a.stages.Item {
+		stage := aws.ToString(st.StageName)
+		for _, served := range apigwServedDeployments(st) {
+			for path, verbs := range a.deployed[served] {
+				for verb, m := range verbs {
+					if !apigwOpenMethod(verb, aws.ToString(m.AuthorizationType)) {
+						continue
+					}
+					if policy.absent() {
+						opens[verb+" "+path] = true
+						continue
+					}
+					if policy.unread() || a.region == "" || a.ownAccount == "" {
+						undecided = true
+						continue
+					}
+					methodARN := "arn:" + PartitionForRegion(a.region) + ":execute-api:" + a.region + ":" + a.ownAccount + ":" + apiID + "/" + stage + "/" + apigwRequestPattern(verb, path)
+					public, decided := policy.publicFor("execute-api:Invoke", methodARN)
+					undecided = undecided || !decided
+					if public {
+						opens[verb+" "+path] = true
+					}
+				}
 			}
 		}
 	}
-	open := len(opens) > 0
-	err := a.resErr
-	if err == nil && !open && !a.resComplete {
-		err = errPageCap
-	}
-	var errs []error
-	if err != nil {
-		errs = append(errs, err)
-	}
-	if !open {
-		return errs
+	var err error
+	switch {
+	case undecided && policy.markUnread(result, apiID):
+		return nil
+	case undecided && len(opens) == 0:
+		err = notInspected(checkAPIGWMethodGrantUnknown)
 	}
 	endpoint := strings.ToLower(r.Fields["endpoint"])
-	// A method with no IAM authorization admits an anonymous caller only
-	// when the resource policy grants it and no Deny matches, so the API is
-	// scoped unless it has no policy or an unscoped wildcard grant survives.
-	policy := readPolicy("apigw", apigwRESTPolicy(r), a.ownAccount, "")
 	switch {
-	case policy.markUnread(result, apiID):
-	case !policy.absent() && !policy.public():
+	case len(opens) == 0:
 	case endpoint == "":
 		// The endpoint type is unknown, and the common contract's nil rule
 		// makes an unread field unknown rather than misconfigured.
 	case endpoint == "private":
 		setWave2Finding(result, apiID, CodeAPIGWNoAuthorizer, []domain.DetailRow{
-			apigwOpenRow("Open methods", opens, "~"),
+			apigwOpenRow("Open methods", len(opens), "~"),
 			{Label: "Endpoint", Value: endpoint, Tier: "~"}})
 	default:
 		setWave2Finding(result, apiID, CodeAPIGWNoAuthorizerPublic, []domain.DetailRow{
-			apigwOpenRow("Open methods", opens, "!"),
+			apigwOpenRow("Open methods", len(opens), "!"),
 			{Label: "Endpoint", Value: endpoint, Tier: "!"}})
 	}
-	return errs
+	return err
 }
 
-func apigwOpenRow(label string, opens []string, tier string) domain.DetailRow {
-	return domain.DetailRow{Label: label, Value: strconv.Itoa(len(opens)), Tier: tier}
+// apigwServedDeployments are the deployments a stage sends calls to: its
+// own, and the canary deployment its CanarySettings name, which takes
+// PercentTraffic of them.
+func apigwServedDeployments(st apigwtypes.Stage) []string {
+	var out []string
+	for _, id := range []*string{st.DeploymentId, canaryDeployment(st)} {
+		if aws.ToString(id) != "" {
+			out = append(out, aws.ToString(id))
+		}
+	}
+	return out
+}
+
+func canaryDeployment(st apigwtypes.Stage) *string {
+	if st.CanarySettings == nil {
+		return nil
+	}
+	return st.CanarySettings.DeploymentId
+}
+
+// apigwRequestPattern is "<verb>/<resource-path>" of the execute-api ARN as
+// a pattern over the requests a method serves: ANY serves every verb, and a
+// path parameter ({id}) or a greedy one ({proxy+}) stands for any value.
+func apigwRequestPattern(verb, path string) string {
+	if strings.EqualFold(verb, "ANY") {
+		verb = "*"
+	}
+	segments := strings.Split(strings.TrimPrefix(path, "/"), "/")
+	for i, seg := range segments {
+		if strings.HasPrefix(seg, "{") && strings.HasSuffix(seg, "}") {
+			segments[i] = "*"
+		}
+	}
+	return verb + "/" + strings.Join(segments, "/")
+}
+
+// checkAPIGWMethodGrantUnknown is the cause for an API whose resource policy
+// decides an open method and whose method ARN, which names the session's
+// Region and account, is not known.
+const checkAPIGWMethodGrantUnknown = "Region or account unknown"
+
+func apigwOpenRow(label string, opens int, tier string) domain.DetailRow {
+	return domain.DetailRow{Label: label, Value: strconv.Itoa(opens), Tier: tier}
 }
 
 // apigwOpenMethod reports whether a method or route lets a caller through
@@ -383,22 +490,26 @@ func apigwRESTPolicy(r resource.Resource) string {
 }
 
 // apigwHTTPNoAuthorizer evaluates the no-authorizer rule for one HTTP or
-// WebSocket (v2) API from its routes' AuthorizationType. There is no private
-// endpoint type on v2, so an unauthorized one is always the warn code. A
-// WebSocket API authorizes the connection on its $connect route alone, and a
-// WebSocket API without one accepts every connection.
+// WebSocket (v2) API from the authorization of the routes its stages serve.
+// There is no private endpoint type on v2, so an unauthorized one is always
+// the warn code. A WebSocket API authorizes the connection on its $connect
+// route alone, and a WebSocket API without one accepts every connection.
 func apigwHTTPNoAuthorizer(result *IssueEnricherResult, r resource.Resource, a apigwAnswer) error {
 	websocket := apigwKind(r) == "WEBSOCKET"
-	connect := false
-	var opens []string
-	for _, rt := range a.routes {
-		key := aws.ToString(rt.RouteKey)
-		if websocket && key != "$connect" {
-			continue
+	opens := map[string]bool{}
+	for _, set := range a.routeSets {
+		connect := false
+		for _, rt := range set.routes {
+			if websocket && rt.key != "$connect" {
+				continue
+			}
+			connect = connect || rt.key == "$connect"
+			if verb, _, _ := strings.Cut(rt.key, " "); rt.open && !strings.EqualFold(verb, "OPTIONS") {
+				opens[rt.key] = true
+			}
 		}
-		connect = connect || key == "$connect"
-		if verb, _, _ := strings.Cut(key, " "); apigwOpenMethod(verb, string(rt.AuthorizationType)) {
-			opens = append(opens, key)
+		if websocket && !connect && set.complete {
+			opens["$connect"] = true
 		}
 	}
 	switch {
@@ -407,11 +518,94 @@ func apigwHTTPNoAuthorizer(result *IssueEnricherResult, r resource.Resource, a a
 		return a.routesErr
 	case a.routesCut != nil:
 		return a.routesCut
-	case !websocket || connect:
-		return nil
 	default:
-		opens = []string{"$connect"}
+		return a.routesUnread
 	}
-	setWave2Finding(result, r.ID, CodeAPIGWNoAuthorizer, []domain.DetailRow{apigwOpenRow("Open routes", opens, tierOf(CodeAPIGWNoAuthorizer))})
+	setWave2Finding(result, r.ID, CodeAPIGWNoAuthorizer, []domain.DetailRow{apigwOpenRow("Open routes", len(opens), tierOf(CodeAPIGWNoAuthorizer))})
 	return a.routesErr
+}
+
+// apigwRoute is one route a stage serves, and whether it lets a caller
+// through unchecked.
+type apigwRoute struct {
+	key  string
+	open bool
+}
+
+// apigwRouteSet is the routes one stage serves; complete is false when the
+// read stopped short of the last page.
+type apigwRouteSet struct {
+	routes   []apigwRoute
+	complete bool
+}
+
+// checkAPIGWDeployedRoutesUnreadable is the cause for a WebSocket API stage
+// that serves a deployment, not the current routes: no read answers a
+// WebSocket deployment's routes, and export covers HTTP APIs only.
+const checkAPIGWDeployedRoutesUnreadable = "deployed routes not readable"
+
+// apigwExportedRoutes is what an HTTP API stage serves: ExportApi with the
+// stage's name exports that stage's definition rather than the latest
+// configuration, as OpenAPI 3.0. A route an authorizer or IAM guards carries
+// a security requirement, its own or the document's; one with none, or with
+// an empty requirement, lets every caller through. The $default route is the
+// "/$default" path, and ANY the x-amazon-apigateway-any-method operation.
+func apigwExportedRoutes(ctx context.Context, client APIGatewayV2API, apiID, stage string) (apigwRouteSet, error) {
+	api, ok := client.(APIGatewayV2ExportAPI)
+	if !ok {
+		return apigwRouteSet{}, errClientMissing
+	}
+	out, err := api.ExportApi(ctx, &apigatewayv2.ExportApiInput{
+		ApiId:             aws.String(apiID),
+		Specification:     aws.String("OAS30"),
+		OutputType:        aws.String("JSON"),
+		StageName:         aws.String(stage),
+		IncludeExtensions: aws.Bool(true),
+	})
+	if err != nil {
+		return apigwRouteSet{}, err
+	}
+	var doc struct {
+		Security []map[string][]string                 `json:"security"`
+		Paths    map[string]map[string]json.RawMessage `json:"paths"`
+	}
+	if out == nil || json.Unmarshal(out.Body, &doc) != nil || doc.Paths == nil {
+		return apigwRouteSet{}, UnusableAnswerErr{Call: "ExportApi", Field: "paths"}
+	}
+	set := apigwRouteSet{complete: true}
+	for path, ops := range doc.Paths {
+		for name, raw := range ops {
+			verb, isOp := apigwExportVerb(name)
+			if !isOp {
+				continue
+			}
+			var op struct {
+				Security *[]map[string][]string `json:"security"`
+			}
+			if json.Unmarshal(raw, &op) != nil {
+				return apigwRouteSet{}, UnusableAnswerErr{Call: "ExportApi", Field: "operation " + name + " " + path}
+			}
+			security := doc.Security
+			if op.Security != nil {
+				security = *op.Security
+			}
+			key := verb + " " + path
+			if path == "/$default" {
+				key = "$default"
+			}
+			set.routes = append(set.routes, apigwRoute{key: key, open: len(security) == 0 || slices.ContainsFunc(security, func(req map[string][]string) bool { return len(req) == 0 })})
+		}
+	}
+	return set, nil
+}
+
+func apigwExportVerb(name string) (string, bool) {
+	if name == "x-amazon-apigateway-any-method" {
+		return "ANY", true
+	}
+	switch v := strings.ToUpper(name); v {
+	case "GET", "PUT", "POST", "DELETE", "OPTIONS", "HEAD", "PATCH", "TRACE":
+		return v, true
+	}
+	return "", false
 }

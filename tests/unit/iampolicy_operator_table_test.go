@@ -380,16 +380,19 @@ func TestEvaluate_WildcardRootPrincipalInEveryPartition(t *testing.T) {
 	}
 }
 
-// pw1FunctionURLPolicy is the resource policy AWS writes when a function URL
-// is created with the given auth type: a wildcard principal narrowed only by
-// lambda:FunctionUrlAuthType. With NONE the grant is what it says, an
-// endpoint anyone may invoke, and the enricher that reads it through the
-// engine has to say so.
+// pw1FunctionURLPolicy grants a wildcard principal the two permissions a
+// function URL needs since October 2025, lambda:InvokeFunctionUrl narrowed
+// only by lambda:FunctionUrlAuthType and lambda:InvokeFunction narrowed to
+// calls made through the URL: the statements AWS writes for a NONE URL. With
+// NONE the grant is what it says, an endpoint anyone may invoke, and the
+// enricher that reads it through the engine has to say so.
 func pw1FunctionURLPolicy(name, authType string) string {
+	arn := "arn:aws:lambda:us-east-1:123456789012:function:" + name
 	return `{"Version":"2012-10-17","Id":"default","Statement":[{"Sid":"FunctionURLAllowPublicAccess",` +
-		`"Effect":"Allow","Principal":"*","Action":"lambda:InvokeFunctionUrl",` +
-		`"Resource":"arn:aws:lambda:us-east-1:123456789012:function:` + name + `",` +
-		`"Condition":{"StringEquals":{"lambda:FunctionUrlAuthType":"` + authType + `"}}}]}`
+		`"Effect":"Allow","Principal":"*","Action":"lambda:InvokeFunctionUrl","Resource":"` + arn + `",` +
+		`"Condition":{"StringEquals":{"lambda:FunctionUrlAuthType":"` + authType + `"}}},` +
+		`{"Sid":"FunctionURLInvokeAllowPublicAccess","Effect":"Allow","Principal":"*","Action":"lambda:InvokeFunction","Resource":"` + arn + `",` +
+		`"Condition":{"Bool":{"lambda:InvokedViaFunctionUrl":"true"}}}]}`
 }
 
 func TestLambda_FunctionURLAuthTypeNoneGrantIsTheURLFinding(t *testing.T) {

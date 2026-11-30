@@ -47,19 +47,11 @@ type docCache interface {
 	SetIfNewer(key string, doc any, opID domain.Gen) bool
 }
 
-// policyDocsCache and detailDocsCache adapt DetailEnrichmentCtx's two
-// concrete cache fields to docCache for use as a detailEnrichSpec.cache
-// value, converting a nil *PolicyDocumentCache/*DetailDocCache into a true
-// nil docCache — assigning a nil concrete pointer directly to an interface
-// variable would produce a non-nil interface holding a nil pointer, which
-// would defeat enrichDetail's `cache == nil` guard.
-func policyDocsCache(dctx *DetailEnrichmentCtx) docCache {
-	if dctx.PolicyDocs == nil {
-		return nil
-	}
-	return dctx.PolicyDocs
-}
-
+// detailDocsCache adapts DetailEnrichmentCtx's detail cache to docCache for
+// use as a detailEnrichSpec.cache value, converting a nil *DetailDocCache
+// into a true nil docCache — assigning a nil concrete pointer directly to an
+// interface variable would produce a non-nil interface holding a nil
+// pointer, which would defeat enrichDetail's `cache == nil` guard.
 func detailDocsCache(dctx *DetailEnrichmentCtx) docCache {
 	if dctx.DetailDocs == nil {
 		return nil
@@ -118,8 +110,10 @@ type detailEnrichSpec[R any, P any] struct {
 	// answer, when set, reads the item again through its Get call, and the
 	// members the list call of listType leaves out (that type's ListOmits)
 	// are taken from it; every other member stays as the row listed it. The
-	// answer is cached under "answer:" and cacheKey when the enricher is
-	// cached. nil leaves the listed item as it is.
+	// item cacheKey and fetch receive is the answer itself: a read that
+	// depends on a member asks for what the item is now, not for what it was
+	// when the list was read. The answer is cached under answerKey when the
+	// enricher is cached. nil leaves the listed item as it is.
 	answer   func(ctx context.Context, c *ServiceClients, id string) (*R, error)
 	listType string
 
@@ -203,13 +197,10 @@ func enrichDetail[R, P any](ctx context.Context, clients any, res resource.Resou
 	// in-flight work, but an explicit refresh mints a brand-new operation ID
 	// (core/runtime.Core.BeginDetailOperation), so it can never join a
 	// pre-refresh call still in flight under the old one.
-	fetchCtx := WithDetailOp(ctx, dctx.OpID)
-	var cacheKey string
-	if cache != nil {
-		cacheKey = spec.cacheKey(id, item, res)
-	}
+	fetchCtx := context.WithValue(WithDetailOp(ctx, dctx.OpID), detailPolicyDocsKey{}, dctx.PolicyDocs)
+	read := item
 	if spec.answer != nil {
-		got, answerErr := cachedAnswer(dctx, cache, "answer:"+cacheKey, func() (*R, error) {
+		got, answerErr := cachedAnswer(dctx, cache, answerKey(spec.listType, id), func() (*R, error) {
 			return spec.answer(fetchCtx, dctx.Clients, id)
 		})
 		if answerErr != nil {
@@ -220,6 +211,13 @@ func enrichDetail[R, P any](ctx context.Context, clients any, res resource.Resou
 			omits = td.ListOmits
 		}
 		item = takeOmitted(item, got, omits)
+		if got != nil {
+			read = *got
+		}
+	}
+	var cacheKey string
+	if cache != nil {
+		cacheKey = spec.cacheKey(id, read, res)
 	}
 	if spec.fetch == nil {
 		var none P
@@ -252,7 +250,7 @@ func enrichDetail[R, P any](ctx context.Context, clients any, res resource.Resou
 		}
 	}
 
-	payload, err := spec.fetch(fetchCtx, dctx.Clients, id, item, res)
+	payload, err := spec.fetch(fetchCtx, dctx.Clients, id, read, res)
 	if err != nil {
 		// A partial payload is what was read; it is shown with the error and
 		// never cached, so the next open asks again for what failed.
@@ -281,6 +279,21 @@ func enrichDetail[R, P any](ctx context.Context, clients any, res resource.Resou
 
 	res.RawStruct = spec.wrap(item, payload)
 	return res, nil
+}
+
+func answerKey(listType, id string) string { return "answer:" + listType + ":" + id }
+
+type detailPolicyDocsKey struct{}
+
+// detailPolicyDocs is the session's policy document cache the detail
+// enrichment context delivers, for a fetch that reads documents through it
+// key by key rather than through the engine's one payload key.
+func detailPolicyDocs(ctx context.Context) (*PolicyDocumentCache, error) {
+	docs, _ := ctx.Value(detailPolicyDocsKey{}).(*PolicyDocumentCache)
+	if docs == nil {
+		return nil, fmt.Errorf("invalid detail-enrichment context")
+	}
+	return docs, nil
 }
 
 // cachedAnswer is the Get answer read once per session under key, as the

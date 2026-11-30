@@ -279,9 +279,10 @@ func TestT4_S3_TrailLogBucketReadsTheAccountBlock(t *testing.T) {
 		t.Fatalf("FetchCloudTrailTrails: %v", err)
 	}
 	bucket := &t562S3Fake{grants: t4AllUsersRead()}
+	own := resource.ResourceCache{"s3": {Resources: t4Buckets(trails[0].Fields["s3_bucket"])}}
 
 	closed, err := awsclient.EnrichTrail(context.Background(),
-		t4S3Clients(bucket, &t4S3Account{block: t4AccountBlock(false, true, false, false)}), trails, nil)
+		t4S3Clients(bucket, &t4S3Account{block: t4AccountBlock(false, true, false, false)}), trails, own)
 	if err != nil {
 		t.Fatalf("EnrichTrail: %v", err)
 	}
@@ -289,7 +290,7 @@ func TestT4_S3_TrailLogBucketReadsTheAccountBlock(t *testing.T) {
 		t.Errorf("trail findings = %v, want no %s: the account ignores public ACLs", closed.Findings[trails[0].ID], awsclient.CodeTrailLogBucketPublic)
 	}
 
-	open, err := awsclient.EnrichTrail(context.Background(), t4S3Clients(bucket, &t4S3Account{}), trails, nil)
+	open, err := awsclient.EnrichTrail(context.Background(), t4S3Clients(bucket, &t4S3Account{}), trails, own)
 	if err != nil {
 		t.Fatalf("EnrichTrail: %v", err)
 	}

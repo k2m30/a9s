@@ -190,7 +190,7 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 				Pagination: &resource.PaginationMeta{IsTruncated: false, TotalHint: len(resources), PageSize: len(resources)},
 			}, nil
 		}),
-		Wave2:                  IssueEnricher{Priority: 200, Signals: trailSignals},
+		Wave2:                  IssueEnricher{Priority: 200, Reads: []string{"s3"}, Signals: trailSignals},
 		FieldKeys:              []string{"trail_name", "s3_bucket", "home_region", "multi_region", "log_file_validation_enabled", "trail_arn", "org_trail"},
 		IssueEnricherFieldKeys: signalFields(trailSignals...),
 		Related: []domain.RelatedDef{

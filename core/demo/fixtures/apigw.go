@@ -242,6 +242,7 @@ var sharedAPIGWFixtures = shared(func() *APIGWFixtures {
 				{
 					StageName:    aws.String("$default"),
 					DeploymentId: aws.String("dpl001"),
+					AutoDeploy:   aws.Bool(true),
 					CreatedDate:  aws.Time(time.Date(2025, 3, 10, 9, 5, 0, 0, time.UTC)),
 					DefaultRouteSettings: &apigwtypes.RouteSettings{
 						ThrottlingBurstLimit: aws.Int32(0),
@@ -257,6 +258,7 @@ var sharedAPIGWFixtures = shared(func() *APIGWFixtures {
 				{
 					StageName:    aws.String("production"),
 					DeploymentId: aws.String("dpl003"),
+					AutoDeploy:   aws.Bool(true),
 					CreatedDate:  aws.Time(time.Date(2025, 7, 5, 14, 35, 0, 0, time.UTC)),
 					DefaultRouteSettings: &apigwtypes.RouteSettings{
 						ThrottlingBurstLimit: aws.Int32(200),
@@ -274,6 +276,7 @@ var sharedAPIGWFixtures = shared(func() *APIGWFixtures {
 				{
 					StageName:    aws.String("prod"),
 					DeploymentId: aws.String("dpl002"),
+					AutoDeploy:   aws.Bool(true),
 					CreatedDate:  aws.Time(time.Date(2025, 10, 12, 8, 5, 0, 0, time.UTC)),
 					DefaultRouteSettings: &apigwtypes.RouteSettings{
 						ThrottlingBurstLimit: aws.Int32(500),

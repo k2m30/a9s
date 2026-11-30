@@ -110,6 +110,7 @@ func apigwStageWithThrottlingAndLogs(name string) apigwtypes.Stage {
 	return apigwtypes.Stage{
 		StageName:    aws.String(name),
 		DeploymentId: aws.String("dpl4a1"),
+		AutoDeploy:   aws.Bool(true),
 		DefaultRouteSettings: &apigwtypes.RouteSettings{
 			ThrottlingBurstLimit: aws.Int32(500),
 			ThrottlingRateLimit:  aws.Float64(1000),
@@ -158,6 +159,7 @@ func TestEnrichAPIGatewayStage_NoThrottlingProducesFindingSevTilde(t *testing.T)
 	stageNoThrottling := apigwtypes.Stage{
 		StageName:    aws.String("$default"),
 		DeploymentId: aws.String("dpl4a1"),
+		AutoDeploy:   aws.Bool(true),
 		DefaultRouteSettings: &apigwtypes.RouteSettings{
 			ThrottlingBurstLimit: aws.Int32(0),
 		},
@@ -205,6 +207,7 @@ func TestEnrichAPIGatewayStage_NoAccessLogsProducesFindingSevTilde(t *testing.T)
 	stageNoLogs := apigwtypes.Stage{
 		StageName:    aws.String("$default"),
 		DeploymentId: aws.String("dpl4a1"),
+		AutoDeploy:   aws.Bool(true),
 		DefaultRouteSettings: &apigwtypes.RouteSettings{
 			ThrottlingBurstLimit: aws.Int32(500),
 			ThrottlingRateLimit:  aws.Float64(1000),

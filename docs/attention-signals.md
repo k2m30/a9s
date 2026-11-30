@@ -92,6 +92,12 @@ citation. A resource doc cites one signal as `docs/attention-signals.md §
 Signals § <CATEGORY>` row `<type>`, and a section of this page by its heading;
 conditions no code emits are lines under "Not yet implemented".
 
+A privilege-escalation verdict reads the actions and resources a policy
+grants and the unconditional Denies that take them away. It does not read
+the conditions on an Allow, as Prowler does not: a grant under a condition
+the principal may never meet still counts. A conditioned Deny removes
+nothing, since the caller may satisfy it.
+
 <!-- BEGIN GENERATED: signals -->
 
 ### COMPUTE

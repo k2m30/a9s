@@ -19,7 +19,7 @@ Golden UX/UI doc for this resource, written from the operator's perspective. Des
 - **Display name**: IAM Policies
 - **AWS API reference**: <https://docs.aws.amazon.com/IAM/latest/APIReference/API_Policy.html>
 - **List API**: `ListPolicies` (returns `Policy[]` with `Arn`, `PolicyName`, `AttachmentCount`, `DefaultVersionId`, `IsAttachable`, `Path`, `PermissionsBoundaryUsageCount`, `PolicyId`, `CreateDate`, `UpdateDate` — note: `Document` is NOT on the list response; it requires `GetPolicyVersion`).
-- **Describe API (if any)**: `GetPolicyVersion` (Wave 2; fetches the policy `Document` for the `DefaultVersionId` so the JSON can be scanned for wildcard-admin statements). `ListPolicies` does not return `Description` or `Tags` (`ListOmits`); the detail takes those two members from `GetPolicy`, read once per session, beside the document of the default version the row shows.
+- **Describe API (if any)**: `GetPolicyVersion` (Wave 2; fetches the policy `Document` for the `DefaultVersionId` so the JSON can be scanned for wildcard-admin statements). `ListPolicies` does not return `Description` or `Tags` (`ListOmits`); the detail takes those two members from `GetPolicy`, read on every open, and shows the document of the default version that answer names, labelled with it: the row's `DefaultVersionId` is the one current when the list was read. A version's document never changes, so it is read once per session, keyed by policy and version, and the role, user and group verdicts read the same entry for the version `GetPolicy` last named.
 
 ## 2. Related Resources Panel (detail view, right column)
 
@@ -72,7 +72,8 @@ Transcribed from `docs/attention-signals.md § Signals § SECURITY & IAM` row `p
   - **Cost shape**: per-resource.
 
 - **Signal**: Document grants a known privilege-escalation action combination (and is not already reported as admin).
-  - **Explicit Deny**: an action an unconditional Deny covers is not granted; a Deny with `NotAction` covers every action no listed entry overlaps. A conditioned Deny removes nothing.
+  - **Explicit Deny**: an action an unconditional Deny covers is not granted on the resources it covers; a Deny with `NotAction` covers every action no listed entry overlaps.
+  - **Resource scope**: an action is granted on the resources its Allow statements name (every resource but its `NotResource` ones), less what the unconditional Denies cover together, so a Deny on some resources leaves the action on the others. A grant whose reach depends on a policy variable (`${aws:username}`) and meets a Deny it may or may not fall inside is not inspected, never reported escalating or clean. A conditioned Deny removes nothing; an Allow's conditions are not read.
   - **State bucket**: Broken.
   - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
 

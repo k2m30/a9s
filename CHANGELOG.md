@@ -330,6 +330,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   detail no longer repeats a scan that stops at the same place.
 - A service-linked role whose GetRole is refused is no longer marked not
   inspected for a column no finding reads; its last-used column reads blank.
+- An IAM policy's detail shows the document of the default version
+  `GetPolicy` names when the detail opens, and labels it with that version,
+  even when the version changed after the list was read. Every role, user
+  and group holding the policy is then judged from that same version, and a
+  read that started before the version changed no longer brings the old
+  document back.
+  A managed policy opened from a role's policy list shows the same version.
+- A permissions boundary and a Deny are read on the resources they name:
+  a grant on one user under a boundary that allows the action only on
+  another user is no longer "privilege escalation", and a Deny on one user
+  no longer hides an escalation the grant still gives on every other user.
+  Denies are taken together, so two Denies that between them cover every
+  resource remove the action.
+  A verdict that depends on a policy variable such as `${aws:username}`
+  reads "not inspected".
+- A Lambda function URL is reported "function endpoint open without
+  authentication" only when its policy grants everyone what that URL
+  requires: both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction` for
+  a URL created from November 2025, the URL action for one created before
+  October 2025; one created in October with only one of the two reads "not
+  inspected". An
+  alias URL is judged on its alias's policy even when the function's own
+  policy read is refused.
+- An API Gateway REST API is judged on what its deployed stages serve,
+  canary deployments included, not on the editable definition, and its
+  resource policy is read for the stage, verb and path of each open method:
+  a grant on another method or stage no longer makes it "internet-facing
+  with no authorizer", and a grant on one request an `ANY` or `{proxy+}`
+  method serves does. An HTTP API stage that does not auto-deploy is judged
+  on its deployed routes; such a WebSocket stage reads "not inspected". With the
+  stage list refused, the exposure reads "not inspected". The Stages column
+  of a REST API shows its stage count, zero included.
+- A CloudTrail trail whose log bucket another account owns reads "not
+  inspected" instead of "log bucket is publicly accessible" when only that
+  account's public access block, which a9s cannot read, could close the
+  bucket. Trails delivering to one bucket read it once.
+- An API Gateway call cancelled while it waits for the account's quota no
+  longer delays the related panel's next read.
 
 - A read that answers now clears its own finding even when another read of
   the same resource is refused. Every Wave 2 check reads, answers and marks

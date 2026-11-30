@@ -114,6 +114,7 @@ func makeStagesGood(n int) []apigwtypes.Stage {
 		stages[i] = apigwtypes.Stage{
 			StageName:    aws.String(fmt.Sprintf("stage-%d", i)),
 			DeploymentId: aws.String(fmt.Sprintf("dpl%03d", i)),
+			AutoDeploy:   aws.Bool(true),
 			DefaultRouteSettings: &apigwtypes.RouteSettings{
 				ThrottlingBurstLimit: aws.Int32(500),
 				ThrottlingRateLimit:  aws.Float64(1000),
