@@ -410,10 +410,20 @@ test.describe("a9s web UI — detail related-panel + layout (TUI parity)", () =>
     await expect(page.locator("#frame-title")).toHaveText(EC2_DETAIL_TITLE);
     await expect(page.locator(".related-panel")).toBeVisible();
 
-    // Move the left field cursor onto a navigable field.
-    for (let i = 0; i < 12; i++) {
+    // Move the left field cursor down until it rests on a navigable field.
+    // The detail renders after the key's POST answers, and a background check
+    // that lands meanwhile can add Attention rows above the fields, so each
+    // step waits for the cursor to move and the walk is bounded by the rows
+    // on screen, not by a fixed count.
+    const cursorIndex = () =>
+      page.locator(".detail-fields .field-row").evaluateAll((rows) =>
+        rows.findIndex((r) => r.classList.contains("field-cursor")));
+    const rowCount = await page.locator(".detail-fields .field-row").count();
+    for (let i = 0; i < rowCount; i++) {
       if ((await page.locator(".field-row.field-cursor.field-navigable").count()) > 0) break;
+      const before = await cursorIndex();
       await press(page, "ArrowDown");
+      await expect.poll(cursorIndex).not.toBe(before);
     }
     await expect(page.locator(".field-row.field-cursor.field-navigable")).toHaveCount(1);
 
