@@ -19,7 +19,7 @@ Golden UX/UI doc for this resource, written from the operator's perspective. Des
 - **Display name**: IAM Roles
 - **AWS API reference**: <https://docs.aws.amazon.com/IAM/latest/APIReference/API_Role.html>
 - **List API**: `ListRoles` (each list entry is a `Role` struct, including the URL-encoded `AssumeRolePolicyDocument`).
-- **Describe API (if any)**: `GetRole`. Wave 2 reads `RoleLastUsed.LastUsedDate` from it for every role, service-linked roles included, and writes the "Last Used" column (`last_used`), `-` for a role GetRole reports never used; `ListRoles` does not return `PermissionsBoundary`, `RoleLastUsed` or `Tags` (`ListOmits`). The detail takes those three members from `GetRole`, read once per session.
+- **Describe API (if any)**: `GetRole`. Wave 2 reads `RoleLastUsed.LastUsedDate` from it for every role, service-linked roles included, and writes the "Last Used" column (`last_used`), `-` for a role GetRole reports never used. A role whose GetRole was refused or not reached reads blank there and in the detail's RoleLastUsed row, and its not-inspected mark says why; `ListRoles` does not return `PermissionsBoundary`, `RoleLastUsed` or `Tags` (`ListOmits`). The detail takes those three members from `GetRole`, read once per session.
 
 ## 2. Related Resources Panel (detail view, right column)
 

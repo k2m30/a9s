@@ -8,6 +8,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -157,32 +158,38 @@ func TestR3601Dev_AnsweredAbsentReadsADash(t *testing.T) {
 	}
 }
 
-// Every bool the background check writes is a bool in the catalog, so it
-// reads Yes or No, and it writes no "n/a": a value it found absent is empty.
-func TestR3601Dev_EnricherBoolsAreDeclaredBools(t *testing.T) {
+// Every row field with a yes/no meaning, from a fetcher or a background
+// check, on every type and child type, stores the machine bool and is
+// declared KindBool, so it reads Yes or No; no field stores a yes/no word or
+// "n/a" (a value found absent is empty).
+func TestR3601Dev_RowBoolsAreDeclaredBools(t *testing.T) {
 	byType, cache := buildVisibilityTypeCache(t)
 	clients := demo.NewServiceClients()
-	writes := 0
-	for typ, rows := range byType {
-		if _, ok := awsclient.Wave2EnricherFor(typ); !ok {
-			continue
-		}
+	fields := 0
+	check := func(typ, id string, values map[string]string) {
 		td := r3601Type(t, typ)
-		res := unit.ProbeWave2(t, typ, clients, rows, cache)
-		for id, fields := range res.FieldUpdates {
-			for k, v := range fields {
-				writes++
-				switch {
-				case v == "n/a":
-					t.Errorf("%s/%s writes %s = %q; a value found absent is empty", typ, id, k, v)
-				case (v == "true" || v == "false") && td.FieldKinds[k] != domain.KindBool:
-					t.Errorf("%s/%s writes the bool %s = %q, which FieldKinds does not declare KindBool", typ, id, k, v)
-				}
+		for k, v := range values {
+			fields++
+			switch {
+			case v == "n/a" || strings.EqualFold(v, "yes") || strings.EqualFold(v, "no"):
+				t.Errorf("%s/%s stores %s = %q; store the machine bool, or empty when absent", typ, id, k, v)
+			case (v == "true" || v == "false") && td.FieldKinds[k] != domain.KindBool:
+				t.Errorf("%s/%s stores the bool %s = %q, which FieldKinds does not declare KindBool", typ, id, k, v)
 			}
 		}
 	}
-	if writes < 200 {
-		t.Fatalf("read %d field writes; the bench is not the demo", writes)
+	for typ, rows := range byType {
+		for _, r := range r3601Wave2Rows(t, r3601Type(t, typ), rows, cache, clients) {
+			check(typ, r.ID, r.Fields)
+		}
+	}
+	for _, row := range t9bDemoRows(t) {
+		if _, top := byType[row.typ]; !top {
+			check(row.typ, row.res.ID, row.res.Fields)
+		}
+	}
+	if fields < 2000 {
+		t.Fatalf("read %d row fields; the bench is not the demo", fields)
 	}
 }
 
@@ -395,5 +402,98 @@ func TestR3601Dev_StateTableRowsKeepTheirWord(t *testing.T) {
 		if got := r3601StatusCell(td, r); got != c.want || f.Severity != c.sev {
 			t.Errorf("%s %s: Status cell %q at %v, want %q at %v", c.short, c.raw, got, f.Severity, c.want, c.sev)
 		}
+	}
+}
+
+// A value the background check has not read is blank in the list cell and
+// in the detail row alike; the row's not-inspected mark says why. "-" means
+// read, and absent.
+func TestR3601Dev_UnreadValueIsBlankInListAndDetail(t *testing.T) {
+	rows, _ := unit.DrainFixtures(t, r3601Type(t, "role"), demo.NewServiceClients())
+	if len(rows) == 0 {
+		t.Fatal("no demo role")
+	}
+	unread := rows[0]
+	if _, written := unread.Fields["last_used"]; written {
+		t.Fatalf("precondition: the listed role %s already holds last_used", unread.ID)
+	}
+	if cell := r3601Cell(t, "role", "last_used", unread.Fields); cell != "" {
+		t.Errorf("unread Last Used list cell = %q, want blank", cell)
+	}
+	if v, ok := aws6DetailValueAtPath(t, unread, "role", "RoleLastUsed"); ok && v != "" {
+		t.Errorf("unread RoleLastUsed detail row = %q, want blank like the list cell", v)
+	}
+
+	answered := unread
+	answered.Fields = maps.Clone(unread.Fields)
+	answered.Fields["last_used"] = ""
+	if cell := r3601Cell(t, "role", "last_used", answered.Fields); cell != domain.NotApplicable {
+		t.Errorf("answered-absent Last Used list cell = %q, want %q", cell, domain.NotApplicable)
+	}
+	if v, _ := aws6DetailValueAtPath(t, answered, "role", "RoleLastUsed"); v != domain.NotApplicable {
+		t.Errorf("answered-absent RoleLastUsed detail row = %q, want %q", v, domain.NotApplicable)
+	}
+}
+
+// A refused ListMFADevices leaves the MFA cell unwritten, so it reads blank
+// and the row's mark names the refusal.
+func TestR3601Dev_DeniedMFAIsBlank(t *testing.T) {
+	td := r3601Type(t, "iam-user")
+	row := r3601IAMUser(t)
+	clients := demo.NewServiceClients()
+	t576WrapClients(clients, &t576Injector{fail: r3601FailOps(func(service, op string) error {
+		return t576APIError(service, op, "AccessDenied", "User: arn:aws:iam::123456789012:user/acme-ro is not authorized to perform: iam:ListMFADevices on resource: user alice.johnson")
+	}, "ListMFADevices")})
+	res := unit.ProbeWave2(t, "iam-user", clients, []resource.Resource{row})
+	fields := maps.Clone(row.Fields)
+	maps.Copy(fields, res.FieldUpdates[row.ID])
+	if cell := app.ExtractCellValue(app.ColumnDef{Key: "mfa", Title: "MFA", Kind: td.ColumnKind("mfa", "")}, &td, resource.Resource{ID: row.ID, Fields: fields}); cell != "" {
+		t.Errorf("MFA cell after a refused ListMFADevices = %q, want blank", cell)
+	}
+	if mark := res.TruncatedIDs[row.ID]; !strings.Contains(mark, "ListMFADevices denied") {
+		t.Errorf("mark = %q, want it to name iam:ListMFADevices denied", mark)
+	}
+}
+
+// On every type, a background-check field the row does not hold yet reads
+// blank in the list cell and in every detail row that shows it (by key, or
+// by the struct path ReplayKeys ties to the key).
+func TestR3601Dev_UnreadFieldsAgreeInListAndDetail(t *testing.T) {
+	byType, _ := buildVisibilityTypeCache(t)
+	checked := 0
+	for typ, rows := range byType {
+		td := r3601Type(t, typ)
+		keyOf := map[string]string{}
+		for _, k := range td.IssueEnricherFieldKeys {
+			if !slices.Contains(td.FieldKeys, k) {
+				keyOf[k] = k
+			}
+		}
+		for path, k := range td.ReplayKeys {
+			if _, ok := keyOf[k]; ok {
+				keyOf[path] = k
+			}
+		}
+		if len(keyOf) == 0 || len(rows) == 0 {
+			continue
+		}
+		r := rows[0]
+		for _, f := range aws6DetailRows(t, r, typ) {
+			k, ok := keyOf[f.Path]
+			if !ok {
+				continue
+			}
+			if _, written := r.Fields[k]; written {
+				continue
+			}
+			checked++
+			cell := app.ExtractCellValue(app.ColumnDef{Key: k, Title: k, Kind: td.ColumnKind(k, "")}, &td, r)
+			if cell != "" || f.Value != "" {
+				t.Errorf("%s/%s: unread %s reads %q in the list and %q in the detail row %s, want both blank", typ, r.ID, k, cell, f.Value, f.Path)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no unread background-check field reached a detail row; the bench reads nothing")
 	}
 }

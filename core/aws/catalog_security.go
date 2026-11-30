@@ -47,6 +47,7 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 		// though they are an attribute of the returned object:
 		// PermissionsBoundary, RoleLastUsed, Tags" (IAM ListRoles).
 		ListOmits:        []string{"PermissionsBoundary", "RoleLastUsed", "Tags"},
+		ReplayKeys:       map[string]string{"RoleLastUsed": "last_used"},
 		RefToID:          roleRefToID,
 		Aliases:          []string{"role", "roles", "iam-roles", "iam_roles"},
 		Category:         "SECURITY & IAM",

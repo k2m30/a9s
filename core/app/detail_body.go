@@ -428,7 +428,19 @@ func detailHumanizes(td *resource.ResourceTypeDef, humanized map[string]bool, it
 // bool and an enum are formatted; any other path value is the projector's
 // text, which may carry a masked credential.
 func detailValue(td *resource.ResourceTypeDef, r resource.Resource, path, v string) string {
-	if td == nil || v == domain.NotApplicable {
+	if td == nil {
+		return v
+	}
+	// A key the background check writes, or a struct path tied to one
+	// (ReplayKeys), reads blank while the key is unread, as its list cell does.
+	key := path
+	if k, ok := td.ReplayKeys[path]; ok {
+		key = k
+	}
+	if (v == "" || v == domain.NotApplicable) && unreadKey(td, r, key) {
+		return ""
+	}
+	if v == domain.NotApplicable {
 		return v
 	}
 	if k := td.ColumnKind(path, ""); k != domain.KindText {

@@ -263,7 +263,7 @@ func eksSupportWords(status ekstypes.VersionStatus) string {
 // hand-built row, a later spelling — reports nothing rather than reading as the
 // bad value.
 const (
-	eksEndpointPrivate    = "no"
+	eksEndpointPrivate    = "private"
 	eksEndpointRestricted = "restricted"
 	eksEndpointOpen       = "open"
 
@@ -281,7 +281,7 @@ const (
 // from the DescribeCluster struct and writes into Fields so the classifier can
 // read back what the fetcher decided instead of deciding again.
 type eksPosture struct {
-	PublicEndpoint      string // no | restricted | open
+	PublicEndpoint      string // private | restricted | open
 	ControlPlaneLogging string // complete | incomplete
 	SecretsEncryption   string // kms | none
 }

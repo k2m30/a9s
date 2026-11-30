@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -75,7 +76,7 @@ func FetchSNSSubscriptionsPage(ctx context.Context, api SNSListSubscriptionsAPI,
 				"protocol":         protocol,
 				"endpoint":         endpoint,
 				"subscription_arn": snsSubARNOrEmpty(subscriptionArn),
-				"confirmed":        snsSubConfirmedWord(subscriptionArn),
+				"confirmed":        strconv.FormatBool(snsSubConfirmation(subscriptionArn) == snsSubConfirmed),
 			},
 			AttentionDetails: details,
 			RawStruct:        sub,
@@ -198,8 +199,8 @@ func snsSubCarries(sub resource.Resource) bool {
 	if raw, ok := assertStruct[snstypes.Subscription](sub.RawStruct); ok {
 		return snsSubConfirmation(aws.ToString(raw.SubscriptionArn)) == snsSubConfirmed
 	}
-	word := sub.Fields["confirmed"]
-	return word == "" || word == "yes"
+	confirmed := sub.Fields["confirmed"]
+	return confirmed == "" || confirmed == "true"
 }
 
 // snsSubRowID is the row identity both subscription surfaces use. A confirmed
@@ -226,19 +227,10 @@ func snsSubRowID(subscriptionArn, topicArn, protocol, endpoint string) string {
 // AWS puts the state word in that field instead, and a column headed
 // "Subscription ARN" showing the word "PendingConfirmation" is telling the
 // reader an SDK enum where it promised an identifier. The state has its own
-// column, which snsSubConfirmedWord words.
+// column, the machine bool of whether the endpoint confirmed.
 func snsSubARNOrEmpty(subscriptionArn string) string {
 	if snsSubConfirmation(subscriptionArn) == snsSubConfirmed {
 		return subscriptionArn
 	}
 	return ""
-}
-
-// snsSubConfirmedWord is the subscription list's Confirmed column: under that
-// heading the confirmed state is a plain "yes".
-func snsSubConfirmedWord(subscriptionArn string) string {
-	if state := snsSubConfirmation(subscriptionArn); state != snsSubConfirmed {
-		return state
-	}
-	return "yes"
 }

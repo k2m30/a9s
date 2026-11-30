@@ -200,13 +200,25 @@ func ExtractCellValue(col ColumnDef, td *resource.ResourceTypeDef, r resource.Re
 // writes it; once written empty, the check read the value and found none, and
 // it reads as any other absent value of its kind.
 func formatCell(col ColumnDef, td *resource.ResourceTypeDef, r resource.Resource, v string, kind domain.Kind) string {
-	if _, written := r.Fields[col.Key]; v == "" && !written && td != nil && enricherOnlyKey(td, col.Key) {
+	if v == "" && unreadKey(td, r, col.Key) {
 		return ""
 	}
 	if col.Humanize && kind == domain.KindText {
 		return domain.HumanizeStatusPhrase(v)
 	}
 	return domain.FormatValue(kind, v, Now())
+}
+
+// unreadKey is the one answer to "was this value read": a key only the type's
+// background check writes, which the row does not hold yet. Its list cell and
+// its detail row are blank; once the check writes it, an empty value reads as
+// any other absent value of its kind ("-").
+func unreadKey(td *resource.ResourceTypeDef, r resource.Resource, key string) bool {
+	if td == nil || !enricherOnlyKey(td, key) {
+		return false
+	}
+	_, written := r.Fields[key]
+	return !written
 }
 
 func enricherOnlyKey(td *resource.ResourceTypeDef, key string) bool {
