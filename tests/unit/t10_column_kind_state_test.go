@@ -321,6 +321,12 @@ func TestT10_ExceptionListPathsAreVerbatim(t *testing.T) {
 				continue
 			}
 			checked++
+			// A subfield row renders as an indented "Label: value" line.
+			if strings.Contains(path, ".") {
+				if _, v, cut := strings.Cut(strings.TrimSpace(got), ": "); cut {
+					got = v
+				}
+			}
 			if got != raw {
 				t.Errorf("%s %s: detail %s = %q, want %q as AWS wrote it", short, r.ID, path, got, raw)
 			}
