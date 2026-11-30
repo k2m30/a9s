@@ -372,6 +372,17 @@ func JoinAggregates(outer, inner error) error {
 	return fmt.Errorf("%w; %w", outer, inner)
 }
 
+// A9sFault is an error in a9s's own wiring, not in the account: its text is
+// the one sentence the operator reads, naming what a9s got wrong and asking
+// for a report, since nothing the operator does in AWS changes it.
+func A9sFault(what string) error {
+	return errors.New("a9s fault: " + what + "; report it with this line")
+}
+
+// ErrDetailContext is what a detail read returns when it was handed no
+// session to read with.
+var ErrDetailContext = A9sFault("the detail view was opened without an AWS session to read with")
+
 // deniedAction reads the action a role lacks out of an AWS authorization
 // message. AWS models the action inside the message rather than as a field of
 // its own, so this reads the message field; it never reads the SDK's

@@ -405,8 +405,11 @@ func TestCR273_Item12_CodeBuild_STOPPED_ExcludedFromFindings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, ok := result.Findings["cancelled-pipeline"]; ok {
-		t.Errorf("STOPPED build must NOT appear in Findings — intentionally cancelled builds are not issues; got finding: %+v", result.Findings["cancelled-pipeline"])
+	// An intentionally cancelled build is no issue: the project reads its
+	// phrase in grey, never the failed finding.
+	r3601OnlyCode(t, "cancelled-pipeline", result.Findings["cancelled-pipeline"], "cb.latest-build-ended")
+	if fs := result.Findings["cancelled-pipeline"]; len(fs) == 1 && fs[0].Severity != domain.SevDim {
+		t.Errorf("STOPPED build finding severity = %v, want grey", fs[0].Severity)
 	}
 }
 
@@ -443,15 +446,9 @@ func TestCR273_Item13_CodeBuild_STOPPED_WithFailed_OnlyFailedCounted(t *testing.
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, ok := result.Findings["cancelled-job"]; ok {
-		t.Errorf("STOPPED build 'cancelled-job' must NOT appear in Findings")
-	}
-	if _, ok := result.Findings["broken-job"]; !ok {
-		t.Errorf("FAILED build 'broken-job' must appear in Findings")
-	}
-	if len(result.Findings) != 1 {
-		t.Errorf("len(Findings) = %d, want 1 (only the FAILED build); STOPPED builds must not inflate the count", len(result.Findings))
-	}
+	// The STOPPED build reads grey, which is no issue; only the FAILED one is.
+	r3601OnlyCode(t, "cancelled-job", result.Findings["cancelled-job"], "cb.latest-build-ended")
+	r3601OnlyCode(t, "broken-job", result.Findings["broken-job"], "cb.latest-build-failed")
 }
 
 // A type whose Color func returns ColorHealthy for every realistic probe can

@@ -71,7 +71,7 @@ func (e IssueEnricher) Run(ctx context.Context, clients *ServiceClients, rows []
 	return runSignals(ctx, clients, rows, cache, e.Signals...)
 }
 
-var errNoSignals = errors.New("the enricher declares no signals")
+var errNoSignals = A9sFault("a check of this type declares nothing to read")
 
 // OrderFindings orders fs, a row's findings, the one way every surface shows
 // them: the row's own findings first, then each Wave 2 finding by the signal

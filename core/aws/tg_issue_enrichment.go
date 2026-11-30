@@ -86,11 +86,9 @@ func judgeTargetHealth(result *IssueEnricherResult, r resource.Resource, out *el
 				value += fmt.Sprintf(":%d", *t.Target.Port)
 			}
 		}
-		// humanizeTargetHealthReason (tg_health.go) drops the Target./Elb.
-		// namespace: the row already says which target it is about, so
-		// "failed health checks" reads better than "target failed health
-		// checks", which is what the shared humanizer gives.
-		switch reason := humanizeTargetHealthReason(string(t.TargetHealth.Reason)); {
+		// The reason is AWS's code (Target.FailedHealthChecks), the token an
+		// operator searches the docs for.
+		switch reason := string(t.TargetHealth.Reason); {
 		case value == "":
 			value = reason
 		case reason != "":

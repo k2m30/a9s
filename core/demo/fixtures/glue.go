@@ -256,7 +256,14 @@ var sharedGlueFixtures = shared(func() *GlueFixtures {
 				},
 			},
 			// Graph-root S3→glue pivot drills into this job — needs one run.
-			"a9s-demo-s3-etl": {
+			GlueNewestRunStopped: {
+				{
+					Id:          aws.String("jr_demo2222-3333-4444-5555-666666666666"),
+					JobName:     aws.String(GlueNewestRunStopped),
+					JobRunState: gluetypes.JobRunStateStopped,
+					StartedOn:   aws.Time(mustParseGlueTime("2026-04-21T07:00:00+00:00")),
+					CompletedOn: aws.Time(mustParseGlueTime("2026-04-21T07:02:00+00:00")),
+				},
 				{
 					Id:            aws.String("jr_demo1111-2222-3333-4444-555555555555"),
 					JobName:       aws.String("a9s-demo-s3-etl"),
@@ -326,10 +333,13 @@ const (
 	GlueArgumentSecret = "glue-error-run"
 	// GlueRayJob — a Ray job, the kind the security-configuration and
 	// continuous-logging findings do not apply to.
-	GlueRayJob         = "acme-feature-builder"
-	GlueInFlightNewest = "acme-etl-orders"
+	GlueRayJob = "acme-feature-builder"
+	// GlueNewestRunStopped is the job whose newest run was stopped by hand,
+	// so the job reads "stopped (cancelled)" in grey.
+	GlueNewestRunStopped = "a9s-demo-s3-etl"
+	GlueInFlightNewest   = "acme-etl-orders"
 )
 
 func init() {
-	Register(Pin{ShortName: "glue", Rows: 7, Issues: 3, CoverageGaps: []string{"dim"}})
+	Register(Pin{ShortName: "glue", Rows: 7, Issues: 3})
 }

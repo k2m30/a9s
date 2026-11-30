@@ -132,9 +132,9 @@ func TestEnrichStepFunctionsStatus_SummaryAborted(t *testing.T) {
 	if class, _ := catalog.LifecycleOf("sfn_executions", string(sfntypes.ExecutionStatusAborted)); class == catalog.LifecycleFailedLive {
 		t.Errorf("ABORTED is in the failed class, want the cancelled class")
 	}
-	if fs := result.Findings[smName]; len(fs) != 0 {
-		t.Errorf("findings = %+v, want none for an aborted latest execution", fs)
-	}
+	// An aborted newest execution was stopped by hand: the state machine
+	// reads its phrase in grey, never the failed finding.
+	r3601OnlyCode(t, smName, result.Findings[smName], "sfn.latest-execution-ended")
 	want, ok := awsclient.StateFinding("sfn_executions", string(sfntypes.ExecutionStatusAborted))
 	if !ok {
 		t.Fatalf("sfn_executions raises no state finding for ABORTED")
@@ -175,9 +175,8 @@ func TestEnrichStepFunctionsStatus_RunningExcluded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, ok := result.Findings[smName]; ok {
-		t.Error("RUNNING state machine must NOT appear in Findings")
-	}
+	// A running newest execution is in flight, never the failed finding.
+	r3601OnlyCode(t, smName, result.Findings[smName], "sfn.latest-execution-in-flight")
 }
 
 // TestEnrichStepFunctionsStatus_TruncatedWhenResourcesExceedCap verifies the rows past the cap are marked not inspected.

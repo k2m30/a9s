@@ -186,9 +186,33 @@ var sharedCodeBuildFixtures = shared(func() *CodeBuildFixtures {
 			LastModified: aws.Time(mustParseCBTime("2026-02-11T04:00:00+00:00")),
 			Created:      aws.Time(mustParseCBTime("2024-11-30T08:45:00+00:00")),
 		},
+		{
+			Name:        aws.String(CBNewestBuildStopped),
+			Arn:         aws.String("arn:aws:codebuild:us-east-1:123456789012:project/" + CBNewestBuildStopped),
+			Description: aws.String("Builds the nightly usage reports"),
+			ServiceRole: aws.String(prodCBRoleARN),
+			Source: &cbtypes.ProjectSource{
+				Type: cbtypes.SourceTypeS3,
+			},
+			LastModified: aws.Time(mustParseCBTime("2026-03-05T06:00:00+00:00")),
+			Created:      aws.Time(mustParseCBTime("2025-10-02T09:30:00+00:00")),
+		},
 	}
 
 	buildsByProject := map[string][]cbtypes.Build{
+		CBNewestBuildStopped: {
+			{
+				Id:            aws.String(CBNewestBuildStopped + ":build-12"),
+				Arn:           aws.String("arn:aws:codebuild:us-east-1:123456789012:build/" + CBNewestBuildStopped + ":build-12"),
+				BuildNumber:   aws.Int64(12),
+				BuildStatus:   cbtypes.StatusTypeStopped,
+				BuildComplete: true,
+				StartTime:     aws.Time(mustParseCBTime("2026-03-21T01:00:00+00:00")),
+				EndTime:       aws.Time(mustParseCBTime("2026-03-21T01:03:10+00:00")),
+				CurrentPhase:  aws.String("COMPLETED"),
+				ProjectName:   aws.String(CBNewestBuildStopped),
+			},
+		},
 		// Issue: latest build status=FAILED → Broken
 		"acme-integration-tests": {
 			{
@@ -296,8 +320,11 @@ const (
 	CBSourceURLCredential = "acme-legacy-mirror"
 	// CBEnvSecret — a plaintext environment variable holds a credential.
 	CBEnvSecret = "acme-integration-tests"
+	// CBNewestBuildStopped — the newest build was stopped by hand, so the
+	// project reads "stopped (cancelled)" in grey.
+	CBNewestBuildStopped = "acme-nightly-reports"
 )
 
 func init() {
-	Register(Pin{ShortName: "cb", Rows: 7, Issues: 5, CoverageGaps: []string{"dim", "cb.warn.details_denied"}})
+	Register(Pin{ShortName: "cb", Rows: 8, Issues: 5, CoverageGaps: []string{"cb.warn.details_denied"}})
 }

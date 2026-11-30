@@ -49,7 +49,7 @@ func TestSoftFailure_RoutesOnTheClass(t *testing.T) {
 // cause the class supplies, with the region named only when the class is about
 // the region.
 func TestFailureLine_OneSentence(t *testing.T) {
-	line := failureLine("codeartifact", regionGapChainErr(), "eu-central-2")
+	line := failureLine(failureSubject{typ: "codeartifact"}, regionGapChainErr(), "eu-central-2")
 	if !strings.HasPrefix(line, "codeartifact: ") {
 		t.Errorf("failure line %q does not lead with its subject", line)
 	}
@@ -65,7 +65,7 @@ func TestFailureLine_OneSentence(t *testing.T) {
 		}
 	}
 
-	plain := failureLine("ec2", errors.New("connection reset"), "eu-central-2")
+	plain := failureLine(failureSubject{typ: "ec2"}, errors.New("connection reset"), "eu-central-2")
 	if strings.Contains(plain, "eu-central-2") {
 		t.Errorf("failure line %q names a region for a failure that is not about the region", plain)
 	}
@@ -79,7 +79,7 @@ func TestFailureLine_SubjectSaidOnce(t *testing.T) {
 	agg := awsclient.AggregateFailures("ec2: DescribeInstances",
 		[]awsclient.Failure{awsclient.FailedCall("i-0abc", errors.New("connection reset"))}, 3)
 
-	line := failureLine("availability ec2", agg, "us-east-1")
+	line := failureLine(failureSubject{work: subjectAvailability, typ: "ec2"}, agg, "us-east-1")
 	if n := strings.Count(line, "ec2"); n != 1 {
 		t.Errorf("failure line %q says the type %d times, want 1", line, n)
 	}
@@ -88,7 +88,7 @@ func TestFailureLine_SubjectSaidOnce(t *testing.T) {
 	}
 
 	// A subject the cause does not repeat is still prefixed.
-	plain := failureLine("connect", errors.New("connection reset"), "us-east-1")
+	plain := failureLine(failureSubject{work: subjectConnect}, errors.New("connection reset"), "us-east-1")
 	if plain != "connect: connection reset" {
 		t.Errorf("failure line = %q, want %q", plain, "connect: connection reset")
 	}
@@ -105,7 +105,7 @@ func TestFailureLine_OneLine(t *testing.T) {
 		awsclient.AggregateFailures("GetResourcePolicy",
 			[]awsclient.Failure{awsclient.FailedCall("acme-orders", errors.New("connection reset"))}, 2),
 	)
-	line := failureLine("enrich ddb", joined, "us-east-1")
+	line := failureLine(failureSubject{work: subjectBackgroundCheck, typ: "ddb"}, joined, "us-east-1")
 	if strings.Contains(line, "\n") {
 		t.Errorf("failure line spans more than one line:\n%s", line)
 	}

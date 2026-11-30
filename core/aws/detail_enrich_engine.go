@@ -145,14 +145,14 @@ type detailEnrichSpec[R any, P any] struct {
 func enrichDetail[R, P any](ctx context.Context, clients any, res resource.Resource, spec detailEnrichSpec[R, P]) (resource.Resource, error) {
 	dctx, ok := clients.(*DetailEnrichmentCtx)
 	if !ok || dctx == nil {
-		return res, fmt.Errorf("invalid detail-enrichment context")
+		return res, ErrDetailContext
 	}
 
 	var cache docCache
 	if spec.cache != nil {
 		cache = spec.cache(dctx)
 		if cache == nil {
-			return res, fmt.Errorf("invalid detail-enrichment context")
+			return res, ErrDetailContext
 		}
 	}
 
@@ -178,7 +178,7 @@ func enrichDetail[R, P any](ctx context.Context, clients any, res resource.Resou
 	}
 
 	if dctx.Clients == nil {
-		return res, fmt.Errorf("invalid detail-enrichment context")
+		return res, ErrDetailContext
 	}
 
 	item, ok := spec.unwrap(res.RawStruct)
@@ -291,7 +291,7 @@ type detailPolicyDocsKey struct{}
 func detailPolicyDocs(ctx context.Context) (*PolicyDocumentCache, error) {
 	docs, _ := ctx.Value(detailPolicyDocsKey{}).(*PolicyDocumentCache)
 	if docs == nil {
-		return nil, fmt.Errorf("invalid detail-enrichment context")
+		return nil, ErrDetailContext
 	}
 	return docs, nil
 }

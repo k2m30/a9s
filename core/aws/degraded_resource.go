@@ -12,7 +12,7 @@
 // while denied airflow:GetEnvironment, and the environment would vanish.
 //
 // The two phrases are not interchangeable: an authorization denial
-// (degradedAuthDenial — AccessDenied/AccessDeniedException, or EC2's
+// (IsAccessDenied — AccessDenied, AccessDeniedException, or EC2's
 // UnauthorizedOperation) is a "details denied" row; everything else — nil
 // error, throttling, cancellation, nil response body — is a "details
 // unavailable" row. markDegraded is the one place that decides which, and
@@ -65,18 +65,6 @@ func DetailsUnavailableCode(shortName string) domain.FindingCode {
 // colour of every type.
 const DegradedFindingField = catalog.DegradedFindingField
 
-// degradedAuthDenial reports whether err is an authorization denial, across
-// the SDK's service-specific codes: AccessDenied/AccessDeniedException (most
-// services) and UnauthorizedOperation (EC2 — lt's DescribeLaunchTemplateVersions
-// is EC2-backed and never returns AccessDenied). Any other error — or a nil
-// body (nil err) — is a non-auth failure and yields details_unavailable.
-// Separate from accessDeniedErr (kms.go), which is KMS-only.
-func degradedAuthDenial(err error) bool {
-	// EC2 spells the same refusal UnauthorizedOperation, which is no class of
-	// its own — it is a code this one site adds to the denial class.
-	return IsAccessDenied(err) || ErrCodeIs(err, "UnauthorizedOperation")
-}
-
 // The two causes a fetcher records in DegradedFindingField before its row is
 // bound. Each is the code of the type's degraded finding without the type's
 // prefix, so a bound field, which holds the whole code, is never one of them.
@@ -87,7 +75,7 @@ const (
 
 // markDegraded records on r that the per-item describe behind it failed with
 // err (nil for a row absent from the response). An authorization denial
-// (degradedAuthDenial) is "details denied"; everything else — throttling,
+// (IsAccessDenied) is "details denied"; everything else — throttling,
 // cancellation, a nil response body — is the neutral "details unavailable".
 // "You can't see it" and "it didn't come back" are different facts and never
 // share one phrase. Binding the row turns the cause into the finding its type
@@ -96,7 +84,7 @@ func markDegraded(r resource.Resource, err error) resource.Resource {
 	fields := make(map[string]string, len(r.Fields)+1)
 	maps.Copy(fields, r.Fields)
 	fields[DegradedFindingField] = degradedCauseUnavailable
-	if degradedAuthDenial(err) {
+	if IsAccessDenied(err) {
 		fields[DegradedFindingField] = degradedCauseDenied
 	}
 	r.Fields = fields

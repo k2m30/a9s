@@ -185,7 +185,6 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		RowTypes:       []reflect.Type{reflect.TypeFor[cbtypes.Project]()},
 		RefToID:        cbRefToID,
 		LifecycleKey:   "last_build",
-		StatusItemKind: "cb_builds",
 		HumanizeFields: []string{"source_type"},
 		Aliases:        []string{"cb", "codebuild"},
 		Category:       "CI/CD",
@@ -246,15 +245,15 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{FieldPath: "VpcConfig.Subnets", TargetType: "subnet"},
 			{FieldPath: "VpcConfig.SecurityGroupIds", TargetType: "sg"},
 		},
-		Findings: []catalog.FindingDef{
-			{Code: cbCodeLatestBuildFailed, Phrase: "latest build <status>", Severity: domain.SevBroken, Source: "wave2", Detail: "The most recent build of this project did not succeed, so whatever artifact the pipelines behind it consume is stale. Open the build's phase list and logs to find which phase broke, then fix the buildspec, the source, or the missing dependency it names."},
+		Findings: append([]catalog.FindingDef{
+			{Code: cbLatestBuild.failed(), Phrase: "latest build <status>", Severity: domain.SevBroken, Source: "wave2", Detail: "The most recent build of this project did not succeed, so whatever artifact the pipelines behind it consume is stale. Open the build's phase list and logs to find which phase broke, then fix the buildspec, the source, or the missing dependency it names."},
 			{Code: CodeCBPublicBuilds, Phrase: "build results publicly visible", Severity: domain.SevBroken, Source: "wave1", Detail: "Build logs, environment variables and artifacts for this project are readable by anyone on the internet without an AWS account, so any credential or internal hostname a build prints is public. Set the project's visibility back to private and rotate anything the logs have already exposed."},
 			{Code: CodeCBBuildspecFromSource, Phrase: "buildspec taken from the source repository", Severity: domain.SevWarn, Source: "wave1", Detail: "The build instructions come from a file in the source repository, so anyone who can open a pull request can change what runs inside the build role. Move the buildspec inline into the project definition, or restrict who can trigger builds from unmerged branches."},
 			{Code: CodeCBSourceURLCredential, Phrase: "credential in the source repository address", Severity: domain.SevBroken, Source: "wave1", Detail: "The source repository address embeds a username and password or token, which is stored in the project definition and printed in build logs in clear text. Move the credential into a CodeBuild source credential or Secrets Manager entry and rotate it, because it must be assumed leaked."},
 			{Code: CodeCBEnvSecret, Phrase: "credential in environment variables", Severity: domain.SevBroken, Source: "wave1", Detail: "A plaintext environment variable on this project holds what looks like a credential; every build log and anyone who can read the project definition sees its value. Move it to Secrets Manager or Parameter Store, reference it by type, and rotate the exposed value."},
 			DetailsDeniedFindingDef("cb", ""),
 			DetailsUnavailableFindingDef("cb"),
-		},
+		}, cbLatestBuild.defs("build")...),
 	},
 	{
 		Name:           "ECR Repositories",

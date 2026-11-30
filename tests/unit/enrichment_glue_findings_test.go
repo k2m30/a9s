@@ -175,9 +175,9 @@ func TestEnrichGlueJobStatus_RunningExcluded(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, ok := result.Findings["running-job"]; ok {
-		t.Error("RUNNING job must NOT appear in Findings")
-	}
+	// A running newest run is in flight: the job reads the run's phrase in
+	// yellow, never the failed finding.
+	r3601OnlyCode(t, "running-job", result.Findings["running-job"], "glue.latest-run-in-flight")
 }
 
 // TestEnrichGlueJobStatus_MultipleFailedJobs_AllKeyedInFindings verifies that

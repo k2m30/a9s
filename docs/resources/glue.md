@@ -104,7 +104,7 @@ One bullet per distinct signal.
 
 The two reads are signals, each answered and marked on its own: `GetJobRuns` (the latest-run finding and the `last_run` column) and `GetSecurityConfiguration` (one read per configuration name). A job whose run history now holds no run has its `last_run` cleared and its failed-run finding removed, also when its security configuration read is refused.
 
-- **Signal**: latest `JobRunState` in `FAILED` / `TIMEOUT` / `ERROR` / `EXPIRED` → Broken (excluding user-initiated `STOPPED`).
+- **Signal**: latest `JobRunState` in `FAILED` / `TIMEOUT` / `ERROR` / `EXPIRED` → Broken.
   - **State bucket**: Broken.
   - **API call**: `GetJobRuns(JobName, MaxResults=1)` — one call per Glue job. Runs are returned in descending `StartedOn` order so `MaxResults=1` is always the latest run.
   - **Cost shape**: per-resource.
@@ -120,6 +120,14 @@ The two reads are signals, each answered and marked on its own: `GetJobRuns` (th
 - **Signal**: latest run `EXPIRED`.
   - **State bucket**: Broken.
   - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
+
+- **Signal**: latest run `STARTING` / `RUNNING` / `STOPPING` / `WAITING`, or a status the item table does not know.
+  - **State bucket**: Warning.
+  - **How obtained**: the same read as the failed-run signal. The row reads the run's own Status phrase (`in progress`, `running`, `<status> (unrecognised)`).
+
+- **Signal**: latest run `STOPPED`, stopped by hand.
+  - **State bucket**: Dim.
+  - **How obtained**: the same read as the failed-run signal. The row reads the run's own Status phrase in grey.
 
 - **Signal**: the security configuration the job names leaves S3, CloudWatch
   Logs or job bookmark encryption absent or `DISABLED`. A job that names a
@@ -150,6 +158,8 @@ One row per signal from §3:
 | a default argument value scans as a credential | 1 | Broken | `!` | S1, S2, S3, S4, S5 | `credential in job arguments` |
 | latest run `FAILED` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `latest run <status>` |
 | latest run `TIMEOUT` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `latest run <status>` |
+| latest run `STARTING` / `RUNNING` / `STOPPING` / `WAITING`, or a state the glue_runs table does not know | 2 | Warning | `~` | S2, S3, S4, S5 | `<status>` |
+| latest run `STOPPED` | 2 | Dim | n/a | S2, S4 | `<stopped status>` |
 | latest run `ERROR` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `latest run <status>` |
 | latest run `EXPIRED` | 2 | Broken | `!` | S1, S2, S3, S4, S5 | `latest run <status>` |
 | named security configuration leaves a target's encryption off | 2 | Warning | `~` | S2, S3, S4, S5 | `security configuration leaves encryption off` |
@@ -158,7 +168,7 @@ Notes on the S4 text:
 
 - `<ErrorMessage head>` is the first ~28 characters of `JobRun.ErrorMessage`, truncated on a word boundary, to stay within the 40-char S4 budget. The full message goes in S5.
 - When `ErrorMessage` is empty (Glue occasionally omits it for TIMEOUT/EXPIRED), S4 falls back to the state-plus-cause-kind phrasing above (e.g. `last run timed out at 60m`) — never to a bare `FAILED`/`TIMEOUT` keyword.
-- The user-initiated `STOPPED` state is **explicitly not a finding** — `docs/attention-signals.md § Signals § DATA & ANALYTICS` row `glue` carries none for it. A Glue job whose latest run is `STOPPED` renders green, blank S4, no glyph — exactly as a never-run or healthy job does.
+- The user-initiated `STOPPED` state is no failure: a Glue job whose latest run is `STOPPED` reads `stopped (cancelled)` in grey, which is no issue and no glyph.
 
 ## 4.1 UX review (two sentences)
 
@@ -204,6 +214,8 @@ glue — DATA & ANALYTICS. Status key: `state` — the column naming it is the s
 | glue.security-configuration-encryption-off | security configuration leaves encryption off | warn | wave2 | glueetl, gluestreaming, pythonshell | The security configuration this job names turns off encryption for the targets listed below, so those are not encrypted with a key you control. Set each of them to a KMS-backed mode in the security configuration; every job naming it picks the change up. |
 | glue.continuous-logging-off | continuous logging off | warn | wave1 | glueetl, gluestreaming | Continuous logging is off, so driver and executor output only appears after the run ends and is lost entirely when a run is killed, leaving failures with no diagnostics. Add the continuous CloudWatch logging argument to the job's default arguments. |
 | glue.argument-secret | credential in job arguments | broken | wave1 | all | A default argument on this job holds what looks like a credential, and default arguments are readable by anyone who can describe the job and are echoed into run history. Move the value into Secrets Manager, pass its name instead, and rotate the exposed credential. |
+| glue.latest-run-in-flight | <status> | warn | wave2 | all | The newest run is still running, or reports a status a9s does not recognise, so its outcome is not known and whatever it will produce does not exist yet. Wait for it to finish, or open it in the AWS console, before relying on its output. |
+| glue.latest-run-ended | <stopped status> | dim | wave2 | all | — |
 <!-- END GENERATED: findings -->
 
 <!-- BEGIN GENERATED: related -->

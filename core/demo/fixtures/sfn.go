@@ -21,6 +21,9 @@ const (
 	SFNDefinitionSecret = "sfn-definition-secret"
 
 	SFNInFlightNewest = "data-pipeline-orchestrator"
+	// SFNNewestExecutionAborted is the state machine whose newest execution
+	// was aborted by hand.
+	SFNNewestExecutionAborted = "order-fulfillment-workflow"
 
 	sfnARNPrefix           = "arn:aws:states:us-east-1:123456789012:stateMachine:"
 	sfnARNLoggingOff       = sfnARNPrefix + SFNLoggingOff
@@ -150,6 +153,14 @@ var sharedSFNFixtures = shared(func() *SFNFixtures {
 		},
 		Executions: map[string][]sfntypes.ExecutionListItem{
 			smARNOrderFulfillment: {
+				{
+					ExecutionArn:    aws.String("arn:aws:states:us-east-1:123456789012:execution:order-fulfillment-workflow:exec-2026-0322-0500-f0e1d2c3"),
+					Name:            aws.String("exec-2026-0322-0500-f0e1d2c3"),
+					StartDate:       aws.Time(time.Date(2026, 3, 22, 5, 0, 0, 0, time.UTC)),
+					StopDate:        aws.Time(time.Date(2026, 3, 22, 5, 1, 30, 0, time.UTC)),
+					StateMachineArn: aws.String(smARNOrderFulfillment),
+					Status:          sfntypes.ExecutionStatusAborted,
+				},
 				{
 					ExecutionArn:           aws.String("arn:aws:states:us-east-1:123456789012:execution:order-fulfillment-workflow:exec-2026-0322-0315-a1b2c3d4"),
 					Name:                   aws.String("exec-2026-0322-0315-a1b2c3d4"),
@@ -554,7 +565,7 @@ func NewSFNFixtures() *SFNFixtures {
 }
 
 func init() {
-	Register(Pin{ShortName: "sfn", Rows: 7, Issues: 0, CoverageGaps: []string{"dim"}})
+	Register(Pin{ShortName: "sfn", Rows: 7, Issues: 0})
 }
 
 // sfnLogGroupARN is a log group's ARN as a LoggingConfiguration destination

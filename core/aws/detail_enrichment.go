@@ -24,8 +24,7 @@ import "github.com/k2m30/a9s/v3/core/domain"
 //     replacement.
 type DetailEnrichmentCtx struct {
 	// Clients holds the AWS transport objects. Enrichers that need an AWS
-	// API return an "invalid detail-enrichment context" error when this is
-	// nil rather than panicking.
+	// API return ErrDetailContext when this is nil rather than panicking.
 	Clients *ServiceClients
 
 	// PolicyDocs is the session-scoped IAM policy document cache. Enrichers

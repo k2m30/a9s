@@ -4,7 +4,7 @@ list_hashes:
   Port: 9117b15e2799a6ac
   AZ: 6ff8be0aa6fa0774
   Health: 5b7fa2f462fac560
-  Reason: 130dff5b5228e13b
+  Reason: 51080f3e4874eef8
   Description: 1786bb31adf580e1
 detail_hashes:
   Target.Id: b09ef8053e77b949
@@ -28,7 +28,7 @@ list:
     key: health
     width: 14
   Reason:
-    key: reason_human
+    key: reason
     width: 28
   Description:
     key: description

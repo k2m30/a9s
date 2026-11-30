@@ -18,7 +18,7 @@ import (
 
 // glue canonical FindingCodes.
 const (
-	glueCodeLatestRunFailed domain.FindingCode = "glue.latest-run-failed"
+	glueLatestRun latestItem = "glue.latest-run"
 	// glueCodeSecurityConfigEncryptionOff — the security configuration the
 	// job names leaves S3, CloudWatch Logs or job bookmark encryption off.
 	glueCodeSecurityConfigEncryptionOff domain.FindingCode = "glue.security-configuration-encryption-off"
@@ -64,7 +64,7 @@ func EnrichGlueJobStatus(ctx context.Context, clients *ServiceClients, resources
 var glueSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
 	&Signal[[]gluetypes.JobRun]{
 		Name:    "GetJobRuns",
-		Codes:   []domain.FindingCode{glueCodeLatestRunFailed},
+		Codes:   glueLatestRun.codes(),
 		Fields:  []string{"last_run"},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return r.Name != "" },
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]gluetypes.JobRun, error) {
@@ -87,7 +87,7 @@ var glueSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 				return nil
 			}
 			run := runs[0]
-			setLatestItem(out, r.ID, "last_run", "glue_runs", string(run.JobRunState), glueCodeLatestRunFailed, func(string) []domain.DetailRow {
+			setLatestItem(out, r.ID, "last_run", "glue_runs", string(run.JobRunState), glueLatestRun, func(string) []domain.DetailRow {
 				var rows []domain.DetailRow
 				if run.CompletedOn != nil {
 					rows = append(rows, domain.DetailRow{Label: "Ended", Value: domain.FormatTime(*run.CompletedOn)})

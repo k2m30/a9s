@@ -36,9 +36,9 @@ func TestEnrichCodeBuildStatus_InProgressBuild_NotAnIssue(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, ok := result.Findings["active-project"]; ok {
-		t.Error("IN_PROGRESS build must NOT appear in Findings — was the IN_PROGRESS skip reverted?")
-	}
+	// An IN_PROGRESS build is active work, not a failure: the project reads
+	// the build's phrase in yellow, never the failed finding.
+	r3601OnlyCode(t, "active-project", result.Findings["active-project"], "cb.latest-build-in-flight")
 }
 
 // TestEnrichCodeBuildStatus_InProgressAndFailed_OnlyFailedIsIssue verifies that
@@ -72,13 +72,6 @@ func TestEnrichCodeBuildStatus_InProgressAndFailed_OnlyFailedIsIssue(t *testing.
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if _, ok := result.Findings["running-project"]; ok {
-		t.Error("IN_PROGRESS build must NOT appear in Findings")
-	}
-	if _, ok := result.Findings["failed-project"]; !ok {
-		t.Error("FAILED build must appear in Findings")
-	}
-	if len(result.Findings) != 1 {
-		t.Errorf("len(Findings) = %d, want 1 (only the FAILED build)", len(result.Findings))
-	}
+	r3601OnlyCode(t, "running-project", result.Findings["running-project"], "cb.latest-build-in-flight")
+	r3601OnlyCode(t, "failed-project", result.Findings["failed-project"], "cb.latest-build-failed")
 }

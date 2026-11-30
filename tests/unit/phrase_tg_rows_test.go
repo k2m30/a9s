@@ -76,13 +76,14 @@ func TestTGTwoUnhealthyTargetsAreBothNamedWithTheirOwnReason(t *testing.T) {
 		t.Errorf("Severity = %v, want SevWarn — one healthy target keeps this short of an outage", fs[0].Severity)
 	}
 
+	// Each reason is AWS's own code, the token an operator searches for.
 	rows := result.AttentionDetails["acme-api-tg"][code].Rows
 	if len(rows) != 2 {
 		t.Fatalf("rows = %v, want one per unhealthy target (2)", rows)
 	}
 	for i, want := range []string{
-		"i-0aaa111111111111a:8080 — failed health checks",
-		"i-0bbb222222222222b:8080 — timeout",
+		"i-0aaa111111111111a:8080 — Target.FailedHealthChecks",
+		"i-0bbb222222222222b:8080 — Target.Timeout",
 	} {
 		if rows[i].Label != "Unhealthy target" {
 			t.Errorf("rows[%d].Label = %q, want %q", i, rows[i].Label, "Unhealthy target")

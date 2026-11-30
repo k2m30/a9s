@@ -9,6 +9,7 @@
 package unit_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -125,9 +126,9 @@ func TestChildViewColorDoctrine_TGHealth_UnhealthyTargetCarriesWave1Finding(t *t
 	if !worst.Severity.IsIssue() {
 		t.Errorf("unhealthy target's worst Finding severity = %v, want an issue severity (SevWarn or SevBroken)", worst.Severity)
 	}
-	phraseLower := strings.ToLower(worst.Phrase)
-	if !strings.Contains(phraseLower, "health check") {
-		t.Errorf("unhealthy target's Finding.Phrase = %q, want it to name the cause (contain \"health check\")", worst.Phrase)
+	// The cause is the reason code AWS gives, as AWS wrote it.
+	if !strings.Contains(worst.Phrase, "Target.FailedHealthChecks") {
+		t.Errorf("unhealthy target's Finding.Phrase = %q, want it to name the cause (Target.FailedHealthChecks)", worst.Phrase)
 	}
 	if worst.Source != "wave1" {
 		t.Errorf("unhealthy target's worst Finding.Source = %q, want %q — tg_health has no Wave-2 enricher, this must be a wave1 (fetcher-emitted) finding", worst.Source, "wave1")
@@ -243,22 +244,10 @@ func TestChildViewColorDoctrine_TGHealth_ReasonCellNeverShowsRawEnum(t *testing.
 		t.Fatalf("unhealthy target row %q not found in tg_health child list body", unhealthy.ID)
 	}
 
-	for i, cell := range row.Cells {
-		if strings.Contains(cell, rawEnumToken) {
-			t.Errorf("row %q cell[%d] = %q contains the raw dotted SDK enum %q verbatim — humanize it (e.g. \"failed health checks\") or route the cause through Description instead", unhealthy.ID, i, cell, rawEnumToken)
-		}
-	}
-
-	causeVisible := false
-	for _, cell := range row.Cells {
-		lower := strings.ToLower(cell)
-		if strings.Contains(lower, "health check") {
-			causeVisible = true
-			break
-		}
-	}
-	if !causeVisible {
-		t.Errorf("row %q: no cell communicates the cause (expected some cell to mention \"health check\" in human-readable form) — Cells=%v", unhealthy.ID, row.Cells)
+	// The reason is AWS's own code, which the operator searches for: some
+	// cell carries it as AWS wrote it.
+	if !slices.ContainsFunc(row.Cells, func(cell string) bool { return strings.Contains(cell, rawEnumToken) }) {
+		t.Errorf("row %q: no cell carries the reason code %q — Cells=%v", unhealthy.ID, rawEnumToken, row.Cells)
 	}
 }
 

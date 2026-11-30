@@ -290,7 +290,7 @@ func (c *Core) handleAvailabilityPrefetched(msg messages.AvailabilityPrefetched)
 	_, region := c.session.CurrentPair()
 	if msg.PrefetchErr != nil {
 		intents = append(intents, FlashIntent{
-			Text:    failureLine("availability", msg.PrefetchErr, region),
+			Text:    failureLine(failureSubject{work: subjectAvailability}, msg.PrefetchErr, region),
 			IsError: true,
 		})
 	}
@@ -299,7 +299,7 @@ func (c *Core) handleAvailabilityPrefetched(msg messages.AvailabilityPrefetched)
 	// banner would double-shout what the list is honestly showing.
 	if msg.PrefetchSoftErr != nil {
 		intents = append(intents, FlashIntent{
-			Text:    failureLine("availability", msg.PrefetchSoftErr, region),
+			Text:    failureLine(failureSubject{work: subjectAvailability}, msg.PrefetchSoftErr, region),
 			IsError: true,
 			LogOnly: true,
 		})
@@ -390,7 +390,7 @@ func (c *Core) handleAvailabilityChecked(msg messages.AvailabilityChecked) ([]UI
 		logging.L().Warn("scan probe failed", "type", canon, "outcome", string(outcome), "detail", errClass)
 
 		_, region := c.session.CurrentPair()
-		line := failureLine("availability "+canon, msg.Err, region)
+		line := failureLine(failureSubject{work: subjectAvailability, typ: canon}, msg.Err, region)
 		if softFailure(msg.Err, len(msg.Resources) > 0) {
 			intents = append(intents, FlashIntent{Text: line, IsError: true, LogOnly: true})
 		} else {
@@ -701,7 +701,7 @@ func (c *Core) enrichFailure(typeName string, err error) []UIIntent {
 		return nil
 	}
 	_, region := c.session.CurrentPair()
-	return []UIIntent{FlashIntent{Text: failureLine(subjectBackgroundCheck+" "+typeName, err, region), IsError: true}}
+	return []UIIntent{FlashIntent{Text: failureLine(failureSubject{work: subjectBackgroundCheck, typ: typeName}, err, region), IsError: true}}
 }
 
 // handleEnrichmentChecked processes a single Wave-2 enrichment result.
