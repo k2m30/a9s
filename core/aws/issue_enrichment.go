@@ -356,6 +356,9 @@ func skipCause(id string, err error) (cause string, failure Failure, failed bool
 	if c, ok := errors.AsType[checkErr](err); ok {
 		return string(c), Failure{}, false
 	}
+	if _, ok := errors.AsType[unknownFieldErr](err); ok {
+		return "", Failure{}, false
+	}
 	if unusable, ok := errors.AsType[UnusableAnswerErr](err); ok {
 		return unusable.Error(), UnusableAnswer(id, unusable.Error()), true
 	}
@@ -489,6 +492,66 @@ const CheckDeadline = "stopped at the Wave 2 deadline"
 // list its rule joins against is not loaded, or not loaded in full: the rule
 // cannot tell "absent" from "on a page nobody read", so it did not run.
 func checkListIncomplete(shortName string) string { return shortName + " list incomplete" }
+
+// causeSentences is the one sentence of each cause a row can record, read
+// under a headline that already names the cause: what was not read, and the
+// next step AWS or a9s accepts.
+var causeSentences = map[string]string{
+	CheckCap:                           "a9s stopped short of this row to keep the sweep within its bound, and nothing refused. Opening this row's detail reads it now, and the answer replaces this entry.",
+	CheckPageCap:                       "a9s read the list this check needs up to its page limit and the answer may be on a page after it, so its posture is unknown rather than clean. Opening the detail does not read further.",
+	CheckFanOutCap:                     "The check needs to know that nothing refers to this row, and a9s read only the first referring items, one at a time. Opening the detail reads the same items again, so it does not decide it.",
+	CheckDeadline:                      "The pass ran out of time before it reached this row, so nothing looked at it. Ctrl+R on the list runs the pass again.",
+	CheckOwnAccountUnknown:             "The policy names an account, and neither STS GetCallerIdentity nor this resource's ARN said which account owns it, so a9s cannot tell a foreign grant from your own. Read the principals in the detail view and judge by hand which accounts are yours.",
+	CheckPolicyUnreadable:              "a9s cannot say whom the policy grants. Read the document in the detail view and judge its grants by hand.",
+	CheckPolicyMissing:                 "AWS answered the policy read without a document, so a9s cannot say whom the policy grants. Ctrl+R on the list reads it again.",
+	checkPolicyScopeUnresolved:         "The escalation verdict depends on the value a policy variable takes in a resource ARN, which is known only when a call is made. Read the statement in the detail view and judge its scope by hand.",
+	checkAPIGWMethodGrantUnknown:       "The resource policy decides whether an open method can be called, and the method ARN it is matched against names the session's Region and account, which a9s has not read. Read the policy in the detail view and judge the open methods by hand.",
+	checkAPIGWDeployedRoutesUnreadable: "This WebSocket stage serves a deployment, and no AWS read returns a deployment's routes, so a9s cannot say which routes the stage serves or whether they need authorization. Compare the stage's deployment with the API's routes in the console.",
+	checkBackupOptInType:               "a9s cannot tell which AWS Backup service opt-in covers this resource, so a plan that selects it by tag, by service or by selecting everything may or may not back it up. Check the Region's AWS Backup service opt-in for this resource's type by hand.",
+	checkInspectionEndpointRoute:       "The subnet sends its default route to a firewall or Gateway Load Balancer endpoint, whose rules decide what reaches the instance and which no security group or route table states. Read the appliance's rules to judge the exposure.",
+	elbCheckPolicyUnknown:              "A listener names a TLS policy AWS did not describe, so a9s cannot read which protocols and ciphers it allows. Look the policy up in the Elastic Load Balancing documentation.",
+	imdsCheckNoClient:                  "This session holds no client for EC2, so the account and AMI defaults the launch spec leaves to EC2 were not read. Reconnect with a profile and Region that reach EC2.",
+	imdsCheckAMINotFound:               "AWS did not return the image the launch spec names, so its metadata-service default was not read; it may be deregistered or not shared with this account. Check the image ID in the launch spec.",
+	imdsCheckAMIAtLaunch:               "The launch spec leaves its image to be resolved when an instance starts, so the metadata-service default the image sets is not known here. Read the metadata options of an instance it launched.",
+	checkOwnerBlockUnknown:             "Another account owns this bucket, and it is public unless that account's public access block closes it, which this session cannot read. Read the block public access settings from inside the owning account.",
+	checkVersionUnlisted:               "The versions AWS lists for this service do not include the one this resource runs, so a9s cannot say whether it is still supported. Check the service's version support page.",
+	checkLambdaURLModelUndetermined:    "The function's policy grants one of the two actions a URL call may need, and the URL's creation date does not say whether the second is needed. Read the policy in the detail view and judge the URL's access by hand.",
+}
+
+// NotInspectedSentence is the Attention sentence under a not-inspected
+// headline naming check, the causes projectMarks joins: each declared cause's
+// own sentence, then one for the operation names among the rest. checkOf
+// returns an operation name for any error of that call, so that sentence
+// names the calls and claims no refusal.
+func NotInspectedSentence(check string) string {
+	if check == "" {
+		return "A check for this row did not answer, so its posture is unknown rather than clean. Ctrl+R on the list runs it again."
+	}
+	var sentences, calls []string
+	add := func(s string) {
+		if !slices.Contains(sentences, s) {
+			sentences = append(sentences, s)
+		}
+	}
+	for cause := range strings.SplitSeq(check, ", ") {
+		s, declared := causeSentences[cause]
+		switch {
+		case declared:
+			add(s)
+		case isListIncomplete(cause):
+			add("The rule joins this row against a list a9s has not loaded in full or whose rows were not all read, so a row missing from it may be on a page nobody read. Open that list and load every page, then press Ctrl+R on this row's list.")
+		case strings.Contains(cause, " "):
+			// An unusable answer or a fault states its own wording.
+			add("The answer this check got cannot be judged, so the row's posture is unknown rather than clean. Ctrl+R on the list reads it again.")
+		default:
+			calls = append(calls, cause)
+		}
+	}
+	if len(calls) > 0 {
+		add("a9s got no usable answer from " + strings.Join(calls, " or ") + " for this row, so its posture is unknown rather than clean. Ctrl+R on the list reads it again.")
+	}
+	return strings.Join(sentences, " ")
+}
 
 // completeList is the one reader of another type's cached list for a finding
 // and for a pivot that matches on what a row's details say. It returns the

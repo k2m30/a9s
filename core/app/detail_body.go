@@ -332,27 +332,21 @@ func attentionTier(sev domain.Severity) string {
 }
 
 // notInspectedEntry is the Attention entry of a row left not inspected. The
-// check is named in the phrase and in the sentence, because "a check did not
-// answer" and "DescribeInstanceStatus was refused" are different facts and
-// only the second one is actionable. A row marked by a recorder that had no
+// check is named in the phrase, because "a check did not answer" and
+// "DescribeInstanceStatus did not answer" are different facts and only the
+// second one is actionable; the sentence under it is the cause's own
+// (awsclient.NotInspectedSentence). A row marked by a recorder that had no
 // name to give keeps the bare phrase.
 func notInspectedEntry(check string, width int) attentionEntry {
 	primary := domain.NotInspectedPhrase
-	sentence := "A check for this row did not answer, so its posture is unknown rather than clean."
-	switch check {
-	case "":
-	case awsclient.CheckPageCap:
+	if check != "" {
 		primary += ": " + check
-		sentence = "a9s read the list this check needs up to its page limit and the answer may be on a page after it, so its posture is unknown rather than clean. Opening the detail does not read further."
-	default:
-		primary += ": " + check
-		sentence = "Not answered for this row: " + check + ". Its posture is unknown rather than clean."
 	}
 	return attentionEntry{
 		tier:          attentionTier(domain.NotInspectedSeverity),
 		code:          "not-inspected",
 		primary:       primary,
-		detailLines:   wrapSentence(sentence, width),
+		detailLines:   wrapSentence(awsclient.NotInspectedSentence(check), width),
 		splitKeyValue: true,
 	}
 }

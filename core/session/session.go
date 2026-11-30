@@ -290,10 +290,6 @@ type Session struct {
 	// Core.HandleEvent's serial dispatch loop — no
 	// mutex, same convention as EnrichQueue.
 	EnrichListOpenPending map[string]bool
-	// EnrichSweepSeq is, per type, the last Wave-2 sweep a list load
-	// dispatched (runtime.ProbeEnrichPayload.Seq). Written by the handler
-	// loop only.
-	EnrichSweepSeq map[string]SweepSeq
 
 	// Per-type Wave 2 progress/control state, cleared on Session.Rotate().
 	// Wave 2 findings live on each cached resource.Resource.Findings slice
@@ -951,13 +947,6 @@ func (s *Session) EnrichmentRanReset() {
 type SignalAnswer struct {
 	Signals []string
 	Codes   []domain.FindingCode
-}
-
-// SweepSeq is one list-load sweep's sequence and whether it swept every row
-// of the type.
-type SweepSeq struct {
-	Seq   domain.Gen
-	Whole bool
 }
 
 // EnrichmentRowsReset forgets every type's uninspected rows and on-demand

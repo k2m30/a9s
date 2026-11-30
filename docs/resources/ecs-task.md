@@ -113,7 +113,7 @@ Transcribed from `docs/attention-signals.md § Signals § COMPUTE` row `ecs-task
 
 One bullet per distinct signal. Keep AWS field names verbatim.
 
-- **Signal**: none of the termination verdict — a task's failure is one Wave 2 finding (§3.2), never a Wave 1 one beside it. The `ecs_tasks` child kind, which has no Wave 2 pass, states the same verdict as `stopped: <reason>`.
+- **Signal**: none of the termination verdict — a task's failure is one Wave 2 finding (§3.2), never a Wave 1 one beside it. The `ecs_tasks` child kind, which has no Wave 2 pass, states the same verdict as `stopped: <reason>`; a verdict its fetch cannot decide marks the row not inspected with the read's cause, as the `ecs-task` row reads (§3.2).
 
 - **Signal**: `lastStatus==STOPPED`, `StopCode==SpotInterruption`.
   - **State bucket**: Dim. Spot reclaims capacity it warned about; the task did not fail.

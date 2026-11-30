@@ -362,8 +362,6 @@ func TaskOpID(p TaskPayload) domain.Gen {
 		return v.Op.ID
 	case RelatedCheckPayload:
 		return v.Op.ID
-	case ProbeEnrichPayload:
-		return v.Seq
 	default:
 		return 0
 	}

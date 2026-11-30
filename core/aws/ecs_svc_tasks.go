@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -238,8 +239,9 @@ func convertEcsTask(ctx context.Context, task ecstypes.Task, defOf ecsTaskDefini
 	stopCode := string(task.StopCode)
 
 	// The child kind has no Wave 2 pass, so it states the task's termination
-	// verdict (ecsTaskVerdict) as its stop-code finding; ecs-task states the
-	// same verdict as its Wave 2 task-failed.
+	// verdict (ecsTaskVerdict) as its stop-code finding, or its mark when the
+	// verdict is undecided; ecs-task states the same verdict as its Wave 2
+	// task-failed.
 	var stopped []domain.Finding
 	failed, _, verdictErr := ecsTaskVerdict(ctx, task, defOf)
 	if failed {
@@ -247,19 +249,25 @@ func convertEcsTask(ctx context.Context, task ecstypes.Task, defOf ecsTaskDefini
 	}
 	findings := ecsTaskFindings("ecs_tasks", status, health, stopped...)
 
+	fields := map[string]string{
+		"task_id":        taskIDShort,
+		"status":         status,
+		"health":         health,
+		"task_def_short": taskDefShort,
+		"started_at":     startedAt,
+		"stopped_reason": stoppedReason,
+		"stop_code":      stopCode,
+		"arn":            taskArn,
+	}
+	// An undecided verdict is not inspected for the cause the ecs-task signal
+	// marks it with.
+	if verdictErr != nil {
+		fields[catalog.UninspectedField], _, _ = skipCause(taskIDShort, verdictErr)
+	}
 	return withWave1(resource.Resource{
-		ID:   taskIDShort,
-		Name: taskIDShort,
-		Fields: map[string]string{
-			"task_id":        taskIDShort,
-			"status":         status,
-			"health":         health,
-			"task_def_short": taskDefShort,
-			"started_at":     startedAt,
-			"stopped_reason": stoppedReason,
-			"stop_code":      stopCode,
-			"arn":            taskArn,
-		},
+		ID:        taskIDShort,
+		Name:      taskIDShort,
+		Fields:    fields,
 		RawStruct: task,
 	}, findings...), verdictErr
 }

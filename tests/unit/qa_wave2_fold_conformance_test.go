@@ -34,6 +34,7 @@ var wave2FoldExempt = map[string]string{
 	"row_identity_demo_bench_test.go:TestDemoRowIdentity_SourcePanelsDoNotDependOnTheIDShape": "the subject is which key the enricher writes a finding under, which folding onto a row would hide",
 	"cx_enrichers_bench_test.go:TestCX_BackupCoverageFromHeldPlansOfAnIncompleteList":         "the subject is the coverage signal's mark and Answered entry beside its finding, which a fold consumes",
 	"cx_enrichers_test.go:TestCX_BackupJobCountsFromACutWalkAreLowerBounds":                   "the subject is the counts a cut walk writes into the phrase, the status field and the supporting rows of one pass",
+	"t12_backlog_test.go:TestT12_LambdaDeadLetterVerdictFollowsTheStateRead":                  "the subject is the per-signal marks a sweep and the on-demand row check return, which a fold consumes",
 }
 
 // TestWave2FoldConformance_BenchHelpersFoldBeforeReading walks every test file

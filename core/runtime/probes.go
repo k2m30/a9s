@@ -998,20 +998,32 @@ func (c *Core) ProbeEnrichment(ctx context.Context, clients *awsclient.ServiceCl
 // probeEnrichmentHanded is ProbeEnrichment over the retained rows named in
 // ids, every retained row when ids is nil.
 func (c *Core) probeEnrichmentHanded(ctx context.Context, clients *awsclient.ServiceClients, shortName string, ids []string) ProbeEnrichmentResult {
+	return c.probeEnrichmentOver(ctx, clients, shortName, c.handedRows(shortName, ids))
+}
+
+// handedRows is the retained rows of shortName named in ids, every retained
+// row when ids is nil.
+func (c *Core) handedRows(shortName string, ids []string) []resource.Resource {
 	resources, _ := c.ProbeResources(shortName)
-	if ids != nil {
-		named := make(map[string]bool, len(ids))
-		for _, id := range ids {
-			named[id] = true
-		}
-		var kept []resource.Resource
-		for _, r := range resources {
-			if named[r.ID] {
-				kept = append(kept, r)
-			}
-		}
-		resources = kept
+	if ids == nil {
+		return resources
 	}
+	named := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		named[id] = true
+	}
+	var kept []resource.Resource
+	for _, r := range resources {
+		if named[r.ID] {
+			kept = append(kept, r)
+		}
+	}
+	return kept
+}
+
+// probeEnrichmentOver is a sweep of shortName over resources, which it
+// reports as the rows it was handed.
+func (c *Core) probeEnrichmentOver(ctx context.Context, clients *awsclient.ServiceClients, shortName string, resources []resource.Resource) ProbeEnrichmentResult {
 	r := c.probeEnrichmentRows(ctx, clients, shortName, resources, false, nil)
 	r.Handed = make([]string, 0, len(resources))
 	for _, row := range resources {

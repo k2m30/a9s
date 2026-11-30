@@ -140,7 +140,7 @@ var lambdaSignals = []signal{ //nolint:gochecknoglobals // static declaration, r
 			}
 			class, state, known := lambdaLifecycle(r)
 			if !known {
-				return notInspected(checkLambdaStateUnknown)
+				return fieldUnknown("state")
 			}
 			if catalog.Applies("lambda", CodeLambdaNoDLQ, class, state, "") {
 				setWave2Finding(out, r.ID, CodeLambdaNoDLQ, nil)
@@ -162,11 +162,6 @@ type lambdaExposureAnswer struct {
 	urlPolicies   map[string]string
 	qualifierErrs []error
 }
-
-// checkLambdaStateUnknown is what a function records when the dead-letter
-// verdict, which only some lifecycle states allow, has no state to read: the
-// GetFunction read did not answer this pass.
-const checkLambdaStateUnknown = "function state unknown"
 
 // lambdaLifecycle is the lifecycle the GetFunction signal wrote on the row; a
 // function whose state is empty is judged as running normally. known is

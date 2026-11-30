@@ -334,6 +334,12 @@ type CloudTrailAlso struct {
 // one identity.
 const DegradedFindingField = "degraded_finding"
 
+// UninspectedField is where a row of a type no Wave 2 pass answers for
+// records the check its fetch could not answer, present only on such a row.
+// The runtime moves it into the session's not-inspected set, the one store
+// the list and the detail read the mark from.
+const UninspectedField = "uninspected"
+
 // ResolveColor classifies r using d.Color, defaulting to a generic
 // status-based color when d.Color is nil, reading Fields["status"]. All
 // registered types have non-nil Color; the fallback exists only for ad-hoc

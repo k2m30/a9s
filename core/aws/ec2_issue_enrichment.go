@@ -6,7 +6,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -188,8 +187,8 @@ func judgeEC2StatusEntry(out *IssueEnricherResult, id string, is ec2types.Instan
 			conditions[code] = append(conditions[code], domain.DetailRow{Label: "System Status", Value: domain.HumanizeStatusPhrase(string(is.SystemStatus.Status)), Tier: tierOf(code)})
 		}
 	}
-	// NotBeforeDeadline is the hard deadline (forced retirement/reboot).
-	// NotBefore is the earliest scheduled start — also within 7d is actionable.
+	// An event is a window: AWS may start it at NotBefore and starts it by
+	// NotBeforeDeadline. Either falling within 7d is actionable.
 	cutoff := time.Now().Add(7 * 24 * time.Hour)
 	for _, ev := range is.Events {
 		// AWS keeps a finished event describable for a week and marks it by
@@ -198,18 +197,20 @@ func judgeEC2StatusEntry(out *IssueEnricherResult, id string, is ec2types.Instan
 		if strings.HasPrefix(aws.ToString(ev.Description), "[Completed]") {
 			continue
 		}
-		var eventDate *time.Time
-		if ev.NotBeforeDeadline != nil && ev.NotBeforeDeadline.Before(cutoff) {
-			eventDate = ev.NotBeforeDeadline
-		} else if ev.NotBefore != nil && ev.NotBefore.Before(cutoff) {
-			eventDate = ev.NotBefore
-		}
-		if eventDate == nil {
+		soon := func(t *time.Time) bool { return t != nil && t.Before(cutoff) }
+		if !soon(ev.NotBeforeDeadline) && !soon(ev.NotBefore) {
 			continue
+		}
+		value := string(ev.Code)
+		if ev.NotBefore != nil {
+			value += ", earliest start " + domain.FormatTime(*ev.NotBefore)
+		}
+		if ev.NotBeforeDeadline != nil {
+			value += ", deadline " + domain.FormatTime(*ev.NotBeforeDeadline)
 		}
 		conditions[ec2CodeScheduledEvent] = append(conditions[ec2CodeScheduledEvent], domain.DetailRow{
 			Label: "Scheduled Event",
-			Value: fmt.Sprintf("%s at %s", ev.Code, domain.FormatTime(*eventDate)),
+			Value: value,
 			Tier:  "~",
 		})
 	}

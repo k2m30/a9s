@@ -361,6 +361,12 @@ func (s *Server) drainBackgroundTasks(entry *sessionEntry, pending []runtime.Tas
 	entry.inFlightMu.Lock()
 	deduped := pending[:0:0]
 	for _, t := range pending {
+		// A sweep is admitted by its work, by the runtime both hosts share;
+		// a page's sweep and the type's whole sweep share one key.
+		if t.Key.Kind == runtime.TaskKindProbeEnrich {
+			deduped = append(deduped, t)
+			continue
+		}
 		opID := runtime.TaskOpID(t.Payload)
 		if running, ok := entry.inFlight[t.Key]; ok && (opID == 0 || opID <= running) {
 			continue

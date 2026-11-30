@@ -448,16 +448,43 @@ func failuresOf(id string, err error) []rowFailure {
 // unread marks (id, sig) with every cause err carries and returns the
 // failures among them.
 func (p *signalPass) unread(sig, id string, err error) []rowFailure {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	var causes []string
 	for _, e := range leafErrors(err) {
-		if cause, _, _ := skipCause(id, e); cause != "" && !slices.Contains(causes, cause) {
+		cause, _, _ := skipCause(id, e)
+		if field, ok := errors.AsType[unknownFieldErr](e); ok {
+			cause = p.writerCauseLocked(id, string(field))
+		}
+		if cause != "" && !slices.Contains(causes, cause) {
 			causes = append(causes, cause)
 		}
 	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.markLocked(sig, id, strings.Join(causes, ", "))
 	return failuresOf(id, err)
+}
+
+// fieldUnknown is what a judge returns when its verdict needs field, which
+// judgedRow left out because the signal that writes it did not answer the
+// row: the verdict carries that signal's cause, so the on-demand check that
+// reruns the writer at the cap reruns the verdict with it.
+func fieldUnknown(field string) error { return unknownFieldErr(field) }
+
+type unknownFieldErr string
+
+func (e unknownFieldErr) Error() string { return "field " + string(e) + " unknown" }
+
+// writerCauseLocked is the mark of the signal declaring field on row id, in
+// this pass or carried into it.
+func (p *signalPass) writerCauseLocked(id, field string) string {
+	for _, marks := range []map[string]string{p.marks[id], p.carried} {
+		for name, cause := range marks {
+			if slices.Contains(p.fieldsOf[name], field) {
+				return cause
+			}
+		}
+	}
+	return ""
 }
 
 // firstRecordLocked reports whether err is to be recorded: a shared read's

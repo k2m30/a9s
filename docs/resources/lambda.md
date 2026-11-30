@@ -209,6 +209,10 @@ public, cross-account and open-endpoint findings, one join), and
 `ListFunctionEventInvokeConfigs` (the dead-letter finding). A refused URL read
 marks the function not inspected for its exposure alone, with that call as the
 cause; a `Pending` finding still clears when `GetFunction` answers `Active`.
+The dead-letter verdict holds only in some lifecycle states, so when
+`GetFunction` did not answer it is not given and carries `GetFunction`'s cause.
+A function left at the cap is read again when its detail opens, and that check
+judges the dead-letter verdict on the state it read.
 
 - **Signal**: `State` in `Pending`.
   - **State bucket**: Warning.

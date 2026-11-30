@@ -35,6 +35,8 @@ type Core struct {
 	// SaveTypeRows falls back to resolveSaveColumns' built-in-defaults-only
 	// cascade.
 	saveColumns func(shortName string) []config.ListColumn
+
+	sweeps sweepAdmission
 }
 
 // New constructs a Core bound to the given session and catalog snapshot.

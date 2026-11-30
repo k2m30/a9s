@@ -201,7 +201,7 @@ Each read is a signal, answered and marked on its own: `DescribeInstanceStatus` 
   - **API call**: `DescribeInstanceStatus(IncludeAllInstances=true)` — one account-wide call.
   - **Cost shape**: account-wide.
 
-- **Signal**: `Events[]` containing a scheduled retirement or reboot with `NotBefore` within 7 days → Warning.
+- **Signal**: `Events[]` containing a scheduled retirement or reboot whose `NotBefore` or `NotBeforeDeadline` falls within 7 days → Warning.
   - **State bucket**: Warning.
   - **API call**: `DescribeInstanceStatus(IncludeAllInstances=true)` — one account-wide call; inspects `InstanceStatus.Events[].Code` in `instance-retirement`/`system-reboot`/`instance-reboot`/`system-maintenance`/`instance-stop` with `NotBefore <= now + 7d`.
   - **Cost shape**: account-wide.
@@ -256,7 +256,7 @@ Notes on list-text construction:
 
 - The `Server.*` case shows the AWS reason code directly (e.g., `Server.SpotInstanceShutdown`, `Server.InsufficientInstanceCapacity`) — it is already short and meaningful to operators.
 - The long-stopped case requires computing age from `StateTransitionReason` (format `"User initiated (YYYY-MM-DD HH:MM:SS GMT)"`) and rendering it in days.
-- The scheduled-event case renders the event's `NotBefore` countdown in human form (`in 3d`, `in 12h`); on passed `NotBefore` switch to `retirement overdue`.
+- The scheduled-event case shows `scheduled event` in the list; the detail row names the event code with its window, `earliest start` (`NotBefore`) and, when AWS gives one, `deadline` (`NotBeforeDeadline`).
 - `running` (Healthy) intentionally has no row here — S4 blank, no glyph. Silence is the UX.
 
 ## 4.1 UX review (two sentences)
@@ -330,7 +330,7 @@ ec2 — COMPUTE. Status key: `state` — the key the status cell reads, and the 
 | ec2.instance-status-impaired | impaired: system checks failing | broken | wave2 | AWS's own checks of the host or the instance are failing, which means the problem is below your software: the hypervisor, the network path, or the instance's ability to boot. Stop and start the instance so it moves to different hardware, and read the system log first if you need the cause on record. |
 | ec2.instance-status.initializing | initializing: checks in progress | warn | wave2 | The instance is up but its checks have not passed yet, so a load balancer will not send it traffic and an alarm on it has nothing to judge. Give it a few minutes; a check still initializing well past boot usually means the instance is not finishing its startup. |
 | ec2.instance-status.insufficient-data | status unknown: checks not reporting | warn | wave2 | AWS cannot reach the instance to check it, so its health is unknown rather than good, and a monitor reading this as healthy is reading nothing. Wait for the next check, and treat a run of these as a possible host problem worth a stop and start. |
-| ec2.scheduled-event | scheduled event | warn | wave2 | AWS has scheduled work on this instance and will carry it out at the stated deadline whether or not anyone is ready. Read the event's type and window and take the action that matches it: a reboot or maintenance event can often be rescheduled, and a retirement wants a stop and start so the instance moves to healthy hardware. Stop and start only an instance backed by EBS, and copy anything on its instance-store volumes off first, because stopping discards them. |
+| ec2.scheduled-event | scheduled event | warn | wave2 | AWS has scheduled work on this instance and can start it from the earliest start shown, whether or not anyone is ready; a deadline, when shown, is the latest it starts. Read the event's type and window and take the action that matches it: a reboot or maintenance event can often be rescheduled, and a retirement wants a stop and start so the instance moves to healthy hardware. Stop and start only an instance backed by EBS, and copy anything on its instance-store volumes off first, because stopping discards them. |
 | ec2.imdsv1-allowed | IMDSv1 allowed | warn | wave1 | Instance metadata answers requests without a session token, so an SSRF bug on this host can read the attached IAM role's credentials. Require session tokens for instance metadata. |
 | ec2.public-ip | public address | warn | wave1 | The instance holds a routable public address, so every port its security groups leave open is reachable from the internet. Put it behind a NAT gateway or load balancer unless it must be addressed directly. |
 | ec2.internet-exposed | <port(s) LIST> reachable from the internet | broken | wave2 | Sensitive ports on this instance answer from any address on the internet, so the services behind them are exposed to untargeted scanning. Narrow the security group's ingress rules to known CIDRs or reach the host through a bastion. |

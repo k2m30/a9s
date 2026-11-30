@@ -154,7 +154,7 @@ func TestCapRows_TrailingInputIsNotAStoredCount(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("finding carries %d rows, want 2 (one scheduled event per page, neither read as a stored count); rows=%+v", len(rows), rows)
 	}
-	if !strings.HasPrefix(rows[0].Value, "… +3 more at ") {
+	if !strings.HasPrefix(rows[0].Value, "… +3 more, ") {
 		t.Errorf("row 0 Value = %q, want the first page's event verbatim — a row with text after the closing wording was read as a stored count", rows[0].Value)
 	}
 	for _, r := range rows {

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime/messages"
@@ -84,9 +85,9 @@ type ResourcesLoadedEvent struct {
 //     it exactly like the bootstrap availability sweep does, instead of
 //     leaving row flags and the menu issue badge unset until the user
 //     happens to hit Ctrl+R. A sweep answers for the rows it was handed, so
-//     a load-more page dispatches a sweep handed that page's rows alone.
-//     Gated OFF on Err != nil (a failed load has nothing new and reliable
-//     to enrich).
+//     a load-more page dispatches a sweep handed that page's rows alone. A
+//     partial load (Err beside the rows it delivered) is swept too: its rows
+//     are in the row store, and a row no sweep was handed reads as clean.
 func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []TaskRequest) {
 	// Canonicalize once at the chokepoint: an alias-opened list ("buckets",
 	// "workgroups") must key the gen-guard map, RowStore reseed, task scope,
@@ -117,6 +118,10 @@ func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []Tas
 	}
 
 	intents := []UIIntent{verdict, ClearFlash{}}
+
+	if !c.HasIssueEnricher(resType) {
+		c.foldFetchedMarks(resType, ev.Resources)
+	}
 
 	// Cross-view cache seed: only a genuinely canonical top-level result may
 	// seed the shared per-type ResourceCache entry. A filtered/by-ID/child
@@ -161,7 +166,7 @@ func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []Tas
 		tasks = append(tasks, TaskRequest{
 			Key: TaskKey{Kind: TaskKindProbeEnrich, Scope: resType},
 		})
-	} else if ev.TypeGen == 0 && ev.Err == nil && ev.Provenance.CanonicalList() &&
+	} else if ev.TypeGen == 0 && ev.Provenance.CanonicalList() &&
 		resource.FindResourceType(resType) != nil && c.HasIssueEnricher(resType) {
 		// List-open Wave-2 dispatch (converges the web/headless and TUI
 		// lanes onto one producer — see HandleEvent's messages.ResourcesLoaded
@@ -193,7 +198,7 @@ func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []Tas
 		c.session.EnrichListOpenPending[resType] = true
 		// A load-more page hands the sweep its own rows: the earlier pages
 		// were handed to the sweeps their loads dispatched.
-		payload := ProbeEnrichPayload{Seq: c.sweepSeq(resType, !ev.Append)}
+		var payload ProbeEnrichPayload
 		if ev.Append {
 			payload.Rows = make([]string, 0, len(ev.Resources))
 			for _, r := range ev.Resources {
@@ -207,6 +212,25 @@ func (c *Core) HandleResourcesLoaded(ev ResourcesLoadedEvent) ([]UIIntent, []Tas
 	}
 
 	return intents, tasks
+}
+
+// foldFetchedMarks is the not-inspected answer of a type no Wave 2 pass
+// answers for: its fetch is the one judge, so each delivered row is marked
+// with the check it carries in catalog.UninspectedField, or unmarked.
+func (c *Core) foldFetchedMarks(rt string, rows []resource.Resource) {
+	set := c.session.EnrichmentTruncatedIDs[rt]
+	for _, r := range rows {
+		check, marked := r.Fields[catalog.UninspectedField]
+		if !marked {
+			delete(set, r.ID)
+			continue
+		}
+		if set == nil {
+			set = make(map[string]string)
+			c.session.EnrichmentTruncatedIDs[rt] = set
+		}
+		set[r.ID] = check
+	}
 }
 
 // StampListFailure is the failure lane's half of StampListResult: it
