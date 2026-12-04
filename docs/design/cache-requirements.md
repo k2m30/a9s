@@ -5,7 +5,7 @@ Audience: a developer who has never seen the codebase, and an operator who will 
 
 This document defines TARGET behavior, implementation-blind. Where current behavior differs, current behavior is wrong.
 
-Context: a9s is a read-only AWS viewer with two renderers (TUI and web) over one shared headless view-state; 66 resource types; each type has a menu entry (count + issue badge), a list screen, and a detail screen with a related-resources panel. Sessions are scoped to one AWS profile+region pair.
+Context: a9s is a read-only AWS viewer with two renderers (TUI and web) over one shared headless view-state; 70 resource types; each type has a menu entry (count + issue badge), a list screen, and a detail screen with a related-resources panel. Sessions are scoped to one AWS profile+region pair.
 
 ## 1. Goals
 
@@ -13,7 +13,7 @@ Context: a9s is a read-only AWS viewer with two renderers (TUI and web) over one
 2. Staleness is always visible: "cached, being verified" is distinguishable from "fresh this session" at a glance.
 3. Knowledge is never destroyed by a session that didn't re-learn it.
 4. Both renderers behave identically; renderers contain zero cache logic.
-5. One mechanism for all 66 types; a rule that needs per-type code is not met.
+5. One mechanism for all 70 types; a rule that needs per-type code is not met.
 6. No user intent is silently lost.
 7. Simplicity of implementation beats architectural elegance. Where this document permits a dumber mechanism, the dumber mechanism is the requirement.
 
@@ -100,6 +100,6 @@ Run in BOTH renderers against a real account with ≥ 55 buckets (first page tru
 
 The pilot passes when all 12 steps hold in both renderers.
 
-## 5. Extension to all 66 types
+## 5. Extension to all 70 types
 
 Nothing per-type: the mechanism is driven entirely by the type registry, so extension is verification, not implementation. Verify by re-running steps 1, 5, 7 and 9 on a sample covering the structural classes (paginated type, zero-resource type, issue-badge-excluded type, child-list type, related-heavy type), plus an automated all-types sweep asserting: cached render marked stale, silent swap, a save of one type leaves sibling files untouched.

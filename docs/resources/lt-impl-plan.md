@@ -77,10 +77,10 @@ Menu badge: imdsv1, imdsv1-def, unencrypted, multi, denied = **issues:5** (+1 if
 | File | Owner |
 |---|---|
 | core/demo/fixtures/lt.go (+asg/ec2/ng/ami sibling touches for refs+tags) | 6a coder |
-| core/demo/fakes/lt.go (DescribeLaunchTemplates/DescribeLaunchTemplateVersions; denial for warn-lt-denied) | 6a coder |
+| core/demo/fakes/ec2.go — the EC2 fake serves DescribeLaunchTemplates/DescribeLaunchTemplateVersions (denial for warn-lt-denied); there is no separate `fakes/lt.go` | 6a coder |
 | core/demo/client.go + fixtures/counts.go entry | 6a coder |
 | core/aws/lt.go — fetcher + LTRaw + findings | 7 coder |
-| core/aws/lt_interfaces.go — narrow LT API on the EC2 client (EC2API already in client.go — extend, don't add a client field) | 6a stub / 7 extend |
+| core/aws/ec2_interfaces.go — `EC2FetchLaunchTemplatesAPI`, the narrow LT API on the EC2 client (no separate `lt_interfaces.go`, no new client field) | 6a stub / 7 extend |
 | core/aws/lt_related.go — 8 checkers (5 Pattern F via LTRaw, 3 cache cross-ref) | 7 coder |
 | core/aws/lt_issue_enrichment.go — deprecated-ami cache-scan enricher (zero SDK calls; mirrors snapshot_cross_ref.go's layer + registration shape) | 7 coder |
 | core/aws/catalog_compute.go — ResourceTypeDef (Category COMPUTE, Aliases [lt launch-template launchtemplate launch-templates lts] — uniqueness gate), Navigable (DefaultVersion.LaunchTemplateData.ImageId→ami is NOT navigable-registry-compatible if ami indexes by id — verify; LoggingRole-style role jump N/A) | 7 coder |

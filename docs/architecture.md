@@ -51,7 +51,7 @@ Important interaction rules:
 - Old async results are dropped if the user refreshed or switched profile/region.
 - Cache lifetime follows the session; switching account or region must rotate session state.
 - On `main` today, behavior is driven by the declarative catalog (`core/catalog` + `core/aws/catalog_*.go`), not by `init()`/`Register*` wiring. `runtime.Core` owns the active session (`session.Session`) and the app-core dispatch; the Phase-05 extraction has **landed**. The renderer-agnostic boundary holds: all of `core/` compiles with zero Bubble Tea / Lipgloss / `internal/` dependencies, gated by `make verify-renderer-free` (a transitive `go list -deps ./core/...` check, part of `make ready-to-push`). Theme YAML is validated in the TUI adapter and handed to the runtime as a domain-safe `ParseErr`.
-- The target patterns are in place: an explicit catalog, shared selectors (`core/semantics/selector`), the canonical `Finding` model, and runtime-owned screen/task contracts. Of the cross-cutting capability modules, **cost is implemented**: the Cost Explorer lives as a pure domain state machine (`core/costs` for records/store/grid/windows, `core/costs/screen` for fetch planning, drill transitions, and the computed view) consumed by a thin `core/app` adapter — typed outcomes, fetch results that carry their own authority, and one computed view shared by cursor movement, rendering, and Enter. Its invariants are specified in [`specs/021-cost-explorer/architecture.md`](../specs/021-cost-explorer/architecture.md) and enforced by a delivery-matrix table test, a TUI/web lane-parity harness, and two AST discipline gates. Logs and CloudTrail scan keep their declarative contracts (`domain.CapabilityID`, `QuerySpec`, `ScreenRegistry`) as a follow-on workstream.
+- The target patterns are in place: an explicit catalog, shared selectors (`core/semantics/selector`), the canonical `Finding` model, and runtime-owned screen/task contracts. Of the cross-cutting capability modules, **cost is implemented**: the Cost Explorer lives as a pure domain state machine (`core/costs` for records/store/grid/windows, `core/costs/screen` for fetch planning, drill transitions, and the computed view) consumed by a thin `core/app` adapter — typed outcomes, fetch results that carry their own authority, and one computed view shared by cursor movement, rendering, and Enter. Its invariants are enforced by a delivery-matrix table test (`tests/unit/costs_delivery_matrix_test.go`), a TUI/web lane-parity harness (`tests/unit/costs_lane_parity_test.go`), and two AST discipline gates. Logs and CloudTrail scan have no declarative capability contract yet; that is a follow-on workstream.
 
 ## What is a9s?
 
@@ -83,7 +83,7 @@ if it "works" — the gen guards, registry completeness checks, and related
 validators in `tests/unit/architecture_conformance_test.go` fail loudly when
 any of these drift.
 
-These are **current-state invariants**. The 020-architecture-refactor that produced them has landed: the embedded-`sessionRuntime` model is gone (session state lives in `core/session`), package-`init()` + `Register*` feature wiring is replaced by the declarative catalog (`core/catalog` + `core/aws/catalog_*.go`; zero feature-wiring `init()`, enforced by `make verify-zero-init`), the `Status`/`Issues` resource model is replaced by the canonical `Finding` model, markdown is generated (not input), shared selectors live in `core/semantics/selector/`, and screen/task boundaries are runtime-owned. Of the cross-cutting capability modules, cost is implemented (the Cost Explorer domain state machine in `core/costs` + `core/costs/screen`); logs and CloudTrail scan keep their declarative contracts (`domain.CapabilityID`, `QuerySpec`, `ScreenRegistry`) as a follow-on workstream.
+These are **current-state invariants**. The 020-architecture-refactor that produced them has landed: the embedded-`sessionRuntime` model is gone (session state lives in `core/session`), package-`init()` + `Register*` feature wiring is replaced by the declarative catalog (`core/catalog` + `core/aws/catalog_*.go`; zero feature-wiring `init()`, enforced by `make verify-zero-init`), the `Status`/`Issues` resource model is replaced by the canonical `Finding` model, markdown is generated (not input), shared selectors live in `core/semantics/selector/`, and screen/task boundaries are runtime-owned. Of the cross-cutting capability modules, cost is implemented (the Cost Explorer domain state machine in `core/costs` + `core/costs/screen`); logs and CloudTrail scan have no declarative capability contract yet (a follow-on workstream).
 
 1. **One root application model owns session state and orchestration.**
    `tui.Model` owns the UI shell; the session state container
@@ -96,8 +96,9 @@ These are **current-state invariants**. The 020-architecture-refactor that produ
    imports `core/session` and `core/aws`; nothing imports back into
    `internal/tui` from the core.
 2. **Views render state and emit typed messages.** Views never call AWS
-   directly. `m.clients` is passed to tea.Cmds created by the root model,
-   not consumed inside `View()`.
+   directly. The clients live on `session.Session`; the adapter passes them
+   to the tea.Cmds it builds from runtime `TaskRequest`s, and `View()` never
+   uses them.
 3. **The catalog is the declarative source of truth.** Supported resource
    types, related defs, navigable fields, fetchers, detail enrichers, and
    Wave 2 issue enrichers are declared as `catalog.ResourceTypeDef` struct
@@ -113,9 +114,10 @@ These are **current-state invariants**. The 020-architecture-refactor that produ
    Every Msg with a `Gen` or `TypeGen` field must be stamped at dispatch
    time. Handlers MUST drop messages whose generation does not match the
    current session-wide / per-type counter.
-6. **Cache invalidation is explicit.** Refresh, profile switch, and region
-   switch paths all call `m.core.Session().Rotate()`: every gen counter is
-   bumped and every map/queue is rebuilt in one place.
+6. **Cache invalidation is explicit.** Profile switch and region switch
+   call `Session.Rotate()` (`Core.HandleProfileSelected`,
+   `Core.HandleRegionSelected`): every gen counter is bumped and every
+   map/queue is rebuilt in one place. Refresh does not rotate the session.
 7. **Feature-specific caches do not hang off transport objects.**
    `*awsclient.ServiceClients` carries AWS clients only. Session-scoped
    caches live on `session.Session` (owned by `runtime.Core`) and reach
@@ -261,61 +263,71 @@ User Input → Update(msg) → (Model, Cmd) → View() → Terminal
 
 Views communicate exclusively via typed messages (`core/runtime/messages/`, with `cmd.go` for UI→core commands, `event.go` for core→UI events, and `messages.go` carrying the `Cmd` / `Event` / `GenStamped` marker interfaces). Views never import each other. The root `Model.Update()` routes messages to the appropriate handler.
 
-Key messages (the canonical taxonomy lives in `core/runtime/messages/{cmd,event}.go` as suffixless `Cmd`/`Event` types — e.g. `AvailabilityChecked`, `EnrichmentChecked`; the `*Msg` names below are the TUI-adapter/legacy forms):
+Key messages (all are suffixless `Cmd` / `Event` types in `core/runtime/messages/{cmd,event}.go`):
 
 | Message | Purpose |
 |---------|---------|
 | **Navigation** | |
-| `NavigateMsg` | Push (or replace) a view — detail, YAML, JSON, etc. `ReplaceCurrent` swaps instead of stacking |
-| `PopViewMsg` | Request current view dismissal (emitted by HelpModel, IdentityModel on keypress) |
-| `EnterChildViewMsg` | Open a child resource list (e.g., S3 objects) |
-| `RelatedNavigateMsg` | Navigate to a related resource type (from navigable field or CloudTrail pivot) |
+| `Navigate` | Push (or replace) a view — detail, YAML, JSON, etc. `ReplaceCurrent` swaps instead of stacking |
+| `PopView` | Request current view dismissal (emitted by `HelpModel` and `IdentityModel` on keypress) |
+| `EnterChildView` | Open a child resource list (e.g., S3 objects) |
+| `RelatedNavigate` | Navigate to a related resource type (from navigable field or CloudTrail pivot) |
 | **Resource loading** | |
-| `ResourcesLoadedMsg` | Deliver fetched resources to a list view |
-| `LoadResourcesMsg` | Trigger async resource fetch |
-| `LoadMoreMsg` | Trigger next-page fetch (pagination) |
-| `RefreshMsg` | Trigger re-fetch of current list (Ctrl+R) |
+| `ResourcesLoaded` | Deliver fetched resources to a list view |
+| `LoadResources` | Trigger async resource fetch |
+| `LoadMore` | Trigger next-page fetch (pagination) |
+| `ByIDFetchFailed` | A by-ID fetch found nothing or failed; names the `TargetType` and `ID` |
 | **Session & identity** | |
-| `InitConnectMsg` | Trigger AWS session setup |
-| `ClientsReadyMsg` | AWS clients connected and ready |
-| `IdentityLoadedMsg` | Caller identity result for status bar |
-| `IdentityErrorMsg` | Caller identity fetch failure |
-| `ProfileSelectedMsg` | User confirmed profile selection |
-| `RegionSelectedMsg` | User confirmed region selection |
-| `ThemeSelectedMsg` | User confirmed theme selection |
+| `InitConnect` | Trigger AWS session setup |
+| `ClientsReady` | AWS clients connected and ready |
+| `IdentityLoaded` | Caller identity result for status bar |
+| `IdentityError` | Caller identity fetch failure |
+| `ProfileSelected` | User confirmed profile selection |
+| `RegionSelected` | User confirmed region selection |
+| `ThemeSelected` | User confirmed theme selection |
+| `ThemeFileRead` | The selected theme file was read (bytes or error) |
 | **Enrichment & related** | |
-| `EnrichDetailMsg` | Start async detail enrichment (e.g., policy doc fetch) |
-| `EnrichDetailResultMsg` | Deliver enriched resource back to detail/YAML/JSON view |
-| `RelatedCheckStartedMsg` | Start async related-resource checks |
-| `RelatedCheckResultMsg` | Deliver one related-check result to detail view — carries `Result.Err` (checker failure), `LazyAddError` (FetchByIDs failure; a panicking checker is recovered by `RunRelatedDef` in `core/runtime/executor.go` and surfaced as that row's error), `LazyAddedResources` (out-of-scope targets resolved via `FetchByIDs`), `CachedPages` (cold-miss prefetch); app handler routes errors to `FlashMsg{IsError:true}` so the `!` error log captures them |
+| `EnrichDetailResult` | Deliver enriched resource back to detail/YAML/JSON view |
+| `RowEnriched` | One row's on-demand Wave 2 answer (a row the sweep left at its inspection cap) |
+| `RelatedCheckResult` | Deliver one related-check result to detail view — carries `Result.Err` (checker failure), `LazyAddError` (FetchByIDs failure; a panicking checker is recovered by `RunRelatedDef` in `core/runtime/executor.go` and surfaced as that row's error), `LazyAddedResources` (out-of-scope targets resolved via `FetchByIDs`), `CachedPages` (cold-miss prefetch); app handler routes errors to `Flash{IsError: true}` so the `!` error log captures them |
+| `RelatedCheckBatch` | All related-check results of one detail operation in one event |
 | **Availability & Issue Counts** | |
-| `AvailabilityCacheLoadedMsg` | Deliver disk-cached availability + issue count data (includes `IssueCounts`, `IssueKnown` maps) |
-| `AvailabilityPrefetchedMsg` | No-cache-mode availability + issue counts + retained resources for Wave 2; `PrefetchErr` carries per-type fetch failures aggregated across all registered paginated fetchers, surfaced via FlashMsg |
-| `AvailabilityCheckedMsg` | One resource type's background probe result (count, page truncation and retained `Resources`). It carries no issue count: the handler stores the rows, carries their Wave-2 findings over, and emits the badge from `Core.issueBadge` over what the store then holds |
-| `EnrichmentCheckedMsg` | One resource type's Wave 2 enrichment result (per-resource `Findings` / `AttentionDetails` / `FieldUpdates` / `TruncatedIDs` maps; dual-generation guard via `Gen` + `TypeGen`). It carries no issue count and no cut flag — the menu badge is recomputed by `runtime.IssueCount` over the freshly folded rows, and whether it is a lower bound is read from the marked rows |
+| `AvailabilityCacheLoaded` | Deliver disk-cached availability + issue count data (includes `IssueCounts`, `IssueKnown` maps) |
+| `AvailabilityPrefetched` | No-cache-mode availability + issue counts + retained resources for Wave 2; `PrefetchErr` carries per-type fetch failures aggregated across all registered paginated fetchers, surfaced via `Flash` |
+| `AvailabilityChecked` | One resource type's background probe result (count, page truncation and retained `Resources`). It carries no issue count: the handler stores the rows, carries their Wave-2 findings over, and emits the badge from `Core.issueBadge` over what the store then holds |
+| `EnrichmentChecked` | One resource type's Wave 2 enrichment result (per-resource `Findings` / `AttentionDetails` / `FieldUpdates` / `TruncatedIDs` maps; dual-generation guard via `Gen` + `TypeGen`). It carries no issue count and no cut flag — the menu badge is recomputed by `runtime.IssueCount` over the freshly folded rows, and whether it is a lower bound is read from the marked rows |
 | **UI feedback** | |
-| `FlashMsg` | Show a temporary status/error message |
-| `ClearFlashMsg` | Auto-clear flash after timer |
-| `APIErrorMsg` | AWS API call failure |
-| `CopiedMsg` | Clipboard copy success |
-| `ValueRevealedMsg` | Deliver revealed secret/parameter value |
+| `Flash` | Show a temporary status/error message |
+| `ClearFlash` | Auto-clear flash after timer |
+| `APIError` | AWS API call failure |
+| `ValueRevealed` | Deliver revealed secret/parameter value |
+| `CostsLoaded` | Deliver one Cost Explorer fetch result |
+
+Some actions have no message type. Refresh (`ctrl+r`) and copy (`c`) are key handlers in the TUI adapter (`handleRefresh`, `handleCopy` in `internal/tui/runtime_adapter_navigate.go`). Detail enrichment and related checks start as runtime `TaskRequest`s, not as messages.
 
 ### View Stack
 
-The app maintains a stack of views (`stack []views.View`):
+Screen state has two stacks that move together:
+
+- `app.Controller` (`core/app/controller.go`) holds `stack []Screen`. It owns all logical screen state: menu cursor, list rows, detail fields. Both the TUI and the web renderer read it through `Controller.Snapshot()`.
+- `tui.Model` (`internal/tui/app.go`) holds `stack []*rendererState`. One entry carries only renderer state: viewport, search widget, right column, scroll offset, reveal payload, help context and terminal size. It stores no view model.
 
 ```text
-[MainMenu] → [ResourceList] → [DetailModel] → [TextModel]
-   ↑ bottom                              top ↑ (activeView)
+[MainMenu] → [ResourceList] → [Detail] → [YAML/JSON]
+   ↑ bottom                         top ↑ (activeRS)
 ```
 
-- `pushView(v)` — append to stack
-- `popView()` — remove top (Esc pops; `q` quits the app)
-- `activeView()` — `stack[len(stack)-1]`, receives all messages via `updateActiveView()`
+The TUI stack helpers are in `internal/tui/app_stack.go`:
 
-**View replacement** (`ReplaceCurrent`): `NavigateMsg` has a `ReplaceCurrent bool` field. When true, `handleNavigate` calls `popView()` before `pushView()`, effectively swapping the current view. This is used for inter-view navigation between Detail, YAML, and JSON — switching from YAML to JSON replaces in-place (`list → detail → JSON`) rather than stacking (`list → detail → YAML → JSON`). Esc always returns to the view underneath (detail), not to the previous sibling view.
+- `pushRS(rs)` — append to the stack
+- `popRS()` — remove the top entry and pop the controller screen through `ActionBack` (Esc pops; `q` quits the app). It returns `false` when one entry remains.
+- `activeRS()` — `stack[len(stack)-1]`; `updateActiveRS(msg)` sends a message to it
 
-Views are created in `handleNavigate()` and pushed immediately. Async data arrives later via messages.
+A screen can absorb Esc in place (the costs screen pops one drill level). `popRS` pops the TUI entry only when the controller stack got shorter.
+
+**View replacement** (`ReplaceCurrent`): `messages.Navigate` has a `ReplaceCurrent bool` field. When it is true, the navigate handler calls `popRS()` before it pushes the new screen, so the new view replaces the current one. Detail, YAML and JSON use this: switching from YAML to JSON replaces in place (`list → detail → JSON`) and does not stack (`list → detail → YAML → JSON`). Esc always returns to the view underneath (detail), not to the previous sibling view.
+
+The navigate handler (`handleNavigate` in `internal/tui/runtime_adapter_navigate.go`) pushes the screen at once. Async data arrives later via messages.
 
 ---
 
@@ -331,6 +343,7 @@ cmd/
   catalogen/        # catalog codegen
   snapshot/         # web-e2e snapshot collector
   checklist/        # web-e2e checklist oracle
+  democount/        # prints the demo list-title counts the smoke scripts expect
   readonlycheck/    # AST scan for write-verb calls in core/aws and core/runtime (`make verify-readonly`)
 
 core/            # platform-agnostic core — renderer-free, gated by `make verify-renderer-free`
@@ -370,7 +383,7 @@ internal/
 tests/
   unit/          # black-box behavior tests, package `unit` (run via `make test`; `make test-race` adds -race). White-box tests live in-package next to the code — see Test Architecture.
   integration/   # gated by //go:build integration
-  testdata/      # hand-crafted JSON fixtures — AWS SDK response bodies for fetcher unit tests (no live AWS)
+  testdata/      # Go fixture helpers, golden render files, view-config YAML and AWS-profile test inputs (no live AWS)
 ```
 
 ---
@@ -391,11 +404,12 @@ type Resource struct {
     RawStruct        any                             // original AWS SDK typed struct (e.g., ec2types.Instance) for reflection-based detail rendering
     Findings         []Finding                       // canonical finding list; populated by fetchers/catalog finding tables (Wave 1) and by Wave 2 (`applyEnrichment`)
     AttentionDetails map[FindingCode]AttentionDetail // structured detail rows keyed by stable `FindingCode`; consumed only by detail view's Attention section
+    Parent           ParentContext                   // parent context a child row's drill resolved (ChildViewDef.ContextKeys); nil on a top-level row
 }
 ```
 
 - **Type** — short-name field added in Phase 01 (`docs/historical/refactor/landed/01-projection-hook.md`) so that downstream packages (semantics, projection) can route by type without re-deriving it.
-- **Findings** — the canonical resource-health surface (`domain.Finding{Code, Phrase, Detail, Severity, Source}`; Phrase = short S4 cause, Detail = optional richer S5 sentence). Drives row coloring, list-view status display, menu issue badges, and the ctrl+z attention filter. Wave 1 entries carry `Source = "wave1"`; Wave 2 entries carry `Source = "wave2:<short>"` and are written by `applyEnrichment` in `internal/tui/app_enrich_fold.go`. The legacy `Status string` / `Issues []string` fields and the per-enricher `Bump/StripFindingSuffix` algebra are gone; the `(+N)` multi-finding suffix is derived centrally from `Findings` by `listPhraseFromFindings` (`core/app/list_columns.go`).
+- **Findings** — the canonical resource-health surface (`domain.Finding{Code, Phrase, Detail, Severity, Source}`; Phrase = short S4 cause, Detail = optional richer S5 sentence). Drives row coloring, list-view status display, menu issue badges, and the ctrl+z attention filter. Wave 1 entries carry `Source = "wave1"`; Wave 2 entries carry `Source = "wave2:<short>"` and are written by `Core.applyEnrichment` in `core/runtime/helpers.go`. The legacy `Status string` / `Issues []string` fields and the per-enricher `Bump/StripFindingSuffix` algebra are gone; the `(+N)` multi-finding suffix is derived centrally from `Findings` by `domain.StatusPhrase` (`core/domain/finding.go`).
 - **AttentionDetails** — supporting facts (rows shown in the detail-view Attention section) keyed by stable `FindingCode`. `FindingCode` is never displayed.
 - **Fields** — flat key-value pairs populated by each fetcher. Used for list table columns and simple detail rendering. Keys are snake_case (e.g., `"instance_id"`, `"vpc_id"`).
 - **RawStruct** — the actual AWS SDK struct (e.g., `ec2types.Instance`, `s3types.Bucket`). Used by detail/YAML/JSON views via reflection for deep field path traversal (e.g., `"State.Name"`, `"Placement.AvailabilityZone"`).
@@ -483,7 +497,7 @@ Two files in ONE directory naming one type is the third: the later one replaces 
 
 The cell reads a finding phrase first — the phrase is what the operator is being told about the row — and then that one key, and then the column's `Path`. It used to read the lifecycle key, then the literal `"status"`, then the column's own key, while the predicate answered on the TITLE as well, so a column titled Status was the status column whatever it declared and the declaration was consulted third: tg showed `available` where its own column said `unhealthy targets: 2/5`, and cb showed `succeeded` for `last build failed`. The save lane carried its own copy of that three-spelling order so the key it persisted under matched the key the replay read first; with one key there is nothing to copy, and `saveFieldKey` treats the status column as the keyed column it is — which is what makes the cell survive a restart unchanged.
 
-`resource.ResolveListColumnCascade` is still the one resolver, because an operator's own file is a third thing: it owns which columns there are, their order and their widths, and the catalog's `Key` is merged onto every title both declare, through `mergeListColumn`. A type no view declares at all — a type a test registers is the only one left — resolves through `config.ListColumnsFromCatalog`, the same translation the built-in views come from. It used to build those columns by hand instead, and dropped the path and the sort key while doing it, so a type registered by a test resolved its columns by different rules from one the catalog registers, and a test could pass on a shape production never renders.
+`resource.ResolveListColumnCascade` is still the one resolver, because an operator's own file is a third thing: it owns which columns there are, their order and their widths, and the catalog's `Key` is merged onto every title both declare, inside `ResolveListColumnCascade`. A type no view declares at all — a type a test registers is the only one left — resolves through `config.ListColumnsFromCatalog`, the same translation the built-in views come from. It used to build those columns by hand instead, and dropped the path and the sort key while doing it, so a type registered by a test resolved its columns by different rules from one the catalog registers, and a test could pass on a shape production never renders.
 
 It was two paths, and that was a defect rather than a subtlety. A loaded view file came back verbatim, so the catalog's `Key` was dropped for anyone who had ever started a9s, while a nil config got the merged set. The demo bench and the account an operator looks at therefore resolved cells by different rules: a cell could be right on the bench that acceptance reviews and wrong on every real screen, which is what CodeBuild's Source Type was, and lambda's Handler column existed on the bench and on nobody's account. `tests/unit/misc4_r8_columns_agree_test.go` holds the overlap honest: for every title both declare, the two arms must render the same cell over every demo row, and hold one order.
 
@@ -606,7 +620,7 @@ Wave 1 probes complete
   → dispatches the first enrichDispatchWindow (4) types; the rest stay queued in
     session.EnrichQueue and each EnrichmentChecked completion refills exactly one
     (the refill branch in handleEnrichmentChecked) — dispatch is windowed, never unbounded
-  → EnrichmentCheckedMsg arrives
+  → EnrichmentChecked arrives
     → findings/FieldUpdates fold onto the type's cached rows (applyEnrichment + AmendRows).
       A sweep speaks only for the rows it was handed (`EnrichmentChecked.Handed`,
       the row store's rows at dispatch): a row appended while it ran keeps its
@@ -680,7 +694,7 @@ After Wave 2 issue enrichment runs, findings are surfaced in list and detail vie
 
 **List view integration:**
 - `ResourceListModel.SetEnrichmentState(issueCount int, truncated bool, findings map[string][]domain.Finding, details map[string]map[domain.FindingCode]domain.AttentionDetail)` — stores Wave 2 results; called on arrival and with zeroed args on Ctrl+R rerun start (`internal/tui/runtime_adapter_navigate.go`).
-- Findings reach the visible row through the S2/S4 surfaces: row **color** and the Status-cell **phrase** (with its `(+N)` multi-finding suffix) — both derived from the row's `Findings` slice by the shared controller (`listPhraseFromFindings` et al., `core/app/list_columns.go` / `list_body.go`) and consumed by both TUI and web. Row color is the worst severity across **all** findings (the color-findings-conformance rule, `tests/unit/qa_color_findings_conformance_test.go`), so any `!`/`~` finding colors the row off-green rather than annotating a green row; the `!`/`~` glyph is the per-entry marker inside the detail-view Attention section (S5), not a live list-row surface. There is no banner and no row-marker dot — those surfaces were removed with the S1–S5 visualization contract (`docs/attention-signals.md` §Visualization Surfaces).
+- Findings reach the visible row through the S2/S4 surfaces: row **color** and the Status-cell **phrase** (with its `(+N)` multi-finding suffix) — both derived from the row's `Findings` slice by the shared controller (the phrase through `domain.StatusPhrase`, called by `ExtractCellValue` in `core/app/list_columns.go`) and consumed by both TUI and web. Row color is the worst severity across **all** findings (the color-findings-conformance rule, `tests/unit/qa_color_findings_conformance_test.go`), so any `!`/`~` finding colors the row off-green rather than annotating a green row; the `!`/`~` glyph is the per-entry marker inside the detail-view Attention section (S5), not a live list-row surface. There is no banner and no row-marker dot — those surfaces were removed with the S1–S5 visualization contract (`docs/attention-signals.md` §Visualization Surfaces).
 
 **Detail view integration:**
 - `Controller.ApplyDetailFinding(f *domain.Finding, ad *domain.AttentionDetail)` (`core/app/detail_state.go`) — sets (or, with `nil`, clears) the finding on the open detail; the unified Attention section is built from it by `buildAttentionSectionDetail` (`core/app/detail_body.go`).
@@ -699,7 +713,7 @@ Representative fields on `session.Session` (`core/session/session.go`):
 - `RowStore *session.RowStore` — the single session-scoped per-type row store (see Caching Layers); `RelatedCache` — the related-check LRU. Both cleared on `Rotate()`.
 - Sparse related-panel lazy adds — a checker emits IDs outside the top-level fetcher's scope filter (e.g. AWS-managed KMS key, public AMI, IAM `AdministratorAccess`) — land as `Partial` `RowStore` entries via `ObservePartial`. `handleRelatedNavigate` reads one store entry per type (full-beats-partial is a flag on the entry, not a two-map merge), and partial-only entries are visible to related checkers — that is their purpose — but NEVER eligible for the main-menu top-level list, the enrich queue, navigation seeds, or disk saves.
 
-**Wave 2 findings (where they live):** PR-03a-fold deleted the parallel `EnrichmentFindings map[string]map[string]resource.EnrichmentFinding` map from `session.Session`. Wave 2 findings are now written onto each cached `resource.Resource.Findings` slice (with `Source` prefix `wave2:`) and `r.AttentionDetails`, via `applyEnrichment` in `internal/tui/app_enrich_fold.go`, which folds them into the `RowStore` through `Core.AmendRows`' copy-on-write mutation — findings and field updates apply exactly once, at the store. Reads use `findingFromResource` / `findingsFromRows` against the cached rows. The runtime's view-ready snapshot surface (`runtime.RuntimeState.EnrichmentFindings`, `core/runtime/state.go`) and the `PatchDetail.EnrichmentFindings` intent payload (`core/runtime/intent.go`) carry per-resource findings out to adapters, but neither replaces the cached-row authority — they are derived from it.
+**Wave 2 findings (where they live):** PR-03a-fold deleted the parallel `EnrichmentFindings map[string]map[string]resource.EnrichmentFinding` map from `session.Session`. Wave 2 findings are now written onto each cached `resource.Resource.Findings` slice (with `Source` prefix `wave2:`) and `r.AttentionDetails`, via `Core.applyEnrichment` in `core/runtime/helpers.go`, which folds them into the `RowStore` through `Core.AmendRows`' copy-on-write mutation — findings and field updates apply exactly once, at the store. Readers such as `runtime.IssueCount` and `runtime.IsIssueRow` (`core/runtime/issue_class.go`) read the cached rows. The runtime's view-ready snapshot surface (`runtime.RuntimeState.EnrichmentFindings`, `core/runtime/state.go`) and the `PatchDetail.EnrichmentFindings` intent payload (`core/runtime/intent.go`) carry per-resource findings out to adapters, but neither replaces the cached-row authority — they are derived from it.
 
 ### Policy Evaluation
 
@@ -717,7 +731,7 @@ Representative fields on `session.Session` (`core/session/session.go`):
 3. The own account is the session's, or the one the resource ARN names when STS has not answered (`ownAccountOf`, also used by the related panel). When neither names it and the policy names an account, the row is marked `CheckOwnAccountUnknown`.
 4. `raise` (or `raiseIn`, which applies each code through `catalog.Applies` for the row's lifecycle state): a grant to anyone raises the public code, else a grant that admits another AWS account raises the cross code with one `Accounts` row. The evaluator decides which accounts a grant admits: an `AWS` principal names its account, and a `"*"` or service-principal grant admits the account a positive condition on a restricting key names (`aws:PrincipalAccount`, `aws:SourceAccount`, `aws:SourceOwner`, the account of a fixed `aws:SourceArn` or `aws:PrincipalArn`). An organization condition names no account. A type whose finding reads only "is the policy public" (opensearch) reads `public()` and keeps its own rows; apigw asks it per method through `publicFor`.
 5. `detail()` is the one set of rows of a public grant: `Principal`, `Actions`, `Condition`, `Deny when`, all in the tier of the public code's severity. A `NotAction` grant has no `Actions` row. A policy that is not attached to a resource (an identity policy, the principals the related panel resolves) is parsed through `parsePolicy` in the same file.
-- **Layers beyond the resource policy.** A verdict combines every layer AWS combines, each layer through one owner: the lambda join (`lambdaExposure`) reads the policy's public grants through `publicGrants(action)` and withdraws a verdict a URL read decides through `publicOnlyIf`, so URL grants are the URL finding when a `NONE` URL they open exists and nothing when no URL does; `functionURLGrant.opens` is the one rule for which grants open a URL (both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction` for a URL created from October 2025, the URL action for an older one, undecided with one grant and no creation time), for the function's URL and every alias's. The API Gateway verdict reads each method's or route's `AuthorizationType`, never the authorizer count; for a REST API the methods are those each stage's deployments serve (its own and its canary's, `GetDeployment` with the `apisummary` embed), and the resource policy is read for each open method through `publicFor`, which narrows the document to the requests the method serves (`iampolicy.Document.Request`, the method as a pattern: `ANY` and path parameters read as `*`) before `Evaluate`; an HTTP API's routes are those each stage serves (an auto-deploy stage the current routes, any other its exported stage). The OpenSearch public predicate reads `AdvancedSecurityOptions`. A bucket another account owns is public to a trail only when the owner's account block, which a9s cannot read, could not close it: `s3PublicRead.public(foreign)` decides only "not public" there.
+- **Layers beyond the resource policy.** A verdict combines every layer AWS combines, each layer through one owner: the lambda join (`lambdaExposure`) reads the policy's URL grants through `functionURLGrants()` and withdraws a verdict a URL read decides through `publicOnlyIf`, so URL grants are the URL finding when a `NONE` URL they open exists and nothing when no URL does; `functionURLGrant.opens` is the one rule for which grants open a URL (both `lambda:InvokeFunctionUrl` and `lambda:InvokeFunction` for a URL created from October 2025, the URL action for an older one, undecided with one grant and no creation time), for the function's URL and every alias's. The API Gateway verdict reads each method's or route's `AuthorizationType`, never the authorizer count; for a REST API the methods are those each stage's deployments serve (its own and its canary's, `GetDeployment` with the `apisummary` embed), and the resource policy is read for each open method through `publicFor`, which narrows the document to the requests the method serves (`iampolicy.Document.Request`, the method as a pattern: `ANY` and path parameters read as `*`) before `Evaluate`; an HTTP API's routes are those each stage serves (an auto-deploy stage the current routes, any other its exported stage). The OpenSearch public predicate reads `AdvancedSecurityOptions`. A bucket another account owns is public to a trail only when the owner's account block, which a9s cannot read, could not close it: `s3PublicRead.public(foreign)` decides only "not public" there.
 - A Deny applies only to the resources it names. `denied` is the one owner: a Deny takes an action from a grant only when its `Resource` patterns contain every resource the grant names (a `NotResource` Deny only when none of its entries overlaps them; a grant with `NotResource` or no `Resource` element is read as every resource). A Deny on part of the grant's resources leaves the rest public and is listed in `Deny when`. Resources compare case-sensitively and actions do not, through the one matcher's case mode.
 - Denies are read per caller class (`callerClasses`): AWS service principals and everyone else, split by `aws:PrincipalIsAWSService`. An entry on that key confines a Deny to one class (`BoolIfExists … false` reaches every caller that is not a service, plain `Bool … false` misses anonymous callers; `Bool … true` reaches the services). A grant is fenced only when every class is fenced by the Denies that apply to it. In the service class a `Null aws:SourceAccount false`-style entry on a source key fences, as AWS's `RCPEnforceConfusedDeputyProtection` example states. So the single data-perimeter Deny that spares all services stays public and shows in `Deny when`, and the AWS two-statement perimeter (identity perimeter plus the confused-deputy Deny) fences the grant.
 - A value is fixed when it has no `*`, no `?` and no policy variable (`${…}`). Two rows accept one documented wildcard on top: an organization-path row accepts one trailing `*` below a fixed `o-…` ID (`o-…/*`, `…/ou-*`), and the `aws:userid` row accepts one role ID followed by `:*` (every session of that role). The Bool row `elasticfilesystem:AccessedViaMountTarget` scopes only at `true`.
@@ -795,13 +809,13 @@ The main menu shows `issues:N` badges per resource type, counting resources in w
 
 A column's field path is never consulted: a path that merely contains `Name` names a field of something else, and only the identity column may fall back to the row's own `Name` when its cell resolves to nothing (`ExtractCellValue`).
 
-**`CellDecorators` and `lookupDecorator`**: `ResourceTypeDef.CellDecorators` is a `map[string]func(Resource, string) string` that transforms a cell's display value before render. `lookupDecorator(decs, col)` resolves the right decorator via a fallback chain: column `Key` → column `Path` → `Path`'s final segment (lowercased) → column `Title` (lowercased). No built-in type registers one: a lifecycle column reads from Findings only, and a healthy row is blank. A parent that reports its newest child item (cb's newest build, a Glue job's and a state machine's newest run) carries a finding for every item class that is not normal (`setLatestItem`, `latestItem` in `core/aws/lifecycle.go`): failed, in flight, ended by hand, unrecognised. Its phrase is the item's own Status phrase and its severity the class's, so the parent reads and colours like the item through the one finding rule.
+**`CellDecorators` and `lookupListDecorator`**: `ResourceTypeDef.CellDecorators` is a `map[string]func(Resource, string) string` that transforms a cell's display value before render. `lookupListDecorator(decs, col, lifecycleKey)` (`core/app/list_columns.go`) resolves the right decorator via a fallback chain: column `Key` → column `Path` → `Path`'s final segment (lowercased) → column `Title` (lowercased) → for a status column only, the type's lifecycle key → `"state"`. No built-in type registers one: a lifecycle column reads from Findings only, and a healthy row is blank. A parent that reports its newest child item (cb's newest build, a Glue job's and a state machine's newest run) carries a finding for every item class that is not normal (`setLatestItem`, `latestItem` in `core/aws/lifecycle.go`): failed, in flight, ended by hand, unrecognised. Its phrase is the item's own Status phrase and its severity the class's, so the parent reads and colours like the item through the one finding rule.
 
 **Issue counting flow**:
-1. Wave 1 probes (or `demoPrefetchCounts()`) count the first page's rows with `IssueCount`
-2. Counts flow to `MainMenuModel` via `SetIssues()`, rendered as `issues:N` badges
+1. Wave 1 probes (or `Core.DemoPrefetchCounts` in no-cache mode) count the first page's rows with `IssueCount`
+2. Counts reach the menu through the `runtime.PatchMenu` intent, rendered as `issues:N` badges
 3. Wave 2 enrichment folds findings onto the cached rows, then `IssueCount` recomputes the badge from the folded rows and emits `PatchMenu` — a recount, not an only-increase merge, so a healed issue clears
-4. The old `popView()` sync-back is gone: the list-count → menu-badge sync runs at the controller level (`core/app/handle.go`, `handleResourcesLoadedEvent`/`syncExactTotalToMenu`) on every `ResourcesLoaded` for a top-level list, so both the TUI and web renderers get it as soon as a fetch or load-more result lands
+4. The list-count → menu-badge sync runs at the controller level (`core/app/handle.go`, `handleResourcesLoadedEvent`/`syncExactTotalToMenu`) on every `ResourcesLoaded` for a top-level list, so both the TUI and web renderers get it as soon as a fetch or load-more result lands
 5. The availability count itself has one rule and one writer function, `applyAvailabilityObservation` (`core/app/menu.go`), called by both the list-open lane and the probe lane (`PatchMenuAvailability`): an untruncated observation always wins and clears the lower-bound marker; a truncated one wins only when nothing is known, when the stored count is itself truncated, or when it reports at least as many. Two lanes with two rules is what let a canonical list of 5 rows sit under a badge of 200 and queue that 200 to the availability cache writer
 6. A count is a lower bound when more pages follow or when the fetch could not list some of its rows: `PaginationMeta.RowsMissing`, set by `parentChildWalk` at every exit when a parent's child list was refused (node groups, ecs services and tasks) and kept by the row store across appended pages until a non-appended load, is read through `PaginationMeta.LowerBound` by both probe lanes (`ProbeAvailabilityResult.RowsMissing` and `AvailabilityChecked.RowsMissing` carry it apart from `Truncated`, which means only that a next page exists) and lands on the list as `ListState.RowsMissing`. It adds the `+`, makes the population unconfirmed, and offers no load-more. Every question about a count or a list being whole reads `LowerBound`; `IsTruncated` is read only by the load-more and continuation decisions, and `TestT7aDev_CompletenessIsReadThroughLowerBound` fails on any other reader. A related drill into a truncated entry with no `NextToken` fetches the list whole, since a fetch-more with no token would read the first page again. The menu entry (`MenuEntry.CountText`, both hosts) and the list title format the count with `resource.FormatTruncated`, the formatter the issue badge uses
 
@@ -860,7 +874,7 @@ Key highlights:
 - `Enter` — drill into detail/child view
 - `d` — detail view, `y` — YAML view, `J` (uppercase) — JSON view. These three are inter-navigable: pressing any of them from another replaces the current view in-place.
 - `1`–`9`, `0` — sort by column position (1=first column, 0=tenth). Pressing the same key toggles sort direction.
-- `t` — jump to CloudTrail Events for the selected resource (all resource types)
+- `t` — jump to CloudTrail Events for the selected resource (top-level types that declare a `CloudTrailKey`: every top-level type except CloudTrail Events itself)
 - `!` — error log (session errors with timestamps, rendered by `TextModel`)
 - `Ctrl+Z` — toggle attention filter: on resource lists, keeps exactly the rows `runtime.IsIssueRow` calls issues; on main menu, filters to types with issues using quad-state visibility (unknown→visible, confirmed-zero→hidden, truncated-zero→visible, nonzero→visible)
 - `c` — copy resource ID to clipboard
@@ -884,17 +898,18 @@ Key highlights:
 The root model's `handleKeyMsg` (`internal/tui/app_input.go`) resolves keys in a specific order. Input modes take priority over global keys, which means `q`, `?`, etc. are swallowed during typing:
 
 1. **`Ctrl+C`** — force quit (always global, never delegated)
-2. **Input modes** — if filter, command, or search input is active, **all keys route to that input handler** (including `q`, `/`, `?`). This is why `q` doesn't quit while typing a filter.
-3. **`?`** — help (global, pushes HelpModel)
-4. **`i`** — identity (global, pushes IdentityModel)
+2. **Input modes** — if filter or command input is active, or the active screen's search is in input mode, or the detail right-column filter is active, **all keys route to that input handler** (including `q`, `/`, `?`). This is why `q` doesn't quit while typing a filter.
+3. **`?`** — help (global, pushes the help screen)
+4. **`i`** — identity (global, pushes the identity screen)
 5. **`!`** — error log (global, pushes a text screen rendered by `TextModel`)
 6. **`q`** — quit (`tea.Quit`)
-7. **`Esc`** — complex: delegates to view first (search cancel, right-column defocus), then pops
+7. **`Esc`** — complex: delegates to the screen first (search cancel, right-column defocus), clears a confirmed filter, then pops
 8. **`:`** — enter command mode
-9. **`/`** — routed to `updateActiveView`, which handles it per-view (filter on lists, search on detail/YAML/JSON, ignored elsewhere)
-10. **Everything else** — falls through to `updateActiveView` (view-local handling)
+9. **`/`** — enters filter mode on the menu, a list or a selector; routed to `updateActiveRS` on help, detail and text screens (search on detail/YAML/JSON); ignored elsewhere
+10. **Global action keys** — `c` (copy), `ctrl+r` (refresh), `x` (reveal), `r` (related panel, detail only), `o`/`O` (console link, list and detail only)
+11. **Everything else** — falls through to `updateActiveRS` (screen-local handling)
 
-The critical insight: steps 2-3 mean `q` only quits in normal mode. During filter/command/search input, all keys are captured by the input handler. `/` is not globally handled — it's always delegated to the active view.
+The critical insight: step 2 means `q` only quits in normal mode. During filter/command/search input, all keys are captured by the input handler.
 
 ### Sorting
 
@@ -1000,7 +1015,7 @@ type NavigableField struct {
 }
 ```
 
-In the detail view, navigable fields are underlined. Pressing Enter on one emits `RelatedNavigateMsg`, which pushes a filtered list of the target resource type.
+In the detail view, navigable fields are underlined. Pressing Enter on one emits `RelatedNavigate`, which pushes a filtered list of the target resource type.
 
 **ID-format normalization**: Some navigable fields carry ARNs (KMS `KeyArn`, IAM `RoleArn`, ECS `ClusterArn`, Lambda `FunctionArn`, CloudWatch `LogGroupArn`) while the target resource's `Resource.ID` is a bare name or alias. `resource.NavIDFromValue(targetType, value)` (in `core/resource/related.go`) is a central registry that normalizes these values into bare IDs at navigation time. Target types with registered extractors: `kms`, `role`, `ecs`, `logs`, `s3`, `iam-user`. Other target types pass through unchanged. `projection.buildItems` in `core/semantics/projection/generic.go` applies this transform to every scalar navigable item before rendering so the resolved bare ID matches `Resource.ID` on the target's list.
 
@@ -1085,10 +1100,10 @@ There are no intermediary dispatch messages: the operation's tasks are created a
 Child views are drill-down lists from a parent resource (e.g., IAM Role → Role Policies).
 
 ```go
-// core/resource/types.go
+// core/domain/contracts.go (core/resource/types.go aliases it)
 type ChildViewDef struct {
     ChildType         string               // "role_policies"
-    Key               string               // trigger key: "p"
+    Key               string               // trigger key: "enter", "e", "L" or "R"
     ContextKeys       map[string]string    // fetcher params from parent
     DisplayNameKey    string               // field to show in title
     DrillCondition    func(Resource) bool  // optional predicate; when non-nil, drill is allowed only when true. nil = always drill. Example: SFN Executions, where Express state machines have no execution history
@@ -1102,7 +1117,7 @@ type ChildViewDef struct {
 - `"@parent.x"` → parent view's `ParentContext["x"]` (for nested chains)
 - anything else → `Resource.Fields[key]`
 
-When triggered, `EnterChildViewMsg` is emitted. `handleEnterChildView` constructs a `NewChildResourceList` and calls the registered `PaginatedChildFetcher` with the resolved parent context.
+When triggered, `messages.EnterChildView` is emitted. `handleEnterChildView` (`internal/tui/app_screens.go`) passes it to `Core.HandleEnterChildView`, which returns a `PushScreen` intent and a `TaskKindFetchChildResources` task. The task calls the child type's `PaginatedChildFetcher` with the resolved parent context.
 
 ---
 
@@ -1157,17 +1172,19 @@ Each resource type has configurable list columns and detail field paths:
 ```yaml
 # ~/.a9s/views/ec2.yaml
 list:
-  - title: Name
-    path: Name
+  Name:
+    key: name
     width: 24
-  - title: Instance ID
-    path: InstanceId
+  Instance ID:
+    key: instance_id
     width: 20
 detail:
   - InstanceId
-  - State.Name
+  - { path: State.Name, label: State }
   - InstanceType
 ```
+
+`list` is a mapping keyed by column title. `detail` is a sequence of paths or `{path|key, label}` items.
 
 **Loading chain** (`config.Load()`):
 1. `<configDir>/views/{shortname}.yaml` (user global config)
@@ -1238,21 +1255,21 @@ main.go → parseFlags → tui.New(profile, region, opts...)
 - Applies all options (`WithClients`, `WithNoCache`, etc.)
 
 **`Init()` (first Bubble Tea message):**
-- If `preSuppliedClients != nil` (demo/test): emits synthetic `ClientsReadyMsg` immediately
-- Otherwise: emits `InitConnectMsg{Profile, Region}` to start async AWS connection
+- If `m.core.PreSuppliedClients() != nil` (demo/test): emits a synthetic `ClientsReady` immediately
+- Otherwise: emits `InitConnect{Profile, Region}` to start the async AWS connection, and loads the disk availability cache in the same batch so the cached menu renders before the connection settles
 
-**`ClientsReadyMsg` handler:**
-- Stores `m.clients` on the model
-- If `-c` flag was set (e.g., `--command ec2`), emits `NavigateMsg` to auto-open that resource type
-- Normal (cached) path: fires `fetchIdentity()` for the status bar, then `loadAvailabilityCache()`
-- noCache/demo path: skips identity fetch, runs `demoPrefetchCounts()` instead
+**`ClientsReady` handler** (`handleClientsReady` in `internal/tui/app_session.go`, logic in `Core.HandleClientsReady`):
+- Stores the clients on `session.Session` (`s.Clients`)
+- If the `-c` flag was set (e.g., `--command ec2`) and the menu is still the only screen, opens that resource type once
+- Normal (cached) path: dispatches `TaskKindFetchIdentity` for the status bar and `TaskKindLoadAvailCache`. The `-c` navigation waits until the cache seed has landed
+- noCache/demo path: skips the identity fetch and dispatches `TaskKindDemoPrefetchCounts` (`Core.DemoPrefetchCounts`) instead
 
-**Options:**
+**Options** (`internal/tui/app_options.go`):
 - `WithClients(c)` — pre-supply AWS clients (used by demo mode and tests)
-- `WithNoCache(true)` — disable disk cache persistence (availability probes still run via `demoPrefetchCounts()`)
+- `WithNoCache(true)` — disable disk cache persistence (availability counts still come from `Core.DemoPrefetchCounts`)
 - `WithIsDemo(true)` — mark session as demo mode (console links are not opened; set by `--demo` CLI bootstrap). `--demo` supplies the fake clients and nothing else: whether the app keeps a disk cache is `--no-cache`'s answer there as everywhere else, so `./a9s --demo` runs the cache-load-then-sweep chain an installation runs, which is the path the menu's issue badges are written on. The demo smoke scripts point `A9S_CONFIG_FOLDER` at a temp directory of their own so a smoke neither reads nor leaves anything in the operator's cache.
-- `WithProfile(p)` — override the profile string (used in tests to set a specific profile without live AWS)
-- `WithRegion(r)` — override the region string (used in tests to set a specific region without live AWS)
+- `WithProfileForTest(p)` — override the profile string (used in tests to set a specific profile without live AWS)
+- `WithRegionForTest(r)` — override the region string (used in tests to set a specific region without live AWS)
 - `WithCommand("ec2")` — open directly to a resource type on startup
 - `WithActiveTheme(name)` — set the initial active theme filename for the theme selector (from the `theme` key in `config.yaml`; there is no CLI flag)
 
@@ -1320,22 +1337,16 @@ Test the data transformation layer. Given a specific AWS API response, verify th
 
 ```go
 // Pattern: narrow interface mock → call real fetcher → assert on output
-type mockEC2Client struct {
-    output *ec2.DescribeInstancesOutput
-    err    error
-}
-func (m *mockEC2Client) DescribeInstances(...) (*ec2.DescribeInstancesOutput, error) {
-    return m.output, m.err
-}
-
+// mockEC2Client (tests/unit/mocks_test.go) implements
+// awsclient.EC2FetchInstancesAPI: DescribeInstances + DescribeInstanceStatus.
 func TestFetchEC2_ParsesFields(t *testing.T) {
-    mock := &mockEC2Client{output: ...}
-    result, err := awsclient.FetchEC2Instances(ctx, mock, "")
-    // Assert on result.Resources[0].Fields["instance_id"], .Status, etc.
+    mock := &mockEC2Client{output: &ec2.DescribeInstancesOutput{ /* ... */ }}
+    result, err := awsclient.FetchEC2InstancesPage(context.Background(), mock, "")
+    // Assert on result.Resources[0].Fields["instance_id"], .Findings, etc.
 }
 ```
 
-**View behavior tests** (`app_enrich_test.go`, `child_view_*_test.go`):
+**View behavior tests** (for example `app_enrich_test.go`, `tui_root_test.go`):
 Test the full message-driven flow. Construct a real `tui.Model`, drive it with messages, assert on rendered output.
 
 ```go
@@ -1344,10 +1355,13 @@ app := tui.New("demo", "us-east-1",
     tui.WithClients(demo.NewServiceClients()),
     tui.WithIsDemo(true),
     tui.WithNoCache(true),
-    tui.WithProfile(demo.DemoProfile),
-    tui.WithRegion(demo.DemoRegion))
+    tui.WithProfileForTest(demo.DemoProfile),
+    tui.WithRegionForTest(demo.DemoRegion))
 m, _ := rootApplyMsg(app, tea.WindowSizeMsg{Width: 120, Height: 40})
-m, _ = rootApplyMsg(m, messages.NavigateMsg{...})
+m, _ = rootApplyMsg(m, messages.Navigate{
+    Target:       messages.TargetResourceList,
+    ResourceType: "ec2",
+})
 content := stripANSI(rootViewContent(m))
 if !strings.Contains(content, "expected text") {
     t.Error("...")
@@ -1372,7 +1386,7 @@ Two mock layers serve different purposes:
 | **Interface mocks** | `tests/unit/mocks_test.go` | Testing a single fetcher function in isolation |
 | **Demo fakes** | `core/demo/fakes/*.go` | Testing TUI behavior — full app wired together |
 
-**Interface mocks** are minimal: single-method structs with `output` + `err` fields. Each implements one narrow AWS API interface (e.g., `EC2DescribeInstancesAPI`). Use when testing data transformation in a fetcher.
+**Interface mocks** are minimal: small structs with `output` + `err` fields. Each implements the narrow AWS API interface a fetcher takes (e.g., `EC2FetchInstancesAPI`). Use when testing data transformation in a fetcher.
 
 **Demo fakes** are rich: they simulate pagination, relationships, multi-method API surfaces, and are backed by realistic fixture data. Use when you need the whole app wired together (e.g., testing view navigation, enrichment flow, related checks).
 
@@ -1383,14 +1397,14 @@ Two mock layers serve different purposes:
 | `stripANSI(s)` | `helpers_test.go` | Remove ANSI escape codes for plain-text assertions |
 | `rootApplyMsg(m, msg)` | `tui_root_test.go` | Apply a message to the root model, return (model, cmd) |
 | `rootViewContent(m)` | `tui_root_test.go` | Render the root model's view |
-| `newDemoColdCacheApp(t)` | `testhelpers_demo_harness.go` | Create a demo app with cold cache |
+| `newDemoColdCacheApp(t)` | `testhelpers_demo_harness_test.go` | Create a demo app with cold cache |
 | `buildResource(...)` | `helpers_external_test.go` | Construct a `resource.Resource` for tests |
 | `configForType(name)` | `helpers_external_test.go` | Load ViewsConfig for a specific type |
 
 ### Writing New Tests
 
 1. **Test behavior, not implementation** — assert on what the user sees or what the function returns
-2. **Use demo fakes for TUI tests** — `tui.New("demo", "us-east-1", tui.WithClients(demo.NewServiceClients()), tui.WithIsDemo(true), tui.WithNoCache(true), tui.WithProfile(demo.DemoProfile), tui.WithRegion(demo.DemoRegion))`
+2. **Use demo fakes for TUI tests** — `tui.New("demo", "us-east-1", tui.WithClients(demo.NewServiceClients()), tui.WithIsDemo(true), tui.WithNoCache(true), tui.WithProfileForTest(demo.DemoProfile), tui.WithRegionForTest(demo.DemoRegion))`
 3. **Use narrow interface mocks for fetcher tests** — one mock per AWS API method
 4. **Always `stripANSI` before string assertions** — rendered output contains escape codes
 5. **Clean up registries** — use `t.Cleanup(func() { resource.CleanupDetailEnricherForTest(...) })` after `resource.SetDetailEnricherForTest(...)`; detail enrichers are otherwise catalog-declared (`DetailEnrich` field), not registered
@@ -1402,7 +1416,7 @@ Gated by `//go:build integration`. Two modes:
 - **Demo integration** — uses `demo.NewServiceClients()`, no real AWS. Tests full boot sequence including `Init()` and message propagation.
 - **Live AWS integration** — requires `A9S_CT_PROFILE=<profile>`. Tests real API calls against a live AWS account.
 
-Run: `A9S_CT_PROFILE=<profile> go test -tags integration ./tests/integration/ -run TestName -count=1 -v -timeout 600s`
+Run: `A9S_CT_PROFILE=<profile> go test -tags integration ./tests/integration/ -run TestName -count=1 -v -timeout 1800s`
 
 ### Diagnosing Concurrency Defects: Call Ledger and Trace Stream
 
@@ -1474,9 +1488,9 @@ The stack model maps naturally to drill-down navigation (list → detail → YAM
 
 Async operations (related checks, enrichment) can outlive the view that triggered them. Generation counters (`ConnectGen`, `AvailabilityGen`, `EnrichmentGen`, `DetailOpGen`, `EnrichmentTypeGen`) — all typed `domain.Gen` (`uint64`) after Phase 05a-gens — are incremented on context changes, causing stale in-flight results to be silently discarded.
 
-**Every counter seeds at 1.** This is a correctness requirement, not a style choice. A counter starting at 0 makes the first session's stamps indistinguishable from an unstamped message, so a task dispatched before a profile switch still matches the counter after it — and its result folds into the new session. `ConnectGen` was the one counter left unseeded, which is how a previous account's caller identity, a decrypted secret, and cost data could all surface under the newly-selected profile. Two invariants keep it closed: every counter seeds at 1, and every production dispatch site stamps the live value. The second is enforced mechanically — `tests/unit/event_genstamp_guard_test.go` derives each event's generation field from its own `GenStamp()` method and fails if any production construction site ships unstamped, so a new dispatch site cannot silently reintroduce the gap. Detail-view work (enrichment + related checks) shares the single `DetailOpGen`-derived operation identity (see On-Demand Detail Enhancement) instead of per-concern counters — the earlier split (`RelatedGen`/`EnrichGen`) let the two halves of one user action disagree about freshness. `EnrichmentTypeGen` is a per-type counter for Wave 2: bumped on profile/region switch and on Ctrl+R when the active view is a top-level list with a registered enricher. The dual-generation guard (`Gen` on `EnrichmentCheckedMsg` for session-wide staleness, `TypeGen` for per-type rerun staleness) lets multiple types enrich concurrently while rerun invalidation only cancels the refreshed type.
+**Every counter seeds at 1.** This is a correctness requirement, not a style choice. A counter starting at 0 makes the first session's stamps indistinguishable from an unstamped message, so a task dispatched before a profile switch still matches the counter after it — and its result folds into the new session. `ConnectGen` was the one counter left unseeded, which is how a previous account's caller identity, a decrypted secret, and cost data could all surface under the newly-selected profile. Two invariants keep it closed: every counter seeds at 1, and every production dispatch site stamps the live value. The second is enforced mechanically — `tests/unit/event_genstamp_guard_test.go` derives each event's generation field from its own `GenStamp()` method and fails if any production construction site ships unstamped, so a new dispatch site cannot silently reintroduce the gap. Detail-view work (enrichment + related checks) shares the single `DetailOpGen`-derived operation identity (see On-Demand Detail Enhancement) instead of per-concern counters — the earlier split (`RelatedGen`/`EnrichGen`) let the two halves of one user action disagree about freshness. `EnrichmentTypeGen` is a per-type counter for Wave 2: bumped on profile/region switch and on Ctrl+R when the active view is a top-level list with a registered enricher. The dual-generation guard (`Gen` on `EnrichmentChecked` for session-wide staleness, `TypeGen` for per-type rerun staleness) lets multiple types enrich concurrently while rerun invalidation only cancels the refreshed type.
 
-**Every list screen has its own ordering counter.** The session-wide counters answer "is this result from the account and region I am looking at now"; they say nothing about which of two fetches for the same list was requested last. `Session.ListFetchSeq` closes that: every list fetch takes the next value for the screen that issued it at dispatch time (`Core.StampListFetchSeq`, called from the Controller's dispatch boundary and from the TUI's, exactly where the dispatch snapshot is stamped), carries it on the task and then on `messages.ResourcesLoaded.ListSeq`, and `Core.ListResultSuperseded` accepts only the newest value handed out. Ordering is one of two questions a result has to answer; the other is WHICH SCREEN asked. Two lists of one type — an AMI's EC2 drill stacked on another drill of the same type — share their type and their lane, so neither the sequence nor the provenance can tell them apart, and a continuation the deeper one is still waiting for lands on whichever is topmost. Every list screen takes a stable instance id when its state is created (`ListState.instance`, session-local and never serialised); every fetch it dispatches carries that id, and the result and the failure carry it back, so a page returns to the screen that asked for it or to nowhere at all. The same id guards the off-lock body build: two screens of one type have equal memo keys whenever their rows, filter and sort agree, so a body built for a screen that has since been popped would otherwise install into the one underneath. The question is asked ONCE per message, at the seam every lane routes a result through (`Core.HandleResourcesLoaded`); its answer, together with the canonical short name it keyed its work by, leaves as a `ListResultVerdict` and is stamped onto the message (`runtime.StampListResult`), so the screen state that applies the result reads what the seam decided instead of deciding again. A superseded message is still delivered to that screen state, which owes the discarded request the retirement of the activity flag it raised — nothing else will ever come to clear it. An on-entry verification overtaken by a Ctrl+R, a load-more or another refresh is discarded whole, whatever its rows look like. This replaced a pair of content heuristics, one on the screen and one in the row store, that guessed staleness from shape: they could recognise only a smaller, still-truncated subset of what was already there, so a superseded result of the same size or an exact one was applied, while a legitimate Ctrl+R reset to page 1 of an already-exact list was discarded. The enrichment-rerun reseed reads the same rule rather than ordering by its own counter: `EnrichmentTypeGen` says which rerun a result answers, never which of two results for the list is newer, and the two disagree whenever the later request is not itself a rerun (Ctrl+R, then `m` before the refresh lands). The counter is keyed by that screen instance and not by the type, which is what lets every lane draw one: a drill's load-more shares the type with the list beneath it, and a shared counter let each supersede the other's requests. A task no list screen issued draws none — there is nothing for it to be ordered against — and an unstamped result (a cache-seed replay) carries no ordering claim and is applied as-is. A screen's counter dies with the screen: an instance is never reused, so once the screen leaves the stack its entry answers nothing and is dropped, which is also what keeps the map from growing by one entry per drill for the life of the session. A failure is the other outcome of the same request and is built beside its success by one seam (`runtime.FetchOutcome.Msg`, the only construction of `messages.APIError` in the tree), so it can never carry a different screen, sequence or lane from the success it replaces — the two used to be hand-built literals side by side, and several sites had drifted. A result that names no screen was dispatched by no screen, so nothing is waiting on it and it reaches none: the by-type scan that used to route those is gone, because two lists of one type share their type and their lane, and returning the topmost of the two was a guess.
+**Every list screen has its own ordering counter.** The session-wide counters answer "is this result from the account and region I am looking at now"; they say nothing about which of two fetches for the same list was requested last. The per-screen counter `listFetchSeq` on `session.Session` (reached through `Core.NextListFetchSeq`) closes that: every list fetch takes the next value for the screen that issued it at dispatch time (`Core.StampListFetchSeq`, called from the Controller's dispatch boundary and from the TUI's, exactly where the dispatch snapshot is stamped), carries it on the task and then on `messages.ResourcesLoaded.ListSeq`, and `Core.ListResultSuperseded` accepts only the newest value handed out. Ordering is one of two questions a result has to answer; the other is WHICH SCREEN asked. Two lists of one type — an AMI's EC2 drill stacked on another drill of the same type — share their type and their lane, so neither the sequence nor the provenance can tell them apart, and a continuation the deeper one is still waiting for lands on whichever is topmost. Every list screen takes a stable instance id when its state is created (`ListState.instance`, session-local and never serialised); every fetch it dispatches carries that id, and the result and the failure carry it back, so a page returns to the screen that asked for it or to nowhere at all. The same id guards the off-lock body build: two screens of one type have equal memo keys whenever their rows, filter and sort agree, so a body built for a screen that has since been popped would otherwise install into the one underneath. The question is asked ONCE per message, at the seam every lane routes a result through (`Core.HandleResourcesLoaded`); its answer, together with the canonical short name it keyed its work by, leaves as a `ListResultVerdict` and is stamped onto the message (`runtime.StampListResult`), so the screen state that applies the result reads what the seam decided instead of deciding again. A superseded message is still delivered to that screen state, which owes the discarded request the retirement of the activity flag it raised — nothing else will ever come to clear it. An on-entry verification overtaken by a Ctrl+R, a load-more or another refresh is discarded whole, whatever its rows look like. This replaced a pair of content heuristics, one on the screen and one in the row store, that guessed staleness from shape: they could recognise only a smaller, still-truncated subset of what was already there, so a superseded result of the same size or an exact one was applied, while a legitimate Ctrl+R reset to page 1 of an already-exact list was discarded. The enrichment-rerun reseed reads the same rule rather than ordering by its own counter: `EnrichmentTypeGen` says which rerun a result answers, never which of two results for the list is newer, and the two disagree whenever the later request is not itself a rerun (Ctrl+R, then `m` before the refresh lands). The counter is keyed by that screen instance and not by the type, which is what lets every lane draw one: a drill's load-more shares the type with the list beneath it, and a shared counter let each supersede the other's requests. A task no list screen issued draws none — there is nothing for it to be ordered against — and an unstamped result (a cache-seed replay) carries no ordering claim and is applied as-is. A screen's counter dies with the screen: an instance is never reused, so once the screen leaves the stack its entry answers nothing and is dropped, which is also what keeps the map from growing by one entry per drill for the life of the session. A failure is the other outcome of the same request and is built beside its success by one seam (`runtime.FetchOutcome.Msg`, the only construction of `messages.APIError` in the tree), so it can never carry a different screen, sequence or lane from the success it replaces — the two used to be hand-built literals side by side, and several sites had drifted. A result that names no screen was dispatched by no screen, so nothing is waiting on it and it reaches none: the by-type scan that used to route those is gone, because two lists of one type share their type and their lane, and returning the topmost of the two was a guess.
 
 **A list result has one apply point.** The list view has no `messages.ResourcesLoaded` case: it renders and handles keys, and every result reaches a screen through the controller, where the sequence is checked. The view used to carry its own copy of the apply and of the auto-open-single-detail branches, unreachable in production because the root `Update` routes the message to its handler first — a second apply point past the check, and a second place for the auto-open rules to drift.
 

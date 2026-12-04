@@ -248,7 +248,7 @@ func renderEC2ListBeforeT() string {
 	var sb strings.Builder
 	sb.WriteString(renderHeaderNormal("prod-admin", "us-east-1", "3.25.0", w))
 	sb.WriteString("\n")
-	sb.WriteString(renderFramedBox(lines, "ec2-instances(42)", w))
+	sb.WriteString(renderFramedBox(lines, "ec2(42)", w))
 	sb.WriteString("\n")
 
 	return sb.String()

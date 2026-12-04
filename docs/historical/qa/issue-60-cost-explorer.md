@@ -1,5 +1,7 @@
 # QA User Stories: AWS Cost Explorer View (Issue #60)
 
+**Status: not shipped in this form.** a9s shows costs on a separate grid screen that the `:costs` or `:ce` command opens. There is no Cost Explorer resource type, no child views, and no first-use prompt. See the Cost Explorer section of `docs/shared/keybindings.md`.
+
 Covers the Cost Explorer as a new top-level resource type with child views for
 cost-by-service and daily cost breakdowns. Provides simplified cost insights --
 answers to "what am I spending?", "what changed?", and "where is the money going?"

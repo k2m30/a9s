@@ -42,7 +42,7 @@ section 5, scoped to EC2 only.
 | `KeyMsg(enter)`           | LogSourceMenuView      | Sub-view (varies)       | Only if source is available, not disabled  |
 | `KeyMsg(enter)`           | CWLogGroupsView        | CWLogViewerView         | Push; fetch log events                     |
 | `LogEventsLoadedMsg`      | Sub-view:loading       | Sub-view:ready          | Populates table/viewport                   |
-| `APIErrorMsg`             | Sub-view:loading       | Header flash error      | Per-source error, not global crash         |
+| `APIError`                | Sub-view:loading       | Header flash error      | Per-source error, not global crash         |
 | `KeyMsg(esc)`             | Any log sub-view       | Previous view           | Pop view stack                             |
 | `MoreEventsLoadedMsg`     | Sub-view:ready         | Sub-view:appended       | Lazy pagination result appended            |
 
@@ -186,33 +186,32 @@ API activity against this instance -- start, stop, terminate, SG changes, etc.
 
 **Pagination:** `NextToken` from response. First page only; lazy-load more.
 
-#### views.yaml
+#### Proposed `ec2_cloudtrail.yaml`
 
 ```yaml
-ec2_cloudtrail:
-  list:
-    Time:
-      path: EventTime
-      width: 22
-    Event:
-      path: EventName
-      width: 26
-    User:
-      path: Username
-      width: 24
-    Source IP:
-      path: SourceIPAddress
-      width: 16
-  detail:
-    - EventId
-    - EventTime
-    - EventName
-    - EventSource
-    - Username
-    - SourceIPAddress
-    - ReadOnly
-    - AccessKeyId
-    - CloudTrailEvent
+list:
+  Time:
+    path: EventTime
+    width: 22
+  Event:
+    path: EventName
+    width: 26
+  User:
+    path: Username
+    width: 24
+  Source IP:
+    path: SourceIPAddress
+    width: 16
+detail:
+  - EventId
+  - EventTime
+  - EventName
+  - EventSource
+  - Username
+  - SourceIPAddress
+  - ReadOnly
+  - AccessKeyId
+  - CloudTrailEvent
 ```
 
 #### views_reference.yaml
@@ -291,7 +290,7 @@ to 64KB, capped by AWS.
 The response contains base64-encoded console output. Decode and render as a
 scrollable text viewport (same component as YAML view).
 
-No `views.yaml` entry needed -- this is raw text, not a table.
+No view file needed -- this is raw text, not a table.
 
 #### Wireframe -- Normal
 
@@ -357,20 +356,19 @@ The strategy:
 - `logs:DescribeLogStreams` -- find streams matching instance ID
 - `logs:FilterLogEvents` -- read log entries from a specific group+stream
 
-#### views.yaml (log group list)
+#### Proposed `ec2_cw_log_groups.yaml` (log group list)
 
 ```yaml
-ec2_cw_log_groups:
-  list:
-    Log Group:
-      path: LogGroupName
-      width: 60
-    Streams:
-      key: stream_count
-      width: 10
-    Last Event:
-      key: last_event_time
-      width: 22
+list:
+  Log Group:
+    path: LogGroupName
+    width: 60
+  Streams:
+    key: stream_count
+    width: 10
+  Last Event:
+    key: last_event_time
+    width: 22
 ```
 
 No `detail` section -- Enter opens the log event viewer, not a detail view.
@@ -408,7 +406,7 @@ After selecting a log group, the user sees a scrollable stream of log events.
 (streams matching this instance), `startTime` (24h ago), `limit` (100 per
 page, up to 1000 total). Paginated via `nextToken`.
 
-No `views.yaml` entry -- this is raw text in a viewport, not a table. Each
+No view file -- this is raw text in a viewport, not a table. Each
 line is rendered as: `[DIM]timestamp[/]  message-text`
 
 #### Wireframe -- Log Viewer
@@ -576,32 +574,31 @@ which interface each flow belongs to.
 
 **Time range:** Last 24 hours.
 
-#### views.yaml
+#### Proposed `ec2_flow_logs.yaml`
 
 ```yaml
-ec2_flow_logs:
-  list:
-    Time:
-      key: timestamp
-      width: 22
-    ENI:
-      key: eni_id
-      width: 14
-    Src:
-      key: src_addr
-      width: 16
-    Dst:
-      key: dst_addr
-      width: 16
-    Port:
-      key: dst_port
-      width: 7
-    Proto:
-      key: protocol
-      width: 6
-    Action:
-      key: action
-      width: 8
+list:
+  Time:
+    key: timestamp
+    width: 22
+  ENI:
+    key: eni_id
+    width: 14
+  Src:
+    key: src_addr
+    width: 16
+  Dst:
+    key: dst_addr
+    width: 16
+  Port:
+    key: dst_port
+    width: 7
+  Proto:
+    key: protocol
+    width: 6
+  Action:
+    key: action
+    width: 8
 ```
 
 #### Wireframe -- Normal
@@ -651,31 +648,30 @@ Past Run Command executions on this instance.
 
 **Pagination:** `NextToken`. Fetches up to 1,000 commands.
 
-#### views.yaml
+#### Proposed `ec2_ssm_commands.yaml`
 
 ```yaml
-ec2_ssm_commands:
-  list:
-    Time:
-      path: RequestedDateTime
-      width: 22
-    Command:
-      path: DocumentName
-      width: 32
-    Status:
-      path: StatusDetails
-      width: 12
-    User:
-      key: requested_by
-      width: 20
-  detail:
-    - CommandId
-    - DocumentName
-    - RequestedDateTime
-    - StatusDetails
-    - Comment
-    - OutputS3BucketName
-    - OutputS3KeyPrefix
+list:
+  Time:
+    path: RequestedDateTime
+    width: 22
+  Command:
+    path: DocumentName
+    width: 32
+  Status:
+    path: StatusDetails
+    width: 12
+  User:
+    key: requested_by
+    width: 20
+detail:
+  - CommandId
+  - DocumentName
+  - RequestedDateTime
+  - StatusDetails
+  - Comment
+  - OutputS3BucketName
+  - OutputS3KeyPrefix
 ```
 
 #### views_reference.yaml
@@ -788,7 +784,7 @@ specific to log views or behave differently in this context:
 | `Ctrl+R` | Refresh | All sub-views | Re-fetch from API |
 | `Esc` | Back | All sub-views | Pop view stack |
 | `?` | Help | All sub-views | Context-sensitive help screen |
-| `N`/`S`/`A` | Sort | CloudTrail, Flow Logs, SSM Commands | Table views only |
+| `1`-`0` | Sort by column position | CloudTrail, Flow Logs, SSM Commands | Table views only |
 | `h`/`l` | Scroll columns | CloudTrail, Flow Logs, SSM Commands | Table views only |
 
 ---
@@ -821,9 +817,9 @@ follows the standard 4-column format from design.md section 3.6.
 +---------------------------- Help ---------------------------------------------------+
 | NAVIGATION            GENERAL              ACTIONS              SORT                |
 |                                                                                     |
-| <j>      Down         <ctrl-r> Refresh     <enter>  Detail      <N>   By name      |
-| <k>      Up           <?>      Help        <d>      Detail      <S>   By status    |
-| <g>      Top          <:>      Command     <y>      YAML        <A>   By age       |
+| <j>      Down         <ctrl-r> Refresh     <enter>  Detail      <1-0> Sort column  |
+| <k>      Up           <?>      Help        <d>      Detail                         |
+| <g>      Top          <:>      Command     <y>      YAML                           |
 | <G>      Bottom       </>      Filter      <c>      Copy                            |
 | <h/l>    Cols         <q>      Quit        <esc>    Back                            |
 | <pgup>   Page up                                                                    |

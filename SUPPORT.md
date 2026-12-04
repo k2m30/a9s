@@ -15,8 +15,8 @@ Submit a feature request using the
 
 ## Questions and Discussion
 
-For questions, ideas, and general discussion, use
-[GitHub Discussions](https://github.com/k2m30/a9s/discussions).
+For questions, ideas, and general discussion,
+[open an issue](https://github.com/k2m30/a9s/issues/new/choose).
 
 ## Security Issues
 

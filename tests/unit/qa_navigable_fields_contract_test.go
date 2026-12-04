@@ -173,7 +173,7 @@ var navigableContracts = []navContract{
 	{shortName: "logs", apiDoc: "https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_LogGroup.html", fieldPath: "KmsKeyId", targetType: "kms", reasoning: "LogGroup.KmsKeyId — KMS key for log data encryption."},
 
 	// msk — MSK Clusters
-	{shortName: "msk", apiDoc: "https://docs.aws.amazon.com/msk/1.0/apireference/v1-clusters.html", fieldPath: "Provisioned.EncryptionInfo.EncryptionAtRest.DataVolumeKMSKeyId", targetType: "kms", reasoning: "Cluster.Provisioned.EncryptionInfo.EncryptionAtRest.DataVolumeKMSKeyId — KMS key for broker data-volume encryption."},
+	{shortName: "msk", apiDoc: "https://docs.aws.amazon.com/MSK/2.0/APIReference/v2-clusters.html", fieldPath: "Provisioned.EncryptionInfo.EncryptionAtRest.DataVolumeKMSKeyId", targetType: "kms", reasoning: "Cluster.Provisioned.EncryptionInfo.EncryptionAtRest.DataVolumeKMSKeyId — KMS key for broker data-volume encryption."},
 
 	// mwaa — Managed Airflow
 	{shortName: "mwaa", apiDoc: "https://docs.aws.amazon.com/mwaa/latest/API/API_Environment.html", fieldPath: "ExecutionRoleArn", targetType: "role", reasoning: "Environment.ExecutionRoleArn is the IAM role Airflow tasks assume for AWS access."},

@@ -1,10 +1,14 @@
 # CloudTrail Events List View — QA Stories (#246)
 
-Scope: redesign of the `ct-events` resource list view per
-`docs/historical/design/ct-event-list.md` and the event taxonomy in
-`docs/design/ct-taxonomy.md`. Detail-view behavior is covered by
-`docs/qa/issue-59-cloudtrail-events.md` and the `#245` design;
-this file covers only the **list** view.
+Scope: the `ct-events` resource list view. Detail-view behavior is
+covered by `docs/qa/issue-59-cloudtrail-events.md` and
+`docs/qa/ct-event-detail-stories.md`; this file covers only the
+**list** view.
+
+Sources of truth: the `ct-events` catalog entry in
+`core/aws/catalog_monitoring.go` (columns, findings, row colour),
+`core/aws/ct_events.go` (cell values and severity ladder), and
+`core/semantics/ctevent/` (verb glyph and TARGET).
 
 All synthetic data uses account IDs `111111111111`,
 `222222222222`, `333333333333`. Event names, principals, and ARN
@@ -16,37 +20,28 @@ fragments are illustrative only.
 
 ### Story: Default column set in order
 
-**Given:** the user opens `:ct-events` in a 132-column terminal
+**Given:** the user opens `:ct-events` in a wide terminal
 **When:** the list view loads its first page
-**Then:** the columns appear left-to-right as: verb-glyph (1ch),
-TIME (19ch), ACTOR (26ch), ORIGIN (7ch), EVENT (22ch), TARGET
-(28ch), OUTCOME (14ch), with single-space gutters between cells.
-The verb-glyph column has a blank header label; every other
-column header is bold accent text.
+**Then:** the columns appear left-to-right as: V (verb glyph, 1ch),
+TIME (16ch), Status (12ch), ACTOR (36ch), ORIGIN (7ch), EVENT
+(34ch), TARGET (36ch), OUTCOME (14ch).
 
 ### Story: Time column uses canonical absolute format
 
 **Given:** an event recorded at 14:31:12 UTC on 2026-04-07
 **When:** the row is rendered
-**Then:** the TIME cell shows `2026-04-07 14:31:12` exactly,
-matching the canonical a9s timestamp format used by RDS events,
-ASG activities, and SFN execution history. No relative time, no
-timezone suffix.
+**Then:** the TIME cell shows `2026-04-07 14:31`, the canonical a9s
+timestamp format (UTC, minutes). No relative time, no timezone
+suffix.
 
-### Story: TARGET truncates middle-elide
+### Story: Long values are cut at the column width
 
-**Given:** a row whose TARGET is `s3/prod-logs/2026/04/07/long/path/file.json`
-and the column width is 28
+**Given:** a row whose TARGET or OUTCOME is wider than its column
+(for example `errorCode = AccessDeniedException` in the 14ch
+OUTCOME column)
 **When:** the row is rendered
-**Then:** TARGET shows `s3/prod-logs/2026/04/07/…` with a single
-ellipsis where the middle of the string was removed.
-
-### Story: OUTCOME truncates end-elide on long error codes
-
-**Given:** an event with `errorCode = AccessDeniedException` and
-column width 14
-**When:** the row is rendered
-**Then:** OUTCOME shows `FAILED AccessD…` (end-elide).
+**Then:** the cell is cut to the column width. The full value is in
+the detail view.
 
 **AWS comparison:**
 
@@ -54,79 +49,63 @@ column width 14
 aws cloudtrail lookup-events --max-results 25
 ```
 
-Expected fields visible: verb-glyph, TIME, ACTOR, ORIGIN, EVENT,
-TARGET, OUTCOME.
+Expected fields visible: V (verb glyph), TIME, Status, ACTOR, ORIGIN,
+EVENT, TARGET, OUTCOME.
 
 ---
 
-## 2. Verb glyphs (§8a)
+## 2. Verb glyphs
+
+The verb glyph comes from `ctevent.ClassifyCTVerb`. In the list, the
+glyph cell has the colour of its row (section 3); the glyph itself has
+no colour of its own. The colours per glyph appear only in the help
+legend (section 11).
 
 ### Story: R glyph for read events
 
-**Given:** an event with `eventName = DescribeInstances`
-**When:** the row is rendered
-**Then:** column 1 shows `R` in dim foreground (`ColDim`).
-
-### Story: R glyph also matches Get*/List*/Head*
-
-**Given:** events `GetCallerIdentity`, `ListBuckets`, `HeadObject`
+**Given:** events `DescribeInstances`, `GetCallerIdentity`,
+`ListBuckets`, `HeadObject`
 **When:** rendered
-**Then:** all three rows show `R` in dim style.
+**Then:** column 1 shows `R` on each row.
 
 ### Story: W glyph for mutating writes
 
-**Given:** an event with `eventName = PutObject`
-**When:** rendered
-**Then:** column 1 shows `W` in bold orange (`ColYAMLNum`).
-
-### Story: W glyph matches Create*/Update*/Attach*/Modify*
-
-**Given:** events `CreateFleet`, `UpdateFunctionCode`,
+**Given:** events `PutObject`, `CreateFleet`, `UpdateFunctionCode`,
 `AttachRolePolicy`, `ModifyInstanceAttribute`
 **When:** rendered
-**Then:** each row shows `W` in bold orange.
+**Then:** column 1 shows `W` on each row.
 
 ### Story: D glyph for destructive events
 
-**Given:** an event with `eventName = TerminateInstances`
+**Given:** events `TerminateInstances`, `DeleteLogGroup`,
+`RevokeSecurityGroupIngress`, `DetachRolePolicy`
 **When:** rendered
-**Then:** column 1 shows `D` in bold red (`ColError`).
-
-### Story: D glyph matches Delete*/Revoke*/Detach*
-
-**Given:** events `DeleteLogGroup`, `RevokeSecurityGroupIngress`,
-`DetachRolePolicy`
-**When:** rendered
-**Then:** each row shows `D` in bold red.
+**Then:** column 1 shows `D` on each row.
 
 ### Story: S glyph for service-emitted events
 
-**Given:** an event with `eventType = AwsServiceEvent`, e.g.
-`TerminateInstanceInAutoScalingGroup` from `ec2.amazonaws.com`
+**Given:** an event with `eventType = AwsServiceEvent`
 **When:** rendered
-**Then:** column 1 shows `S` in bold accent (`ColAccent`).
+**Then:** column 1 shows `S`, whatever the event name.
 
 ### Story: I glyph for Insight events
 
-**Given:** an event with `eventCategory = Insight` and
-`eventName = ApiCallRateInsight`
+**Given:** an event with `eventCategory = Insight`
 **When:** rendered
-**Then:** column 1 shows `I` in bold purple (`ColYAMLBool`).
+**Then:** column 1 shows `I`.
 
 ### Story: N glyph for NetworkActivity events
 
 **Given:** an event with `eventCategory = NetworkActivity`
-emitted via a VPC endpoint
 **When:** rendered
-**Then:** column 1 shows `N` in bold accent (`ColAccent`).
+**Then:** column 1 shows `N`.
 
 ### Story: ? glyph for ambiguous classifications
 
-**Given:** an event whose name does not match any verb pattern
-(e.g. `ConsoleLogin`) and is not a service / insight / network
-event
+**Given:** an event whose name matches no verb prefix (e.g.
+`ConsoleLogin`) and is not a service, Insight, or network event
 **When:** rendered
-**Then:** column 1 shows `?` in plain `ColHeaderFg`.
+**Then:** column 1 shows `?`.
 
 **AWS comparison:**
 
@@ -134,60 +113,78 @@ event
 aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,AttributeValue=DescribeInstances
 ```
 
-Expected fields visible: verb-glyph (R), TIME, ACTOR, EVENT.
+Expected fields visible: V (verb glyph `R`), TIME, ACTOR, EVENT.
 
 ---
 
-## 3. Row coloring precedence
+## 3. Row colour and Status phrase
 
-### Story: Root user dominates all other tints
+Every event carries one finding, so every row has a colour and a
+Status phrase. The whole row is drawn in one foreground colour; there
+is no background tint. The ladder is evaluated top to bottom and the
+first match wins (`computeCTStatus`):
+
+| Order | Condition | Status phrase | Row colour |
+|---|---|---|---|
+| 1 | `errorCode` set | `failed: <errorCode>` | red |
+| 2 | verb `D` | `destructive call` | red |
+| 3 | verb `W` | `modifying call` | yellow |
+| 4 | `userIdentity.type = Root` | `root account activity` | yellow |
+| 5 | `userIdentity.accountId` ≠ `recipientAccountId` | `cross-account access` | yellow |
+| 6 | sensitive read (e.g. `secretsmanager:GetSecretValue`, `ssm:GetParameter`) | `reads sensitive data (<event>)` | yellow |
+| 7 | anything else | `routine event` | dim |
+
+### Story: An error outranks the root user
 
 **Given:** an event whose `userIdentity.type = Root` and whose
-`errorCode` is also non-empty
+`errorCode = AccessDenied`
 **When:** the row is rendered
-**Then:** the row appears with the `ct-root` tint (red background,
-bold light foreground), NOT the plain red foreground used for
-generic errors.
+**Then:** the row is red and Status shows `failed: AccessDenied`.
 
-### Story: Error tint applies when not root
+### Story: Error row for a non-root caller
 
 **Given:** an event from IAM user `bob` with
 `errorCode = AccessDenied`
 **When:** rendered
-**Then:** the entire row is painted in red foreground (`error`
-status), no background highlight.
+**Then:** the row is red and Status shows `failed: AccessDenied`.
 
-### Story: Cross-account pending tint
+### Story: Root read without an error
 
-**Given:** an event where `recipientAccountId = 111111111111` and
+**Given:** a `DescribeInstances` event with
+`userIdentity.type = Root` and no error
+**When:** rendered
+**Then:** the row is yellow and Status shows
+`root account activity`.
+
+### Story: Cross-account read
+
+**Given:** a read event where `recipientAccountId = 111111111111` and
 `userIdentity.accountId = 222222222222`, with no error
 **When:** rendered
-**Then:** the row is painted in yellow foreground (`pending`
-status).
+**Then:** the row is yellow and Status shows `cross-account access`.
 
-### Story: Service event terminated tint
+### Story: Service event in the same account
 
 **Given:** an event with `eventType = AwsServiceEvent` from
 `ec2.amazonaws.com`, no error, same account
 **When:** rendered
-**Then:** the row is painted in dim foreground (`terminated`
-status).
+**Then:** the row is dim and Status shows `routine event`.
 
-### Story: Default running tint for plain success
+### Story: Plain successful read
 
-**Given:** a successful read event from `bob` in account
-`111111111111` against account `111111111111`
+**Given:** a successful `DescribeInstances` event from `bob` in
+account `111111111111` against account `111111111111`
 **When:** rendered
-**Then:** the row is painted in green foreground (`running`
-status).
+**Then:** the row is dim and Status shows `routine event`. No
+CloudTrail row is green.
 
-### Story: Cross-account beats service event
+### Story: Cross-account outranks the service-event default
 
 **Given:** an event with `eventType = AwsServiceEvent` AND
-`recipientAccountId != userIdentity.accountId`
+`recipientAccountId != userIdentity.accountId`, no error
 **When:** rendered
-**Then:** the row uses the `pending` (yellow) tint, not
-`terminated`.
+**Then:** the row is yellow and Status shows `cross-account access`,
+not dim `routine event`.
 
 **AWS comparison:**
 
@@ -195,12 +192,14 @@ status).
 aws cloudtrail lookup-events --lookup-attributes AttributeKey=Username,AttributeValue=Root
 ```
 
-Expected fields visible: row tint = red background, ACTOR =
-`ROOT` bold red.
+Expected fields visible: a yellow row (`cross-account access`, a warning);
+ACTOR shows the counterparty account ID as a `<account-id>/` prefix.
 
 ---
 
 ## 4. ACTOR rendering for each userIdentity type
+
+ACTOR has the colour of its row; it has no colour of its own.
 
 ### Story: IAM user actor
 
@@ -212,47 +211,45 @@ Expected fields visible: row tint = red background, ACTOR =
 
 **Given:** `userIdentity.type = Root`
 **When:** rendered
-**Then:** ACTOR shows `ROOT` in bold red, regardless of any row
-tint.
+**Then:** ACTOR shows `ROOT`.
 
-### Story: Assumed service role actor
+### Story: Assumed role actor
 
 **Given:** `userIdentity.type = AssumedRole`,
-`sessionContext.sessionIssuer.userName = KarpenterNodeRole`,
-`principalId` ending `:k-1759`
+`sessionContext.sessionIssuer.userName = KarpenterNodeRole`, and
+`userIdentity.arn` ending `assumed-role/KarpenterNodeRole/k-1759`
 **When:** rendered
 **Then:** ACTOR shows `KarpenterNodeRole/k-1759`.
 
 ### Story: SSO user actor
 
-**Given:** `userIdentity.type = AssumedRole` from an
-AWS-SSO-issued role with session name `alice@corp` and a
-permission set name `AdminAccess`
+**Given:** `userIdentity.type = AssumedRole` from an IAM Identity
+Center role, `sessionIssuer.userName = AWSReservedSSO_AdminAccess_0123abcd`,
+and session name `alice@corp`
 **When:** rendered
-**Then:** ACTOR shows `sso:alice@corp (AdminAcc)`, possibly
-middle-elided when the column width is exceeded.
+**Then:** ACTOR shows `AWSReservedSSO_AdminAccess_0123abcd/alice@corp`,
+cut at the column width.
 
 ### Story: AWS service principal actor
 
 **Given:** `userIdentity.type = AWSService`,
 `invokedBy = ec2.amazonaws.com`
 **When:** rendered
-**Then:** ACTOR shows `ec2.amazonaws.com` in dim foreground.
+**Then:** ACTOR shows `ec2.amazonaws.com`.
 
 ### Story: Cross-account principal actor
 
-**Given:** `userIdentity.accountId = 222222222222` while the
-trail belongs to `111111111111`
+**Given:** IAM user `carol` with `userIdentity.accountId = 222222222222`
+while `recipientAccountId = 111111111111`
 **When:** rendered
-**Then:** ACTOR is painted yellow and includes the foreign
-account ID, e.g. `vpce-0fab12/account-222222`.
+**Then:** ACTOR shows `222222222222/carol`.
 
-### Story: Federated SAML actor
+### Story: Federated user actor
 
 **Given:** `userIdentity.type = FederatedUser` with
-`userName = saml/dave`
+`principalId = 111111111111:dave`
 **When:** rendered
-**Then:** ACTOR shows `federated:saml/dave`.
+**Then:** ACTOR shows `111111111111:dave`.
 
 **AWS comparison:**
 
@@ -264,34 +261,39 @@ Expected fields visible: ACTOR.
 
 ---
 
-## 5. ORIGIN parsing from user-agent
+## 5. ORIGIN parsing
+
+ORIGIN is one of `Console`, `CLI`, `SDK`, `Service`, `TF`, `Boto`,
+`Browser`, `VPCE`, or empty (`computeCTOrigin`). It has the colour of
+its row.
 
 ### Story: Console origin
 
-**Given:** `userAgent` starts with
-`AWS Internal` or `signin.amazonaws.com`
+**Given:** `sessionCredentialFromConsole = true`, or a `userAgent`
+that contains `console`
 **When:** rendered
-**Then:** ORIGIN shows `Console`, painted with the accent color.
+**Then:** ORIGIN shows `Console`.
 
 ### Story: CLI origin
 
-**Given:** `userAgent` starts with `aws-cli/`
+**Given:** `userAgent` contains `aws-cli/`
 **When:** rendered
 **Then:** ORIGIN shows `CLI`.
 
-### Story: SDK origin
+### Story: SDK and Boto origins
 
-**Given:** `userAgent` is `aws-sdk-go/1.44.0` or
+**Given:** `userAgent` is `aws-sdk-go/1.44.0`, or
 `Boto3/1.28.0 Python/3.11`
 **When:** rendered
-**Then:** ORIGIN shows `SDK` (Boto/Python collapses into the same
-SDK bucket unless the design's `Boto` token applies).
+**Then:** ORIGIN shows `SDK` for the Go SDK and `Boto` for Boto3.
 
 ### Story: Service origin
 
-**Given:** `userIdentity.type = AWSService`
+**Given:** an empty `userAgent` on an `AwsServiceEvent` or on a
+`userIdentity.type = AWSService` event, or a `userAgent` that
+contains `amazonaws.com`
 **When:** rendered
-**Then:** ORIGIN shows `Service` in dim foreground.
+**Then:** ORIGIN shows `Service`.
 
 **AWS comparison:**
 
@@ -306,67 +308,24 @@ Expected fields visible: ORIGIN derived from each event's
 
 ## 6. TARGET extraction (never blank)
 
+TARGET is the first row of the detail view's TARGET section
+(`ctevent.ExtractTarget`). An ARN is shown without its
+`arn:<partition>:<service>:<region>:<account>:` prefix; an ARN from
+another account keeps its account as a `<account>:` prefix.
+
 ### Story: EC2 instance target from resources[]
 
 **Given:** an event with `resources = [{type: AWS::EC2::Instance,
 ARN: arn:aws:ec2:us-east-1:111111111111:instance/i-0f1e2d3c4b5a69788}]`
+and `recipientAccountId = 111111111111`
 **When:** rendered
-**Then:** TARGET shows `ec2/i-0f1e2d3c4b5a69788`.
+**Then:** TARGET shows `instance/i-0f1e2d3c4b5a69788`.
 
-### Story: S3 bucket target
+### Story: Several resources
 
-**Given:** a `PutObject` event with bucket `prod-logs`
+**Given:** an event that lists three resources
 **When:** rendered
-**Then:** TARGET shows `s3/prod-logs/2026/04/07/…` (object key
-appended where present, middle-elided to fit).
-
-### Story: IAM role target
-
-**Given:** an `AttachRolePolicy` event with role
-`ops-runner`
-**When:** rendered
-**Then:** TARGET shows `iam/role/ops-runner`.
-
-### Story: Lambda function target
-
-**Given:** an `UpdateFunctionCode` event with function
-`api-prod`
-**When:** rendered
-**Then:** TARGET shows `lambda/api-prod`.
-
-### Story: RDS instance target
-
-**Given:** a `ModifyDBInstance` event with DB instance
-`billing-primary` in account `111111111111`
-**When:** rendered
-**Then:** TARGET shows `rds/billing-primary`.
-
-### Story: KMS key target
-
-**Given:** a `Decrypt` event referencing key
-`arn:aws:kms:us-east-1:111111111111:key/abcd-1234`
-**When:** rendered
-**Then:** TARGET shows `kms/abcd-1234`.
-
-### Story: Secrets Manager secret target
-
-**Given:** a `GetSecretValue` event for secret `prod/db/password`
-**When:** rendered
-**Then:** TARGET shows `secrets/prod/db/password`.
-
-### Story: CloudFormation stack target
-
-**Given:** a `DescribeStackResources` event for stack
-`billing-pipeline`
-**When:** rendered
-**Then:** TARGET shows `cfn/billing-pipeline`.
-
-### Story: VPC security group target
-
-**Given:** a `DescribeSecurityGroups` event for
-`sg-08feab23`
-**When:** rendered
-**Then:** TARGET shows `vpc/sg-08feab23`.
+**Then:** TARGET shows the first one followed by `+2 more` (for example `instance/i-0aaa +2 more`).
 
 ### Story: Insight target fallback
 
@@ -384,8 +343,8 @@ average 10 and insight average 42
 
 ### Story: AwsServiceEvent target fallback
 
-**Given:** a service-emitted event from
-`kms.amazonaws.com`
+**Given:** a service-emitted event from `kms.amazonaws.com` with no
+`resources[]`
 **When:** rendered
 **Then:** TARGET shows `kms.amazonaws.com`.
 
@@ -409,38 +368,35 @@ Expected fields visible: TARGET.
 
 ## 7. OUTCOME column
 
-### Story: Successful event shows OK in green
+OUTCOME has the colour of its row.
+
+### Story: Successful event shows OK
 
 **Given:** an event with no `errorCode`
 **When:** rendered
-**Then:** OUTCOME shows `OK` in dim green.
+**Then:** OUTCOME shows `OK`.
 
-### Story: Failed event shows error code in bold red
+### Story: Failed event shows the error code
 
 **Given:** an event with `errorCode = AccessDenied`
 **When:** rendered
-**Then:** OUTCOME shows `FAILED AccessDenied` (or end-elided
-`FAILED AccessD…` at narrow widths) in bold red.
+**Then:** OUTCOME shows `AccessDenied`, and the row is red with Status
+`failed: AccessDenied`.
 
-### Story: Throttling errors render with their code
-
-**Given:** an event with `errorCode = Throttling`
-**When:** rendered
-**Then:** OUTCOME shows `FAILED Throttling` in bold red.
-
-### Story: UnauthorizedOperation renders in bold red
+### Story: UnauthorizedOperation is cut at the column width
 
 **Given:** a `CreateFleet` event with
 `errorCode = UnauthorizedOperation`
 **When:** rendered
-**Then:** OUTCOME shows `FAILED Unautho…` in bold red and the
-row tint is `error`.
+**Then:** OUTCOME shows `UnauthorizedOperation` cut to 14 columns,
+and the row is red.
 
-### Story: Insight transitions render in yellow
+### Story: Insight events show OK
 
-**Given:** an Insight event whose state is `Start`
+**Given:** an Insight event with no `errorCode`
 **When:** rendered
-**Then:** OUTCOME shows `START` in yellow.
+**Then:** OUTCOME shows `OK`. The Insight state (`Start`, `End`) is in
+the detail view, not in OUTCOME.
 
 **AWS comparison:**
 
@@ -456,27 +412,18 @@ Expected fields visible: OUTCOME.
 
 ### Story: Newest first by default
 
-**Given:** the user opens `:ct-events` for the first time in a
-session
+**Given:** the user opens `:ct-events`
 **When:** the page loads
 **Then:** rows are ordered TIME descending — the newest event is
 at row 1, the oldest is at the bottom.
 
-### Story: Sort overrides the generic name-asc default
-
-**Given:** the user has just navigated from EC2 (which sorts
-name-asc) to ct-events
-**When:** ct-events opens
-**Then:** the active sort is TIME desc, NOT name asc, despite
-ct-events being a regular paginated list.
-
-### Story: `s` cycles through TIME, EVENT, ACTOR, OUTCOME, TARGET
+### Story: Column sort keys
 
 **Given:** the cursor is on the list and the current sort is
 TIME desc
-**When:** the user presses `s` repeatedly
-**Then:** the sort cycles in order: TIME desc → EVENT asc →
-ACTOR asc → OUTCOME asc → TARGET asc → back to TIME desc.
+**When:** the user presses a column digit, e.g. `6` (EVENT)
+**Then:** the list sorts by that column ascending; pressing `6`
+again reverses it. `2` sorts by TIME.
 
 **AWS comparison:**
 
@@ -491,19 +438,24 @@ order; a9s preserves this ordering for the default view.
 
 ## 9. Filter (`/`)
 
-### Story: Filter is a plain substring matcher
+The filter is a case-insensitive substring match over the row's ID,
+event name, every visible cell, the stored severity tier, and the
+Status phrase.
 
-**Given:** the user presses `/` and types `FAILED`
+### Story: Filter on failures
+
+**Given:** the user presses `/` and types `failed`
 **When:** the filter is applied
-**Then:** only rows whose OUTCOME contains `FAILED` remain
-visible. The frame title shows `[N of 114, filter: FAILED]`.
+**Then:** only rows whose Status reads `failed: <error>` (or whose
+other cells contain `failed`) remain. The frame title shows
+`ct-events(N/114)` and the header shows `/failed`.
 
 ### Story: Filter matches across visible columns
 
 **Given:** the user types `/i-0f1e2d3c`
 **When:** filter applies
 **Then:** rows whose TARGET contains the EC2 instance ID are
-shown, regardless of column.
+shown.
 
 ### Story: Filter matches actor substring
 
@@ -513,12 +465,11 @@ shown, regardless of column.
 
 ### Story: No sigils, no shortcuts
 
-**Given:** the user types `/root` or `/error`
+**Given:** the user types `/root`
 **When:** filter applies
-**Then:** the matcher treats these as literal substrings — they
-match rows whose ACTOR contains `root` or whose OUTCOME contains
-`error` text. There is NO `/root` or `/error` shortcut for status
-tints.
+**Then:** the matcher treats it as a literal substring. It matches
+rows whose ACTOR is `ROOT` and rows whose Status is
+`root account activity`. There is no special `/root` shortcut.
 
 ### Story: Esc clears the filter
 
@@ -533,7 +484,7 @@ visible again.
 aws cloudtrail lookup-events --lookup-attributes AttributeKey=Username,AttributeValue=bob
 ```
 
-Note: a9s filter is client-side over the loaded page; for
+Note: a9s filter is client-side over the loaded pages; for
 authoritative principal pivots use the detail view's right
 column.
 
@@ -547,8 +498,8 @@ column.
 `TerminateInstances` against `i-0f1e2d3c4b5a69788`
 **When:** the user presses `enter`
 **Then:** the CloudTrail event detail view opens for that
-specific event (per `#245` design), with the same time, actor,
-and event name shown in the list row.
+specific event, with the same time, actor, and event name shown in
+the list row.
 
 ### Story: Esc returns to the list with cursor preserved
 
@@ -572,26 +523,18 @@ aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventName,Attribut
 
 **Given:** the user is on the ct-events list view
 **When:** the user presses `?`
-**Then:** the help view opens and includes a "CloudTrail Events
-legend" section listing each glyph (`R`, `W`, `D`, `S`, `I`, `N`,
-`?`) with its meaning, style, and color, exactly as in §8a of
-the design.
+**Then:** the help view includes a "CloudTrail Events Legend" with a
+VERB GLYPHS section: `R` dim, `W` bold yellow, `D` bold red, and
+`S`, `I`, `N`, `?` dim, each with its meaning.
 
-### Story: Help shows the row status colors
+### Story: Help shows the severity tiers
 
 **Given:** the user opens help from the ct-events list
 **When:** the legend renders
-**Then:** the row-status table is shown: red bg = root, red fg =
-error, yellow fg = cross-account, dim fg = service, green fg =
-default success.
-
-### Story: Help shows the actor and outcome cell colors
-
-**Given:** the user opens help from ct-events
-**When:** the legend renders
-**Then:** the actor/outcome subsection lists ROOT (bold red),
-cross-account (yellow), service (dim), OK (green), FAILED (bold
-red), START/END (yellow).
+**Then:** a SEVERITY TIERS section lists `ct-info` (dim, routine
+reads), `ct-attention` (yellow: writes, ROOT, sensitive reads,
+cross-account), and `ct-danger` (red: destructive calls or
+failures).
 
 ### Story: Legend is scoped to ct-events
 
@@ -610,13 +553,14 @@ red), START/END (yellow).
 
 ## 12. Key bindings and bottom border
 
-### Story: Bottom border lists the standard keys
+### Story: Bottom border lists the list keys
 
-**Given:** the ct-events list view is open and unfiltered
+**Given:** the ct-events list view is open from the main menu
 **When:** the frame is rendered
-**Then:** the bottom border shows
-`/filter  s sort  tab cols  enter detail  r related  esc back  ? help`
-in the standard a9s hint format.
+**Then:** the key hints are `y` YAML, `J` JSON, `o` Open, `ctrl+r`
+Refresh, `ctrl+z` Only !, and `m` More while another page exists.
+A list opened from a related panel also shows `esc` Back first. There is no `t` hint: ct-events has no CloudTrail key of its
+own.
 
 ### Story: No duplicated helper bars
 
@@ -632,76 +576,41 @@ filter
 **When:** the user presses `esc`
 **Then:** the view returns to the main menu.
 
-### Story: Filter mode replaces hints with filter prompt
+### Story: Filter input shows in the header
 
-**Given:** the user has typed `/FAILED`
-**When:** the filter is active
-**Then:** the bottom border shows
-`filter: FAILED ── enter to clear` instead of the key-hint line,
-mirroring the standard a9s filter rendering.
+**Given:** the user has typed `/failed`
+**When:** the filter input is active
+**Then:** the right side of the header shows `/failed`.
 
 ---
 
-## 13. Narrow terminal column drop priority
+## 13. Narrow terminals
 
-### Story: SRC IP and REGION drop first
+### Story: Leftmost columns stay, the rest scroll
 
-**Given:** the user resizes the terminal to 145 columns
+**Given:** the terminal is narrower than the total column width
 **When:** the list re-renders
-**Then:** SRC IP is hidden (was off by default anyway) and
-REGION is hidden when the page is single-region.
+**Then:** the leftmost columns that fit are shown, starting with V,
+TIME, and Status. `h` and `l` scroll the column window to reveal the
+others. Column widths and the TIME format do not change with the
+terminal width.
 
-### Story: ORIGIN drops below 115 columns
+### Story: Below the minimum width
 
-**Given:** the terminal is resized to 110 columns
+**Given:** the terminal is narrower than 60 columns
 **When:** the list re-renders
-**Then:** the ORIGIN column is dropped from the layout. The
-verb-glyph, TIME, ACTOR, EVENT, TARGET, OUTCOME columns remain.
-
-### Story: TARGET and ACTOR truncate before EVENT
-
-**Given:** the terminal is resized to 95 columns
-**When:** the list re-renders
-**Then:** TARGET truncates to ~16 chars and ACTOR to ~14 chars,
-but EVENT remains at least 14 chars wide.
-
-### Story: TIME collapses to HH:MM:SS at 80 columns
-
-**Given:** the terminal is 80 columns wide
-**When:** the list re-renders
-**Then:** TIME shows just `14:31:12` (no date), and the visible
-columns are verb-glyph, TIME, ACTOR (truncated), EVENT
-(truncated), TARGET (truncated), OUTCOME.
-
-### Story: At 60 columns only verb, TIME, EVENT, OUTCOME survive
-
-**Given:** the terminal is resized below 60 columns
-**When:** the list re-renders
-**Then:** only the verb glyph, TIME (HH:MM:SS), EVENT, and
-OUTCOME columns remain visible. ACTOR, ORIGIN, TARGET, REGION,
-SRC IP are all hidden.
-
-### Story: Verb glyph and OUTCOME never drop
-
-**Given:** any terminal width above 60 columns
-**When:** the list renders
-**Then:** the verb glyph (column 1) and OUTCOME (rightmost) are
-always visible.
+**Then:** the screen shows `Terminal too narrow (min 60 columns)`.
 
 ---
 
 ## 14. Empty state
 
-### Story: No events in the selected time range
+### Story: No events returned
 
-**Given:** the configured CloudTrail lookup window contains zero
-events
+**Given:** the CloudTrail lookup returns zero events
 **When:** the list view loads
-**Then:** the frame title shows `ct-events [0]`, the column
-header row is rendered, and the body shows a single centered
-message such as `no events in selected range` (matching the
-existing a9s empty-list convention). The bottom border still
-shows the standard key hints.
+**Then:** the frame title shows `ct-events(0)` and the frame shows
+`No resources found`.
 
 ### Story: Empty state still allows esc to exit
 

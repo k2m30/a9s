@@ -1,6 +1,6 @@
 # Child View: RDS Instances --> Recent Events
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** SHOULD-HAVE
 
 ---
@@ -13,27 +13,29 @@
 - **Esc** returns to RDS Instances list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `dbi_events.yaml`
+
+Built-in default of `~/.a9s/views/dbi_events.yaml`. The file has no top-level type key.
 
 ```yaml
-dbi_events:
-  list:
-    Timestamp:
-      path: Date
-      width: 22
-    Category:
-      key: event_categories
-      width: 18
-    Message:
-      path: Message
-      width: 60
-  detail:
-    - Date
-    - SourceIdentifier
-    - SourceType
-    - EventCategories
-    - SourceArn
-    - Message
+list:
+  Timestamp:
+    key: timestamp
+    width: 22
+  Category:
+    key: event_categories
+    width: 18
+  Message:
+    key: message
+    width: 60
+
+detail:
+  - Date
+  - SourceIdentifier
+  - SourceType
+  - EventCategories
+  - SourceArn
+  - Message
 ```
 
 Note on computed fields:

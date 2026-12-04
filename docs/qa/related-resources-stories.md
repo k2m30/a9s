@@ -6,7 +6,7 @@ Issue: #64
 
 ---
 
-## Tier 1: Common Stories (apply to ALL 66 resource types)
+## Tier 1: Common Stories (apply to ALL 70 resource types)
 
 These stories test the two-column detail view infrastructure. They apply
 uniformly to every resource type. Test runners should execute them against
@@ -322,7 +322,7 @@ There is no single AWS CLI command that shows all reverse relationships. Each wo
 
 #### Story: CloudTrail Events always appears last in right column
 
-**Given:** the user opens any resource's detail view (any of the 66 types)
+**Given:** the user opens any resource's detail view (any of the 70 types)
 **When:** the user looks at the right column
 **Then:** "CloudTrail Events" appears as the last row, always available (never dim), regardless of which resource type is being viewed
 
@@ -798,14 +798,14 @@ No AWS CLI equivalent -- YAML view ignores the column toggle.
 
 ### Responsive Layout
 
-#### Story: Stacked layout below 100 columns
+#### Story: Narrowed related column below 100 columns
 
 **Given:** the terminal is between 60 and 99 columns wide
 **When:** the user opens a detail view
-**Then:** the layout is stacked: detail fields appear on top, a dim separator line "-- Related ---" divides them from the related types list below; both sections are in a single scrollable stream
+**Then:** detail fields and the related types list stay side by side; the related column narrows to about a third of the inner width (at least 24 columns), and the detail column keeps at least 40 columns
 
 **When:** the user presses Tab
-**Then:** focus switches between the detail section (top) and the related section (bottom)
+**Then:** focus switches between the detail column (left) and the related column (right)
 
 **AWS comparison:**
 No AWS CLI equivalent -- responsive layout for narrow terminals.
@@ -827,10 +827,10 @@ No AWS CLI equivalent -- responsive layout for wide terminals.
 
 **Given:** the user is in a two-column detail view at 120 columns wide with the cursor on field 12, a search active with 3 matches, and the right column filter narrowed to "cloud"
 **When:** the terminal is resized to 90 columns (below the 100-col threshold)
-**Then:** the layout switches to stacked mode; the cursor remains on field 12; the search highlights and match index are preserved; the filter on the related section stays active; the focused section remains focused
+**Then:** the related column narrows; the cursor remains on field 12; the search highlights and match index are preserved; the filter on the related section stays active; the focused section remains focused
 
 **When:** the terminal is resized back to 120 columns
-**Then:** the layout switches back to two-column mode; all state is preserved identically
+**Then:** the related column returns to its 32-character width; all state is preserved identically
 
 **AWS comparison:**
 No AWS CLI equivalent -- state preservation across layout transitions.
@@ -1404,7 +1404,7 @@ Search for alias records with CloudFront's fixed hosted zone ID.
 
 ### Story: Two-column detail view for every resource type
 
-**Given:** any of the 66 resource types in a9s
+**Given:** any of the 70 resource types in a9s
 **When:** the user enters the detail view for any resource of that type
 **Then:** the left column shows resource-specific detail fields; the right column shows resource-type-specific related types (or just CloudTrail Events if no other relationships are defined); no resource type crashes or shows an empty right column without at least CloudTrail Events
 

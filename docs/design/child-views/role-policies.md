@@ -13,23 +13,27 @@
 - **Esc** returns to IAM Roles list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `role_policies.yaml`
+
+Built-in default of `~/.a9s/views/role_policies.yaml`. The file has no top-level type key.
 
 ```yaml
-role_policies:
-  list:
-    Policy Name:
-      path: PolicyName
-      width: 40
-    Policy ARN:
-      path: PolicyArn
-      width: 56
-    Type:
-      key: policy_type
-      width: 10
-  detail:
-    - PolicyName
-    - PolicyArn
+list:
+  Policy Name:
+    key: policy_name
+    width: 40
+  Policy ARN:
+    key: policy_arn
+    width: 56
+  Type:
+    key: policy_type
+    width: 10
+
+detail:
+  - PolicyName
+  - PolicyArn
+  - PolicyType
+  - Document
 ```
 
 Note on computed fields and data merging:

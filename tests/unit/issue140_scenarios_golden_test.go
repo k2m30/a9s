@@ -381,7 +381,7 @@ func TestIssue140StorySectionsCovered(t *testing.T) {
 	expected := []string{
 		"EC2 Detail",
 		"EC2 Related Types",
-		"EC2 Detail Stacked Layout",
+		"EC2 Detail at Medium Width",
 		"Related Results Lists",
 		"Destination Detail Views",
 		"Cache, Refresh, and Background Update",
@@ -407,7 +407,7 @@ func TestIssue140StoryMapCoversAllStories(t *testing.T) {
 		}
 	}
 
-	addStoryEvidence([]string{"scenario:ec2_001_initial_detail", "file:tests/unit/left_column_preview_regressions_test.go", "file:tests/unit/issue140_story_render_contract_test.go"}, "Wide terminals show EC2 detail and related resources side by side", "EC2 detail shows the configured curated field set instead of raw YAML", "Section headers and nested fields are visibly structured", "Long detail values wrap instead of forcing horizontal detail scrolling", "Updated detail flow no longer depends on a word-wrap toggle", "Pressing `w` does not introduce a separate wrap mode in the updated detail screen")
+	addStoryEvidence([]string{"scenario:ec2_001_initial_detail", "file:tests/unit/left_column_preview_regressions_test.go", "file:tests/unit/issue140_story_render_contract_test.go"}, "Wide terminals show EC2 detail and related resources side by side", "EC2 detail shows the configured curated field set instead of raw YAML", "Section headers and nested fields are visibly structured", "Long detail values wrap when soft wrap is on", "Word wrap in EC2 detail is a toggle", "Pressing `w` twice restores the previous wrap state")
 	// ec2_021_right_focus_after_tab's golden is written by
 	// TestGenerateIssue140Scenarios but never compared, so it is not evidence.
 	// The detail screen has two columns, so the single Tab binding toggles focus
@@ -418,15 +418,15 @@ func TestIssue140StoryMapCoversAllStories(t *testing.T) {
 	addStoryEvidence([]string{"file:tests/unit/detail_ports_test.go", "file:tests/unit/issue119_scenarios_golden_test.go"}, "Left-column search uses the header and highlights matching detail rows", "Search match indicator is visible in the left detail column", "Search next and previous keys only apply to left-column search", "Search highlighting outranks the navigable underline cue", "Left-column search persists internally when focus moves away", "Escape cancels detail search input before clearing search results or leaving the view", "Escape clears existing search results before popping EC2 detail")
 	addStoryEvidence([]string{"file:tests/unit/ec2_stories_rightcol_misc_test.go", "file:tests/unit/qa_copy_test.go"}, "Copy from the left detail column copies the active field value", "YAML shortcut works from EC2 detail regardless of column focus", "Detail help reflects the two-column interaction model")
 
-	addStoryEvidence([]string{"scenario:ec2_019_related_loading", "scenario:ec2_018_right_column_types", "file:tests/unit/ec2_stories_rightcol_misc_test.go"}, "Related types are visible by default when EC2 detail opens", "Related rows start dim and become active as availability is discovered", "Available related rows without a cheap count remain selectable without a number", "Background check failures are silent on screen", "CloudTrail row is always visible and sorted last", "CloudTrail row does not show an inline count")
+	addStoryEvidence([]string{"scenario:ec2_019_related_loading", "scenario:ec2_018_right_column_types", "file:tests/unit/ec2_stories_rightcol_misc_test.go"}, "Related types are visible by default when EC2 detail opens", "Related rows start dim and become active as availability is discovered", "Available related rows without a cheap count remain selectable without a number", "Background check failures are silent on screen", "CloudTrail row is visible in its declared position", "CloudTrail row does not show an inline count")
 	addStoryEvidence([]string{"scenario:ec2_020_counts_arrived", "file:tests/unit/issue140_story_render_contract_test.go"}, "Available related rows may show counts when the count is known")
 	addStoryEvidence([]string{"scenario:ec2_033_only_alarm_available_focus", "file:tests/unit/issue140_story_render_contract_test.go"}, "Unavailable related rows remain dim and cannot be selected", "Right-column cursor only lands on active rows", "Right-column jump keys land on the first and last active related row")
 	addStoryEvidence([]string{"scenario:ec2_025_right_filter_live_cloud", "file:tests/unit/issue119_scenarios_golden_test.go"}, "Right-column filter narrows visible related type names live", "Right-column filtering can still show matching dim rows", "Right-column filter state survives a focus switch")
 	addStoryEvidence([]string{"scenario:ec2_028_right_filter_cleared", "file:tests/unit/issue119_scenarios_golden_test.go"}, "Escape clears right-column filtering before leaving EC2 detail")
 	addStoryEvidence([]string{"file:tests/unit/ec2_stories_rightcol_misc_test.go"}, "Copy from the right column copies the related type label", "Related column can be hidden and the left detail uses the full width", "Tab has no effect while the related column is hidden", "Toggling related back on restores the related pane", "Right-column overflow shows a visible scroll indicator", "Refresh resets the visible related-state resolution and starts over")
-	addStoryEvidence([]string{"file:tests/unit/related_navigate_count_spec008_test.go", "file:tests/unit/ec2_stories_nav_chains_test.go"}, "Enter on a single-result related type goes directly to detail", "Enter on a multi-result related type opens a result list", "CloudTrail enter currently gives a visible placeholder response")
+	addStoryEvidence([]string{"file:tests/unit/related_navigate_count_spec008_test.go", "file:tests/unit/ec2_stories_nav_chains_test.go"}, "Enter on a single-result related type goes directly to detail", "Enter on a multi-result related type opens a result list", "Enter on the CloudTrail row opens the instance's CloudTrail events")
 
-	addStoryEvidence([]string{"file:tests/unit/issue119_scenarios_golden_test.go", "file:tests/unit/issue119_140_regressions_test.go"}, "Medium-width terminals stack related content below detail content", "Focus switching still works in stacked mode", "Resize across the side-by-side threshold preserves detail state")
+	addStoryEvidence([]string{"file:tests/unit/issue119_scenarios_golden_test.go", "file:tests/unit/issue119_140_regressions_test.go"}, "Medium-width terminals narrow the related column", "Focus switching still works at medium width", "Resize across the related-column threshold preserves detail state")
 
 	addStoryEvidence([]string{"scenario:ec2_029_filtered_alarms_list", "file:tests/unit/related_navigate_count_spec008_test.go"}, "CloudWatch Alarms list shows alarm summary columns after EC2 related navigation", "Related-result lists reuse standard list interactions", "Related-result list fetch failure is shown as visible screen feedback")
 	addStoryEvidence([]string{"file:tests/unit/related_navigate_count_spec008_test.go", "file:tests/unit/ec2_stories_nav_chains_test.go"}, "Target Groups list shows target-group columns after EC2 related navigation", "Auto Scaling Groups list shows ASG summary columns after EC2 related navigation", "CloudFormation Stacks list shows stack summary columns after EC2 related navigation", "EKS Node Groups list shows node group summary columns after EC2 related navigation", "Elastic Beanstalk environments list shows environment summary columns after EC2 related navigation", "EBS Snapshots list shows snapshot summary columns after EC2 related navigation", "Elastic IP list shows EIP summary columns after EC2 related navigation", "CloudWatch Log Groups list shows log-group summary columns after EC2 related navigation", "Route 53 records list shows record summary columns after EC2 related navigation")
@@ -442,7 +442,7 @@ func TestIssue140StoryMapCoversAllStories(t *testing.T) {
 	verifyStoryEvidenceMap(t, []string{
 		"EC2 Detail",
 		"EC2 Related Types",
-		"EC2 Detail Stacked Layout",
+		"EC2 Detail at Medium Width",
 		"Related Results Lists",
 		"Destination Detail Views",
 		"CloudFormation Stack Resources",

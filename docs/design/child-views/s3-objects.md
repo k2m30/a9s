@@ -10,30 +10,34 @@
 - **View stack:** S3 Buckets → S3 Objects → (detail/YAML via d/y)
 - **Special behavior:** Enter on a common prefix (folder) navigates deeper into that prefix. Esc goes up one prefix level, or back to bucket list if at root.
 
-## views.yaml
+## `s3_objects.yaml`
+
+Built-in default of `~/.a9s/views/s3_objects.yaml`. The file has no top-level type key.
 
 ```yaml
-s3_objects:
-  list:
-    Key:
-      path: Key
-      width: 36
-    Size:
-      path: Size
-      width: 12
-    Storage Class:
-      path: StorageClass
-      width: 16
-    Last Modified:
-      path: LastModified
-      width: 22
-  detail:
-    - Key
-    - Size
-    - LastModified
-    - StorageClass
-    - ETag
-    - Owner
+list:
+  Key:
+    key: key
+    width: 36
+  Size:
+    key: size
+    width: 12
+  Storage Class:
+    key: storage_class
+    width: 16
+  Last Modified:
+    key: last_modified
+    width: 22
+
+detail:
+  - { key: key, label: Key }
+  - { key: size, label: Size }
+  - LastModified
+  - StorageClass
+  - ETag
+  - ChecksumAlgorithm
+  - ChecksumType
+  - RestoreStatus
 ```
 
 ## views_reference.yaml

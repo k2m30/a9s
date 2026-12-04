@@ -1,6 +1,6 @@
 # Child View: SNS Topics --> Subscriptions
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** SHOULD-HAVE
 
 ---
@@ -13,29 +13,31 @@
 - **Esc** returns to SNS Topics list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `sns_subscriptions.yaml`
+
+Built-in default of `~/.a9s/views/sns_subscriptions.yaml`. The file has no top-level type key.
 
 ```yaml
-sns_subscriptions:
-  list:
-    Protocol:
-      path: Protocol
-      width: 10
-    Endpoint:
-      path: Endpoint
-      width: 48
-    Status:
-      key: confirmation_status
-      width: 18
-    Owner:
-      path: Owner
-      width: 14
-  detail:
-    - SubscriptionArn
-    - Protocol
-    - Endpoint
-    - Owner
-    - TopicArn
+list:
+  Protocol:
+    key: protocol
+    width: 10
+  Endpoint:
+    key: endpoint
+    width: 48
+  Status:
+    key: confirmation_status
+    width: 18
+  Owner:
+    key: owner
+    width: 14
+
+detail:
+  - SubscriptionArn
+  - TopicArn
+  - Protocol
+  - Endpoint
+  - Owner
 ```
 
 Note on computed fields:

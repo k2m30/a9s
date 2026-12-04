@@ -441,7 +441,7 @@ Expected error: AccessDeniedException
 
 **AWS comparison:**
 aws ec2 describe-instances (instance with no public IP, no key pair)
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP (empty), Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP (empty), Instance ID, Launch Time
 
 ### Story C.2: Empty string IDs and names render gracefully
 
@@ -451,17 +451,17 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP (em
 
 **AWS comparison:**
 aws ec2 describe-instances (instance with no Name tag)
-Expected fields visible: Name (empty), State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name (empty), Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story C.3: Unexpected enum values render as plain text
 
 **Given:** The AWS API returns an instance with a status/state value not in the known set (e.g., an EC2 instance state that is not "running", "stopped", "pending", or "terminated").
 **When:** The user views the resource list.
-**Then:** The unknown status value is rendered as plain text using the default row color (`#c0caf5`). The row is not colored as green, red, yellow, or dim. The application does not crash.
+**Then:** The Status cell shows the value with the suffix `(unrecognised)`, for example `rebooting (unrecognised)`. The row is yellow (`#e0af68`): the `ec2.state.unrecognised` finding is a warning. The application does not crash.
 
 **AWS comparison:**
 aws ec2 describe-instances (hypothetical new state value)
-Expected fields visible: Name, State (unknown value in plain color), Type
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time (Status shows `<state> (unrecognised)`)
 
 ### Story C.4: Malformed ARNs render as-is without crash
 
@@ -480,7 +480,7 @@ aws iam list-roles (role with unusual ARN format)
 
 **AWS comparison:**
 aws ec2 describe-instances (instance with Name tag containing Unicode)
-Expected fields visible: Name (with Unicode intact), State, Type
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time (Name with Unicode intact)
 
 ### Story C.6: Timestamps in unexpected formats render gracefully
 
@@ -490,7 +490,7 @@ Expected fields visible: Name (with Unicode intact), State, Type
 
 **AWS comparison:**
 aws ec2 describe-instances (instance with zero-value LaunchTime, hypothetical)
-Expected fields visible: Name, State, Type, Launch Time (placeholder or zero-formatted)
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time (Launch Time as a placeholder or zero-formatted)
 
 ### Story C.7: Nested structs with nil pointers do not cause panics
 
@@ -500,7 +500,7 @@ Expected fields visible: Name, State, Type, Launch Time (placeholder or zero-for
 
 **AWS comparison:**
 aws rds describe-db-instances (new instance where Endpoint is not yet assigned)
-Expected fields visible: DB Identifier, Engine, Version, Status, Class, Endpoint (empty/null)
+Expected fields visible (dbi detail): DBInstanceIdentifier, DBInstanceArn, Engine, EngineVersion, DBInstanceStatus, DBInstanceClass, Endpoint (empty), MultiAZ, AllocatedStorage, StorageType, Iops, StorageEncrypted, KmsKeyId, AvailabilityZone, PubliclyAccessible, DBSubnetGroup, VpcSecurityGroups, BackupRetentionPeriod, PreferredMaintenanceWindow, PreferredBackupWindow, DeletionProtection, MasterUsername, PerformanceInsightsEnabled, TagList
 
 ### Story C.8: Very long tag values do not break table layout
 
@@ -531,11 +531,11 @@ aws ec2 describe-instances --filters "Name=tag-key,Values=LongTag"
 
 **Given:** The user's AWS account has more than 1,000 EC2 instances (exceeding a single API page).
 **When:** The user selects EC2 Instances from the main menu.
-**Then:** The loading spinner appears. The application fetches all pages of results. The frame title shows the full count (e.g., `ec2-instances(1247)`). All resources are listed and scrollable.
+**Then:** The loading spinner appears. The first page (50 instances) loads and the frame title shows `ec2(50+)`. Each `m` press loads the next page; when the last page is in, the title shows the exact count (e.g., `ec2(1247)`). All loaded resources are scrollable.
 
 **AWS comparison:**
 aws ec2 describe-instances (with > 1000 instances, paginated via NextToken)
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story D.2: Paginated results for S3 buckets
 
@@ -555,7 +555,7 @@ Expected fields visible: Bucket Name, Region, Creation Date
 
 **AWS comparison:**
 aws iam list-roles (paginated via Marker)
-Expected fields visible: Role Name, Last Used, Path, Created, Description
+Expected fields visible: Role Name, Status, Last Used, Trust, Path, Created, Description
 
 ### Story D.4: Resource with 50+ tags renders in detail view
 
@@ -565,7 +565,7 @@ Expected fields visible: Role Name, Last Used, Path, Created, Description
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-xxx (with 50 tags)
-Expected fields visible: All EC2 detail fields including Tags with 50 entries
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags (50 entries), NetworkInterfaces, UserData
 
 ### Story D.5: S3 bucket with 10,000+ objects in child view
 
@@ -608,12 +608,12 @@ Expected fields visible: Stream Name, Last Event, First Event
 ### Story D.10: Sorting a large list re-renders correctly
 
 **Given:** The resource list contains 500 EC2 instances.
-**When:** The user presses `N` to sort by name.
-**Then:** All 500 instances are re-sorted. The column header shows the sort indicator (`↑` or `↓`). The selected row moves to reflect its new position. Pressing `N` again reverses the sort order.
+**When:** The user presses `1` to sort by the first column (Name).
+**Then:** All 500 instances are re-sorted. The column header shows the sort indicator (`↑` or `↓`). The selected row moves to reflect its new position. Pressing `1` again reverses the sort order.
 
 **AWS comparison:**
 aws ec2 describe-instances --query 'sort_by(Reservations[].Instances[], &Tags[?Key==`Name`].Value | [0])'
-Expected fields visible: Name (with sort indicator), State, Lifecycle, Type
+Expected fields visible: Name (with sort indicator), Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story D.11: Filtering a large list is responsive
 
@@ -629,17 +629,17 @@ Expected fields visible: Name (with sort indicator), State, Lifecycle, Type
 
 **Given:** The user's AWS account has no EC2 instances in the selected region.
 **When:** The user selects EC2 Instances from the main menu.
-**Then:** The resource list frame is displayed but contains no data rows. The frame title shows `ec2-instances(0)`. A centered hint message suggests refreshing or changing region. The application does not crash.
+**Then:** The resource list frame is displayed but contains no data rows. The frame title shows `ec2(0)`. The frame shows the message `No resources found`. The application does not crash.
 
 **AWS comparison:**
 aws ec2 describe-instances (in a region with no instances)
-Expected fields visible: (none -- empty state with hint)
+Expected fields visible: (none -- `No resources found`)
 
 ### Story E.2: Zero resources for every resource type shows empty state
 
 **Given:** The user's AWS account is brand new with no resources in the selected region.
 **When:** The user selects each resource type one at a time from the main menu.
-**Then:** Each one shows `resource-type(0)` in the frame title and an empty list with a hint. None of them crashes.
+**Then:** Each one shows `<shortName>(0)` in the frame title and the message `No resources found`. None of them crashes.
 
 ### Story E.3: Empty S3 objects child view
 
@@ -855,7 +855,7 @@ Expected fields visible: Priority, Conditions, Action, Target
 
 **AWS comparison:**
 aws stepfunctions get-execution-history --execution-arn arn:aws:...
-Expected fields visible: Timestamp, Event Type, State, Detail
+Expected fields visible: Timestamp, Event Type, Status, State, Detail
 
 ### Story E.25: Empty nested child views (CodeBuild builds --> build logs)
 
@@ -871,25 +871,25 @@ Expected fields visible: Timestamp, Event Type, State, Detail
 
 ### Story E.27: Config file missing
 
-**Given:** The user has no `~/.a9s/views.yaml` configuration file.
+**Given:** The user has no `~/.a9s/views/` directory (no per-type view files such as `~/.a9s/views/ec2.yaml`).
 **When:** The user launches a9s.
-**Then:** The application starts normally using built-in default column and detail configurations. No error is shown about the missing config file.
+**Then:** The application starts normally and uses the built-in default columns and detail fields. It writes the default view files to `~/.a9s/views/`. No error is shown about the missing files.
 
 ### Story E.28: Config file empty
 
-**Given:** The user has a `~/.a9s/views.yaml` file that exists but is completely empty (0 bytes).
+**Given:** The user has a view file, for example `~/.a9s/views/ec2.yaml`, that exists but is completely empty (0 bytes).
 **When:** The user launches a9s.
 **Then:** The application starts normally using built-in defaults. No crash occurs.
 
 ### Story E.29: Config file with unknown keys
 
-**Given:** The user has a `~/.a9s/views.yaml` file with unrecognized keys (e.g., `unknown_resource: ...` or misspelled field names).
+**Given:** The user has a view file whose name is no resource type (e.g., `~/.a9s/views/unknown_resource.yaml`), or a column that reads a key nothing writes.
 **When:** The user launches a9s.
-**Then:** The application starts normally. Unknown keys are ignored. Known resource view configurations still apply correctly.
+**Then:** The application starts normally and reports the file or column it cannot use. The other view files still apply correctly.
 
 ### Story E.30: Config file with malformed YAML
 
-**Given:** The user has a `~/.a9s/views.yaml` file with invalid YAML syntax (e.g., unclosed quotes, bad indentation).
+**Given:** The user has a view file, for example `~/.a9s/views/ec2.yaml`, with invalid YAML syntax (e.g., unclosed quotes, bad indentation).
 **When:** The user launches a9s.
 **Then:** The application either shows a clear error about the malformed config or falls back to built-in defaults. The application does not crash with a YAML parse stack trace.
 
@@ -897,7 +897,7 @@ Expected fields visible: Timestamp, Event Type, State, Detail
 
 **Given:** An SNS topic exists but has no subscriptions.
 **When:** The user selects the topic and presses `Enter` to view subscriptions.
-**Then:** The subscriptions child view shows an empty state message centered in the child frame. The frame title shows a `(0)` count. The user can press `esc` to return to the SNS topics list.
+**Then:** The subscriptions child view shows the empty-state message `No resources found` in the child frame. The frame title shows a `(0)` count. The user can press `esc` to return to the SNS topics list.
 
 **AWS comparison:**
 aws sns list-subscriptions-by-topic --topic-arn arn:aws:sns:us-east-1:123456789012:lonely-topic
@@ -907,7 +907,7 @@ Expected fields visible: (none -- empty)
 
 **Given:** An EventBridge rule exists but has no targets attached.
 **When:** The user selects the rule and presses `Enter` to view rule targets.
-**Then:** The targets child view shows an empty state message centered in the child frame. The frame title shows a `(0)` count. The user can press `esc` to return to the EventBridge rules list.
+**Then:** The targets child view shows the empty-state message `No resources found` in the child frame. The frame title shows a `(0)` count. The user can press `esc` to return to the EventBridge rules list.
 
 **AWS comparison:**
 aws events list-targets-by-rule --rule no-targets-rule --event-bus-name default
@@ -917,7 +917,7 @@ Expected fields visible: (none -- empty)
 
 **Given:** An RDS instance exists but has no events in the last 7 days.
 **When:** The user selects the instance and presses `Enter` to view events.
-**Then:** The events child view shows an empty state message centered in the child frame. The frame title shows a `(0)` count. The user can press `esc` to return to the RDS instances list.
+**Then:** The events child view shows the empty-state message `No resources found` in the child frame. The frame title shows a `(0)` count. The user can press `esc` to return to the RDS instances list.
 
 **AWS comparison:**
 aws rds describe-events --source-identifier quiet-db --source-type db-instance --duration 10080
@@ -927,7 +927,7 @@ Expected fields visible: (none -- empty)
 
 **Given:** A Lambda invocation exists but the matching log lines have aged out of the CloudWatch retention window.
 **When:** The user selects the invocation and presses `Enter` to view its log lines.
-**Then:** The nested invocation logs child view shows an empty state message centered in the child frame. The frame title shows a `(0)` count. The user can press `esc` to return to the invocations list.
+**Then:** The nested invocation logs child view shows the empty-state message `No resources found` in the child frame. The frame title shows a `(0)` count. The user can press `esc` to return to the invocations list.
 
 **AWS comparison:**
 aws logs filter-log-events --log-group-name /aws/lambda/my-function --filter-pattern "\"abc-123-request-id\""
@@ -972,11 +972,11 @@ Expected error: NoSuchBucket
 
 **Given:** The user is viewing EC2 instances and an instance that was "running" has been stopped externally.
 **When:** The user presses `ctrl+r` to refresh.
-**Then:** The list reloads from AWS. The instance now shows "stopped" status. The row color changes from green to red.
+**Then:** The list reloads from AWS. The instance now shows "stopped" status. The row color changes from green to yellow (`ec2.state.stopped`, a warning); it is red only when AWS stopped the instance (`stopped by AWS`).
 
 **AWS comparison:**
 aws ec2 describe-instances (after stopping instance)
-Expected fields visible: Name, State (stopped -- red row), Type
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time (Status `stopped`, yellow row)
 
 ### Story F.6: Rapid esc presses during view transitions do not cause crash
 
@@ -1034,7 +1034,7 @@ Expected fields visible: Name, State (stopped -- red row), Type
 
 **Given:** The user is in demo mode.
 **When:** The user looks at resource lists with fixture data.
-**Then:** At least some fixtures include resources in error/failed states (e.g., a stopped EC2 instance displayed in red, a failed CloudFormation stack, a terminated ECS task). This exercises the error/warning row coloring paths.
+**Then:** At least some fixtures include resources in error/failed states (e.g., an EC2 instance stopped by AWS displayed in red, a failed CloudFormation stack, a terminated ECS task). This exercises the error/warning row coloring paths.
 
 ### Story G.7: Demo mode profile shows as "demo"
 
@@ -1045,7 +1045,7 @@ Expected fields visible: Name, State (stopped -- red row), Type
 ### Story G.8: Demo mode supports all navigation features
 
 **Given:** The user is in demo mode.
-**When:** The user uses navigation keys (j/k/g/G), filter (/), sort (N/S/A), horizontal scroll (h/l), command mode (:), and help (?).
+**When:** The user uses navigation keys (j/k/g/G), filter (/), sort (1-0), horizontal scroll (h/l), command mode (:), and help (?).
 **Then:** All features work identically to live mode. Sorting reorders the fixture data. Filtering narrows results. The help screen opens and closes. Commands navigate to the correct views.
 
 ---
@@ -1178,25 +1178,25 @@ Expected error: ResourceNotFoundException: Secrets Manager can't find the specif
 **When:** The user presses `Tab` to autocomplete.
 **Then:** Nothing happens or the text remains "zzz". No crash or unexpected behavior.
 
-### Story I.8: Sort key on resource type without that sort field
+### Story I.8: Sort key past the last column
 
-**Given:** The user is viewing a resource list that does not have a status column (e.g., a resource type where Status is not defined in views.yaml).
-**When:** The user presses `S` to sort by status.
-**Then:** The sort is either a no-op or sorts by the closest available column. The application does not crash.
+**Given:** The user is viewing a resource list with fewer than 9 columns (e.g., SNS Topics).
+**When:** The user presses `9` to sort by column 9.
+**Then:** The sort is a no-op. The application does not crash.
 
 ### Story I.9: Horizontal scroll on resource type with few columns
 
-**Given:** The user is viewing SNS Topics which has only 2 list columns (Topic Name, Topic ARN).
+**Given:** The user is viewing SNS Topics which has only 4 list columns (Topic Name, Status, Subs, Topic ARN).
 **When:** The user presses `l` to scroll columns right.
 **Then:** The scroll is a no-op (all columns fit on screen) or stops at the last column. The application does not crash.
 
 **AWS comparison:**
 aws sns list-topics
-Expected fields visible: Topic Name, Topic ARN
+Expected fields visible: Topic Name, Status, Subs, Topic ARN
 
 ### Story I.10: Detail view for resource with no configured detail fields
 
-**Given:** A resource type has an empty or missing detail configuration in views.yaml.
+**Given:** A resource type has an empty `detail:` section in its view file (`~/.a9s/views/<shortName>.yaml`).
 **When:** The user selects a resource and presses `d`.
 **Then:** The detail view shows whatever data is available (possibly a minimal set of fields from the raw resource) or an appropriate message. The application does not crash.
 
@@ -1320,7 +1320,7 @@ Expected fields visible: Topic Name, Topic ARN
 
 **Given:** A resource list failed to load (showing 0 resources due to error).
 **When:** The error condition clears and the user presses `ctrl+r` to refresh.
-**Then:** The frame title updates from `resource-type(0)` to the correct count (e.g., `ec2-instances(42)`). The data is displayed correctly.
+**Then:** The frame title updates from `<shortName>(0)` to the correct count (e.g., `ec2(42)`). The data is displayed correctly.
 
 ### Story K.8: Empty filter result followed by clear shows all resources
 
@@ -1337,7 +1337,7 @@ Expected fields visible: Topic Name, Topic ARN
 ### Story K.10: Sort on empty resource list
 
 **Given:** A resource list is empty (0 resources).
-**When:** The user presses `N`, `S`, or `A` to sort.
+**When:** The user presses a column sort key (`1`-`0`).
 **Then:** The sort is a no-op. The application does not crash. The sort indicator may appear on the column header but no rows change.
 
 ### Story K.11: Filter on empty resource list

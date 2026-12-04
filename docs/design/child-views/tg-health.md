@@ -1,6 +1,6 @@
 # Child View: Target Groups --> Target Health
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** MUST-HAVE
 
 ---
@@ -13,38 +13,39 @@
 - **Esc** returns to Target Groups list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `tg_health.yaml`
+
+Built-in default of `~/.a9s/views/tg_health.yaml`. The file has no top-level type key.
 
 ```yaml
-tg_health:
-  list:
-    Target ID:
-      path: Target.Id
-      width: 24
-    Port:
-      path: Target.Port
-      width: 8
-    AZ:
-      path: Target.AvailabilityZone
-      width: 14
-    Health:
-      path: TargetHealth.State
-      width: 14
-    Reason:
-      path: TargetHealth.Reason
-      width: 28
-    Description:
-      path: TargetHealth.Description
-      width: 36
-  detail:
-    - Target.Id
-    - Target.Port
-    - Target.AvailabilityZone
-    - TargetHealth.State
-    - TargetHealth.Reason
-    - TargetHealth.Description
-    - HealthCheckPort
-    - AnomalyDetection
+list:
+  Target ID:
+    key: target_id
+    width: 24
+  Port:
+    key: port
+    width: 8
+  AZ:
+    key: az
+    width: 14
+  Health:
+    key: health
+    width: 14
+  Reason:
+    key: reason
+    width: 28
+  Description:
+    key: description
+    width: 36
+
+detail:
+  - Target.Id
+  - Target.Port
+  - Target.AvailabilityZone
+  - TargetHealth.State
+  - TargetHealth.Reason
+  - TargetHealth.Description
+  - HealthCheckPort
 ```
 
 Source struct: `elbtypes.TargetHealthDescription`

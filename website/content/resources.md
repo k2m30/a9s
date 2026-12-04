@@ -15,7 +15,6 @@ a9s supports **70 AWS resource types** across **12 service categories**. All API
 | ECS Tasks | `ecs-task` |
 | Lambda Functions | `lambda` |
 | Auto Scaling Groups | `asg` |
-| Elastic Beanstalk | `eb` |
 | EBS Volumes | `ebs` |
 | EBS Snapshots | `ebs-snap` |
 | AMIs | `ami` |
@@ -83,6 +82,7 @@ a9s supports **70 AWS resource types** across **12 service categories**. All API
 | MSK Clusters | `msk` |
 | Step Functions | `sfn` |
 | SES Identities | `ses` |
+| Elastic Beanstalk | `eb` |
 
 ## Secrets & Config
 

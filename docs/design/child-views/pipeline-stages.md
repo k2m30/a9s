@@ -13,40 +13,43 @@
 - **Esc** returns to CodePipeline list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `pipeline_stages.yaml`
+
+Built-in default of `~/.a9s/views/pipeline_stages.yaml`. The file has no top-level type key.
 
 ```yaml
-pipeline_stages:
-  list:
-    Stage:
-      key: stage_name
-      width: 20
-    Stage Status:
-      key: stage_status
-      width: 14
-    Action:
-      key: action_name
-      width: 24
-    Action Status:
-      key: action_status
-      width: 14
-    Last Changed:
-      key: last_change_time
-      width: 22
-    External URL:
-      key: external_url
-      width: 40
-  detail:
-    - stage_name
-    - stage_status
-    - action_name
-    - action_status
-    - last_change_time
-    - external_url
-    - action_token
-    - action_error_details
-    - revision_id
-    - revision_summary
+list:
+  Stage:
+    key: stage_name
+    width: 20
+  Stage Status:
+    key: stage_status
+    width: 14
+  Action:
+    key: action_name
+    width: 24
+  Action Status:
+    key: action_status
+    width: 14
+  Last Changed:
+    key: last_change_time
+    width: 22
+  External URL:
+    key: external_url
+    width: 40
+
+detail:
+  - StageName
+  - StageStatus
+  - ActionName
+  - ActionStatus
+  - LastStatusChange
+  - ExternalURL
+  - Token
+  - ErrorCode
+  - ErrorMessage
+  - RevisionId
+  - RevisionSummary
 ```
 
 Note: This view is unique because `GetPipelineState` returns a hierarchical structure (stages containing actions) that must be flattened into rows. Each row represents a **stage-action pair**. Stages with multiple actions produce multiple rows. The Stage column value is shown only on the first row for each stage; subsequent action rows for the same stage leave it blank (visual grouping).

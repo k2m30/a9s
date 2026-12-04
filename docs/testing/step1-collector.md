@@ -6,9 +6,11 @@ comparison baseline the checklist generator ([step 2](step2-checklist.md)) turns
 screen checklists. Part of the
 [real-account web-e2e suite](snapshot-web-e2e.md).
 
-The collector is **fully standalone**: it uses the AWS SDK directly — no a9s
-packages, no a9s binary involvement. That independence is deliberate: the
-baseline must not be derived through the code under test.
+The collector is **standalone**: it reads AWS through the SDK directly. It does
+not call the a9s fetchers or the a9s binary. It uses only two small a9s helpers:
+the time format of `core/domain` and `core/cache.DirIn` for the output path.
+That independence is deliberate: the baseline must not be derived through the
+code under test.
 
 ## What it produces
 

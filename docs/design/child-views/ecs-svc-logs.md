@@ -1,6 +1,6 @@
 # Child View: ECS Services --> Container Logs (Cross-Service to CloudWatch)
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** MUST-HAVE
 
 ---
@@ -15,29 +15,31 @@
   - `L` (uppercase) opens Container Logs — the "show me application output" shortcut
   - This is the `kubectl logs deployment/my-service` equivalent for ECS
 
-## views.yaml
+## `ecs_svc_logs.yaml`
+
+Built-in default of `~/.a9s/views/ecs_svc_logs.yaml`. The file has no top-level type key.
 
 ```yaml
-ecs_svc_logs:
-  list:
-    Timestamp:
-      path: Timestamp
-      width: 22
-    Stream:
-      key: stream_short
-      width: 20
-    Message:
-      path: Message
-      width: 0
-  detail:
-    - Timestamp
-    - IngestionTime
-    - LogStreamName
-    - Message
-    - EventId
+list:
+  Timestamp:
+    key: timestamp
+    width: 22
+  Stream:
+    key: stream_short
+    width: 20
+  Message:
+    key: message
+    width: 120
+
+detail:
+  - { key: timestamp, label: Timestamp }
+  - Message
+  - { key: ingestion_time, label: IngestionTime }
+  - EventId
+  - LogStreamName
 ```
 
-Note: `stream_short` is a computed field that extracts the container-name/task-id-short suffix from the full log stream name (e.g., `app/a1b2c3d4` from `ecs/payment-api/app/a1b2c3d4e5f67890`). `width: 0` on Message fills remaining width.
+Note: `stream_short` is a computed field that extracts the container-name/task-id-short suffix from the full log stream name (e.g., `app/a1b2c3d4` from `ecs/payment-api/app/a1b2c3d4e5f67890`).
 
 ## AWS API
 
@@ -93,7 +95,7 @@ Selected row: full-width blue background overrides content-based coloring.
 │ <d>     Detail        </>      Filter      <k>       Up         <:>   Command   │
 │ <y>     YAML          <:>      Command     <g>       Top                        │
 │ <c>     Copy Message                       <G>       Bottom                     │
-│ <w>     Word Wrap                          <h/l>     Cols                       │
+│                                          <h/l>     Cols                       │
 │                                            <pgup/dn> Page                       │
 │                                                                                 │
 │                       Press any key to close                                    │

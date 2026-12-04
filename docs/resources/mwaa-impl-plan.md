@@ -186,7 +186,7 @@ Full file scope union (supersedes the skill's default list — new-service wirin
 | `tests/integration/scenario_related_drill_through_test.go` | +1 row `{"mwaa graph root", "mwaa", fixtures.ProdAirflowEtlID}` | runner (phase 8) |
 | `tests/integration/demo_full_integration_test.go` | expectedTopLevel: mwaa entry (15 rows, issues:3); menu count 67→68 | runner (phase 8) |
 | `docs/README.tmpl.md` + `README.md` (regen) + `website/content/resources.md` | counts 66→67 + services-table row | runner (phase 9 docs) |
-| `.a9s/views_reference.yaml` | regen via `go run ./cmd/refgen/` (SDK module added) | runner |
+| `core/config/views_reference.yaml` | regen via `go run ./cmd/refgen/ > core/config/views_reference.yaml` (SDK module added) | runner |
 | `core/demo/handlers.go` | only if typed-fake path insufficient (expected: no change) | 6a coder |
 
 No `mwaa_issue_enrichment.go`, no `mwaa_detail_enrichment.go` (§0). `Wave2` field omitted on the catalog literal.

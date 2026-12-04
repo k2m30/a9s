@@ -4,6 +4,8 @@ Issue: #110
 Design Spec: `docs/design/pagination-interactions.md`
 Target: a9s v3.24+
 
+**Page size:** a9s asks AWS for 50 items per page (`resource.DefaultPageSize`) on top-level lists and most child views. Some stories below use 200 items per page as an example; with the shipped build, read `200+` as `50+` and scale the page arithmetic by four. The load-more hint is `── m: load more ──`; `m` and `M` both load more.
+
 ---
 
 ## 1. Frame Title Format
@@ -20,7 +22,7 @@ Target: a9s v3.24+
 aws cloudtrail lookup-events --max-results 200
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -36,7 +38,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 aws ec2 describe-instances
 ```
 
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ---
 
@@ -52,7 +54,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 aws cloudtrail lookup-events --max-results 200 --next-token <token>
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -69,7 +71,7 @@ aws cloudtrail lookup-events --max-results 200 --lookup-attributes AttributeKey=
 ```
 
 (Note: AWS CLI does not support client-side substring filtering; a9s performs this locally)
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -85,7 +87,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 aws cloudtrail lookup-events | grep -i bucket
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -95,7 +97,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 
 **Given:** The user is viewing a truncated resource list (e.g., EBS Volumes with 200+ results)
 **When:** The list is idle (not currently loading more data) and no filter is active
-**Then:** A dim hint line appears at the bottom of the list reading `-- M: load more --`
+**Then:** A dim hint line appears at the bottom of the list reading `── m: load more ──`
 
 **AWS comparison:**
 
@@ -103,7 +105,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 aws ec2 describe-volumes --max-results 200
 ```
 
-Expected fields visible: Name, Volume ID, State, Size (GiB), Type, IOPS, Encrypted, Attached To, AZ, Created
+Expected fields visible: Name, Volume ID, Status, Size (GiB), Type, IOPS, Encrypted, Attached To, AZ, Created
 
 ---
 
@@ -111,7 +113,7 @@ Expected fields visible: Name, Volume ID, State, Size (GiB), Type, IOPS, Encrypt
 
 **Given:** The user is viewing a truncated resource list and presses `M`
 **When:** The next page is being fetched from AWS
-**Then:** The hint line changes to `-- loading... --` and the `M` key is unresponsive until loading completes
+**Then:** The hint line changes to `── loading... ──` and the `M` key is unresponsive until loading completes
 
 **AWS comparison:**
 
@@ -119,7 +121,7 @@ Expected fields visible: Name, Volume ID, State, Size (GiB), Type, IOPS, Encrypt
 aws ec2 describe-volumes --max-results 200 --next-token <token>
 ```
 
-Expected fields visible: Name, Volume ID, State, Size (GiB), Type, IOPS, Encrypted, Attached To, AZ, Created
+Expected fields visible: Name, Volume ID, Status, Size (GiB), Type, IOPS, Encrypted, Attached To, AZ, Created
 
 ---
 
@@ -127,7 +129,7 @@ Expected fields visible: Name, Volume ID, State, Size (GiB), Type, IOPS, Encrypt
 
 **Given:** The user is viewing a truncated resource list and has typed a filter (e.g., `/prod`)
 **When:** The filtered results are displayed and the list is idle
-**Then:** The hint line reads `-- M: load more (filter applies to loaded data only) --` to remind the user that unloaded pages may contain additional matches
+**Then:** The hint line reads `── m: load more (filter applies to loaded data only) ──` to remind the user that unloaded pages may contain additional matches
 
 **AWS comparison:**
 
@@ -136,7 +138,7 @@ aws cloudtrail lookup-events --max-results 200 | grep prod
 ```
 
 (a9s filters client-side; AWS has no server-side text search across arbitrary fields)
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -144,7 +146,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 
 **Given:** The user has a filter active on a truncated list and presses `M`
 **When:** The next page is being fetched
-**Then:** The hint line changes to `-- loading... --` (the filter context warning is temporarily replaced by the loading indicator)
+**Then:** The hint line changes to `── loading... ──` (the filter context warning is temporarily replaced by the loading indicator)
 
 **AWS comparison:**
 
@@ -152,7 +154,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 aws cloudtrail lookup-events --max-results 200 --next-token <token>
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -168,13 +170,13 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 aws ec2 describe-instances
 ```
 
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ---
 
 ### Story: Load-more hint disappears after final page is loaded
 
-**Given:** The user is viewing a truncated list showing `ct-events(1600+)` with the `-- M: load more --` hint
+**Given:** The user is viewing a truncated list showing `ct-events(1600+)` with the `── m: load more ──` hint
 **When:** The user presses `M` and the final page is returned with no more pages available
 **Then:** The frame title changes to `ct-events(1847)` (no `+`) and the load-more hint disappears entirely
 
@@ -184,7 +186,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 aws cloudtrail lookup-events --max-results 200 --next-token <final-token>
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -203,7 +205,7 @@ aws ec2 describe-images --owners self --filters "Name=name,Values=*ubuntu*"
 ```
 
 (Note: AWS supports server-side name filters, but a9s filters all visible fields client-side)
-Expected fields visible: Name, Image ID, State, Arch, Platform, Root Device, Created, Public
+Expected fields visible: Name, Image ID, Status, Deprecated, Arch, Platform, Root Device, Created, Public
 
 ---
 
@@ -230,7 +232,7 @@ N/A (UI behavior, no AWS equivalent)
 aws cloudtrail lookup-events | grep -i createbucket
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -247,7 +249,7 @@ aws cloudtrail lookup-events --max-results 200 --next-token <token>
 ```
 
 (Then client-side: filter results for "bucket")
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -277,7 +279,7 @@ aws cloudtrail lookup-events --max-results 200
 ```
 
 (Fresh call with no continuation token)
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -293,7 +295,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 aws cloudtrail lookup-events --max-results 200
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -309,7 +311,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 aws cloudtrail lookup-events --max-results 200
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -341,7 +343,7 @@ Expected fields visible: (spinner visible, no data rows until load completes)
 aws cloudtrail lookup-events --max-results 200 --next-token <new-token-from-page-1>
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -355,7 +357,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 
 **AWS comparison:**
 N/A (navigation behavior, no AWS call on back-nav)
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -367,7 +369,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 
 **AWS comparison:**
 N/A (navigation behavior)
-Expected fields visible: Name, Volume ID, State, Size (GiB), Type, IOPS, Encrypted, Attached To, AZ, Created
+Expected fields visible: Name, Volume ID, Status, Size (GiB), Type, IOPS, Encrypted, Attached To, AZ, Created
 
 ---
 
@@ -394,7 +396,7 @@ N/A (navigation behavior)
 aws cloudtrail lookup-events --max-results 200
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -427,7 +429,7 @@ aws cloudtrail lookup-events --max-results 200
 aws ec2 describe-snapshots --owner-id self --region us-west-2 --max-results 200
 ```
 
-Expected fields visible: Name, Snapshot ID, State, Volume ID, Size (GiB), Encrypted, Description, Started, Progress
+Expected fields visible: Name, Snapshot ID, Status, Volume ID, Size (GiB), Encrypted, Description, Started, Progress
 
 ---
 
@@ -447,8 +449,8 @@ N/A (caching behavior has no AWS equivalent; contrast with k9s which auto-refres
 ### Story: Sort operates on loaded data only
 
 **Given:** The user is viewing a truncated list of CloudTrail Events showing `ct-events(200+)`
-**When:** The user presses `A` to sort by age/time
-**Then:** The 200 loaded items are sorted by time. A sort indicator arrow (`↑` or `↓`) appears next to the Time column header. The `+` in the frame title persists to indicate partial data. No additional API calls are made.
+**When:** The user presses `2` to sort by the TIME column
+**Then:** The 200 loaded items are sorted by time. A sort indicator arrow (`↑` or `↓`) appears next to the TIME column header. The `+` in the frame title persists to indicate partial data. No additional API calls are made.
 
 **AWS comparison:**
 
@@ -457,15 +459,15 @@ aws cloudtrail lookup-events --max-results 200 | sort by EventTime
 ```
 
 (a9s sorts the 200 loaded items; the global sort order across all events is unknown without loading everything)
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
 ### Story: Sort indicator coexists with plus suffix
 
-**Given:** The user is viewing `ct-events(200+)` and presses `N` to sort by name
+**Given:** The user is viewing `ct-events(200+)` and presses `6` to sort by the EVENT column
 **When:** The sort completes
-**Then:** The column header shows `Event Name↑` (ascending) and the frame title still shows `ct-events(200+)`. Both indicators are visible simultaneously. No extra warning about partial sort is displayed.
+**Then:** The column header shows `EVENT↑` (ascending) and the frame title still shows `ct-events(200+)`. Both indicators are visible simultaneously. No extra warning about partial sort is displayed.
 
 **AWS comparison:**
 
@@ -473,14 +475,14 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 aws cloudtrail lookup-events --max-results 200 | sort by EventName
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
 ### Story: Sort toggles between ascending and descending
 
-**Given:** The user is viewing a resource list sorted by name in ascending order (arrow `↑`)
-**When:** The user presses `N` again
+**Given:** The user is viewing a resource list sorted by column 1 in ascending order (arrow `↑`)
+**When:** The user presses `1` again
 **Then:** The sort order reverses to descending and the indicator changes to `↓`
 
 **AWS comparison:**
@@ -491,8 +493,8 @@ N/A (UI sorting behavior)
 ### Story: Sort composes with filter
 
 **Given:** The user is viewing `ct-events(3/200+)` with filter `/bucket` active
-**When:** The user presses `A` to sort by age
-**Then:** The 3 filtered items are displayed sorted by time. The frame title remains `ct-events(3/200+)`. The sort indicator appears on the Time column header.
+**When:** The user presses `2` to sort by the TIME column
+**Then:** The 3 filtered items are displayed sorted by time. The frame title remains `ct-events(3/200+)`. The sort indicator appears on the TIME column header.
 
 **AWS comparison:**
 
@@ -500,7 +502,7 @@ N/A (UI sorting behavior)
 aws cloudtrail lookup-events --max-results 200 | grep bucket | sort by EventTime
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -517,14 +519,14 @@ aws cloudtrail lookup-events --max-results 200 --next-token <token>
 ```
 
 (Then client-side: sort + filter the combined 400 items)
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
 ### Story: Sort by ID on EBS Volumes
 
 **Given:** The user is viewing a truncated list of EBS Volumes showing `ebs(200+)`
-**When:** The user presses `I` to sort by ID
+**When:** The user presses `2` to sort by the Volume ID column
 **Then:** The 200 loaded volumes are sorted by Volume ID. The sort indicator appears on the Volume ID column header.
 
 **AWS comparison:**
@@ -533,7 +535,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 aws ec2 describe-volumes --max-results 200 | sort by VolumeId
 ```
 
-Expected fields visible: Name, Volume ID, State, Size (GiB), Type, IOPS, Encrypted, Attached To, AZ, Created
+Expected fields visible: Name, Volume ID, Status, Size (GiB), Type, IOPS, Encrypted, Attached To, AZ, Created
 
 ---
 
@@ -543,7 +545,7 @@ Expected fields visible: Name, Volume ID, State, Size (GiB), Type, IOPS, Encrypt
 
 **Given:** The user is viewing a truncated CloudTrail Events list showing `ct-events(200+)`
 **When:** The user presses `/` and types `xyz123abc` (a string matching no loaded items)
-**Then:** The frame title shows `ct-events(0/200+)`. The content area displays "No resources found". The load-more hint `-- M: load more (filter applies to loaded data only) --` is still visible, indicating the user can load more pages that might contain matches.
+**Then:** The frame title shows `ct-events(0/200+)`. The content area displays "No resources found". The load-more hint `── m: load more (filter applies to loaded data only) ──` is still visible, indicating the user can load more pages that might contain matches.
 
 **AWS comparison:**
 
@@ -564,7 +566,7 @@ Expected fields visible: (none -- "No resources found" message displayed)
 
 **AWS comparison:**
 N/A (UI navigation behavior)
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -608,7 +610,7 @@ aws cloudtrail lookup-events --max-results 200 --next-token <token>
 # Returns: An error occurred (ThrottlingException)
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only (existing data preserved)
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME (existing data preserved)
 
 ---
 
@@ -616,11 +618,11 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 
 **Given:** The user is viewing a truncated list `ct-events(200+)` with the cursor at the top
 **When:** The user presses `G` (jump to bottom)
-**Then:** The cursor moves to the last loaded item (row 200). The load-more hint `-- M: load more --` is visible below the last row. No additional pages are automatically fetched. The user must press `M` explicitly to load more.
+**Then:** The cursor moves to the last loaded item (row 200). The load-more hint `── m: load more ──` is visible below the last row. No additional pages are automatically fetched. The user must press `M` explicitly to load more.
 
 **AWS comparison:**
 N/A (UI navigation behavior -- contrast with infinite-scroll UIs that auto-load)
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -665,7 +667,7 @@ aws cloudtrail lookup-events | grep xyz123abc
 aws ec2 describe-instances
 ```
 
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ---
 
@@ -681,7 +683,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 aws ec2 describe-instances | grep -i prod
 ```
 
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ---
 
@@ -715,10 +717,10 @@ N/A (help screen is UI-only)
 
 **Given:** The user opens CloudTrail Events from the main menu
 **When:** The user performs the following sequence:
-1. Initial load shows `ct-events(200+)` with the `-- M: load more --` hint
-2. User presses `N` to sort by Event Name -- items sort alphabetically, arrow `↑` appears on Event Name
+1. Initial load shows `ct-events(200+)` with the `── m: load more ──` hint
+2. User presses `6` to sort by the EVENT column -- items sort alphabetically, arrow `↑` appears on EVENT
 3. User presses `/` and types `s3` -- title becomes `ct-events(45/200+)`, hint changes to include filter warning
-4. User presses `M` -- hint changes to `-- loading... --`, title shows `ct-events(45/200+ loading...)`
+4. User presses `M` -- hint changes to `── loading... ──`, title shows `ct-events(45/200+ loading...)`
 5. New page arrives -- title updates to `ct-events(87/400+)` (42 new matches from page 2), all sorted by name
 6. User presses `Esc` -- filter clears, title reverts to `ct-events(400+)`, all 400 items visible and sorted
 7. User presses `Ctrl+R` -- spinner shows, fresh page 1 loads, title shows `ct-events(200+)`, sort cleared
@@ -732,7 +734,7 @@ aws cloudtrail lookup-events --max-results 200 --next-token <page2-token>
 aws cloudtrail lookup-events --max-results 200  # after refresh
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ---
 
@@ -762,7 +764,7 @@ Expected detail fields: EventId, EventName, EventTime, EventSource, Username, Re
 
 **Given:** The user opens EBS Snapshots, which returns 200 results on the first page with more available
 **When:** The resource list loads
-**Then:** The frame title reads `ebs-snap(200+)` and the load-more hint `-- M: load more --` appears at the bottom
+**Then:** The frame title reads `ebs-snap(200+)` and the load-more hint `── m: load more ──` appears at the bottom
 
 **AWS comparison:**
 
@@ -770,7 +772,7 @@ Expected detail fields: EventId, EventName, EventTime, EventSource, Username, Re
 aws ec2 describe-snapshots --owner-id self --max-results 200
 ```
 
-Expected fields visible: Name, Snapshot ID, State, Volume ID, Size (GiB), Encrypted, Description, Started, Progress
+Expected fields visible: Name, Snapshot ID, Status, Volume ID, Size (GiB), Encrypted, Description, Started, Progress
 
 ---
 
@@ -786,7 +788,7 @@ Expected fields visible: Name, Snapshot ID, State, Volume ID, Size (GiB), Encryp
 aws ec2 describe-images --owners self --max-results 200
 ```
 
-Expected fields visible: Name, Image ID, State, Arch, Platform, Root Device, Created, Public
+Expected fields visible: Name, Image ID, Status, Deprecated, Arch, Platform, Root Device, Created, Public
 
 ---
 
@@ -803,7 +805,7 @@ aws ec2 describe-volumes --max-results 200 --next-token <token>
 ```
 
 (Second page returns 150 results with no NextToken)
-Expected fields visible: Name, Volume ID, State, Size (GiB), Type, IOPS, Encrypted, Attached To, AZ, Created
+Expected fields visible: Name, Volume ID, Status, Size (GiB), Type, IOPS, Encrypted, Attached To, AZ, Created
 
 ---
 

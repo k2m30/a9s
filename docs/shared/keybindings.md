@@ -30,7 +30,7 @@
 | `:` | Command mode |
 | `?` | Help |
 | `Ctrl+R` | Refresh |
-| `t` | Jump to CloudTrail Events for the selected resource (all resource types) |
+| `t` | Jump to CloudTrail Events for the selected resource (every resource type except CloudTrail Events) |
 | `e` | Open Service Events (ECS Services) / Agreements (Transfer Family) |
 | `L` | Open Container Logs (ECS Services) |
 | `m` | Load more (paginated lists, also in demo mode) |
@@ -94,12 +94,14 @@ limitation in the footer.
 
 ### Visual Indicators
 
-a9s surfaces background-health findings without making write calls. Markers and badges let you spot resources that need attention at a glance.
+a9s surfaces background-health findings without making write calls. Row colors and badges let you spot resources that need attention at a glance.
 
 | Marker | Meaning |
 |--------|---------|
-| `!` prefix on a row | Broken / degraded (e.g. failed build, impaired volume, unhealthy target) |
-| `~` prefix on a row | Informational / scheduled (e.g. pending maintenance, non-urgent event) |
-| `issues:N` on main menu | `N` distinct resources of this type have an active finding |
+| Red row | Broken (e.g. failed build, impaired volume, unhealthy target); the Status column shows the cause |
+| Yellow row | Warning (e.g. pending maintenance, transitioning state); the Status column shows the cause |
+| Grey row | Dim (terminated / inactive) |
+| `!` / `~` in the detail Attention section | Broken / Warning finding on that resource |
+| `issues:N` on main menu | `N` resources of this type are red or yellow (a background-check finding counts only at Broken); `N+` is a lower bound |
 
 In the detail view, every Wave-1 warning and Wave-2 enrichment finding for the selected resource renders as an entry in a unified `Attention (N)` section at the top of the view. Each entry is prefixed with `!` (Broken) or `~` (Warning) and lists its supporting rows beneath. Press `Ctrl+Z` on the main menu to filter to only types with findings, or on a list to show only affected rows.

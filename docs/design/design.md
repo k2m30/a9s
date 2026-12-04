@@ -65,7 +65,7 @@ Two elements, top to bottom. No status bar.
 
 ```
  a9s v0.5.0  prod:us-east-1                                         ? for help
-┌──────────────────── ec2-instances(42) ────────────────────────────────────────┐
+┌───────────────────────── ec2(42) ─────────────────────────────────────────────┐
 │ NAME↑                STATUS      TYPE       AZ           LAUNCH TIME          │
 │ api-prod-01          running     t3.medium  us-east-1a   2024-01-15 09:22     │
 │ ...                                                                           │
@@ -77,7 +77,7 @@ Key structural rules:
    side: `? for help` (dim) in the normal state. The right side changes based on
    mode — see section 3.1 for all variants. No separator below it.
 2. **Frame** — fills all remaining vertical space. The resource title is
-   centered in the top border: `┌──────── ec2-instances(42) ────────┐` with
+   centered in the top border: `┌──────── ec2(42) ────────┐` with
    equal dashes on both sides of the title. There is NO separate context line,
    NO command/filter line, and NO status bar below the frame.
 
@@ -166,7 +166,7 @@ Column headers:
 - NO underline/separator row below the column headers
 
 ```
-┌──────────────── ec2-instances(42) ──────────────────────────────────────────┐
+┌───────────────────── ec2(42) ───────────────────────────────────────────────┐
 │ NAME↑                STATUS      TYPE       AZ           LAUNCH TIME        │
 │ api-prod-01          running     t3.medium  us-east-1a   2024-01-15 09:22   │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -227,7 +227,7 @@ Four-column layout matching k9s exactly.
 ```
                               ── Help ──
 │ RESOURCE              GENERAL              NAVIGATION           HOTKEYS     │
-│ <esc>  Back           <ctrl-a> Aliases     <j>      Down        <?>  Help   │
+│ <esc>  Back                                <j>      Down        <?>  Help   │
 │ <q>    Quit           <q>      Quit        <k>      Up          <:>  Cmd    │
 │                       <ctrl-r> Refresh     <g>      Top                     │
 │                                            <G>      Bottom                  │
@@ -266,7 +266,7 @@ Normal state (no filter, no command):
 
 ```
  [ACCENT]a9s[/] [DIM]v0.5.0[/]  [BOLD]prod:us-east-1[/]                                                                                                [DIM]? for help[/]
-┌──────────────────────────────────── ec2-instances(42) ────────────────────────────────────────────────────────────────────┐
+┌────────────────────────────────────────── ec2(42) ──────────────────────────────────────────────────────────────────────────┐
 │ [BOLD]NAME↑                   STATUS      TYPE           AZ              AMI                    LAUNCH TIME      [/]        │
 │ [SELECTED]  api-prod-01           running     t3.medium      us-east-1a      ami-0abcdef012345   2024-01-15 09:22          [/]│
 │ [GREEN]  api-prod-02           running     t3.medium      us-east-1b      ami-0abcdef012345   2024-01-15 09:25[/]           │
@@ -289,7 +289,7 @@ Notes on row coloring:
 - Column headers have NO underline/separator row below them
 
 When filter is active: header right shows `/text█` (amber bold), frame title
-shows `(matched/total)` e.g. `ec2-instances(3/42)`, only matching rows are
+shows `(matched/total)` e.g. `ec2(3/42)`, only matching rows are
 displayed. Everything else — colors, layout, columns, selection — is unchanged.
 No matched-text highlighting inside row cells.
 
@@ -297,7 +297,7 @@ Command mode active:
 
 ```
  [ACCENT]a9s[/] [DIM]v0.5.0[/]  [BOLD]prod:us-east-1[/]                                       [YELLOW]:ec2█[/]
-┌──────────────────── ec2-instances(42) ────────────────────────────────────┐
+┌───────────────────────── ec2(42) ─────────────────────────────────────────┐
 │ ...content unchanged...                                                   │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
@@ -306,7 +306,7 @@ Flash message (transient, auto-clears after ~2s):
 
 ```
  [ACCENT]a9s[/] [DIM]v0.5.0[/]  [BOLD]prod:us-east-1[/]                                       [GREEN]Copied![/]
-┌──────────────────── ec2-instances(42) ────────────────────────────────────┐
+┌───────────────────────── ec2(42) ─────────────────────────────────────────┐
 │ ...content unchanged...                                                   │
 └───────────────────────────────────────────────────────────────────────────┘
 ```
@@ -315,7 +315,7 @@ Loading state:
 
 ```
  [ACCENT]a9s[/] [DIM]v0.5.0[/]  [BOLD]prod:us-east-1[/]                                    [DIM]? for help[/]
-┌─────────────────── ec2-instances ─────────────────────────────────────────┐
+┌──────────────────────── ec2 ──────────────────────────────────────────────┐
 │                                                                           │
 │        [SPINNER]⠿[/] Fetching EC2 instances...                                     │
 │                                                                           │
@@ -359,7 +359,7 @@ Loading state:
 │                                                 [HELPKEY]<d>[/]       Detail                        │
 │                                                 [HELPKEY]<y>[/]       YAML                          │
 │                                                 [HELPKEY]<c>[/]       Copy ID                       │
-│                                                 [HELPKEY]<N/S/A>[/]   Sort                          │
+│                                                 [HELPKEY]<1-0>[/]     Sort                          │
 │                                                                             │
 │                      [DIM]Press any key to close[/]                               │
 └─────────────────────────────────────────────────────────────────────────────┘
@@ -421,7 +421,7 @@ that stays until the user presses `esc` to close the reveal view.
 
 | Key       | Action                    | Notes                        |
 |-----------|---------------------------|------------------------------|
-| `q`       | Quit application          | Only on main menu            |
+| `q`       | Quit application          | Any view, outside text input |
 | `ctrl+c`  | Force quit                | Any view                     |
 | `?`       | Toggle help screen        | Replaces table box content   |
 | `esc`     | Go back / cancel          | Pop view stack               |
@@ -449,14 +449,12 @@ that stays until the user presses `esc` to close the reveal view.
 | `G`      | Jump to bottom       |                              |
 | `h`/`←`  | Scroll columns left  |                              |
 | `l`/`→`  | Scroll columns right |                              |
-| `enter`  | Open detail view     |                              |
+| `enter`  | Open child list or detail view | Child list when the type has an `enter` child, else detail |
 | `d`      | Open detail view     | Config-driven field list     |
 | `y`      | Open YAML view       | Full resource YAML           |
 | `x`      | Reveal secret value  | Secrets Manager only         |
 | `c`      | Copy resource ID     | Copies Name or ARN           |
-| `N`      | Sort by name         | Toggles asc/desc; ↑↓ header  |
-| `S`      | Sort by status       | Toggles asc/desc             |
-| `A`      | Sort by age          | Toggles asc/desc             |
+| `1`-`0`  | Sort by column 1-10  | Press again to toggle asc/desc |
 | `pgup`/`ctrl+u` | Page up       |                              |
 | `pgdn`/`ctrl+d` | Page down     |                              |
 
@@ -496,8 +494,9 @@ rows. `backspace` removes the last character. No other special keys.
 | `esc`   | Cancel command       |
 | `tab`   | Accept autocomplete  |
 
-Known commands: `main`, `root`, `ctx`, `region`, `s3`, `ec2`, `rds`, `redis`,
-`docdb`, `eks`, `secrets`, `q`, `quit`.
+Known commands: `q`, `quit`, `ctx`, `profile`, `region`, `theme`, `help`, `root`,
+`main`, `costs`, `ce`, and every resource short name and alias (for example `ec2`,
+`s3`, `rds`). Source: `internal/tui/app_input.go`.
 
 ---
 
@@ -505,27 +504,28 @@ Known commands: `main`, `root`, `ctx`, `region`, `s3`, `ec2`, `rds`, `redis`,
 
 ### Msg Types → State Changes
 
+Message types live in `core/runtime/messages/`.
+
 | Msg                    | From State          | To State              | Notes                         |
 |------------------------|---------------------|-----------------------|-------------------------------|
-| `ResourcesLoadedMsg`   | Loading:true        | Loading:false         | Populates Resources slice     |
-| `APIErrorMsg`          | Loading:true        | Error shown in header | HeaderFlash error, persistent |
-| `StatusMsg`            | Any                 | Header right updated  | Auto-clears after 2s          |
+| `ResourcesLoaded`      | Loading:true        | Loading:false         | Populates Resources slice     |
+| `APIError`             | Loading:true        | Error shown in header | HeaderFlash error, persistent |
+| `Flash`                | Any                 | Header right updated  | `ClearFlash` clears it        |
 | `tea.WindowSizeMsg`    | Any                 | Width/Height updated  | Reflow all views              |
 | `KeyMsg(enter)`        | MainMenuView        | ResourceListView      | Pushes view stack             |
-| `KeyMsg(enter)`        | ResourceListView    | DetailView            | Pushes view stack             |
+| `KeyMsg(enter)`        | ResourceListView    | Child list or DetailView | Pushes view stack          |
 | `KeyMsg(y)`            | ResourceListView    | YAMLView              | Pushes view stack             |
 | `KeyMsg(x)`            | ResourceListView    | RevealView            | Secrets only                  |
 | `KeyMsg(esc)`          | Any non-main        | Previous view         | Pops view stack               |
 | `KeyMsg(?)`            | Any                 | HelpView              | Replaces table box            |
 | `KeyMsg(:)`            | Any                 | CommandMode=true      | Header right becomes input    |
 | `KeyMsg(/)`            | List views          | FilterMode=true       | Header right becomes input    |
-| `ProfileSelectedMsg`   | ProfileSelectView   | MainMenuView          | Reloads AWS clients           |
-| `RegionSelectedMsg`    | RegionSelectView    | Previous view         | Reloads AWS clients           |
-| `CopiedMsg`            | Any                 | Flash success in hdr  | Auto-clears after 2s          |
+| `ProfileSelected`      | ProfileSelectView   | MainMenuView          | Reloads AWS clients           |
+| `RegionSelected`       | RegionSelectView    | Previous view         | Reloads AWS clients           |
 
 ### View Stack
 
-Navigation uses a stack (`[]ViewState`). `esc` pops the stack.
+Navigation uses a stack (`stack []*rendererState` in `internal/tui/app.go`). `esc` pops the stack.
 
 ```
 push(MainMenu) → push(ResourceList:ec2) → push(Detail:i-abc) → push(YAML)

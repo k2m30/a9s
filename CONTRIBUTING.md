@@ -54,7 +54,7 @@ That's it. Claude Code reads `CLAUDE.md` at the project root which contains all 
 3. Start Claude Code: `claude`
 4. Describe what you want to do in plain English
 5. Claude Code writes tests first, then implementation (TDD is enforced)
-6. Before pushing, Claude Code runs the pre-push checklist automatically (tests, lint, vulncheck, consistency checker, coverage analyzer, architect review)
+6. Before pushing, run `make ready-to-push` — the full local gate (tests, lint, vulncheck, read-only check, smokes, integration). Review lenses (consistency checker, `arch-review`) run before it
 7. Submit a pull request against `main`
 
 ## Claude Code Setup
@@ -66,8 +66,8 @@ The project's `CLAUDE.md` is the single source of truth for how Claude Code oper
 - **Commands** — build, test, lint, vulncheck, refgen
 - **Project structure** — where everything lives
 - **Rules** — TDD, pre-push checks, docs sync, no CI debugging
-- **Agents** — specialized sub-agents for architecture, coding, QA, review, etc.
-- **Skills** — reusable workflows (a9s-common, a9s-bt-v2, a9s-add-resource, a9s-add-child-view, a9s-add-related-view, a9s-implement-issue)
+- **Agents** — specialized sub-agents for implementation, QA, acceptance, consistency checks, etc.
+- **Skills** — reusable workflows (a9s-common, a9s-bt-v2, a9s-resource-spec, a9s-implement-resource, a9s-create-demo-fixture, a9s-implement-issue)
 
 You don't need to edit it to contribute. Just start Claude Code and it knows the rules.
 
@@ -77,7 +77,7 @@ Claude Code dispatches specialized agents for different tasks. Key ones for cont
 
 | Agent | What it does | When to use |
 |-------|-------------|-------------|
-| `a9s-dev` | Writes implementation code, fixtures and generated docs — never tests | Features, bug fixes |
+| `a9s-dev` | Makes QA's failing tests pass: implementation code, fixtures, generated docs and its own probe tests — never edits a QA test | Features, bug fixes |
 | `a9s-qa` | Writes test code — never production code | Test coverage gaps |
 | `a9s-facilitator` | Rules when the dev/QA loop stalls | `OFF`, `LOOP`, `BLOCKED` |
 | `a9s-acceptance` | Skeptical end-user acceptance on rendered surfaces | Before a release |
@@ -94,15 +94,15 @@ Skills are reusable workflows loaded by Claude Code:
 
 - **`a9s-common`** — shared rules for all agents (shell rules, build commands)
 - **`a9s-bt-v2`** — Bubble Tea v2 / Lipgloss v2 API patterns
-- **`a9s-add-resource`** — 12-step blueprint for adding new AWS resource types
-- **`a9s-add-child-view`** — step-by-step blueprint for adding child views (child fetcher + parent wiring + tests)
-- **`a9s-add-related-view`** — blueprint for adding related-resource views per resource type
+- **`a9s-resource-spec`** — writes the implementation-blind spec for one resource type (`docs/resources/<shortName>.md`)
+- **`a9s-implement-resource`** — implements a resource type from its spec (fetcher, catalog literal, related panel, tests)
+- **`a9s-create-demo-fixture`** — creates the demo fixtures and typed fakes for a resource type
 - **`a9s-implement-issue`** — end-to-end workflow: analyze → design → implement → verify → release
 
 ## Do's
 
 - **Do describe intent, not implementation.** Say "add CloudWatch Metrics as a resource type" not "create a file core/aws/cloudwatch_metrics.go with a function..."
-- **Do let Claude Code run the pre-push checklist.** It runs tests, lint, vulncheck, consistency checker, coverage analyzer, and architect review. Don't skip it.
+- **Do run the pre-push gate.** `make ready-to-push` runs tests, lint, vulncheck, the read-only check, smokes and integration. Don't skip it.
 - **Do ask Claude Code to explain code** before modifying it. It has full context of the codebase.
 - **Do use `--demo` mode** to verify UI changes without AWS credentials: `./a9s --demo`
 - **Do commit frequently.** Small, focused commits with conventional commit messages.
@@ -115,7 +115,7 @@ Skills are reusable workflows loaded by Claude Code:
 - **Don't skip TDD.** Write failing tests first. Claude Code enforces this.
 - **Don't edit docs manually.** When code changes affect resource types, key bindings, commands, or CLI flags, tell Claude Code to update README and website in the same PR.
 - **Don't push without the pre-push checklist.** No exceptions.
-- **Don't fight Claude Code's architecture decisions.** The project scores 9.5/10 on the architecture checklist. If you disagree with a pattern, open a discussion first.
+- **Don't fight Claude Code's architecture decisions.** If you disagree with a pattern, open an issue first.
 
 ## Adding a New AWS Resource Type
 
@@ -123,11 +123,11 @@ This is the most common contribution. Just tell Claude Code:
 
 > "Add CloudWatch Metrics as a new resource type"
 
-It will use the `a9s-add-resource` skill which covers:
+It will use the `a9s-resource-spec` and `a9s-implement-resource` skills, which cover:
 1. Fetcher in `core/aws/`
 2. Type definition — a `catalog.ResourceTypeDef` literal in `core/aws/catalog_<category>.go`
-3. Default view config in `core/config/defaults.go`
-4. Demo fixtures in `core/demo/`
+3. Default detail fields in `core/config/defaults_<category>.go` (list columns come from the catalog literal); regenerate `.a9s/views/` with `go run ./cmd/viewsgen/`
+4. Demo fixtures in `core/demo/fixtures/` and typed fakes in `core/demo/fakes/`
 5. Unit tests for fetcher, view rendering, and demo fixtures
 6. README and website updates
 
@@ -145,17 +145,18 @@ core/domain/        core value types (Finding, Resource, Gen, …)
 core/fieldpath/     struct field extraction via reflection
 core/resource/      backward-compat alias layer over core/catalog
 core/runtime/       platform-agnostic app core (runtime.Core, message handlers)
+core/runtime/messages/  typed Cmd/Event messages
 core/session/       session-scoped state (RowStore, caches, generation counters)
 core/web/           web-UI adapter
-internal/tui/       Bubble Tea views, keys, layout, styles, messages
+internal/tui/       Bubble Tea views, keys, layout, styles
 tests/unit/         unit tests
 tests/integration/  integration tests
 ```
 
 ## Architecture
 
-- **Read-only by design** — a9s never makes write calls to AWS. Enforced by CI.
-- **No credential access** — a9s never reads `~/.aws/credentials`.
+- **Read-only by design** — a9s never makes write calls to AWS. Enforced by `make verify-readonly` (an AST scan of `core/aws/` and `core/runtime/`) in the pre-push gate.
+- **No credential access** — a9s code never opens `~/.aws/credentials`; the AWS SDK credential chain resolves credentials.
 - **Bubble Tea v2** — all I/O in `tea.Cmd` closures, views are pure functions.
 - **Single source of truth** — key bindings in `keys/keys.go`, types in `types.go`, styles in `styles/`.
 - **Message-driven** — views communicate via typed messages, never import each other.

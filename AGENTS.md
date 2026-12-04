@@ -3,13 +3,15 @@
 ## Project Structure & Module Organization
 
 - `cmd/` contains entrypoints and helper binaries: `cmd/a9s` (main app), `cmd/refgen`, and preview tools.
-- `internal/` holds production code:
+- `core/` holds the renderer-free production code:
   - `core/aws/` read-only AWS fetchers and service clients.
-  - `internal/tui/` Bubble Tea UI (views, layout, keys, styles, messages).
+  - `core/app/` headless controller shared by the TUI and web mode.
+  - `core/runtime/` app core; `core/runtime/messages/` typed Cmd/Event messages.
   - `core/catalog/` + per-category `core/aws/catalog_*.go` the resource registry (`ResourceTypeDef` literals).
   - `core/resource/` backward-compat alias layer over `core/catalog` (types + pagination metadata).
   - `core/config/` default and user view configuration loading.
   - `core/demo/` synthetic fixtures used by `--demo` mode.
+- `internal/tui/` holds the Bubble Tea UI (views, layout, keys, styles).
 - `tests/unit/` is the primary regression suite; `tests/integration/` covers integration-tagged flows.
 - `docs/`, `website/`, and `releases/` hold product docs and release notes.
 
@@ -17,7 +19,7 @@
 
 - `make build` builds `./a9s` with version metadata.
 - `make run` builds then starts the binary locally.
-- `make test` runs the unit suite (`go test ./... -count=1`, no race); `make test-race` adds `-race`.
+- `make test` runs the unit suite (`go test ./... -count=1`, no race); `make test-race` adds `-race -shuffle=on`.
 - `make integration` runs integration tests (`-tags integration`).
 - `make lint` runs `golangci-lint` with repo config.
 - `make security` runs `govulncheck ./...`.

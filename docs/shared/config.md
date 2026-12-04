@@ -1,4 +1,4 @@
-a9s stores view configuration in `~/.a9s/views/` as per-resource YAML files (e.g., `ec2.yaml`, `s3.yaml`) — optional, sensible defaults are built-in. AWS profiles and regions are read from `~/.aws/config`. a9s never reads `~/.aws/credentials` — authentication is delegated to the AWS SDK credential chain.
+a9s stores view configuration in `~/.a9s/views/` as per-resource YAML files (e.g., `ec2.yaml`, `s3.yaml`) — optional, sensible defaults are built-in. AWS profiles and regions are read from `~/.aws/config`. a9s code never opens `~/.aws/credentials`; authentication is delegated to the AWS SDK credential chain, which can read that file.
 
 ## View Customization
 
@@ -41,19 +41,19 @@ detail:
 
 **`list:`** — Ordered map of columns. Each column has:
 - **`path:`** — Dot-separated field path into the AWS SDK struct (e.g., `State.Name`)
-- **`key:`** — Special computed key (e.g., `lifecycle`, `age`, `status`) — use instead of `path` for derived values
+- **`key:`** — Special computed key written by the fetcher (e.g., `lifecycle` on EC2, `state`, `status`) — use instead of `path` for derived values
 - **`width:`** — Column width in characters
 
 If neither `path` nor `key` is specified, the column title is used as the field name.
 
-**`detail:`** — List of field paths shown in the detail view (press `Enter` on a resource).
+**`detail:`** — List of fields shown in the detail view (press `d` on a resource). An entry is a field path string, or a map `{ path: X, label: Y }` / `{ key: X, label: Y }`.
 
 ### Finding Available Fields
 
 A complete field reference is maintained at `~/.a9s/views_reference.yaml`, automatically updated on each launch. It lists every available field path for each resource type, generated from AWS SDK struct definitions:
 
 ```yaml
-ec2:  # ec2types.Instance
+ec2:  # ec2/types.Instance
   - Architecture
   - BlockDeviceMappings[].DeviceName
   - BlockDeviceMappings[].Ebs.VolumeId
@@ -95,7 +95,7 @@ View configs are loaded from two directories in order:
 1. `~/.a9s/views/` — global defaults (auto-created on first run)
 2. `.a9s/views/` in the current directory — per-project overrides
 
-Per-project files overlay global ones on a per-resource basis.
+Per-project files overlay global ones per resource and per section: a project file's `list:` or `detail:` block replaces that block from the global file, and a block it omits is kept.
 
 ## Color Themes
 

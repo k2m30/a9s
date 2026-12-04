@@ -6,7 +6,7 @@ CloudTrail Trails resource (`trail`), which shows trail configuration. This reso
 shows the actual events (who did what, when).
 
 All stories are written from a black-box perspective against the design spec and
-`views.yaml` / `views_reference.yaml` configuration files.
+the per-type view files (`~/.a9s/views/<shortName>.yaml`) and `views_reference.yaml`.
 
 AWS CLI equivalents are cited so testers can verify data parity.
 
@@ -47,7 +47,7 @@ AWS CLI equivalents are cited so testers can verify data parity.
 aws cloudtrail lookup-events --max-results 50
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ### B.2 Empty State
 
@@ -72,7 +72,7 @@ Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource
 aws cloudtrail lookup-events --query 'Events[].[EventTime,EventName,Username,EventSource,Resources[0].ResourceType,Resources[0].ResourceName,ReadOnly]' --output table
 ```
 
-Expected fields visible: Time, Event Name, User, Source, Resource Type, Resource Name, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ### B.4 Frame Title
 
@@ -188,6 +188,8 @@ aws cloudtrail lookup-events --start-time $(date -u -v-1H +%Y-%m-%dT%H:%M:%SZ) -
 ```
 
 ### C.2 Configurable Time Window
+
+**Not implemented.** `~/.a9s/config.yaml` has only the `theme` key (`core/config/appconfig.go`). There is no `logs.time_range` setting.
 
 | ID | Story | Expected |
 |----|-------|----------|

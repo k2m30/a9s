@@ -1,6 +1,6 @@
 # Child View: Glue Jobs --> Job Runs
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** SHOULD-HAVE
 
 ---
@@ -13,49 +13,51 @@
 - **Esc** returns to Glue Jobs list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `glue_runs.yaml`
+
+Built-in default of `~/.a9s/views/glue_runs.yaml`. The file has no top-level type key.
 
 ```yaml
-glue_runs:
-  list:
-    Run ID:
-      key: run_id_short
-      width: 12
-    State:
-      path: JobRunState
-      width: 12
-    Started:
-      path: StartedOn
-      width: 22
-    Execution Time:
-      key: execution_time
-      width: 14
-    Error Message:
-      path: ErrorMessage
-      width: 44
-    DPU Hours:
-      key: dpu_hours
-      width: 10
-  detail:
-    - Id
-    - JobRunState
-    - StartedOn
-    - CompletedOn
-    - ExecutionTime
-    - ErrorMessage
-    - Attempt
-    - PreviousRunId
-    - TriggerName
-    - JobName
-    - AllocatedCapacity
-    - MaxCapacity
-    - WorkerType
-    - NumberOfWorkers
-    - Timeout
-    - GlueVersion
-    - DPUSeconds
-    - ExecutionClass
-    - LogGroupName
+list:
+  Run ID:
+    key: run_id_short
+    width: 12
+  State:
+    key: job_run_state
+    width: 12
+  Started:
+    key: started_on
+    width: 22
+  Execution Time:
+    key: execution_time
+    width: 14
+  Error Message:
+    key: error_message
+    width: 44
+  DPU Hours:
+    key: dpu_hours
+    width: 10
+
+detail:
+  - Id
+  - JobRunState
+  - StartedOn
+  - CompletedOn
+  - { key: execution_time, label: ExecutionTime }
+  - ErrorMessage
+  - Attempt
+  - PreviousRunId
+  - TriggerName
+  - JobName
+  - AllocatedCapacity
+  - MaxCapacity
+  - WorkerType
+  - NumberOfWorkers
+  - Timeout
+  - GlueVersion
+  - DPUSeconds
+  - ExecutionClass
+  - LogGroupName
 ```
 
 Note on computed fields:

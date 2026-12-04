@@ -597,8 +597,7 @@ not navigable).
 | `f` | Re-open search form | Edit filters and re-search |
 | `/` | Filter results | Client-side text filter on loaded results |
 | `M` | Load more | Paginate (same as standard resource list) |
-| `N` | Sort by event name | Standard sort toggle |
-| `A` | Sort by time | Standard sort toggle |
+| `1`-`0` | Sort by column position | Standard sort toggle; press again to reverse |
 | `Esc` | Back to search form | Preserves form state |
 | `?` | Show help | Standard help overlay |
 
@@ -649,8 +648,7 @@ not navigable).
 │ <esc>   Back to form  </>      Filter      <k>       Up         <C> Full JSON  │
 │ <f>     Edit filters  <:>      Command     <g>       Top        <Y> All JSON   │
 │ <y>     YAML          <?>      Help        <G>       Bottom                    │
-│ <M>     Load more                          <N>       Sort Name                 │
-│                                            <A>       Sort Time                 │
+│ <M>     Load more                          <1-0>     Sort column               │
 │                                                                                 │
 │                       Press any key to close                                    │
 └─────────────────────────────────────────────────────────────────────────────────┘
@@ -932,7 +930,7 @@ The ct-search view integrates into the existing view stack as follows:
 
 1. **Command registration**: `:ct-search` (with aliases `:search`, `:investigate`)
    is registered in the command dispatcher alongside existing commands like `:profile`
-   and `:region`. The dispatcher emits a `NavigateMsg` with a `ct-search` view type.
+   and `:region`. The dispatcher emits a `Navigate` message with a `ct-search` view type.
 
 2. **View entry field**: The `viewEntry` struct gains a `ctSearch *CTSearchModel`
    field (nil when not active). This is analogous to how `helpModel` and
@@ -1024,12 +1022,12 @@ a single view stack entry, the following implementation details must be handled:
 
 ### 15.6 NavigateToResourceMsg Implementation
 
-`NavigateToResourceMsg` should push a standard `NavigateMsg` to the view stack
+`NavigateToResourceMsg` should push a standard `Navigate` message to the view stack
 (navigating to the resource type's list view) and then auto-select the matching
 resource by ID. This reuses the existing navigation infrastructure rather than
 creating a parallel navigation path. The sequence is:
 
-1. Emit `NavigateMsg{ResourceType: "ec2"}` to push the EC2 list onto the stack
+1. Emit `messages.Navigate{ResourceType: "ec2"}` to push the EC2 list onto the stack
 2. Emit a `SelectResourceByIDMsg{ID: "i-0abc123def456789a"}` to highlight and
    scroll to the matching row in the list
 

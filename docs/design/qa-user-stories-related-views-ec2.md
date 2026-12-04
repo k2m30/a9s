@@ -8,7 +8,7 @@
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (header only: app name, version, `profile:region`, and `? for help`)
 
 ### Story: Filter mode takes over the right side of the header
 
@@ -18,7 +18,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Command mode takes over the right side of the header
 
@@ -28,7 +28,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Success flashes appear without changing the active view
 
@@ -38,7 +38,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Error flashes are visible in the header without replacing the frame
 
@@ -48,7 +48,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Narrow headers may drop the help hint before the main context
 
@@ -58,7 +58,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 5
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (header only: app name, version, and `profile:region`; `? for help` may be dropped)
 
 ### Story: The screen does not show a separate status bar
 
@@ -68,7 +68,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 5
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ## Frame
 
@@ -80,7 +80,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Help replaces frame content instead of opening as an overlay
 
@@ -90,7 +90,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (the help screen; no resource columns)
 
 ### Story: Loading state is centered inside the frame
 
@@ -100,17 +100,17 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Empty state uses the frame instead of a blank table
 
 **Given:** a list loads successfully but contains no rows for the active account, region, or filter
 **When:** the user views the list
-**Then:** the frame shows a centered empty-state message with a hint to refresh or change region, rather than an apparently broken blank screen
+**Then:** the frame shows the empty-state message `No resources found` rather than an apparently broken blank screen
 
 **AWS comparison:**
 aws ec2 describe-instances --filters Name=instance-state-name,Values=terminated
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (none -- the frame shows `No resources found`)
 
 ### Story: Global escape returns to the previous framed view
 
@@ -120,7 +120,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Force quit works from any framed screen
 
@@ -130,7 +130,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ## Main Menu
 
@@ -142,7 +142,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Main menu cursor wraps from bottom to top and top to bottom
 
@@ -152,7 +152,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Main menu jump keys move to first and last resource type
 
@@ -162,7 +162,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Enter opens the selected resource type list
 
@@ -172,7 +172,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Main menu help closes back to the same selection
 
@@ -182,7 +182,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (the main menu; no resource columns)
 
 ### Story: Main menu command mode can open EC2 directly
 
@@ -192,7 +192,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Main menu command autocomplete is visible before execution
 
@@ -202,7 +202,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Main menu command cancel returns to normal mode
 
@@ -212,17 +212,17 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
-### Story: Quit key is honored only at the main menu
+### Story: Quit key works from any screen
 
-**Given:** the user is at the main menu
+**Given:** the user is on the main menu, the EC2 list, or an EC2 detail view, with no filter or command input open
 **When:** the user presses `q`
-**Then:** the application exits from the root context
+**Then:** the application exits
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ## Profile Selector
 
@@ -234,7 +234,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws configure list-profiles
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (the profile selector; no resource columns)
 
 ### Story: Choosing a different profile updates the visible AWS context
 
@@ -244,7 +244,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws sts get-caller-identity --profile <profile>
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (the header shows the new `profile:region`)
 
 ## Region Selector
 
@@ -256,7 +256,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-regions
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (the previous screen; the header shows the new region)
 
 ### Story: Region change leads to fresh EC2 list content
 
@@ -266,7 +266,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --region <region>
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ## Help
 
@@ -278,7 +278,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (the help screen; no resource columns)
 
 ### Story: Any key closes help
 
@@ -288,7 +288,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (the screen that was open before help)
 
 ### Story: Escape also closes help
 
@@ -298,7 +298,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 1
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (the screen that was open before help)
 
 ## EC2 Instances List
 
@@ -310,17 +310,17 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Medium-width EC2 list keeps the leftmost configured columns first
 
 **Given:** the terminal is between the standard and full-width breakpoints
 **When:** the EC2 list is open
-**Then:** the user still sees the leftmost EC2 columns first, starting with Name, State, Lifecycle, and Type, with additional columns available by horizontal scroll
+**Then:** the user still sees the leftmost EC2 columns first, starting with Name, Status, Health, and Lifecycle, with additional columns available by horizontal scroll
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type
+Expected fields visible: Name, Status, Health, Lifecycle (then the remaining columns by horizontal scroll)
 
 ### Story: Narrow but usable EC2 list still exposes the primary columns
 
@@ -330,7 +330,7 @@ Expected fields visible: Name, State, Lifecycle, Type
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State
+Expected fields visible: Name, Status (the leftmost EC2 columns that fit)
 
 ### Story: EC2 list refuses to render as a broken table below the minimum width
 
@@ -340,7 +340,7 @@ Expected fields visible: Name, State
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 5
-Expected fields visible: Name, State
+Expected fields visible: (none -- the screen shows "Terminal too narrow (min 60 columns)")
 
 ### Story: EC2 list refuses to render as a broken table below the minimum height
 
@@ -350,17 +350,17 @@ Expected fields visible: Name, State
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 5
-Expected fields visible: Name, State
+Expected fields visible: (none -- the screen shows "Terminal too short (min 7 lines)")
 
 ### Story: Running rows are colored differently from stopped and terminated rows
 
 **Given:** the EC2 list contains instances in mixed states
 **When:** the rows are rendered
-**Then:** running rows appear visually healthy, pending rows appear cautionary, stopped rows appear failed/stopped, and terminated rows appear dimmed
+**Then:** running rows appear healthy (green), pending and stopped rows appear cautionary (yellow), rows stopped by AWS appear red, and terminated rows appear dimmed
 
 **AWS comparison:**
 aws ec2 describe-instances --filters Name=instance-state-name,Values=running,stopped,pending,terminated
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Selected row highlight overrides state-based row coloring
 
@@ -370,7 +370,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Table headers are shown without separator lines
 
@@ -380,7 +380,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Cursor movement works one row at a time
 
@@ -390,7 +390,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Jump keys move to first and last EC2 row
 
@@ -400,7 +400,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 100
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Page navigation moves by visible page height
 
@@ -410,7 +410,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Horizontal scrolling reveals off-screen columns
 
@@ -420,37 +420,27 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
-### Story: Name sort toggles direction on repeated key presses
+### Story: Column sort toggles direction on repeated key presses
 
 **Given:** the EC2 list is open
-**When:** the user presses `N` repeatedly
-**Then:** the list sorts by the visible name column and the active header shows ascending or descending direction
+**When:** the user presses `1` (Name column) repeatedly
+**Then:** the list sorts by the Name column and the active header shows ascending, then descending direction
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
-### Story: Status sort toggles direction on repeated key presses
+### Story: Each digit key sorts by its column position
 
 **Given:** the EC2 list is open
-**When:** the user presses `S` repeatedly
-**Then:** the list sorts by status and the active header shows ascending or descending direction
+**When:** the user presses `2` (Status column), then `9` (Launch Time column)
+**Then:** the list sorts by the Status column, then by the Launch Time column, and the sort indicator moves to that header
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
-
-### Story: Age sort toggles direction on repeated key presses
-
-**Given:** the EC2 list is open
-**When:** the user presses `A` repeatedly
-**Then:** the list sorts by age or launch time and the active header shows ascending or descending direction
-
-**AWS comparison:**
-aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: EC2 list filter updates the frame title count
 
@@ -460,7 +450,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: EC2 list filtering does not highlight matching text inside cells
 
@@ -470,7 +460,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: EC2 list filter can be edited with backspace
 
@@ -480,7 +470,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Escape clears an active EC2 list filter before leaving the view
 
@@ -490,7 +480,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Command mode from the EC2 list does not hide the table
 
@@ -500,7 +490,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Loading state uses a centered fetch message instead of partial list rows
 
@@ -510,17 +500,17 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Empty EC2 account or region is still a valid screen state
 
 **Given:** the current region has no EC2 instances visible to the user
 **When:** the EC2 list finishes loading
-**Then:** the user sees an explicit empty-state message rather than an apparently broken blank table
+**Then:** the user sees the explicit empty-state message `No resources found` rather than an apparently broken blank table
 
 **AWS comparison:**
 aws ec2 describe-instances --region <empty-region>
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: (none -- the frame shows `No resources found`)
 
 ### Story: Copy from the EC2 list produces visible success feedback
 
@@ -530,7 +520,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Reveal key does not open a secret view from EC2
 
@@ -540,7 +530,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 5
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Enter opens EC2 detail from the selected row
 
@@ -550,7 +540,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Detail shortcut opens the same EC2 detail screen as Enter
 
@@ -560,7 +550,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: YAML shortcut opens the EC2 YAML view
 
@@ -570,7 +560,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-... --output yaml
-Expected fields visible: InstanceId, State, Placement, SecurityGroups, BlockDeviceMappings, Tags
+Expected fields visible: the YAML view shows the full API response of the instance (no curated field list)
 
 ### Story: Refresh re-fetches the EC2 list in place
 
@@ -580,7 +570,7 @@ Expected fields visible: InstanceId, State, Placement, SecurityGroups, BlockDevi
 
 **AWS comparison:**
 aws ec2 describe-instances
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Help from the EC2 list restores the list after close
 
@@ -590,7 +580,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Escape returns from the EC2 list to the main menu
 
@@ -600,7 +590,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ## EC2 YAML View
 
@@ -612,7 +602,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-... --output yaml
-Expected fields visible: InstanceId, State, Placement, SecurityGroups, BlockDeviceMappings, Tags
+Expected fields visible: the YAML view shows the full API response of the instance (no curated field list)
 
 ### Story: YAML view stays inside the standard frame
 
@@ -622,7 +612,7 @@ Expected fields visible: InstanceId, State, Placement, SecurityGroups, BlockDevi
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-... --output yaml
-Expected fields visible: InstanceId, State, Placement, SecurityGroups, BlockDeviceMappings, Tags
+Expected fields visible: the YAML view shows the full API response of the instance (no curated field list)
 
 ### Story: Escape from YAML returns to the view that launched it
 
@@ -632,7 +622,7 @@ Expected fields visible: InstanceId, State, Placement, SecurityGroups, BlockDevi
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-... --output yaml
-Expected fields visible: InstanceId, State, Placement, SecurityGroups, BlockDeviceMappings, Tags
+Expected fields visible: the YAML view shows the full API response of the instance (no curated field list)
 
 ## EC2 Detail
 
@@ -644,7 +634,7 @@ Expected fields visible: InstanceId, State, Placement, SecurityGroups, BlockDevi
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Focus indicator changes with the active detail column
 
@@ -654,7 +644,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: EC2 detail shows the configured curated field set instead of raw YAML
 
@@ -664,7 +654,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Section headers and nested fields are visibly structured
 
@@ -684,7 +674,7 @@ Expected fields visible: Placement, IamInstanceProfile, SecurityGroups, Metadata
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Left-column jump keys go to the first and last detail rows
 
@@ -694,7 +684,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Detail paging works on the focused column
 
@@ -704,37 +694,37 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
-### Story: Long detail values wrap instead of forcing horizontal detail scrolling
+### Story: Long detail values wrap when soft wrap is on
 
 **Given:** a detail field contains a long value
-**When:** the user views that field in EC2 detail
-**Then:** the value wraps across visual lines inside the same field row instead of creating horizontal detail scrolling
+**When:** the user views that field in EC2 detail and presses `w`
+**Then:** with soft wrap off (the default) the value is cut at the left column edge; after `w` it continues on the next visual lines. There is no horizontal detail scrolling
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
-### Story: Updated detail flow no longer depends on a word-wrap toggle
+### Story: Word wrap in EC2 detail is a toggle
 
-**Given:** the user is reading the updated EC2 detail view
-**When:** the user compares the screen to older behavior expectations
-**Then:** detail content is already wrapped for readability and the updated interaction model centers on row focus and column focus rather than toggling wrap on and off
-
-**AWS comparison:**
-aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
-
-### Story: Pressing `w` does not introduce a separate wrap mode in the updated detail screen
-
-**Given:** the user is reading the updated EC2 detail view with long wrapped values
-**When:** the user presses `w`
-**Then:** the screen remains in the same wrapped row-based detail mode and does not switch into a separate on-screen wrap state
+**Given:** the user is reading the EC2 detail view
+**When:** the user uses row focus, column focus, and `w`
+**Then:** `w` turns soft wrap of the left detail column on and off; row focus and column focus work the same in both states
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
+
+### Story: Pressing `w` twice restores the previous wrap state
+
+**Given:** the user is reading the EC2 detail view with long values
+**When:** the user presses `w`, then `w` again
+**Then:** the first press wraps the long values, and the second press restores the unwrapped view
+
+**AWS comparison:**
+aws ec2 describe-instances --instance-ids i-...
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Navigable EC2 field values are visibly different from plain values
 
@@ -834,7 +824,7 @@ Expected fields visible: NetworkInterfaceId, Status, InterfaceType, VpcId, Subne
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Search match indicator is visible in the left detail column
 
@@ -844,7 +834,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Search next and previous keys only apply to left-column search
 
@@ -854,7 +844,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Search highlighting outranks the navigable underline cue
 
@@ -874,7 +864,7 @@ Expected fields visible: ImageId, VpcId, SubnetId, SecurityGroups, BlockDeviceMa
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Escape cancels detail search input before clearing search results or leaving the view
 
@@ -884,7 +874,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Escape clears existing search results before popping EC2 detail
 
@@ -894,7 +884,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Copy from the left detail column copies the active field value
 
@@ -904,7 +894,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: YAML shortcut works from EC2 detail regardless of column focus
 
@@ -914,17 +904,17 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-... --output yaml
-Expected fields visible: InstanceId, State, Placement, SecurityGroups, BlockDeviceMappings, Tags
+Expected fields visible: the YAML view shows the full API response of the instance (no curated field list)
 
 ### Story: Detail help reflects the two-column interaction model
 
 **Given:** the updated EC2 detail view is open
 **When:** the user presses `?`
-**Then:** help includes the two-column detail interactions such as `Tab`, `h`, `l`, `r`, `/`, `n`, `N`, and refresh
+**Then:** help includes the two-column detail interactions: `tab`, `h/l`, `r`, `w`, `/`, `n`, and `N`
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: (the help screen; no resource columns)
 
 ## EC2 Related Types
 
@@ -936,7 +926,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Related rows start dim and become active as availability is discovered
 
@@ -946,7 +936,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws elbv2 describe-target-groups
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Available related rows may show counts when the count is known
 
@@ -956,7 +946,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws autoscaling describe-auto-scaling-instances --instance-ids i-...
-Expected fields visible: ASG Name, Min, Max, Desired, Instances, Status
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: Available related rows without a cheap count remain selectable without a number
 
@@ -966,7 +956,7 @@ Expected fields visible: ASG Name, Min, Max, Desired, Instances, Status
 
 **AWS comparison:**
 aws cloudwatch describe-alarms
-Expected fields visible: Alarm Name, State, Metric, Namespace, Threshold
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: Unavailable related rows remain dim and cannot be selected
 
@@ -976,7 +966,7 @@ Expected fields visible: Alarm Name, State, Metric, Namespace, Threshold
 
 **AWS comparison:**
 aws ec2 describe-addresses --filters Name=instance-id,Values=i-...
-Expected fields visible: AllocationId, PublicIp, AssociationId, InstanceId, Domain, NetworkBorderGroup, SubnetId, PrivateIpAddress, NetworkInterfaceId, Tags
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: Background check failures are silent on screen
 
@@ -986,7 +976,7 @@ Expected fields visible: AllocationId, PublicIp, AssociationId, InstanceId, Doma
 
 **AWS comparison:**
 aws logs describe-log-groups
-Expected fields visible: Log Group Name, StoredBytes, RetentionInDays, MetricFilterCount, CreationTime
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: Right-column cursor only lands on active rows
 
@@ -996,7 +986,7 @@ Expected fields visible: Log Group Name, StoredBytes, RetentionInDays, MetricFil
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Right-column jump keys land on the first and last active related row
 
@@ -1006,7 +996,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Tab switches focus between detail and related columns
 
@@ -1016,7 +1006,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Tab flips focus between the two visible columns in both directions
 
@@ -1028,7 +1018,7 @@ directions — no separate `Shift+Tab` binding is provided (it would be redundan
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: H and L switch focus instead of horizontally scrolling the detail view
 
@@ -1038,7 +1028,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Right-column filter narrows visible related type names live
 
@@ -1048,7 +1038,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws elbv2 describe-target-groups
-Expected fields visible: Target Group, Port, Protocol, VPC ID, Target Type, Health Check
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: Right-column filtering can still show matching dim rows
 
@@ -1058,7 +1048,7 @@ Expected fields visible: Target Group, Port, Protocol, VPC ID, Target Type, Heal
 
 **AWS comparison:**
 aws route53 list-resource-record-sets --hosted-zone-id Z...
-Expected fields visible: Name, Type, TTL, Values
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: Right-column filter state survives a focus switch
 
@@ -1068,7 +1058,7 @@ Expected fields visible: Name, Type, TTL, Values
 
 **AWS comparison:**
 aws logs describe-log-groups
-Expected fields visible: LogGroupName, LogGroupArn, LogGroupClass, StoredBytes, RetentionInDays, MetricFilterCount, DeletionProtectionEnabled, CreationTime, KmsKeyId, DataProtectionStatus
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: Escape clears right-column filtering before leaving EC2 detail
 
@@ -1078,7 +1068,7 @@ Expected fields visible: LogGroupName, LogGroupArn, LogGroupClass, StoredBytes, 
 
 **AWS comparison:**
 aws logs describe-log-groups
-Expected fields visible: LogGroupName, LogGroupArn, LogGroupClass, StoredBytes, RetentionInDays, MetricFilterCount, DeletionProtectionEnabled, CreationTime, KmsKeyId, DataProtectionStatus
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: Copy from the right column copies the related type label
 
@@ -1088,7 +1078,7 @@ Expected fields visible: LogGroupName, LogGroupArn, LogGroupClass, StoredBytes, 
 
 **AWS comparison:**
 aws cloudwatch describe-alarms
-Expected fields visible: Alarm Name, State, Metric, Namespace, Threshold
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: Related column can be hidden and the left detail uses the full width
 
@@ -1098,7 +1088,7 @@ Expected fields visible: Alarm Name, State, Metric, Namespace, Threshold
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Tab has no effect while the related column is hidden
 
@@ -1108,7 +1098,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Toggling related back on restores the related pane
 
@@ -1118,7 +1108,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Right-column overflow shows a visible scroll indicator
 
@@ -1128,7 +1118,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws cloudwatch describe-alarms
-Expected fields visible: Alarm Name, State, Metric, Namespace, Threshold
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: Enter on a single-result related type goes directly to detail
 
@@ -1148,17 +1138,17 @@ Expected fields visible: AllocationId, PublicIp, AssociationId, InstanceId, Doma
 
 **AWS comparison:**
 aws ec2 describe-snapshots --filters Name=volume-id,Values=vol-...
-Expected fields visible: Name, Snapshot ID, State, Volume ID, Size (GiB), Encrypted, Description, Started, Progress
+Expected fields visible: Name, Snapshot ID, Status, Volume ID, Size (GiB), Encrypted, Description, Started, Progress
 
-### Story: CloudTrail row is always visible and sorted last
+### Story: CloudTrail row is visible in its declared position
 
 **Given:** EC2 detail is open
 **When:** the related rows are displayed
-**Then:** CloudTrail Events appears in the related list even if other relationships are unavailable, and it is positioned after the other related types
+**Then:** CloudTrail Events appears in the related list even if other relationships are unavailable. It keeps the position the EC2 catalog entry declares: after EBS Snapshots and before Security Groups
 
 **AWS comparison:**
 aws cloudtrail lookup-events --lookup-attributes AttributeKey=ResourceName,AttributeValue=i-...
-Expected fields visible: Event ID, Time, Event Name, User, Source, Read Only
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ### Story: CloudTrail row does not show an inline count
 
@@ -1168,17 +1158,17 @@ Expected fields visible: Event ID, Time, Event Name, User, Source, Read Only
 
 **AWS comparison:**
 aws cloudtrail lookup-events --lookup-attributes AttributeKey=ResourceName,AttributeValue=i-...
-Expected fields visible: Event ID, Time, Event Name, User, Source, Read Only
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
-### Story: CloudTrail enter currently gives a visible placeholder response
+### Story: Enter on the CloudTrail row opens the instance's CloudTrail events
 
 **Given:** the user selects the CloudTrail Events row from EC2 detail
 **When:** the user presses `enter`
-**Then:** the screen stays in the current EC2 detail flow and the user sees visible feedback that CloudTrail search is coming soon
+**Then:** a CloudTrail Events list filtered to this instance opens; `esc` returns to EC2 detail
 
 **AWS comparison:**
 aws cloudtrail lookup-events --lookup-attributes AttributeKey=ResourceName,AttributeValue=i-...
-Expected fields visible: Event ID, Time, Event Name, User, Source, Read Only
+Expected fields visible: V, TIME, Status, ACTOR, ORIGIN, EVENT, TARGET, OUTCOME
 
 ### Story: Refresh resets the visible related-state resolution and starts over
 
@@ -1188,39 +1178,39 @@ Expected fields visible: Event ID, Time, Event Name, User, Source, Read Only
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
-## EC2 Detail Stacked Layout
+## EC2 Detail at Medium Width
 
-### Story: Medium-width terminals stack related content below detail content
+### Story: Medium-width terminals narrow the related column
 
-**Given:** the terminal is wide enough for detail but narrower than the side-by-side threshold
+**Given:** the inner width is below 100 columns but at or above the minimum content width
 **When:** the user opens EC2 detail
-**Then:** the detail fields appear above and the related list appears below, separated by a visible section divider
+**Then:** detail and related stay side by side; the related column narrows to about a third of the width (at least 24 columns) and the left detail keeps at least 40 columns. Below the minimum content width the related column is hidden
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
-### Story: Focus switching still works in stacked mode
+### Story: Focus switching still works at medium width
 
-**Given:** EC2 detail is in stacked layout
+**Given:** EC2 detail is open at medium width with the narrowed related column
 **When:** the user presses `Tab`, `h`, or `l`
-**Then:** focus moves between the top detail section and the lower related section
+**Then:** focus moves between the left detail column and the right related column
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
-### Story: Resize across the side-by-side threshold preserves detail state
+### Story: Resize across the related-column threshold preserves detail state
 
 **Given:** the user has an active EC2 detail selection, active search or filter, and a chosen focus side
-**When:** the terminal is resized from stacked layout to side-by-side layout or back
+**When:** the terminal is resized from a width that hides the related column to one that shows it, or back
 **Then:** the visible cursor positions, focus target, and search or filter state are preserved
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ## Related Results Lists
 
@@ -1232,7 +1222,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws elbv2 describe-target-groups
-Expected fields visible: Target Group, Port, Protocol, VPC ID, Target Type, Health Check
+Expected fields visible: Target Group, Port, Protocol, Status, VPC ID, Target Type, Health Check
 
 ### Story: Auto Scaling Groups list shows ASG summary columns after EC2 related navigation
 
@@ -1252,7 +1242,7 @@ Expected fields visible: ASG Name, Min, Max, Desired, Instances, Status
 
 **AWS comparison:**
 aws cloudwatch describe-alarms
-Expected fields visible: Alarm Name, State, Metric, Namespace, Threshold
+Expected fields visible: Alarm Name, Status, Actions On, Metric, Namespace, Threshold
 
 ### Story: CloudFormation Stacks list shows stack summary columns after EC2 related navigation
 
@@ -1262,7 +1252,7 @@ Expected fields visible: Alarm Name, State, Metric, Namespace, Threshold
 
 **AWS comparison:**
 aws cloudformation describe-stacks
-Expected fields visible: Stack Name, Status, Created, Updated, Description
+Expected fields visible: Stack Name, Status, Drift, Reason, Created, Updated, Description
 
 ### Story: EKS Node Groups list shows node group summary columns after EC2 related navigation
 
@@ -1292,7 +1282,7 @@ Expected fields visible: Environment, Application, Status, Health, Version
 
 **AWS comparison:**
 aws ec2 describe-snapshots --filters Name=volume-id,Values=vol-...
-Expected fields visible: Name, Snapshot ID, State, Volume ID, Size (GiB), Encrypted, Description, Started, Progress
+Expected fields visible: Name, Snapshot ID, Status, Volume ID, Size (GiB), Encrypted, Description, Started, Progress
 
 ### Story: Elastic IP list shows EIP summary columns after EC2 related navigation
 
@@ -1302,7 +1292,7 @@ Expected fields visible: Name, Snapshot ID, State, Volume ID, Size (GiB), Encryp
 
 **AWS comparison:**
 aws ec2 describe-addresses --filters Name=instance-id,Values=i-...
-Expected fields visible: Name, Allocation ID, Public IP, Association, Instance, Domain
+Expected fields visible: Name, Allocation ID, Public IP, Status, Association, Instance, Domain
 
 ### Story: CloudWatch Log Groups list shows log-group summary columns after EC2 related navigation
 
@@ -1312,7 +1302,7 @@ Expected fields visible: Name, Allocation ID, Public IP, Association, Instance, 
 
 **AWS comparison:**
 aws logs describe-log-groups
-Expected fields visible: Log Group Name, Size, Retention, Metric Filters, Created
+Expected fields visible: Log Group Name, Status, Size, Retention, Metric Filters, Last Event, Created
 
 ### Story: Route 53 records list shows record summary columns after EC2 related navigation
 
@@ -1332,7 +1322,7 @@ Expected fields visible: Name, Type, TTL, Values
 
 **AWS comparison:**
 aws elbv2 describe-target-groups
-Expected fields visible: Target Group, Port, Protocol, VPC ID, Target Type, Health Check
+Expected fields visible: Target Group, Port, Protocol, Status, VPC ID, Target Type, Health Check
 
 ### Story: Related-result list fetch failure is shown as visible screen feedback
 
@@ -1342,7 +1332,7 @@ Expected fields visible: Target Group, Port, Protocol, VPC ID, Target Type, Heal
 
 **AWS comparison:**
 aws cloudwatch describe-alarms
-Expected fields visible: Alarm Name, State, Metric, Namespace, Threshold
+Expected fields visible: Alarm Name, Status, Actions On, Metric, Namespace, Threshold
 
 ## Destination Detail Views
 
@@ -1484,7 +1474,7 @@ Expected fields visible: SnapshotId, State, VolumeId, VolumeSize, Description, E
 
 **AWS comparison:**
 aws logs describe-log-groups --log-group-name-prefix /aws/
-Expected fields visible: LogGroupName, LogGroupArn, LogGroupClass, StoredBytes, RetentionInDays, MetricFilterCount, DeletionProtectionEnabled, CreationTime, KmsKeyId, DataProtectionStatus
+Expected fields visible: LogGroupName, LogGroupArn, LogGroupClass, StoredBytes, Retention, MetricFilterCount, DeletionProtectionEnabled, CreationTime, KmsKeyId, DataProtectionStatus
 
 ### Story: Route 53 record detail shows the configured record detail fields
 
@@ -1548,7 +1538,7 @@ Expected fields visible: Logical ID, Physical ID, Type, Status, Drift, Updated
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-...
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Switching to another EC2 instance does not leak old related-state updates onto the new screen
 
@@ -1558,7 +1548,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --instance-ids i-aaa i-bbb
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Region or profile changes clear visible related-state assumptions
 
@@ -1568,7 +1558,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-instances --region <region>
-Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags
+Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData
 
 ### Story: Refresh on a related-result list re-fetches that result view in place
 
@@ -1578,7 +1568,7 @@ Expected fields visible: InstanceId, State, InstanceType, InstanceLifecycle, Ima
 
 **AWS comparison:**
 aws ec2 describe-snapshots --filters Name=volume-id,Values=vol-...
-Expected fields visible: Name, Snapshot ID, State, Volume ID, Size (GiB), Encrypted, Description, Started, Progress
+Expected fields visible: Name, Snapshot ID, Status, Volume ID, Size (GiB), Encrypted, Description, Started, Progress
 
 ### Story: Background related checking is silent and does not use a spinner per row
 
@@ -1588,7 +1578,7 @@ Expected fields visible: Name, Snapshot ID, State, Volume ID, Size (GiB), Encryp
 
 **AWS comparison:**
 aws cloudwatch describe-alarms
-Expected fields visible: Alarm Name, State, Metric, Namespace, Threshold
+Expected fields visible: EC2 detail fields in the left column (InstanceId, State, InstanceType, InstanceLifecycle, ImageId, KeyName, Placement, VpcId, SubnetId, PrivateIpAddress, PrivateDnsName, PublicIpAddress, IamInstanceProfile, SecurityGroups, BlockDeviceMappings, EbsOptimized, MetadataOptions, LaunchTime, Architecture, Platform, Tags, NetworkInterfaces, UserData); related type names in the right column
 
 ## Resize and Minimum Terminal
 
@@ -1600,7 +1590,7 @@ Expected fields visible: Alarm Name, State, Metric, Namespace, Threshold
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Height changes preserve the active view while changing visible row count
 
@@ -1610,7 +1600,7 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
 
 ### Story: Returning from an invalid resize state restores the prior working view
 
@@ -1620,4 +1610,4 @@ Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, In
 
 **AWS comparison:**
 aws ec2 describe-instances --max-items 20
-Expected fields visible: Name, State, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time
+Expected fields visible: Name, Status, Health, Lifecycle, Type, Private IP, Public IP, Instance ID, Launch Time

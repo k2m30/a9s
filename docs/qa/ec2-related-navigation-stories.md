@@ -1,7 +1,6 @@
 # EC2 Related-Resource Navigation: QA User Stories
 
 Issue: #140 (EC2 related views)
-Feature spec: `specs/008-fix-ec2-detail-nav/spec.md`
 Design spec: `docs/historical/design/related-resources.md` v4.3 (archived; contract now in `docs/related-resources.md`)
 Depends on: `docs/qa/related-resources-stories.md` (Tier 1 common stories)
 
@@ -11,7 +10,7 @@ Depends on: `docs/qa/related-resources-stories.md` (Tier 1 common stories)
 interactions that exercise the related-resource navigation infrastructure.
 They do NOT duplicate the Tier 1 common stories (two-column layout, focus
 switching, search/filter, responsive layout, background checking) which
-apply to all 66 resource types including EC2.
+apply to all 70 resource types including EC2.
 
 **Demo fixture IDs used throughout:**
 
@@ -893,22 +892,22 @@ aws ec2 describe-instances --filters Name=instance.group-id,Values=sg-0aaa111111
 **When** the user opens the EC2 detail view
 **Then** the application displays "Terminal too narrow"
 
-**Given** the terminal is between 60 and 99 columns wide and the right column is in stacked mode
+**Given** the terminal is between 60 and 99 columns wide and the narrowed right column is visible
 **When** the user presses `r` to toggle the right column
-**Then** the related section below the detail fields toggles on/off normally
+**Then** the related column beside the detail fields toggles on/off normally
 
 ---
 
-### Story EC2-045: Stacked layout at 80-99 columns
+### Story EC2-045: Narrowed related column at 80-99 columns
 
 **Priority**: P2
 **Depends on**: EC2-018
 
 **Given** the terminal is 90 columns wide
 **When** the user opens the EC2 detail view
-**Then** the layout is stacked: detail fields appear on top, a dim separator line `-- Related ---` divides them from the related types list below
-**And** there is no vertical separator character `|`
-**And** Tab switches focus between the detail section (top) and the related section (bottom)
+**Then** detail fields and the related types list stay side by side, separated by a thin vertical line
+**And** the related column narrows to about a third of the inner width (at least 24 columns), and the detail column keeps at least 40 columns
+**And** Tab switches focus between the detail column (left) and the related column (right)
 **And** j/k moves within whichever section has focus
 
 ---

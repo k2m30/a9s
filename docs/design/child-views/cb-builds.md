@@ -1,6 +1,6 @@
 # Child View: CodeBuild Projects --> Builds --> Build Logs
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** SHOULD-HAVE
 
 ---
@@ -15,50 +15,52 @@
 - **Esc** returns to CodeBuild list
 - **No new key bindings** beyond the standard set
 
-### views.yaml
+### `cb_builds.yaml`
+
+Built-in default of `~/.a9s/views/cb_builds.yaml`. The file has no top-level type key.
 
 ```yaml
-cb_builds:
-  list:
-    Build #:
-      path: BuildNumber
-      width: 10
-    Status:
-      path: BuildStatus
-      width: 14
-    Start Time:
-      path: StartTime
-      width: 22
-    Duration:
-      key: duration
-      width: 12
-    Source Version:
-      key: source_version_short
-      width: 14
-    Initiator:
-      path: Initiator
-      width: 24
-  detail:
-    - Id
-    - Arn
-    - BuildNumber
-    - BuildStatus
-    - StartTime
-    - EndTime
-    - CurrentPhase
-    - SourceVersion
-    - ResolvedSourceVersion
-    - Initiator
-    - Source
-    - Environment
-    - Phases
-    - Logs
-    - Cache
-    - VpcConfig
-    - ServiceRole
-    - TimeoutInMinutes
-    - QueuedTimeoutInMinutes
-    - BuildBatchArn
+list:
+  "Build #":
+    key: build_number
+    width: 10
+  Status:
+    key: build_status
+    width: 14
+  Start Time:
+    key: start_time
+    width: 22
+  Duration:
+    key: duration
+    width: 12
+  Source Version:
+    key: source_version_short
+    width: 14
+  Initiator:
+    key: initiator
+    width: 24
+
+detail:
+  - Id
+  - Arn
+  - BuildNumber
+  - BuildStatus
+  - StartTime
+  - EndTime
+  - CurrentPhase
+  - SourceVersion
+  - ResolvedSourceVersion
+  - Initiator
+  - Source
+  - Environment
+  - Phases
+  - Logs
+  - Cache
+  - VpcConfig
+  - ServiceRole
+  - TimeoutInMinutes
+  - QueuedTimeoutInMinutes
+  - BuildBatchArn
 ```
 
 Note on computed fields:
@@ -132,28 +134,28 @@ Selected row: full-width blue background overrides status coloring.
 - **Frame title:** `build-logs(240) — #139`
 - **View stack:** CodeBuild --> Builds --> Build Logs --> (detail via d)
 - **Esc** returns to Builds list
-- **New key bindings:**
-  - `w` — toggle word wrap
 
-### views.yaml
+### `cb_build_logs.yaml`
+
+Built-in default of `~/.a9s/views/cb_build_logs.yaml`. The file has no top-level type key.
 
 ```yaml
-cb_build_logs:
-  list:
-    Timestamp:
-      path: Timestamp
-      width: 22
-    Message:
-      path: Message
-      width: 0
-  detail:
-    - Timestamp
-    - IngestionTime
-    - Message
-    - EventId
+list:
+  Timestamp:
+    key: timestamp
+    width: 22
+  Message:
+    key: message
+    width: 120
+
+detail:
+  - { key: timestamp, label: Timestamp }
+  - { key: ingestion_time, label: IngestionTime }
+  - Message
+  - { key: event_id, label: Event ID }
 ```
 
-Note: Same structure as other log views. `width: 0` fills remaining width.
+Note: Same structure as the other log views.
 
 ### AWS API
 
@@ -204,7 +206,7 @@ Row coloring by log content (entire row):
 │ <d>     Detail        </>      Filter      <k>       Up         <:>   Command   │
 │ <y>     YAML          <:>      Command     <g>       Top                        │
 │ <c>     Copy Message                       <G>       Bottom                     │
-│ <w>     Word Wrap                          <pgup/dn> Page                       │
+│                                          <pgup/dn> Page                       │
 │                                                                                 │
 │                       Press any key to close                                    │
 └─────────────────────────────────────────────────────────────────────────────────┘

@@ -4,6 +4,8 @@ Issue: #110
 Version: 1.0
 Target: a9s v3.24+
 
+The Go snippets in this spec are illustrative. They do not match the current code: list state lives in the `core/app` controller, and the TUI view stack is `[]*rendererState` (`internal/tui/app.go`).
+
 ---
 
 ## 1. Design Decisions (Opinionated)
@@ -75,14 +77,14 @@ indicate that loading more pages may reveal additional matches:
 │ CreateBucket            2024-03-17 08:12     admin           s3.amazonaws.com │
 │ DeleteBucket            2024-03-17 07:55     admin           s3.amazonaws.com │
 │ PutBucketPolicy         2024-03-16 22:30     ci-deploy       s3.amazonaws.com │
-│── M: load more (filter applies to loaded data only) ──                       │
+│── m: load more (filter applies to loaded data only) ──                       │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
 When no filter is active, the standard hint is shown:
 
 ```
-│── M: load more ──                                                            │
+│── m: load more ──                                                            │
 ```
 
 When loading is in progress:
@@ -97,7 +99,7 @@ Pressing M while a filter is active loads the next page of raw (unfiltered)
 results, appends them to the full dataset, then re-applies the filter. The user
 sees the filter count and loaded count both update:
 
-Before M: `ct-events(3/200+)`, hint: `── M: load more ──`
+Before M: `ct-events(3/200+)`, hint: `── m: load more ──`
 During load: `ct-events(3/200+ loading...)`, hint: `── loading... ──`
 After M: `ct-events(5/400+)` (new matches found in page 2)
 
@@ -118,7 +120,7 @@ filter count updates. No special code needed.
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│── M: load more (filter applies to loaded data only) ──                       │
+│── m: load more (filter applies to loaded data only) ──                       │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -165,7 +167,7 @@ This is the correct choice because:
 ### Implementation
 
 The current `handleRefresh()` already calls `fetchResources()` which passes an
-empty token, and the `ResourcesLoadedMsg` arrives with `Append=false`. This
+empty token, and the `ResourcesLoaded` arrives with `Append=false`. This
 replaces `allResources` entirely. The only change needed is to also clear the
 active filter:
 
@@ -184,7 +186,7 @@ User presses Ctrl+R
      -> Clear filter on active view
      -> Set loading state + show spinner
      -> fetchResources(rt) with empty token
-  -> ResourcesLoadedMsg arrives (Append=false)
+  -> ResourcesLoaded arrives (Append=false)
      -> allResources replaced with page 1
      -> pagination = new PaginationMeta (possibly truncated)
      -> cursor resets to 0
@@ -204,7 +206,7 @@ User presses Ctrl+R
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│── M: load more ──                                                            │
+│── m: load more ──                                                            │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -263,7 +265,7 @@ Before drilling into detail (user loaded 3 pages):
 │ EVENT NAME              TIME                 USER            SOURCE           │
 │ ...cursor at row 450...                                                      │
 │ CreateFunction          2024-03-15 14:22     ci-deploy       lambda           │
-│── M: load more ──                                                            │
+│── m: load more ──                                                            │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -275,7 +277,7 @@ After Esc from detail (exact same state):
 │ EVENT NAME              TIME                 USER            SOURCE           │
 │ ...cursor at row 450...                                                      │
 │ CreateFunction          2024-03-15 14:22     ci-deploy       lambda           │
-│── M: load more ──                                                            │
+│── m: load more ──                                                            │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -318,7 +320,7 @@ occurs when sorting a non-paginated list.
 │ DeleteBucket            2024-03-17 07:55     admin           s3               │
 │ PutBucketPolicy         2024-03-16 22:30     ci-deploy       s3               │
 │ ...                                                                          │
-│── M: load more ──                                                            │
+│── m: load more ──                                                            │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -335,9 +337,9 @@ The bottom-of-table indicator is a single dim line. It appears only when
 
 | State                             | Hint text                                                |
 |-----------------------------------|----------------------------------------------------------|
-| Truncated, no filter, idle        | `── M: load more ──`                                    |
+| Truncated, no filter, idle        | `── m: load more ──`                                    |
 | Truncated, no filter, loading     | `── loading... ──`                                      |
-| Truncated, filter active, idle    | `── M: load more (filter applies to loaded data only) ──`|
+| Truncated, filter active, idle    | `── m: load more (filter applies to loaded data only) ──`|
 | Truncated, filter active, loading | `── loading... ──`                                      |
 | Not truncated                     | (no hint shown)                                         |
 
@@ -352,9 +354,9 @@ if showLoadMore {
     if m.loadingMore {
         hint = "── loading... ──"
     } else if m.filterText != "" {
-        hint = "── M: load more (filter applies to loaded data only) ──"
+        hint = "── m: load more (filter applies to loaded data only) ──"
     } else {
-        hint = "── M: load more ──"
+        hint = "── m: load more ──"
     }
     sb.WriteString(styles.DimText.Render(hint))
 }
@@ -382,7 +384,7 @@ If the user types a filter that matches 0 items from 200 loaded:
 │ No resources found                                                           │
 │                                                                              │
 │                                                                              │
-│── M: load more (filter applies to loaded data only) ──                       │
+│── m: load more (filter applies to loaded data only) ──                       │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -403,15 +405,15 @@ while `loadingMore == true`. Already tested in
 
 ### 9.4 API Error During Load More
 
-If fetching the next page fails, `APIErrorMsg` is delivered. The current handler
+If fetching the next page fails, `APIError` is delivered. The current handler
 shows a flash error and clears the loading state. The existing loaded data is
 preserved. The user can press M again to retry.
 
 However, `loadingMore` must also be cleared on error. Current implementation only
-clears it in `ResourcesLoadedMsg`. This is a bug to fix:
+clears it in `ResourcesLoaded`. This is a bug to fix:
 
 ```go
-case messages.APIErrorMsg:
+case messages.APIError:
     // Clear loadingMore state so M key works again after error
     if rl, ok := m.activeView().(*views.ResourceListModel); ok {
         rl.ClearLoading()
@@ -438,7 +440,7 @@ large accounts (e.g., CloudTrail with millions of events).
                     ┌─────────────┐
                     │   LOADING   │ (initial fetch, spinner visible)
                     └──────┬──────┘
-                           │ ResourcesLoadedMsg (Append=false)
+                           │ ResourcesLoaded (Append=false)
                            v
               ┌────────────────────────┐
               │  LOADED (page 1)       │
@@ -453,7 +455,7 @@ large accounts (e.g., CloudTrail with millions of events).
          │ LOADING │ │ FILTERED │ │   LOADING   │             │
          │  MORE   │ │ f/N+     │ │  (refresh)  │─────────────┘
          └────┬────┘ └──────────┘ └─────────────┘
-              │ ResourcesLoadedMsg (Append=true)
+              │ ResourcesLoaded (Append=true)
               v
     ┌──────────────────────────┐
     │  LOADED (pages 1..K)     │
@@ -473,9 +475,7 @@ large accounts (e.g., CloudTrail with millions of events).
 | `/`     | Start filter input      | Resource list                  | Filters loaded data only           |
 | `Esc`   | Clear filter / go back  | Resource list with filter      | First press clears filter          |
 | `Ctrl+R`| Refresh from scratch    | Resource list                  | Clears filter, reloads page 1      |
-| `N`     | Sort by name            | Resource list                  | Sorts loaded data only             |
-| `I`     | Sort by ID              | Resource list                  | Sorts loaded data only             |
-| `A`     | Sort by age/date        | Resource list                  | Sorts loaded data only             |
+| `1`-`0` | Sort by column 1-10     | Resource list                  | Sorts loaded data only             |
 | `G`     | Jump to last loaded     | Resource list                  | Does not auto-load more            |
 | `Enter` | Drill into detail       | Resource list                  | View stays in stack for back-nav   |
 | `Esc`   | Go back                 | Detail/YAML (no filter)        | Returns to list with all data      |
@@ -484,15 +484,17 @@ large accounts (e.g., CloudTrail with millions of events).
 
 ## 12. Msg Types and Transitions
 
+Message types live in `core/runtime/messages/`.
+
 | Msg Type               | Trigger                    | Effect on ResourceListModel                         |
 |------------------------|----------------------------|-----------------------------------------------------|
-| `ResourcesLoadedMsg`   | Initial fetch / refresh    | `Append=false`: replaces allResources, resets cursor|
-| `ResourcesLoadedMsg`   | M key (load more)          | `Append=true`: appends to allResources              |
-| `LoadMoreMsg`          | M key pressed              | Sets `loadingMore=true`, dispatches fetch            |
-| `APIErrorMsg`          | Fetch failure              | Flash error, clears loadingMore                      |
-| `RefreshMsg`           | Ctrl+R                     | Clears filter, starts fresh fetch                    |
+| `ResourcesLoaded`      | Initial fetch / refresh    | `Append=false`: replaces allResources, resets cursor|
+| `ResourcesLoaded`      | M key (load more)          | `Append=true`: appends to allResources              |
+| `LoadMore`             | M key pressed              | Sets `loadingMore=true`, dispatches fetch            |
+| `APIError`             | Fetch failure              | Flash error, clears loadingMore                      |
+| `tea.KeyMsg(ctrl+r)`   | Ctrl+R                     | Clears filter, starts fresh fetch                    |
 | `tea.KeyMsg("/")`      | Typing in filter           | Re-filters allResources client-side                  |
-| `tea.KeyMsg("N/I/A")`  | Sort key                   | Re-sorts allResources, re-applies filter             |
+| `tea.KeyMsg("1".."0")` | Sort key                   | Re-sorts allResources, re-applies filter             |
 
 ---
 
@@ -548,7 +550,7 @@ Changes needed to implement this spec:
 │ PutBucketPolicy         2024-03-16 22:30     ci-deploy       s3               │
 │ RunInstances            2024-03-16 20:15     ci-deploy       ec2              │
 │ StopInstances           2024-03-16 19:00     admin           ec2              │
-│── M: load more ──                                                            │
+│── m: load more ──                                                            │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -601,7 +603,7 @@ Changes needed to implement this spec:
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│── M: load more (filter applies to loaded data only) ──                       │
+│── m: load more (filter applies to loaded data only) ──                       │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -615,7 +617,7 @@ Changes needed to implement this spec:
 │                                                                              │
 │                                                                              │
 │                                                                              │
-│── M: load more (filter applies to loaded data only) ──                       │
+│── m: load more (filter applies to loaded data only) ──                       │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -629,7 +631,7 @@ Changes needed to implement this spec:
 │ AssumeRole              2024-03-17 09:03     ci-deploy       sts              │
 │ ...fresh page 1 data, filter cleared, cursor at top...                       │
 │                                                                              │
-│── M: load more ──                                                            │
+│── m: load more ──                                                            │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 

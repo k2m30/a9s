@@ -10,7 +10,7 @@
 
 Add configurable color themes to a9s. The current Tokyo Night Dark palette is hardcoded in `internal/tui/styles/palette.go`. This plan introduces a theme abstraction layer so users can switch between built-in themes or define custom ones via config.
 
-## Current Architecture
+## Architecture Before This Plan
 
 ```
 palette.go    → 33 lipgloss.Color constants (hardcoded hex values)
@@ -18,7 +18,7 @@ styles.go     → 15 composed lipgloss.Style variables, init at startup
                 RowColorStyle() cache for status→color mapping
                 NO_COLOR env var support (zeroes all styles)
 views/*.go    → import styles package, use composed styles directly
-config.go     → loads views.yaml (column layout only, no theme config)
+config.go     → loads view config (column layout only, no theme config)
 ```
 
 **Key observations:**
@@ -118,19 +118,20 @@ Ship these themes embedded in the binary:
 
 ## Config Integration
 
-Add a top-level `config.yaml` alongside the existing `views.yaml`:
+Add a top-level `config.yaml` next to the `views/` directory of per-type view files:
 
 ```yaml
 # ~/.a9s/config.yaml
-theme: "tokyo-night"          # built-in theme name
-# OR
-theme: "~/.a9s/themes/my-theme.yaml"  # path to custom theme file
+theme: "dracula.yaml"   # a file in ~/.a9s/themes/
 ```
 
-**Lookup chain** (same as views.yaml):
-1. `.a9s/config.yaml` (per-project)
-2. `~/.a9s/config.yaml` (user home)
-3. Built-in defaults (tokyo-night)
+The value is a plain filename with its extension. a9s reads it from `~/.a9s/themes/` (`config.ThemePath`). An absolute path, a path with a directory separator, or a name with `..` is rejected with a startup warning. On first run a9s writes the 11 built-in themes to `~/.a9s/themes/`; it does not overwrite a file that exists.
+
+**Lookup:**
+1. `$A9S_CONFIG_FOLDER/config.yaml` if the variable is set, else `~/.a9s/config.yaml`
+2. Built-in default (`tokyo-night`) when the file or its `theme` key is missing
+
+There is no per-project `config.yaml`.
 
 ## Implementation Phases
 
@@ -174,8 +175,10 @@ theme: "~/.a9s/themes/my-theme.yaml"  # path to custom theme file
 - `internal/tui/app.go` — load app config at init, call `ApplyTheme()` before first render
 - `core/config/config.go` — share lookup chain logic
 
+**As shipped:** `cmd/a9s/main.go` loads `config.yaml` and calls `styles.ApplyTheme()` before the TUI starts.
+
 **Acceptance criteria:**
-- `theme: "catppuccin"` in config switches colors
+- `theme: "catppuccin-mocha.yaml"` in config switches colors
 - Missing config file defaults to tokyo-night
 - Invalid theme name logs warning, falls back to default
 
@@ -184,14 +187,14 @@ theme: "~/.a9s/themes/my-theme.yaml"  # path to custom theme file
 **Goal:** Allow user-defined YAML theme files.
 
 **Files to modify:**
-- `core/config/appconfig.go` — detect file path vs built-in name, parse YAML theme file
+- `core/config/appconfig.go` — resolve the theme filename in `~/.a9s/themes/` (`ThemePath`)
 - `internal/tui/styles/theme.go` — `ThemeFromYAML(data []byte) (Theme, error)` with validation
 
 **Acceptance criteria:**
-- `theme: "~/.a9s/themes/my-theme.yaml"` loads custom palette
+- `theme: "my-theme.yaml"` (a file in `~/.a9s/themes/`) loads a custom palette
 - Missing color keys fall back to tokyo-night defaults (partial themes work)
 - Invalid hex values produce clear error messages
-- Example theme file shipped in `examples/themes/`
+- The built-in theme files in `~/.a9s/themes/` serve as examples
 
 ### Phase 5: Documentation and Tests
 
@@ -240,22 +243,15 @@ theme: "~/.a9s/themes/my-theme.yaml"  # path to custom theme file
 
 ## Key Design Decisions
 
-### Why not runtime theme switching (`:theme nord`)?
+### Runtime theme switching
 
-Not in initial scope. The `Reinit()` path supports it technically, but it requires:
-- A command-mode command to switch themes
-- Redrawing the entire screen after switch
-- Persisting the choice back to config
+The `:theme` command opens a theme picker. The picker lists the `.yaml` files in `~/.a9s/themes/`. The chosen theme applies at once, and `config.SaveTheme` writes its filename to `config.yaml`.
 
-This can be added later as a follow-up. For v1, theme is set at startup via config.
-
-### Why a separate `config.yaml` instead of adding to `views.yaml`?
+### Why a separate `config.yaml` instead of adding to the view files?
 
 Separation of concerns:
-- `views.yaml` = what data to show (columns, fields)
-- `config.yaml` = how the app looks and behaves (theme, future settings like refresh interval, default region, etc.)
-
-This also avoids breaking existing `views.yaml` files.
+- `~/.a9s/views/<shortName>.yaml` = what data to show (columns, fields), one file per resource type
+- `config.yaml` = how the app looks and behaves (theme)
 
 ### Why partial themes merge with defaults?
 
@@ -269,12 +265,11 @@ colors:
 
 All other colors inherit from tokyo-night. This lowers the barrier to customization.
 
-### Why embed themes in the binary instead of shipping YAML files?
+### Why embed themes in the binary?
 
 - Simpler distribution (single binary, no asset directory)
-- No file-not-found errors for built-in themes
-- Go structs are type-safe and validated at compile time
-- Custom themes use YAML; built-in themes don't need the overhead
+- The built-in themes are embedded YAML files (`internal/tui/styles/themes/*.yaml`). They use the same parser as custom themes.
+- a9s writes them to `~/.a9s/themes/` on first run, so the user can copy and edit one
 
 ## Effort Estimate
 

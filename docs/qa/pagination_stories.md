@@ -3,23 +3,29 @@
 Covers three GitHub issues as a combined QA document:
 - **Issue #83:** Pagination and lazy-load with `M` (load more) key
 - **Issue #80:** Rate limiting / retry with exponential backoff
-- **Issue #19:** Configurable time range for log event fetching
+- **Issue #19:** Configurable time range for log event fetching (closed as not planned; see section K)
 
 All stories are written from a black-box perspective against the design spec
-(`docs/design/design.md`, `docs/design/child-views/`), `views.yaml`, and
-`views_reference.yaml`. No source code is referenced.
+(`docs/design/design.md`, `docs/design/child-views/`), the per-type view files
+(`~/.a9s/views/<shortName>.yaml`), and `views_reference.yaml`. No source code is referenced.
 
 AWS CLI equivalents are cited so testers can verify data parity.
+
+**Page size:** a9s asks AWS for 50 items per page (`resource.DefaultPageSize`) on top-level lists and most child views. Some stories below use 200 items per page as an example; with the shipped build, read `200+` as `50+` and scale the page arithmetic by four. The load-more hint is `── m: load more ──`; `m` and `M` both load more.
 
 ---
 
 ## A. Frame Title -- Count and Truncation Indicator
 
 The frame title (centered in the top border of the frame box) shows the resource
-type name and the item count. When only a partial page has been fetched and more
-data is available on the server, the count includes a `+` suffix to signal
-truncation. When all data has been loaded (no remaining pages), the count is
-exact.
+type name and the item count, e.g. `ec2(42)`. A child list is titled with its
+parent's display name instead of the child type: the log streams of
+`/aws/lambda/my-func` read `/aws/lambda/my-func(200+)`, the executions of
+`order-workflow` read `order-workflow(200+)`. When only a partial page has been
+fetched and more data is available on the server, the count includes a `+`
+suffix to signal truncation. When all data has been loaded (no remaining pages),
+the count is exact. A filtered list reads `name(matched/total)`. When rows carry
+issues, `!N` follows the parentheses after a space, e.g. `order-workflow(1) !1`.
 
 ### A.1 Exact Count (All Data Loaded)
 
@@ -27,11 +33,11 @@ exact.
 
 **Given:** My AWS account has 42 EC2 instances
 **When:** I open the EC2 Instances resource list
-**Then:** The frame title reads `ec2-instances(42)` with no `+` suffix. All 42 instances appear in the list.
+**Then:** The frame title reads `ec2(42)` with no `+` suffix. All 42 instances appear in the list.
 
 **AWS comparison:**
 aws ec2 describe-instances --query 'Reservations[].Instances[] | length(@)'
-Expected fields visible: Name, Instance ID, State, Type, Private IP, Public IP, Launch Time (per views.yaml ec2 list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/ec2.yaml`
 
 ### Story: Single item shows exact count
 
@@ -41,7 +47,7 @@ Expected fields visible: Name, Instance ID, State, Type, Private IP, Public IP, 
 
 **AWS comparison:**
 aws lambda list-functions --query 'Functions | length(@)'
-Expected fields visible: Function Name, Runtime, Memory, Timeout, Code Size, Last Modified (per views.yaml lambda list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/lambda.yaml`
 
 ### Story: Empty result set shows zero count
 
@@ -51,17 +57,17 @@ Expected fields visible: Function Name, Runtime, Memory, Timeout, Code Size, Las
 
 **AWS comparison:**
 aws rds describe-db-instances --query 'DBInstances | length(@)'
-Expected fields visible: DB Identifier, Status, Engine, Class, Storage, Multi-AZ, Endpoint (per views.yaml dbi list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/dbi.yaml`
 
 ### Story: Exactly page-size items show exact count without truncation
 
 **Given:** My AWS account has exactly 200 Step Function executions for a state machine
 **When:** I drill into that state machine's executions
-**Then:** The frame title reads `sfn-executions(200) -- my-workflow`. There is no `+` suffix because there are no further pages to fetch.
+**Then:** The frame title reads `my-workflow(200)`. There is no `+` suffix because there are no further pages to fetch.
 
 **AWS comparison:**
 aws stepfunctions list-executions --state-machine-arn arn:aws:states:us-east-1:123456789012:stateMachine:my-workflow --query 'executions | length(@)'
-Expected fields visible: Name, Status, Start Date, Stop Date, Duration (per views.yaml sfn_executions list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/sfn_executions.yaml`
 
 ---
 
@@ -71,31 +77,31 @@ Expected fields visible: Name, Status, Start Date, Stop Date, Duration (per view
 
 **Given:** A CloudWatch log group has 2,000 log streams
 **When:** I drill into that log group
-**Then:** The loading spinner appears, then the first page of results loads. The frame title reads `log-streams(200+) -- /aws/lambda/my-function`, indicating that more pages exist on the server.
+**Then:** The loading spinner appears, then the first page of results loads. The frame title reads `/aws/lambda/my-function(200+)`, indicating that more pages exist on the server.
 
 **AWS comparison:**
 aws logs describe-log-streams --log-group-name /aws/lambda/my-function --order-by LastEventTime --descending --query 'logStreams | length(@)'
-Expected fields visible: Stream Name, Last Event, First Event, Size (per views.yaml log_streams list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/log_streams.yaml`
 
 ### Story: 201 items trigger truncation indicator
 
 **Given:** An ECR repository has 201 images
 **When:** I drill into the ECR Images child view for that repository
-**Then:** The frame title reads `ecr-images(200+) -- payment-api`. The first 200 images are displayed. The `+` indicates at least one more page is available.
+**Then:** The frame title reads `payment-api(200+)`. The first 200 images are displayed. The `+` indicates at least one more page is available.
 
 **AWS comparison:**
 aws ecr describe-images --repository-name payment-api --query 'imageDetails | length(@)'
-Expected fields visible: Tag(s), Digest, Pushed At, Size, Scan Status, Findings (per views.yaml ecr_images list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/ecr_images.yaml`
 
 ### Story: Frame title with truncation for CloudFormation events
 
 **Given:** A long-lived CloudFormation stack has 3,000 events
 **When:** I press Enter on that stack to view its events
-**Then:** The frame title reads `cfn-events(200+) -- payment-service-prod`. The most recent 200 events are shown (reverse chronological order). The `+` signals more historical events are available.
+**Then:** The frame title reads `payment-service-prod(200+)`. The most recent 200 events are shown (reverse chronological order). The `+` signals more historical events are available.
 
 **AWS comparison:**
 aws cloudformation describe-stack-events --stack-name payment-service-prod --query 'StackEvents | length(@)'
-Expected fields visible: Timestamp, Logical ID, Type, Status, Reason (per views.yaml cfn_events list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/cfn_events.yaml`
 
 ---
 
@@ -103,19 +109,19 @@ Expected fields visible: Timestamp, Logical ID, Type, Status, Reason (per views.
 
 ### Story: Filtered view shows matched/total with truncation indicator
 
-**Given:** I am viewing SFN executions with frame title `sfn-executions(200+) -- order-workflow`
+**Given:** I am viewing SFN executions with frame title `order-workflow(200+)`
 **When:** I press `/` and type `FAILED`
-**Then:** The frame title changes to `sfn-executions(15/200+) -- order-workflow`. Only the 15 executions whose visible fields match "FAILED" are displayed. The `200+` indicates the total loaded set is truncated.
+**Then:** The frame title changes to `order-workflow(15/200+)`. Only the 15 executions whose visible fields match "FAILED" are displayed. The `200+` indicates the total loaded set is truncated.
 
 **AWS comparison:**
 aws stepfunctions list-executions --state-machine-arn arn:aws:states:us-east-1:123456789012:stateMachine:order-workflow --status-filter FAILED --query 'executions | length(@)'
-Expected fields visible: Name, Status, Start Date, Stop Date, Duration (per views.yaml sfn_executions list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/sfn_executions.yaml`
 
 ### Story: Filtered view shows matched/total with exact count after all pages loaded
 
-**Given:** I have loaded all 523 SFN executions (frame title: `sfn-executions(523) -- order-workflow`)
+**Given:** I have loaded all 523 SFN executions (frame title: `order-workflow(523)`)
 **When:** I press `/` and type `FAILED`
-**Then:** The frame title changes to `sfn-executions(15/523) -- order-workflow`. The filter applies to the full loaded set. The denominator is the exact total with no `+`.
+**Then:** The frame title changes to `order-workflow(15/523)`. The filter applies to the full loaded set. The denominator is the exact total with no `+`.
 
 **AWS comparison:**
 aws stepfunctions list-executions --state-machine-arn arn:aws:states:us-east-1:123456789012:stateMachine:order-workflow --query 'executions | length(@)'
@@ -130,34 +136,34 @@ The `M` key fetches the next page of results from the server and appends them to
 
 ### Story: Pressing M loads the next page and appends items
 
-**Given:** I am viewing `log-streams(200+) -- /aws/lambda/payment-processor` with the first 200 log streams displayed
+**Given:** I am viewing `/aws/lambda/payment-processor(200+)` with the first 200 log streams displayed
 **When:** I press `M`
-**Then:** A "loading more..." indicator appears briefly. The next page of log streams is fetched and appended to the list. The frame title updates: if more pages remain, it shows `log-streams(400+) -- /aws/lambda/payment-processor`; if this was the last page, it shows the final exact count, e.g., `log-streams(347) -- /aws/lambda/payment-processor`.
+**Then:** A "loading more..." indicator appears briefly. The next page of log streams is fetched and appended to the list. The frame title updates: if more pages remain, it shows `/aws/lambda/payment-processor(400+)`; if this was the last page, it shows the final exact count, e.g., `/aws/lambda/payment-processor(347)`.
 
 **AWS comparison:**
 aws logs describe-log-streams --log-group-name /aws/lambda/payment-processor --order-by LastEventTime --descending --max-items 200
 aws logs describe-log-streams --log-group-name /aws/lambda/payment-processor --order-by LastEventTime --descending --starting-token <NextToken>
-Expected fields visible: Stream Name, Last Event, First Event, Size (per views.yaml log_streams list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/log_streams.yaml`
 
 ### Story: Loading the last page removes the truncation indicator
 
-**Given:** I am viewing `sfn-executions(400+) -- order-workflow` (two pages loaded so far)
+**Given:** I am viewing `order-workflow(400+)` (two pages loaded so far)
 **When:** I press `M` and the server returns 123 more executions with no further pagination token
-**Then:** The 123 new executions are appended. The frame title changes to `sfn-executions(523) -- order-workflow`. The `+` is gone, indicating all data is loaded. Pressing `M` again has no effect.
+**Then:** The 123 new executions are appended. The frame title changes to `order-workflow(523)`. The `+` is gone, indicating all data is loaded. Pressing `M` again has no effect.
 
 **AWS comparison:**
 aws stepfunctions list-executions --state-machine-arn arn:aws:states:us-east-1:123456789012:stateMachine:order-workflow --query 'executions | length(@)'
-Expected fields visible: Name, Status, Start Date, Stop Date, Duration (per views.yaml sfn_executions list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/sfn_executions.yaml`
 
 ### Story: M key is a no-op when list is not truncated
 
-**Given:** I am viewing `ec2-instances(42)` with all 42 instances loaded (no `+` indicator)
+**Given:** I am viewing `ec2(42)` with all 42 instances loaded (no `+` indicator)
 **When:** I press `M`
 **Then:** Nothing happens. No spinner, no API call, no flash message. The list remains unchanged.
 
 **AWS comparison:**
 aws ec2 describe-instances --query 'Reservations[].Instances[] | length(@)'
-Expected fields visible: Name, Instance ID, State, Type, Private IP, Public IP, Launch Time (per views.yaml ec2 list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/ec2.yaml`
 
 ### Story: M key is a no-op while already loading more
 
@@ -174,33 +180,33 @@ N/A -- this is a UI debounce behavior, not an API-level concern.
 
 ### Story: Cursor position is preserved after load more
 
-**Given:** I am viewing `cfn-events(200+) -- my-stack` with the cursor on row 150 (the 150th event)
+**Given:** I am viewing `my-stack(200+)` with the cursor on row 150 (the 150th event)
 **When:** I press `M` and 200 more events are appended
 **Then:** After the append, the cursor remains on row 150. The same event is still highlighted. The newly appended rows appear after the existing 200 rows. I can scroll down past row 200 to see the newly loaded events.
 
 **AWS comparison:**
 aws cloudformation describe-stack-events --stack-name my-stack --query 'StackEvents | length(@)'
-Expected fields visible: Timestamp, Logical ID, Type, Status, Reason (per views.yaml cfn_events list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/cfn_events.yaml`
 
 ### Story: Sort order is reapplied after load more
 
-**Given:** I am viewing `alarm-history(200+) -- cpu-alarm` sorted by Timestamp descending (the `A` key was pressed)
+**Given:** I am viewing `cpu-alarm(200+)` sorted by Timestamp descending (the `1` key was pressed twice)
 **When:** I press `M` and the next page of alarm history events appends
 **Then:** The newly appended items are merged into the sorted order. The full list of (now 400+) events remains sorted by Timestamp descending. The sort indicator arrow on the Timestamp column header is still visible.
 
 **AWS comparison:**
 aws cloudwatch describe-alarm-history --alarm-name cpu-alarm --query 'AlarmHistoryItems | length(@)'
-Expected fields visible: Timestamp, Type, Summary (per views.yaml alarm_history list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/alarm_history.yaml`
 
 ### Story: Filter is reapplied to appended items
 
-**Given:** I am viewing `ecr-images(200+) -- payment-api` with filter `/` active and text `v2.3` entered, showing `ecr-images(8/200+) -- payment-api`
+**Given:** I am viewing `payment-api(200+)` with filter `/` active and text `v2.3` entered, showing `payment-api(8/200+)`
 **When:** I press `M` and 100 more images are fetched (some matching `v2.3`, some not)
-**Then:** The filter is applied to all 300 images (original 200 + appended 100). Only images whose visible fields match `v2.3` appear in the filtered view. The frame title updates to reflect the new match count, e.g., `ecr-images(12/300) -- payment-api` if this was the last page, or `ecr-images(12/300+)` if more pages remain.
+**Then:** The filter is applied to all 300 images (original 200 + appended 100). Only images whose visible fields match `v2.3` appear in the filtered view. The frame title updates to reflect the new match count, e.g., `payment-api(12/300)` if this was the last page, or `payment-api(12/300+)` if more pages remain.
 
 **AWS comparison:**
 aws ecr describe-images --repository-name payment-api --query 'imageDetails | length(@)'
-Expected fields visible: Tag(s), Digest, Pushed At, Size, Scan Status, Findings (per views.yaml ecr_images list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/ecr_images.yaml`
 
 ---
 
@@ -209,62 +215,62 @@ Expected fields visible: Tag(s), Digest, Pushed At, Size, Scan Status, Findings 
 ### Story: Load more for Step Function executions
 
 **Given:** A state machine `order-workflow` has 800 executions
-**When:** I drill in and see `sfn-executions(200+) -- order-workflow`, then press `M` three times (waiting for each to complete)
-**Then:** After the first `M`: `sfn-executions(400+)`. After the second: `sfn-executions(600+)`. After the third: `sfn-executions(800)`. All 800 executions are now loaded. Row coloring applies: SUCCEEDED=green, FAILED=red, RUNNING=yellow, ABORTED=dim.
+**When:** I drill in and see `order-workflow(200+)`, then press `M` three times (waiting for each to complete)
+**Then:** After the first `M`: `order-workflow(400+)`. After the second: `order-workflow(600+)`. After the third: `order-workflow(800)`. All 800 executions are now loaded. Row coloring applies: SUCCEEDED=green, FAILED=red, RUNNING=yellow, ABORTED=dim.
 
 **AWS comparison:**
 aws stepfunctions list-executions --state-machine-arn arn:aws:states:us-east-1:123456789012:stateMachine:order-workflow --query 'executions | length(@)'
-Expected fields visible: Name, Status, Start Date, Stop Date, Duration (per views.yaml sfn_executions list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/sfn_executions.yaml`
 
 ### Story: Load more for CloudWatch log streams
 
 **Given:** A log group `/aws/ecs/prod-cluster` has 1,500 log streams
-**When:** I drill in and see `log-streams(200+)`, then press `M` repeatedly until all are loaded
-**Then:** Each `M` press appends the next page. Eventually the frame title shows `log-streams(1500)` with no `+`. Streams are ordered by last event time, most recent first.
+**When:** I drill in and see `/aws/ecs/prod-cluster(200+)`, then press `M` repeatedly until all are loaded
+**Then:** Each `M` press appends the next page. Eventually the frame title shows `/aws/ecs/prod-cluster(1500)` with no `+`. Streams are ordered by last event time, most recent first.
 
 **AWS comparison:**
 aws logs describe-log-streams --log-group-name /aws/ecs/prod-cluster --order-by LastEventTime --descending --query 'logStreams | length(@)'
-Expected fields visible: Stream Name, Last Event, First Event, Size (per views.yaml log_streams list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/log_streams.yaml`
 
 ### Story: Load more for ASG scaling activities
 
 **Given:** An Auto Scaling Group `web-asg` has 500 scaling activities
-**When:** I drill into the ASG activities child view and see `asg-activities(200+) -- web-asg`, then press `M`
+**When:** I drill into the ASG activities child view and see `web-asg(200+)`, then press `M`
 **Then:** The next page loads. Activities are ordered newest first. The frame title updates to reflect the new total loaded.
 
 **AWS comparison:**
 aws autoscaling describe-scaling-activities --auto-scaling-group-name web-asg --query 'Activities | length(@)'
-Expected fields visible: Start Time, Status, Description, Cause (per views.yaml asg_activities list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/asg_activities.yaml`
 
 ### Story: Load more for CodeBuild builds
 
 **Given:** A CodeBuild project `payment-build` has 400 builds
-**When:** I drill in and see `cb-builds(200+) -- payment-build`, then press `M`
+**When:** I drill in and see `payment-build(200+)`, then press `M`
 **Then:** The next page of builds appends. The frame title updates.
 
 **AWS comparison:**
 aws codebuild list-builds-for-project --project-name payment-build --query 'ids | length(@)'
-Expected fields visible: Build #, Status, Start Time, Duration, Initiator, Source Version (per views.yaml cb_builds list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/cb_builds.yaml`
 
 ### Story: Load more for Glue job runs
 
 **Given:** A Glue job `etl-daily` has 600 runs
-**When:** I drill in and see `glue-runs(200+) -- etl-daily`, then press `M`
+**When:** I drill in and see `etl-daily(200+)`, then press `M`
 **Then:** The next page of runs appends. Runs are ordered newest first.
 
 **AWS comparison:**
 aws glue get-job-runs --job-name etl-daily --query 'JobRuns | length(@)'
-Expected fields visible: Run ID, State, Started, Duration, Error (per views.yaml glue_runs list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/glue_runs.yaml`
 
 ### Story: Load more for CloudWatch log events
 
 **Given:** A log stream has 50,000 log events
-**When:** I open the log events child view and see `log-events(200+) -- 2026/03/22/[$LATEST]8a4b2c1d`, then press `M`
+**When:** I open the log events child view and see `2026/03/22/[$LATEST]8a4b2c1d(200+)`, then press `M`
 **Then:** Older log events are appended. The view continues to show events ordered by timestamp. Row coloring applies: ERROR/FATAL lines in red, WARN lines in yellow, REPORT lines in green, START/END lines dim.
 
 **AWS comparison:**
 aws logs get-log-events --log-group-name /aws/lambda/my-func --log-stream-name "2026/03/22/[\$LATEST]8a4b2c1d" --limit 200
-Expected fields visible: Timestamp, Message (per views.yaml log_events list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/log_events.yaml`
 
 ---
 
@@ -272,7 +278,7 @@ Expected fields visible: Timestamp, Message (per views.yaml log_events list)
 
 ### Story: Help screen shows M key when list is truncated
 
-**Given:** I am viewing a truncated child view `sfn-executions(200+) -- order-workflow`
+**Given:** I am viewing a truncated child view `order-workflow(200+)`
 **When:** I press `?` to open the help screen
 **Then:** The help screen displays in 4-column layout. The RESOURCE or equivalent column includes `<M>    Load More` as an available key binding, alongside `<esc>  Back`, `<enter> View History`, `<d>  Detail`, `<y>  YAML`, `<c>  Copy ARN`. Help key color is green, category headers are orange/yellow, descriptions are plain white.
 
@@ -281,7 +287,7 @@ N/A -- help screen is a UI-only view.
 
 ### Story: Help screen does not show M key when list is fully loaded
 
-**Given:** I am viewing a fully loaded list `ec2-instances(42)` (no truncation)
+**Given:** I am viewing a fully loaded list `ec2(42)` (no truncation)
 **When:** I press `?` to open the help screen
 **Then:** The help screen does NOT include `<M>  Load More` in the available key bindings. The `M` key is context-sensitive and only appears when relevant.
 
@@ -299,115 +305,117 @@ N/A -- help screen is a UI-only view.
 
 ---
 
-## D. Top-Level Pagination Correctness
+## D. Top-Level Pagination
 
-Top-level resource list fetchers (EC2, Lambda, RDS, etc.) must internally paginate through ALL server-side pages so that the user sees the complete set of resources. This is different from child-view lazy-load (section B), where the user controls fetching with `M`. Top-level fetchers silently exhaust all pages before displaying results.
+Top-level resource lists are paged like child views. Each fetch asks AWS for one page of 50 items (`resource.DefaultPageSize`); the user loads the next page with `m` (or `M`). A list with more pages on the server shows a `+` after its count and the `── m: load more ──` hint.
 
-### Story: EC2 fetcher returns all instances across multiple API pages
+### Story: EC2 list loads one page at a time
 
-**Given:** My AWS account has 1,500 EC2 instances (requiring at least 2 API pages at 1,000 per page)
+**Given:** My AWS account has 1,500 EC2 instances
 **When:** I open the EC2 Instances list
-**Then:** The loading spinner appears while all pages are fetched. When loading completes, the frame title reads `ec2-instances(1500)`. All 1,500 instances are available for navigation, sorting, and filtering.
+**Then:** The loading spinner appears, then the first page loads. The frame title reads `ec2(50+)`. Each `m` press appends the next 50; after the last page the title reads `ec2(1500)`.
 
 **AWS comparison:**
 aws ec2 describe-instances --query 'Reservations[].Instances[] | length(@)'
-Expected fields visible: Name, Instance ID, State, Type, Private IP, Public IP, Launch Time (per views.yaml ec2 list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/ec2.yaml`
 
-### Story: Lambda fetcher returns all functions across multiple API pages
+### Story: Lambda list loads one page at a time
 
-**Given:** My account has 200 Lambda functions (requiring 4 API pages at 50 per page)
+**Given:** My account has 200 Lambda functions
 **When:** I open the Lambda Functions list
-**Then:** The spinner appears. When loading completes, the frame title reads `lambda(200)`. All 200 functions are listed. None are silently dropped due to incomplete pagination.
+**Then:** The frame title reads `lambda(50+)`. Three `m` presses load the rest; the title then reads `lambda(200)`. No function is dropped.
 
 **AWS comparison:**
 aws lambda list-functions --query 'Functions | length(@)'
-Expected fields visible: Function Name, Runtime, Memory, Timeout, Code Size, Last Modified (per views.yaml lambda list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/lambda.yaml`
 
-### Story: RDS fetcher returns all instances across multiple API pages
+### Story: RDS list loads one page at a time
 
-**Given:** My account has 250 RDS instances (requiring 3 API pages at 100 per page)
-**When:** I open the RDS Instances list
-**Then:** The frame title reads `dbi(250)`. All 250 are present.
+**Given:** My account has 250 RDS instances
+**When:** I open the RDS Instances list and press `m` until no `+` remains
+**Then:** The frame title goes from `dbi(50+)` to `dbi(250)`. All 250 are present.
 
 **AWS comparison:**
 aws rds describe-db-instances --query 'DBInstances | length(@)'
-Expected fields visible: DB Identifier, Status, Engine, Class, Storage, Multi-AZ, Endpoint (per views.yaml dbi list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/dbi.yaml`
 
-### Story: IAM Roles fetcher handles thousands of roles
+### Story: IAM Roles list with thousands of roles
 
-**Given:** My account has 3,000 IAM roles (requiring 30 API pages at 100 per page)
+**Given:** My account has 3,000 IAM roles
 **When:** I open the IAM Roles list
-**Then:** The spinner animates while all 30 pages are fetched. The frame title reads `role(3000)`. All 3,000 roles are available.
+**Then:** The frame title reads `role(50+)`. Each `m` press appends 50 more roles.
 
 **AWS comparison:**
 aws iam list-roles --query 'Roles | length(@)'
-Expected fields visible: Role Name, Created, Last Used, Path, Description (per views.yaml role list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/role.yaml`
 
-### Story: CloudWatch Logs fetcher handles many log groups
+### Story: CloudWatch Logs list with many log groups
 
-**Given:** My account has 500 log groups (requiring 10 API pages at 50 per page)
+**Given:** My account has 500 log groups
 **When:** I open the CloudWatch Logs list
-**Then:** The frame title reads `logs(500)`. All 500 log groups are listed.
+**Then:** The frame title reads `logs(50+)`. Each `m` press appends 50 more log groups.
 
 **AWS comparison:**
 aws logs describe-log-groups --query 'logGroups | length(@)'
-Expected fields visible: Log Group Name, Stored Bytes, Retention, Metric Filters, Created (per views.yaml logs list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/logs.yaml`
 
-### Story: Security Groups fetcher returns all groups
+### Story: Security Groups list with many groups
 
 **Given:** My account has 1,200 security groups
 **When:** I open the Security Groups list
-**Then:** The frame title reads `sg(1200)`. All 1,200 groups are present.
+**Then:** The frame title reads `sg(50+)`. Each `m` press appends 50 more groups.
 
 **AWS comparison:**
 aws ec2 describe-security-groups --query 'SecurityGroups | length(@)'
-Expected fields visible: Group Name, Group ID, VPC ID, Description, Inbound Rules, Outbound Rules (per views.yaml sg list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/sg.yaml`
 
-### Story: S3 buckets load in a single call (no pagination needed)
+### Story: S3 buckets are paged too
 
 **Given:** My account has 85 S3 buckets
 **When:** I open the S3 Buckets list
-**Then:** The frame title reads `s3(85)`. All 85 buckets are listed. The `ListBuckets` API returns all buckets in one response.
+**Then:** The frame title reads `s3(50+)` (`ListBuckets` is called with `MaxBuckets = 50`). One `m` press loads the remaining 35, and the title reads `s3(85)`.
 
 **AWS comparison:**
 aws s3api list-buckets --query 'Buckets | length(@)'
-Expected fields visible: Bucket Name, Region, Created (per views.yaml s3 list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/s3.yaml`
 
 ---
 
 ## E. Retry with Exponential Backoff
 
-When an AWS API call returns a throttling error (e.g., `ThrottlingException`, `TooManyRequestsException`, `RequestLimitExceeded`), the application retries with exponential backoff rather than immediately failing.
+Every AWS client uses one retry policy (`newRetryer` in `core/aws/retry.go`): the SDK standard retryer with at most 5 attempts, exponential backoff with jitter capped at 1 second per wait, and no client-side retry quota. It retries throttles (every error code the SDK lists as a throttle, and HTTP 429), 5xx responses, and transport failures. It does not retry other 4xx errors such as `AccessDenied`. A retry is skipped when the call's deadline is closer than the longest next wait. A list fetch has a 30-second deadline.
+
+When a fetch still fails, the header shows a red error flash for 5 seconds. The flash text is the failure's own cause: the AWS error message for a denied or throttled call, `transport failure` for a network error, `timeout` for a deadline.
 
 ### E.1 Retryable Errors
 
 ### Story: Throttling error triggers retry and eventually succeeds
 
 **Given:** I open the EC2 Instances list, and the first API call returns a `ThrottlingException`
-**When:** The application retries (up to 3 attempts with exponential backoff starting at 500ms)
+**When:** The SDK retries (up to 5 attempts in total, waits of at most 1 second)
 **Then:** On the second attempt the API succeeds. The spinner continues animating during the backoff wait. The EC2 instances load normally. The user sees no error -- the retry is transparent.
 
 **AWS comparison:**
 aws ec2 describe-instances
 (ThrottlingException is rate-limit dependent and not easily reproduced with CLI)
-Expected fields visible: Name, Instance ID, State, Type, Private IP, Public IP, Launch Time (per views.yaml ec2 list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/ec2.yaml`
 
 ### Story: All retries exhausted shows error
 
-**Given:** I open the Lambda Functions list, and every API attempt (3 retries) returns `ThrottlingException`
-**When:** All 3 retry attempts are exhausted
-**Then:** The spinner stops. An error flash message appears in the header right side in red (e.g., `Error: rate limit exceeded`). The error flash auto-clears after approximately 2 seconds. The frame content shows the loading-failed state.
+**Given:** I open the Lambda Functions list, and every API attempt returns `ThrottlingException`
+**When:** All 5 attempts are exhausted
+**Then:** The spinner stops. A red error flash with the throttling message appears in the header right side for 5 seconds. The list shows no rows.
 
 **AWS comparison:**
 aws lambda list-functions
 (When rate-limited, CLI shows: An error occurred (ThrottlingException))
-Expected fields visible: Function Name, Runtime, Memory, Timeout, Code Size, Last Modified (per views.yaml lambda list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/lambda.yaml`
 
 ### Story: Throttling during load-more retries transparently
 
-**Given:** I am viewing `sfn-executions(200+) -- order-workflow` and press `M` to load more
+**Given:** I am viewing `order-workflow(200+)` and press `M` to load more
 **When:** The load-more API call returns a `ThrottlingException` on the first attempt
-**Then:** The application retries with backoff. If a subsequent attempt succeeds, the new executions are appended normally. The cursor position is preserved. The user may notice a slightly longer load time but sees no error.
+**Then:** The SDK retries with backoff. If a later attempt succeeds, the new executions are appended normally. The cursor position is preserved. The user may notice a slightly longer load time but sees no error.
 
 **AWS comparison:**
 aws stepfunctions list-executions --state-machine-arn arn:aws:states:us-east-1:123456789012:stateMachine:order-workflow --starting-token <NextToken>
@@ -420,42 +428,51 @@ aws stepfunctions list-executions --state-machine-arn arn:aws:states:us-east-1:1
 
 **Given:** I open the Secrets Manager list, but my IAM credentials lack `secretsmanager:ListSecrets` permission
 **When:** The API returns `AccessDeniedException`
-**Then:** The error is NOT retried (retrying would not help -- it is a permissions issue). An error flash appears immediately in the header: `Error: AccessDenied`. No backoff delay occurs.
+**Then:** The error is NOT retried (it is a 4xx error and not a throttle). A red error flash with the AWS access-denied message appears in the header at once. No backoff delay occurs.
 
 **AWS comparison:**
 aws secretsmanager list-secrets
 (Shows: An error occurred (AccessDeniedException) when calling the ListSecrets operation)
-Expected fields visible: Secret Name, Description, Last Accessed, Last Changed, Rotation (per views.yaml secrets list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/secrets.yaml`
 
-### Story: ResourceNotFoundException is not retried
+### Story: A missing stack is not retried
 
 **Given:** I drill into a CloudFormation stack that was deleted between page loads
-**When:** The API returns `StackNotFoundException`
-**Then:** The error is shown immediately without retry. The error flash appears in the header.
+**When:** The API returns a `ValidationError` ("Stack ... does not exist")
+**Then:** The error is shown at once without retry. The error flash appears in the header.
 
 **AWS comparison:**
 aws cloudformation describe-stack-events --stack-name deleted-stack
 (Shows: An error occurred (ValidationError) when calling the DescribeStackEvents operation: Stack [deleted-stack] does not exist)
-Expected fields visible: Timestamp, Logical ID, Type, Status, Reason (per views.yaml cfn_events list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/cfn_events.yaml`
 
 ---
 
-### E.3 Context Cancellation
+### E.3 Navigation During a Retry
 
-### Story: Navigating away during backoff cancels the retry
+### Story: Navigating away during backoff does not block
 
-**Given:** An API call for EC2 instances has failed with ThrottlingException and the application is in a backoff wait before retry
+**Given:** An API call for EC2 instances has failed with ThrottlingException and the SDK is in a backoff wait before the next attempt
 **When:** I press `Esc` to go back to the main menu
-**Then:** The pending retry is cancelled. The backoff timer stops. I return to the main menu immediately without waiting for the retry to fire. No orphaned API calls are made.
+**Then:** I return to the main menu immediately. The fetch is not cancelled: it keeps its retries and its 30-second deadline in the background. Only a profile or region switch, or quitting, cancels in-flight fetches.
 
 **AWS comparison:**
-N/A -- this is a cancellation behavior, not an API-level concern.
+N/A -- this is a UI behavior, not an API-level concern.
 
-### Story: Switching resource type during backoff cancels the retry
+### Story: Switching resource type during backoff
 
-**Given:** The application is retrying a throttled Lambda list-functions call
+**Given:** The SDK is retrying a throttled Lambda list-functions call
 **When:** I press `:` and type `ec2` + Enter to switch to EC2 Instances
-**Then:** The Lambda retry is cancelled. The EC2 list begins loading. No error from the cancelled Lambda fetch appears.
+**Then:** The EC2 list begins loading at once. The Lambda fetch continues in the background until it succeeds, fails, or reaches its deadline.
+
+**AWS comparison:**
+N/A -- this is a UI behavior.
+
+### Story: Region switch cancels in-flight fetches
+
+**Given:** The SDK is retrying a throttled fetch
+**When:** I switch region with `:region`
+**Then:** The fetch is cancelled with the old region's context, and the new region's data loads.
 
 **AWS comparison:**
 N/A -- this is a cancellation behavior.
@@ -466,13 +483,13 @@ N/A -- this is a cancellation behavior.
 
 ### Story: Network error during load more preserves existing data
 
-**Given:** I am viewing `log-streams(200+) -- /aws/lambda/my-func` with 200 streams loaded
-**When:** I press `M` and the network connection drops, causing the API call to fail
-**Then:** The existing 200 log streams remain visible and intact. An error flash appears in the header (e.g., `Error: request failed`). The frame title remains `log-streams(200+)` (the truncation indicator persists since the load more did not succeed). I can press `M` again to retry when connectivity is restored.
+**Given:** I am viewing `/aws/lambda/my-func(200+)` with 200 log streams loaded
+**When:** I press `M` and the network connection drops, so every attempt fails with a transport error
+**Then:** The existing 200 log streams remain visible and intact. A red error flash (`transport failure`) appears in the header. The frame title remains `/aws/lambda/my-func(200+)`. I can press `M` again to retry when connectivity is restored.
 
 **AWS comparison:**
 N/A -- network failure scenario.
-Expected fields visible: Stream Name, Last Event, First Event, Size (per views.yaml log_streams list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/log_streams.yaml`
 
 ---
 
@@ -480,23 +497,23 @@ Expected fields visible: Stream Name, Last Event, First Event, Size (per views.y
 
 ### Story: Ctrl+R resets pagination and re-fetches from the first page
 
-**Given:** I am viewing `sfn-executions(523) -- order-workflow` (all pages loaded after multiple `M` presses)
+**Given:** I am viewing `order-workflow(523)` (all pages loaded after multiple `M` presses)
 **When:** I press `Ctrl+R`
-**Then:** The spinner appears. A full re-fetch starts from the first page. The previous 523 items are replaced. When the first page loads, the frame title shows `sfn-executions(200+) -- order-workflow` (assuming more than 200 executions still exist). Pagination state is reset -- I would need to press `M` again to load beyond the first page.
+**Then:** The spinner appears. A full re-fetch starts from the first page. The previous 523 items are replaced. When the first page loads, the frame title shows `order-workflow(200+)` (assuming more than 200 executions still exist). Pagination state is reset -- I would need to press `M` again to load beyond the first page.
 
 **AWS comparison:**
 aws stepfunctions list-executions --state-machine-arn arn:aws:states:us-east-1:123456789012:stateMachine:order-workflow --query 'executions | length(@)'
-Expected fields visible: Name, Status, Start Date, Stop Date, Duration (per views.yaml sfn_executions list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/sfn_executions.yaml`
 
 ### Story: Ctrl+R on a top-level list re-fetches all pages
 
-**Given:** I am viewing `ec2-instances(1500)` (all instances loaded via top-level pagination)
+**Given:** I am viewing `ec2(1500)` (all instances loaded via top-level pagination)
 **When:** I press `Ctrl+R`
 **Then:** The spinner appears. All API pages are re-fetched. When complete, the frame title shows the updated count. The list contents reflect any changes that occurred since the previous fetch (new instances, terminated instances, state changes).
 
 **AWS comparison:**
 aws ec2 describe-instances --query 'Reservations[].Instances[] | length(@)'
-Expected fields visible: Name, Instance ID, State, Type, Private IP, Public IP, Launch Time (per views.yaml ec2 list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/ec2.yaml`
 
 ### Story: Ctrl+R during an empty list re-fetches
 
@@ -506,7 +523,7 @@ Expected fields visible: Name, Instance ID, State, Type, Private IP, Public IP, 
 
 **AWS comparison:**
 aws rds describe-db-instances --query 'DBInstances | length(@)'
-Expected fields visible: DB Identifier, Status, Engine, Class, Storage, Multi-AZ, Endpoint (per views.yaml dbi list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/dbi.yaml`
 
 ---
 
@@ -514,23 +531,23 @@ Expected fields visible: DB Identifier, Status, Engine, Class, Storage, Multi-AZ
 
 ### Story: Detail view and back preserves loaded data
 
-**Given:** I pressed `M` twice on `cfn-events(200+) -- my-stack` and now see `cfn-events(600+) -- my-stack` with 600 events loaded
+**Given:** I pressed `M` twice on `my-stack(200+)` and now see `my-stack(600+)` with 600 events loaded
 **When:** I select an event, press `d` to open the detail view, then press `Esc` to go back
-**Then:** I return to the CFN events list with all 600 events still present. The frame title still shows `cfn-events(600+)`. The cursor returns to the event I had selected. No data is lost or re-fetched.
+**Then:** I return to the CFN events list with all 600 events still present. The frame title still shows `my-stack(600+)`. The cursor returns to the event I had selected. No data is lost or re-fetched.
 
 **AWS comparison:**
 aws cloudformation describe-stack-events --stack-name my-stack --query 'StackEvents | length(@)'
-Expected fields visible: Timestamp, Logical ID, Type, Status, Reason (per views.yaml cfn_events list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/cfn_events.yaml`
 
 ### Story: YAML view and back preserves loaded data
 
-**Given:** I loaded 400 SFN executions (`sfn-executions(400+) -- order-workflow`)
+**Given:** I loaded 400 SFN executions (`order-workflow(400+)`)
 **When:** I select an execution, press `y` to view its YAML, then press `Esc`
 **Then:** I return to the executions list with all 400 still present. Pagination state is intact.
 
 **AWS comparison:**
 aws stepfunctions list-executions --state-machine-arn arn:aws:states:us-east-1:123456789012:stateMachine:order-workflow --output yaml
-Expected fields visible: YAML view shows full execution resource in syntax-colored YAML (keys blue, strings green, numbers orange, booleans purple, null dim)
+Expected fields visible: the YAML view shows the full API response of the execution in syntax-colored YAML (keys blue, strings green, numbers orange, booleans purple, null dim)
 
 ### Story: Switching resource type resets pagination state
 
@@ -540,27 +557,27 @@ Expected fields visible: YAML view shows full execution resource in syntax-color
 
 **AWS comparison:**
 aws cloudformation describe-stack-events --stack-name other-stack --query 'StackEvents | length(@)'
-Expected fields visible: Timestamp, Logical ID, Type, Status, Reason (per views.yaml cfn_events list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/cfn_events.yaml`
 
 ### Story: Navigating to parent and back resets child pagination
 
-**Given:** I am viewing `log-streams(400+) -- /aws/lambda/my-func` after pressing `M` once
+**Given:** I am viewing `/aws/lambda/my-func(400+)` after pressing `M` once
 **When:** I press `Esc` to return to the Log Groups list, then drill back into the same log group
 **Then:** The log streams view starts from the first page again. The frame title initially shows the truncated count from a fresh fetch, not the 400+ from the previous session.
 
 **AWS comparison:**
 aws logs describe-log-streams --log-group-name /aws/lambda/my-func --order-by LastEventTime --descending --query 'logStreams | length(@)'
-Expected fields visible: Stream Name, Last Event, First Event, Size (per views.yaml log_streams list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/log_streams.yaml`
 
 ---
 
 ## H. Demo Mode
 
-### Story: Demo mode loads all data at once with no pagination
+### Story: Demo mode pages like live mode
 
 **Given:** I launch a9s with `--demo` flag (synthetic demo data, no AWS credentials needed)
-**When:** I navigate to any resource type and then any child view
-**Then:** All demo data loads at once. Frame titles show exact counts with no `+` suffix. The `M` key has no effect (there is no server to fetch more from). All navigation, sorting, and filtering work normally on the complete demo data set.
+**When:** I open CloudWatch Log Groups
+**Then:** The demo fixtures hold more log groups than one page, so the title shows a `+` and `m` loads the next page from the demo store. Types whose fixtures fit in one page show exact counts with no `+`. `go run ./cmd/democount` lists the demo count of every type.
 
 **AWS comparison:**
 N/A -- demo mode uses synthetic data, not real AWS APIs.
@@ -598,23 +615,23 @@ N/A -- UI debounce behavior.
 
 ### Story: Load more after sort preserves sort order
 
-**Given:** I am viewing `ecr-images(200+) -- payment-api` sorted by Pushed At descending
+**Given:** I am viewing `payment-api(200+)` sorted by Pushed At descending
 **When:** I press `M` to load more images
 **Then:** The newly loaded images are inserted into the correct positions according to the current sort order. The sort indicator on the Pushed At column remains visible. The overall list stays sorted.
 
 **AWS comparison:**
 aws ecr describe-images --repository-name payment-api --query 'imageDetails | sort_by(@, &imagePushedAt) | reverse(@) | length(@)'
-Expected fields visible: Tag(s), Digest, Pushed At, Size, Scan Status, Findings (per views.yaml ecr_images list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/ecr_images.yaml`
 
 ### Story: Load more while scrolled to bottom
 
-**Given:** I am at the last row (row 200) of a truncated list `asg-activities(200+) -- web-asg`
+**Given:** I am at the last row (row 200) of a truncated list `web-asg(200+)`
 **When:** I press `M` and 100 more activities are appended
 **Then:** My cursor remains on row 200. The new rows 201-300 are accessible by pressing `j` or `G`. The scroll position does not jump to the top.
 
 **AWS comparison:**
 aws autoscaling describe-scaling-activities --auto-scaling-group-name web-asg --query 'Activities | length(@)'
-Expected fields visible: Start Time, Status, Description, Cause (per views.yaml asg_activities list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/asg_activities.yaml`
 
 ---
 
@@ -640,27 +657,29 @@ N/A -- terminal behavior.
 
 ---
 
-## K. Configurable Time Range for Log Events (Issue #19)
+## K. Log Event Range (Issue #19)
 
-### Story: Log events fetch respects default time range
+**Not implemented:** issue #19 (configurable time range and max events) is closed as not planned. `~/.a9s/config.yaml` has only the `theme` key. The log events view reads by pages, as below.
+
+### Story: Log events open on the newest page
 
 **Given:** I drill into a log stream that has events spanning the past 30 days
 **When:** The log events child view loads
-**Then:** Only recent log events are fetched (e.g., the most recent N events or events from the last configurable time window). The frame title shows the count of loaded events with a `+` if more exist. Older events are available via the `M` key.
+**Then:** The newest page of the stream is fetched (`GetLogEvents` with `startFromHead=false`, up to 1 MB or 10,000 events). The frame title shows the count of loaded events with a `+` while older pages exist. Older events are available via the `M` key.
 
 **AWS comparison:**
-aws logs get-log-events --log-group-name /aws/lambda/my-func --log-stream-name "2026/03/22/[\$LATEST]8a4b2c1d" --limit 200
-Expected fields visible: Timestamp, Message (per views.yaml log_events list)
+aws logs get-log-events --log-group-name /aws/lambda/my-func --log-stream-name "2026/03/22/[\$LATEST]8a4b2c1d" --no-start-from-head
+Expected fields visible: the `list:` columns of `~/.a9s/views/log_events.yaml`
 
 ### Story: Load more on log events fetches older entries
 
-**Given:** I am viewing `log-events(200+) -- 2026/03/22/[$LATEST]8a4b2c1d` showing the most recent 200 events
+**Given:** I am viewing `2026/03/22/[$LATEST]8a4b2c1d(200+)` with the newest page loaded
 **When:** I press `M`
-**Then:** Older log events (preceding the oldest currently displayed event) are fetched and appended to the bottom of the list. The frame title updates to reflect the new count. Events remain ordered by timestamp.
+**Then:** The page before the oldest loaded event is fetched (`nextBackwardToken`) and added to the loaded events. The frame title updates to the new count. When AWS returns the token it was sent, the stream's start is reached and the `+` disappears.
 
 **AWS comparison:**
-aws logs get-log-events --log-group-name /aws/lambda/my-func --log-stream-name "2026/03/22/[\$LATEST]8a4b2c1d" --next-token <token>
-Expected fields visible: Timestamp, Message (per views.yaml log_events list)
+aws logs get-log-events --log-group-name /aws/lambda/my-func --log-stream-name "2026/03/22/[\$LATEST]8a4b2c1d" --next-token <nextBackwardToken>
+Expected fields visible: the `list:` columns of `~/.a9s/views/log_events.yaml`
 
 ---
 
@@ -743,7 +762,7 @@ aws stepfunctions list-executions --state-machine-arn <arn> --query 'executions[
 
 **Given:** I loaded 600 CFN events and select event #500
 **When:** I press `d`
-**Then:** The detail view opens for event #500, showing all detail fields: Timestamp, LogicalResourceId, PhysicalResourceId, ResourceType, ResourceStatus, ResourceStatusReason, ClientRequestToken, EventId (per views.yaml cfn_events detail).
+**Then:** The detail view opens for event #500, showing all detail fields: EventId, StackId, StackName, Timestamp, LogicalResourceId, PhysicalResourceId, ResourceType, ResourceStatus, ResourceStatusReason, ResourceProperties, ClientRequestToken (per the `detail:` section of `~/.a9s/views/cfn_events.yaml`).
 
 **AWS comparison:**
 aws cloudformation describe-stack-events --stack-name my-stack --query 'StackEvents[499]'
@@ -760,12 +779,12 @@ aws ecr describe-images --repository-name payment-api --output yaml
 ### Story: Sort toggle works after load more
 
 **Given:** I loaded 400 log streams via `M`, currently sorted by Last Event descending
-**When:** I press `N` to sort by Stream Name, then `N` again to toggle to descending
-**Then:** The sort indicator moves to the Stream Name column header. First press: `NAME` with up-arrow (ascending). Second press: `NAME` with down-arrow (descending). All 400 streams are re-sorted both times. The cursor remains on a valid row.
+**When:** I press `1` to sort by Stream Name, then `1` again to toggle to descending
+**Then:** The sort indicator moves to the Stream Name column header. First press: up-arrow (ascending). Second press: down-arrow (descending). All 400 streams are re-sorted both times. The cursor remains on a valid row.
 
 **AWS comparison:**
 aws logs describe-log-streams --log-group-name /aws/lambda/my-func --query 'logStreams | sort_by(@, &logStreamName) | [*].logStreamName'
-Expected fields visible: Stream Name, Last Event, First Event, Size (per views.yaml log_streams list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/log_streams.yaml`
 
 ### Story: Horizontal scroll works after load more
 
@@ -775,7 +794,7 @@ Expected fields visible: Stream Name, Last Event, First Event, Size (per views.y
 
 **AWS comparison:**
 aws cloudformation describe-stack-events --stack-name my-stack --output table
-Expected fields visible: Timestamp, Logical ID, Type, Status, Reason (per views.yaml cfn_events list)
+Expected fields visible: the `list:` columns of `~/.a9s/views/cfn_events.yaml`
 
 ### Story: Page up/down works across load-more boundary
 
@@ -801,7 +820,7 @@ All key bindings introduced or affected by this feature, mapped to the views whe
 | `g` | All list views | Jump to first item | Always active |
 | `G` | All list views | Jump to last loaded item | Always active |
 | `/` | All list views | Filter across all loaded items (both initial and load-more) | Always active |
-| `N`/`S`/`A` | All list views | Sort all loaded items | Always active |
+| `1`-`0` | All list views | Sort all loaded items by column position | Always active |
 | `c` | All list views | Copy resource ID of any loaded item | Always active |
 | `d` | All list views | Detail view for any loaded item | Always active |
 | `y` | All list views | YAML view for any loaded item | Always active |
