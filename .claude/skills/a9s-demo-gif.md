@@ -113,7 +113,8 @@ Both are bottom-centered with semi-transparent black background boxes.
 | Act | Feature | Key sequence |
 |-----|---------|-------------|
 | 1 | Main menu | Down x3, pause |
-| 2 | EC2 list + filter | Enter, Down x2, `/web`, Esc |
+| 1b | Issues at a glance | `Ctrl+Z` on, pause, `Ctrl+Z` off |
+| 2 | EC2 list + filter | Up x3, Enter, Down x2, `/web`, Esc |
 | 3 | Detail + YAML | `d`, Down x3, `y`, Esc x3 |
 | 4 | Related views | Enter, Down, `d`, Tab, Down x3, Enter, Esc x3 |
 | 5 | S3 drill-down | `:s3`, Enter x2, Esc x2 |

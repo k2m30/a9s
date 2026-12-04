@@ -61,6 +61,8 @@
 
 INPUT="docs/demos/demo-raw.gif"
 OUTPUT="/tmp/demo-annotated.gif"
+set -euo pipefail
+
 FFMPEG="/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
 FONT="/System/Library/Fonts/Supplemental/Arial Unicode.ttf"
 
@@ -71,7 +73,7 @@ Y_DESC="y=h-100"
 Y_KEY="y=h-48"
 
 OVERLAYS="\
-drawtext=text='66 resource types + Cost Explorer':${STYLE}:${Y_DESC}:enable='between(t,0.5,5.5)',\
+drawtext=text='70 resource types + Cost Explorer':${STYLE}:${Y_DESC}:enable='between(t,0.5,5.5)',\
 drawtext=text='Up / Down  navigate':${STYLE_KEY}:${Y_KEY}:enable='between(t,0.5,5.5)',\
 \
 drawtext=text='Spot issues instantly':${STYLE}:${Y_DESC}:enable='between(t,6.2,8.8)',\

@@ -40,6 +40,8 @@
 
 INPUT="docs/demos/costs-raw.gif"
 OUTPUT="/tmp/costs-annotated.gif"
+set -euo pipefail
+
 FFMPEG="/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg"
 FONT="/System/Library/Fonts/Supplemental/Arial Unicode.ttf"
 

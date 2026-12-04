@@ -29,7 +29,7 @@ section "FILE SIZE (>500 lines, excluding tests and demo fixtures)"
 # a WARN. Declarative data files are excluded: demo fixtures (core/demo/
 # fixtures/*.go) and catalog literals (core/aws/catalog_*.go) are inherently
 # large by their nature (one struct literal per resource type / fixture).
-large_files=$(find internal cmd -name "*.go" \
+large_files=$(find core internal cmd -name "*.go" \
   ! -name "*_test.go" \
   ! -path "*/demo/fixtures/*" \
   ! -path "*/aws/catalog_*" \
@@ -54,9 +54,10 @@ section "FUNCTION SIZE (>50 lines, approximate)"
 # ============================================================================
 
 # Use awk to find functions >50 lines in non-test, non-demo-fixture files
-long_funcs=$(find internal cmd -name "*.go" \
+long_funcs=$(find core internal cmd -name "*.go" \
   ! -name "*_test.go" \
-  ! -path "*/demo/fixtures_*" \
+  ! -path "*/demo/fixtures/*" \
+  ! -path "*/aws/catalog_*" \
   ! -path "cmd/preview*" \
   ! -path "cmd/refgen/*" \
   -print0 2>/dev/null \
@@ -109,12 +110,12 @@ else
   while IFS= read -r line; do detail "$line"; done <<< "$views_layout"
 fi
 
-# views must not import app
-views_app=$(grep -rn '".*tui/app"' internal/tui/views/ 2>/dev/null || true)
+# views must not import the tui root package (it imports views)
+views_app=$(grep -rn '"github.com/k2m30/a9s/v3/internal/tui"' internal/tui/views/ 2>/dev/null || true)
 if [ -z "$views_app" ]; then
-  pass "views/ does not import app"
+  pass "views/ does not import the tui root package"
 else
-  fail "views/ imports app (forbidden)"
+  fail "views/ imports the tui root package (forbidden)"
   while IFS= read -r line; do detail "$line"; done <<< "$views_app"
 fi
 
@@ -172,22 +173,22 @@ fi
 section "init() LOCATION VIOLATIONS"
 # ============================================================================
 
-# init() allowed only in: core/demo/, internal/tui/styles/.
 # Post-refactor (SC-002, enforced by `make verify-zero-init`) core/aws/ must
 # contain zero init() — the catalog migration removed all of them — so aws/ is no
 # longer on the allowlist. The `^[[:space:]]*func init()` anchor matches real
 # declarations only, not prose like the "`func init()`" reference in
 # core/resource/projection_init.go's doc comment.
-bad_init=$(grep -rnE '^[[:space:]]*func init\(\)' internal/ 2>/dev/null \
+bad_init=$(grep -rnE '^[[:space:]]*func init\(\)' core/ internal/ 2>/dev/null \
   | grep -v 'core/demo/' \
   | grep -v 'internal/tui/styles/' \
+  | grep -v 'core/web/render.go' \
   | grep -v '_test.go' \
   || true)
 
 if [ -z "$bad_init" ]; then
-  pass "init() functions only in allowed locations (demo/, styles/)"
+  pass "init() functions only in allowed locations (demo/, styles/, web/render.go)"
 else
-  fail "init() found in forbidden locations (allowed: demo/, styles/)"
+  fail "init() found in forbidden locations (allowed: demo/, styles/, web/render.go)"
   while IFS= read -r line; do detail "$line"; done <<< "$bad_init"
 fi
 
@@ -209,7 +210,7 @@ else
 fi
 
 # Ignored errors without justifying comment
-ignored_errs=$(grep -rn '_ =' internal/ 2>/dev/null \
+ignored_errs=$(grep -rn '_ =' core/ internal/ 2>/dev/null \
   | grep -v '_test.go' \
   | grep -v '// ' \
   | grep -v 'nolint' \
@@ -299,13 +300,13 @@ section "NOLINT DIRECTIVES"
 # ============================================================================
 
 # Every //nolint must have an explanatory comment
-bare_nolint=$(grep -rn '//nolint' internal/ cmd/ 2>/dev/null \
+bare_nolint=$(grep -rn '//nolint' core/ internal/ cmd/ 2>/dev/null \
   | grep -v '_test.go' \
   | grep -v '// ' \
   || true)
 # The above is tricky -- nolint comments that DO have explanations contain "// " after the nolint
 # Better check: nolint without any text after it on the same line
-bare_nolint2=$(grep -rn '//nolint:[a-z]*$' internal/ cmd/ 2>/dev/null | grep -v '_test.go' || true)
+bare_nolint2=$(grep -rn '//nolint:[a-z]*$' core/ internal/ cmd/ 2>/dev/null | grep -v '_test.go' || true)
 
 if [ -z "$bare_nolint2" ]; then
   pass "All //nolint directives have explanatory comments"
