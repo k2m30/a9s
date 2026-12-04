@@ -35,18 +35,26 @@ comes from the row's own ID or Fields answers the real count either way.
 
 ## 2. What a checker returns
 
-A checker returns one value:
+A checker returns one value, `domain.RelatedCheckResult`
+(`core/domain/contracts.go`). Its fields are unexported. A checker builds it
+only through the constructors in `core/domain/related_result.go`
+(`KnownRelated`, `ProvenZero`, `NoDiscoveryPath`, `HeuristicRelated`,
+`UnknownRelated`, `ErrorRelated`, `DeferredRelated`), and every reader uses
+the accessors:
 
 ```go
+// core/domain/contracts.go — fields are unexported; read through accessors
 type RelatedCheckResult struct {
-    TargetType  string
-    State       RelatedRowState   // Resolved | Loading | Error | Unknown | Deferred
-    Count       int               // authoritative when Resolved (== len(ResourceIDs))
-    Truncated   bool              // the target scan hit a truncated page → "(N+)"
-    ResourceIDs []string          // the found targets — drives the drill-in
-    FetchFilter map[string]string // server-side filter for a Deferred drill-in
-    Err         error             // non-nil → the error row (via EffectiveState)
-    Coverage    RelatedCoverage   // how far the lookup searched (see below)
+    targetType  string            // TargetType()
+    state       RelatedRowState   // State(): Resolved | Loading | Error | Unknown | Deferred
+    count       int               // Count(): authoritative when Resolved (== len(resourceIDs))
+    resourceIDs []string          // ResourceIDs(): the found targets — drives the drill-in
+    err         error             // Err(): non-nil → the error row (via EffectiveState)
+    fetchFilter map[string]string // FetchFilter(): server-side filter for a Deferred drill-in
+    truncated   bool              // Truncated(): the target scan hit a truncated page → "(N+)"
+    coverage    RelatedCoverage   // Coverage(): how far the lookup searched (see below)
+    region      string            // Region(): the Region the answer was read in, when not the session's
+    failure     error             // Failure(): a read that failed beside the answer; never decides the state
 }
 ```
 
@@ -140,11 +148,14 @@ open detail
   └─ RENDER   §2 — every seeded row now shows (N)/(N+)/(0)/blank/error
 ```
 
-Two runners share the same checker contract, merge, and display — they differ
-only in scheduling: **headless/web** runs checkers sequentially (deterministic);
-the **TUI** runs them concurrently (capped at 4, 10s timeout + panic-recovery per
-checker). The panel is never empty when a type has pivots, and every seeded row
-always resolves.
+Two runners share the same checker contract, merge, and display. Both run the
+checkers concurrently through `runtime.RunRelatedDef`, capped at
+`MaxConcurrentProbes` (4), with a 10s timeout (`RelatedCheckerTimeout`) and
+panic recovery per checker. The headless/web runner (`Core.runRelatedCheckers`)
+writes each result by index, so the result order does not depend on which
+checker finishes first. The TUI runner is in
+`internal/tui/runtime_adapter_related.go`. The panel is never empty when a type
+has pivots, and every seeded row always resolves.
 
 ---
 
@@ -161,7 +172,7 @@ detail is instant. Dropped on profile/region switch; no disk persistence.
 Enter/click navigation resolves the focused row from **`DetailState.RelatedRows`**
 (via `SelectedRelatedRow` / `focusedRelatedRow`), and that row carries the
 `ResourceIDs`/`FetchFilter` the drill needs. The live detail render is
-controller-sourced too (`RenderDetail(body.Related)`), so what the badge shows
+controller-sourced too (`RenderDetail(body)` renders `body.Related`), so what the badge shows
 and what Enter navigates read the **same** row — they cannot disagree on whether
 a row is navigable.
 
@@ -173,13 +184,13 @@ silently no-op'ing on a cache miss instead of falling back to a by-ID fetch.
 Both are fixed (see §7); the ct-event role pivot drills into the role detail.
 
 A third cause surfaced on the live ec2 detail (again via instrumentation): Tab
-focus-entry landed on the first **actionable** row, which includes deferred
-`(?)` pivots (`RelatedUnknown`/`RelatedDeferred`, no IDs) whose Enter only
+focus-entry landed on the first **actionable** row, which includes blank
+count-less pivots (`RelatedUnknown`/`RelatedDeferred`, no IDs) whose Enter only
 re-dispatches their own check in place — a silent no-op sitting before the
 first resolved-with-IDs pivot. Focus-entry now lands on the first **drillable**
 row (`detailSkipToDrillable`: a row Enter would navigate from, i.e. carrying
 `ResourceIDs` or a `FetchFilter`), falling back to the first actionable row so
-deferred `(?)` rows stay reachable via Up/Down and the all-dimmed cursor-0
+blank Unknown/Deferred rows stay reachable via Up/Down and the all-dimmed cursor-0
 fallback is unchanged.
 
 `RightColumnModel` remains as the related-panel **widget**, but its private
@@ -188,7 +199,7 @@ focus, cursor, scroll offset, and filter query
 (`internal/tui/views/rightcolumn.go`; `newRightColumn` accepts defs/resource
 args purely for call-site compatibility and discards them, "the widget itself
 holds no row facts"). The render path consumes the controller's
-`app.DetailBody.Related` verbatim (`RenderDetail(body.Related)`) — which was
+`app.DetailBody.Related` verbatim (`RenderDetail(body)`) — which was
 already the render truth above; the duplicate store that could have diverged
 from it has been deleted. The folding cleanup this paragraph used to propose
 is done: no widget-owned copy of row facts remains.

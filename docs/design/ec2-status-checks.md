@@ -3,7 +3,7 @@
 Issue: [#188](https://github.com/k2m30/a9s/issues/188)
 Version: 1.3
 Related: [#196](https://github.com/k2m30/a9s/issues/196) (resource issues overlay),
-[`deterministic-issue-signals.md`](deterministic-issue-signals.md)
+[`deterministic-issue-signals.md`](../historical/design/deterministic-issue-signals.md)
 
 ---
 
@@ -107,7 +107,7 @@ func FetchEC2InstancesPage(ctx, api, token):
 ```
 
 No separate message type. No background call. No re-render. The data arrives
-together in one `ResourcesLoadedMsg`.
+together in one `ResourcesLoaded`.
 
 `IncludeAllInstances: true` ensures we get results for all instances on the
 page, not just running ones. Stopped/terminated instances return
@@ -132,7 +132,7 @@ from `DescribeInstances` requires 2 `DescribeInstanceStatus` calls
 
 ```
  a9s v0.8.0  prod:us-east-1                                                                          ? for help
-┌─────────────────────────────────── ec2-instances(42) ──────────────────────────────────────────────────────────┐
+┌──────────────────────────────────────── ec2(42) ───────────────────────────────────────────────────────────────┐
 │ NAME                    STATE        LIFECYCLE     TYPE           PRIVATE IP        INSTANCE ID                │
 │ api-prod-01             running      on-demand     t3.medium      10.0.1.42         i-0abc123def456789a        │
 │ api-prod-02             running      on-demand     t3.medium      10.0.1.43         i-0abc123def456789b        │
@@ -175,7 +175,7 @@ PLAIN `#c0caf5` when the type has nothing to say about it.
 ### 4.2 List View — All Healthy (common case)
 
 ```
-┌─────────────────────────────────── ec2-instances(42) ──────────────────────────────────────────────────────────┐
+┌──────────────────────────────────────── ec2(42) ───────────────────────────────────────────────────────────────┐
 │ NAME                    STATE        LIFECYCLE     TYPE           PRIVATE IP        INSTANCE ID                │
 │ api-prod-01             running      on-demand     t3.medium      10.0.1.42         i-0abc123def456789a        │
 │ api-prod-02             running      on-demand     t3.medium      10.0.1.43         i-0abc123def456789b        │
@@ -277,7 +277,7 @@ and read by:
 - Detail view: to render the `Status Checks` section
 
 No new message types. No separate data structures. The existing
-`ResourcesLoadedMsg` carries resources with status check fields
+`ResourcesLoaded` carries resources with status check fields
 already populated.
 
 ---

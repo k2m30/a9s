@@ -10,36 +10,38 @@
 - **View stack:** Route 53 Zones → R53 Records → (detail/YAML via d/y)
 - **No special behavior:** flat list, no further drill-down.
 
-## views.yaml
+## `r53_records.yaml`
+
+Built-in default of `~/.a9s/views/r53_records.yaml`. The file has no top-level type key.
 
 ```yaml
-r53_records:
-  list:
-    Name:
-      path: Name
-      width: 40
-    Type:
-      path: Type
-      width: 8
-    TTL:
-      path: TTL
-      width: 8
-    Values:
-      key: values
-      width: 50
-  detail:
-    - Name
-    - Type
-    - TTL
-    - ResourceRecords
-    - AliasTarget
-    - SetIdentifier
-    - Weight
-    - Region
-    - Failover
-    - GeoLocation
-    - HealthCheckId
-    - MultiValueAnswer
+list:
+  Name:
+    key: name
+    width: 40
+  Type:
+    key: type
+    width: 8
+  TTL:
+    key: ttl
+    width: 8
+  Values:
+    key: values
+    width: 50
+
+detail:
+  - Name
+  - Type
+  - TTL
+  - ResourceRecords
+  - AliasTarget
+  - SetIdentifier
+  - Weight
+  - Region
+  - Failover
+  - GeoLocation
+  - HealthCheckId
+  - MultiValueAnswer
 ```
 
 ## views_reference.yaml

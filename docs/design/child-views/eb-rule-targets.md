@@ -1,6 +1,6 @@
 # Child View: EventBridge Rules --> Targets
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** SHOULD-HAVE
 
 ---
@@ -13,40 +13,42 @@
 - **Esc** returns to EventBridge Rules list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `eb_rule_targets.yaml`
+
+Built-in default of `~/.a9s/views/eb_rule_targets.yaml`. The file has no top-level type key.
 
 ```yaml
-eb_rule_targets:
-  list:
-    Target ID:
-      path: Id
-      width: 20
-    Target ARN:
-      path: Arn
-      width: 48
-    Resource:
-      key: resource_type_name
-      width: 28
-    Input:
-      key: input_summary
-      width: 36
-  detail:
-    - Id
-    - Arn
-    - RoleArn
-    - Input
-    - InputPath
-    - InputTransformer
-    - DeadLetterConfig
-    - RetryPolicy
-    - SqsParameters
-    - EcsParameters
-    - KinesisParameters
-    - BatchParameters
-    - HttpParameters
-    - SageMakerPipelineParameters
-    - RedshiftDataParameters
-    - AppSyncParameters
+list:
+  Target ID:
+    key: target_id
+    width: 20
+  Target ARN:
+    key: target_arn
+    width: 48
+  Resource:
+    key: resource_type_name
+    width: 28
+  Input:
+    key: input_summary
+    width: 36
+
+detail:
+  - Id
+  - Arn
+  - RoleArn
+  - Input
+  - InputPath
+  - InputTransformer
+  - DeadLetterConfig
+  - RetryPolicy
+  - SqsParameters
+  - EcsParameters
+  - KinesisParameters
+  - BatchParameters
+  - HttpParameters
+  - SageMakerPipelineParameters
+  - RedshiftDataParameters
+  - AppSyncParameters
 ```
 
 Note on computed fields:

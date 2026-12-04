@@ -959,8 +959,7 @@ func renderHelpResults() string {
 		{bind("<esc>", "Back form "), bind("</>", "Filter    "), bind("<k>", "Up         "), bind("<C>", "Full JSON")},
 		{bind("<f>", "Edit filt "), bind("<:>", "Command   "), bind("<g>", "Top        "), bind("<Y>", "All JSON")},
 		{bind("<y>", "YAML      "), bind("<?>", "Help      "), bind("<G>", "Bottom     "), ""},
-		{bind("<M>", "Load more "), "", bind("<N>", "Sort Name  "), ""},
-		{"", "", bind("<A>", "Sort Time  "), ""},
+		{bind("<M>", "Load more "), "", bind("<1-0>", "Sort col   "), ""},
 	}
 
 	var lines []string

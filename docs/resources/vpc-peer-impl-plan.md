@@ -77,7 +77,7 @@ Menu badge: pending, expired, rejected, failed, deleting, overlap, blackhole = 5
 | core/aws/vpcpeer.go — fetcher + CIDR overlap math | 7 coder |
 | core/aws/vpcpeer_issue_enrichment.go — rtb cache-scan | 7 coder |
 | core/aws/vpcpeer_related.go — rtb/vpc/ct-events | 7 coder |
-| core/aws/lt_interfaces.go-style narrow iface if needed (EC2API likely already carries the op — check ec2_interfaces.go first) | 7 coder |
+| core/aws/ec2_interfaces.go — `EC2DescribeVpcPeeringConnectionsAPI`, the narrow interface for the one list call | 7 coder |
 | core/aws/catalog_networking.go — ResourceTypeDef (Aliases [vpc-peer pcx peering] — uniqueness gate) | 7 coder |
 | core/config/defaults_networking.go — columns: Pcx Id, Status, Requester VPC, Requester Owner, Accepter VPC, Accepter Owner, Expires | 7 coder |
 | .a9s/views/vpc-peer.yaml (viewsgen) | 7 coder |

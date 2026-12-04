@@ -1,5 +1,7 @@
 # QA User Stories: Resource-Specific Actions (Issue #63)
 
+**Status: not implemented.** Issue #63 is closed as not planned. a9s is read-only and makes no write calls to AWS.
+
 Scope: resource-specific actions that move a9s beyond read-only browsing into
 operational tasks -- view, download, invoke, start/stop, copy, and other
 actions engineers perform after finding a resource.

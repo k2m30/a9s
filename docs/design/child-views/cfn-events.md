@@ -1,6 +1,6 @@
 # Child View: CloudFormation Stacks --> Stack Events
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** MUST-HAVE
 
 ---
@@ -15,40 +15,40 @@
   - `Enter` opens Stack Events (the "what happened?" timeline — primary child)
   - `r` opens Stack Resources (the "what exists?" inventory — see cfn-resources.md)
 
-## views.yaml
+## `cfn_events.yaml`
+
+Built-in default of `~/.a9s/views/cfn_events.yaml`. The file has no top-level type key.
 
 ```yaml
-cfn_events:
-  list:
-    Timestamp:
-      path: Timestamp
-      width: 22
-    Logical ID:
-      path: LogicalResourceId
-      width: 28
-    Type:
-      path: ResourceType
-      width: 28
-    Status:
-      path: ResourceStatus
-      width: 24
-    Reason:
-      path: ResourceStatusReason
-      width: 40
-  detail:
-    - Timestamp
-    - LogicalResourceId
-    - PhysicalResourceId
-    - ResourceType
-    - ResourceStatus
-    - ResourceStatusReason
-    - ClientRequestToken
-    - HookType
-    - HookStatus
-    - HookStatusReason
-    - HookInvocationPoint
-    - HookFailureMode
-    - EventId
+list:
+  Timestamp:
+    key: timestamp
+    width: 22
+  Logical ID:
+    key: logical_resource_id
+    width: 28
+  Type:
+    key: resource_type
+    width: 28
+  Status:
+    key: resource_status
+    width: 24
+  Reason:
+    key: resource_status_reason
+    width: 40
+
+detail:
+  - EventId
+  - StackId
+  - StackName
+  - Timestamp
+  - LogicalResourceId
+  - PhysicalResourceId
+  - ResourceType
+  - ResourceStatus
+  - ResourceStatusReason
+  - ResourceProperties
+  - ClientRequestToken
 ```
 
 Source struct: `cftypes.StackEvent`

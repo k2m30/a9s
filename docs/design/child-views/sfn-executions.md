@@ -16,41 +16,39 @@
 - **No new key bindings** beyond the standard set
 - **Note:** Not supported for EXPRESS state machines. If the parent state machine type is EXPRESS, show a message: "Execution history is not available for Express state machines."
 
-### views.yaml
+### `sfn_executions.yaml`
+
+Built-in default of `~/.a9s/views/sfn_executions.yaml`. The file has no top-level type key.
 
 ```yaml
-sfn_executions:
-  list:
-    Name:
-      path: Name
-      width: 36
-    Status:
-      path: Status
-      width: 12
-    Start Date:
-      path: StartDate
-      width: 22
-    Stop Date:
-      path: StopDate
-      width: 22
-    Duration:
-      key: duration
-      width: 12
-  detail:
-    - ExecutionArn
-    - Name
-    - Status
-    - StartDate
-    - StopDate
-    - StateMachineArn
-    - StateMachineAliasArn
-    - StateMachineVersionArn
-    - MapRunArn
-    - ItemCount
-    - RedriveCount
-    - RedriveDate
-    - RedriveStatus
-    - RedriveStatusReason
+list:
+  Name:
+    key: name
+    width: 36
+  Status:
+    key: status
+    width: 12
+  Start Date:
+    key: start_date
+    width: 22
+  Stop Date:
+    key: stop_date
+    width: 22
+  Duration:
+    key: duration
+    width: 12
+
+detail:
+  - ExecutionArn
+  - Name
+  - Status
+  - StartDate
+  - StopDate
+  - StateMachineArn
+  - StateMachineAliasArn
+  - StateMachineVersionArn
+  - RedriveCount
+  - RedriveDate
 ```
 
 Note: `duration` is computed from `StopDate - StartDate` and displayed as human-friendly (e.g., "2m 47s", "1h 23m", "47s"). For RUNNING executions, show elapsed time since StartDate.
@@ -125,59 +123,61 @@ Selected row: full-width blue background overrides status coloring.
 - **Esc** returns to Executions list
 - **No new key bindings** beyond the standard set
 
-### views.yaml
+### `sfn_execution_history.yaml`
+
+Built-in default of `~/.a9s/views/sfn_execution_history.yaml`. The file has no top-level type key.
 
 ```yaml
-sfn_execution_history:
-  list:
-    Timestamp:
-      path: Timestamp
-      width: 22
-    Event Type:
-      key: event_type_short
-      width: 24
-    Status:
-      key: status
-      width: 12
-    State:
-      key: state_name
-      width: 24
-    Detail:
-      key: event_detail
-      width: 40
-  detail:
-    - Timestamp
-    - Type
-    - Id
-    - PreviousEventId
-    - ActivityFailedEventDetails
-    - ActivityScheduleFailedEventDetails
-    - ActivityScheduledEventDetails
-    - ActivityStartedEventDetails
-    - ActivitySucceededEventDetails
-    - ActivityTimedOutEventDetails
-    - ExecutionAbortedEventDetails
-    - ExecutionFailedEventDetails
-    - ExecutionStartedEventDetails
-    - ExecutionSucceededEventDetails
-    - ExecutionTimedOutEventDetails
-    - LambdaFunctionFailedEventDetails
-    - LambdaFunctionScheduledEventDetails
-    - LambdaFunctionStartFailedEventDetails
-    - LambdaFunctionSucceededEventDetails
-    - LambdaFunctionTimedOutEventDetails
-    - TaskFailedEventDetails
-    - TaskScheduledEventDetails
-    - TaskStartedEventDetails
-    - TaskStartFailedEventDetails
-    - TaskSubmitFailedEventDetails
-    - TaskSubmittedEventDetails
-    - TaskSucceededEventDetails
-    - TaskTimedOutEventDetails
-    - MapRunFailedEventDetails
-    - MapRunStartedEventDetails
-    - StateEnteredEventDetails
-    - StateExitedEventDetails
+list:
+  Timestamp:
+    key: timestamp
+    width: 22
+  Event Type:
+    key: event_type_short
+    width: 24
+  Status:
+    key: status
+    width: 12
+  State:
+    key: state_name
+    width: 24
+  Detail:
+    key: event_detail
+    width: 40
+
+detail:
+  - Timestamp
+  - Type
+  - Id
+  - PreviousEventId
+  - ActivityFailedEventDetails
+  - ActivityScheduleFailedEventDetails
+  - ActivityScheduledEventDetails
+  - ActivityStartedEventDetails
+  - ActivitySucceededEventDetails
+  - ActivityTimedOutEventDetails
+  - ExecutionAbortedEventDetails
+  - ExecutionFailedEventDetails
+  - ExecutionStartedEventDetails
+  - ExecutionSucceededEventDetails
+  - ExecutionTimedOutEventDetails
+  - LambdaFunctionFailedEventDetails
+  - LambdaFunctionScheduledEventDetails
+  - LambdaFunctionStartFailedEventDetails
+  - LambdaFunctionSucceededEventDetails
+  - LambdaFunctionTimedOutEventDetails
+  - TaskFailedEventDetails
+  - TaskScheduledEventDetails
+  - TaskStartedEventDetails
+  - TaskStartFailedEventDetails
+  - TaskSubmitFailedEventDetails
+  - TaskSubmittedEventDetails
+  - TaskSucceededEventDetails
+  - TaskTimedOutEventDetails
+  - MapRunFailedEventDetails
+  - MapRunStartedEventDetails
+  - StateEnteredEventDetails
+  - StateExitedEventDetails
 ```
 
 Note on computed fields:

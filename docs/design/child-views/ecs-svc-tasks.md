@@ -1,6 +1,6 @@
 # Child View: ECS Services --> Tasks
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** MUST-HAVE
 
 ---
@@ -15,51 +15,51 @@
   - `Enter` opens Tasks (default child — "what's running?")
   - `e` opens Service Events ("what happened?" — see ecs-svc-events.md)
 
-## views.yaml
+## `ecs_tasks.yaml`
+
+Built-in default of `~/.a9s/views/ecs_tasks.yaml`. The file has no top-level type key.
 
 ```yaml
-ecs_tasks:
-  list:
-    Task ID:
-      key: task_id_short
-      width: 14
-    Status:
-      path: LastStatus
-      width: 10
-    Health:
-      path: HealthStatus
-      width: 10
-    Task Def:
-      key: task_def_short
-      width: 20
-    Started:
-      path: StartedAt
-      width: 22
-    Stopped Reason:
-      path: StoppedReason
-      width: 36
-  detail:
-    - TaskArn
-    - LastStatus
-    - DesiredStatus
-    - HealthStatus
-    - TaskDefinitionArn
-    - StartedAt
-    - StoppedAt
-    - StoppedReason
-    - StopCode
-    - StartedBy
-    - Group
-    - LaunchType
-    - PlatformVersion
-    - Cpu
-    - Memory
-    - Connectivity
-    - Containers
-    - Attachments
-    - AvailabilityZone
-    - CreatedAt
-    - Tags
+list:
+  Task ID:
+    key: task_id
+    width: 14
+  Status:
+    key: status
+    width: 12
+  Health:
+    key: health
+    width: 10
+  Task Definition:
+    key: task_def_short
+    width: 28
+  Started At:
+    key: started_at
+    width: 22
+  Stopped Reason:
+    key: stopped_reason
+    width: 40
+
+detail:
+  - TaskArn
+  - ClusterArn
+  - LastStatus
+  - DesiredStatus
+  - { key: health, label: HealthStatus }
+  - TaskDefinitionArn
+  - StartedAt
+  - StoppedAt
+  - StoppedReason
+  - StopCode
+  - LaunchType
+  - PlatformVersion
+  - Cpu
+  - Memory
+  - Group
+  - StartedBy
+  - Containers
+  - Attachments
+  - Tags
 ```
 
 Note on computed fields:

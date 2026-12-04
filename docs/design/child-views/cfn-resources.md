@@ -1,6 +1,6 @@
 # Child View: CloudFormation Stacks --> Stack Resources
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** MUST-HAVE
 
 ---
@@ -15,39 +15,40 @@
   - `r` on CFN Stacks list opens Stack Resources (the "what exists?" view)
   - `Enter` on CFN Stacks list opens Stack Events (the "what happened?" view — see cfn-events.md)
 
-## views.yaml
+## `cfn_resources.yaml`
+
+Built-in default of `~/.a9s/views/cfn_resources.yaml`. The file has no top-level type key.
 
 ```yaml
-cfn_resources:
-  list:
-    Logical ID:
-      path: LogicalResourceId
-      width: 28
-    Physical ID:
-      path: PhysicalResourceId
-      width: 28
-    Type:
-      path: ResourceType
-      width: 28
-    Status:
-      path: ResourceStatus
-      width: 24
-    Drift:
-      path: DriftInformation.StackResourceDriftStatus
-      width: 12
-    Updated:
-      path: LastUpdatedTimestamp
-      width: 22
-  detail:
-    - LogicalResourceId
-    - PhysicalResourceId
-    - ResourceType
-    - ResourceStatus
-    - ResourceStatusReason
-    - DriftInformation
-    - LastUpdatedTimestamp
-    - ModuleInfo
-    - Description
+list:
+  Logical ID:
+    key: logical_resource_id
+    width: 28
+  Physical ID:
+    key: physical_resource_id
+    width: 28
+  Type:
+    key: resource_type
+    width: 28
+  Status:
+    key: resource_status
+    width: 24
+  Drift:
+    key: drift_status
+    width: 12
+  Updated:
+    key: last_updated
+    width: 22
+
+detail:
+  - LogicalResourceId
+  - PhysicalResourceId
+  - ResourceType
+  - ResourceStatus
+  - ResourceStatusReason
+  - LastUpdatedTimestamp
+  - DriftInformation
+  - ModuleInfo
 ```
 
 Source struct: `cftypes.StackResourceSummary`

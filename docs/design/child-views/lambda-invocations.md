@@ -1,6 +1,6 @@
 # Child View: Lambda --> Recent Invocations (from CloudWatch Logs)
 
-**Status:** Planned
+**Status:** Implemented: Invocations (Level 1) and Log Lines (Level 2). Not implemented: the Function Code view (Level 1-alt, key `s`).
 **Tier:** MUST-HAVE
 
 ---
@@ -13,46 +13,45 @@
 - **Frame title:** `lambda-invocations(25) — payment-processor`
 - **View stack:** Lambda --> Invocations --> (Log Lines via Enter, detail/YAML via d/y)
 - **Esc** returns to Lambda list
-- **New key bindings on Lambda function list (parent):**
-  - `s` — open Function Code view for the selected Lambda (see Level 1-alt below)
-- **New key bindings on Invocations list:**
-  - `s` — open Function Code view for the parent Lambda (see Level 1-alt below)
+- **Planned, not implemented:** `s` on the Lambda list or on the Invocations list opens the Function Code view (see Level 1-alt below). `s` has no action on these lists.
 
-### views.yaml
+### `lambda_invocations.yaml`
+
+Built-in default of `~/.a9s/views/lambda_invocations.yaml`. The file has no top-level type key.
 
 ```yaml
-lambda_invocations:
-  list:
-    Timestamp:
-      key: timestamp
-      width: 22
-    Request ID:
-      key: request_id
-      width: 12
-    Status:
-      key: status
-      width: 8
-    Duration:
-      key: duration_ms
-      width: 10
-    Memory:
-      key: memory_used
-      width: 14
-    Cold Start:
-      key: cold_start
-      width: 10
-  detail:
-    - request_id
-    - timestamp
-    - status
-    - duration_ms
-    - billed_duration_ms
-    - memory_size
-    - memory_used
-    - init_duration_ms
-    - restore_duration_ms
-    - error_type
-    - xray_trace_id
+list:
+  Timestamp:
+    key: timestamp
+    width: 22
+  Request ID:
+    key: request_id
+    width: 38
+  Status:
+    key: status
+    width: 10
+  Duration:
+    key: duration_ms
+    width: 14
+  Memory:
+    key: memory_used
+    width: 16
+  Cold Start:
+    key: cold_start
+    width: 12
+
+detail:
+  - { key: request_id }
+  - { key: timestamp }
+  - { key: status }
+  - { key: duration_ms }
+  - { key: billed_duration_ms }
+  - { key: memory_size }
+  - { key: memory_used }
+  - { key: init_duration_ms }
+  - { key: restore_duration_ms }
+  - { key: error_type }
+  - { key: xray_trace_id }
 ```
 
 Note: This view is NOT backed by a single AWS SDK struct. It is parsed from each invocation's report in the function's log group. Fields use `key:` (computed) rather than `path:` (struct field). A function on the text log format writes a REPORT line:
@@ -116,7 +115,7 @@ Selected row: full-width blue background overrides status color.
 │ <d>     Detail        </>      Filter      <g>       Top                        │
 │ <y>     YAML          <:>      Command     <G>       Bottom                     │
 │ <c>     Copy Req ID                        <h/l>     Cols                       │
-│ <s>     Source Code                        <pgup/dn> Page                       │
+│                                            <pgup/dn> Page                       │
 │                                                                                 │
 │                       Press any key to close                                    │
 └─────────────────────────────────────────────────────────────────────────────────┘
@@ -125,6 +124,8 @@ Selected row: full-width blue background overrides status color.
 ---
 
 ## Level 1-alt: Lambda --> Function Code
+
+**Status:** Planned, not implemented.
 
 ### Navigation
 
@@ -423,28 +424,26 @@ New Msg types:
 - **Frame title:** `invocation-logs(12) — a1b2c3d4`
 - **View stack:** Lambda --> Invocations --> Log Lines --> (detail via d)
 - **Esc** returns to Invocations list
-- **New key bindings:**
-  - `w` — toggle word wrap (stack traces and error messages can be very long)
 
-### views.yaml
+### `lambda_invocation_logs.yaml`
+
+Built-in default of `~/.a9s/views/lambda_invocation_logs.yaml`. The file has no top-level type key.
 
 ```yaml
-lambda_invocation_logs:
-  list:
-    Timestamp:
-      path: Timestamp
-      width: 22
-    Message:
-      path: Message
-      width: 0
-  detail:
-    - Timestamp
-    - IngestionTime
-    - Message
-    - EventId
+list:
+  Timestamp:
+    key: timestamp
+    width: 22
+  Message:
+    key: message
+    width: 120
+
+detail:
+  - { key: timestamp }
+  - message
 ```
 
-Note: `width: 0` means fill remaining width. Same structure as log_events but scoped to a single invocation's RequestId.
+Note: Same structure as log_events, but scoped to a single invocation's RequestId.
 
 ### AWS API
 
@@ -492,7 +491,7 @@ Row coloring (same as log_events):
 │ <d>     Detail        </>      Filter      <k>       Up         <:>   Command   │
 │ <y>     YAML          <:>      Command     <g>       Top                        │
 │ <c>     Copy Message                       <G>       Bottom                     │
-│ <w>     Word Wrap                          <pgup/dn> Page                       │
+│                                          <pgup/dn> Page                       │
 │                                                                                 │
 │                       Press any key to close                                    │
 └─────────────────────────────────────────────────────────────────────────────────┘

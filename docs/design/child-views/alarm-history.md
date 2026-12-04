@@ -1,6 +1,6 @@
 # Child View: CloudWatch Alarms --> Alarm History
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** SHOULD-HAVE (Structural)
 
 ---
@@ -13,27 +13,29 @@
 - **Esc** returns to Alarms list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `alarm_history.yaml`
+
+Built-in default of `~/.a9s/views/alarm_history.yaml`. The file has no top-level type key.
 
 ```yaml
-alarm_history:
-  list:
-    Timestamp:
-      path: Timestamp
-      width: 22
-    Type:
-      path: HistoryItemType
-      width: 18
-    Summary:
-      path: HistorySummary
-      width: 60
-  detail:
-    - Timestamp
-    - HistoryItemType
-    - HistorySummary
-    - HistoryData
-    - AlarmName
-    - AlarmType
+list:
+  Timestamp:
+    key: timestamp
+    width: 22
+  Type:
+    key: history_item_type
+    width: 18
+  Summary:
+    key: history_summary
+    width: 60
+
+detail:
+  - Timestamp
+  - HistoryItemType
+  - HistorySummary
+  - HistoryData
+  - AlarmName
+  - AlarmType
 ```
 
 Source struct: `cwtypes.AlarmHistoryItem`

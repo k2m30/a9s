@@ -3,7 +3,7 @@
 Issue: #114 (references #112 ct-search)
 Version: 1.0
 Target: a9s v3.25+
-Status: Design
+Status: Implemented with the key `t`, not `T`. `t` opens the CloudTrail events of the selected resource from its list, detail, and YAML/JSON views.
 
 ---
 
@@ -53,7 +53,7 @@ RESOURCE LIST/DETAIL       CT-SEARCH (pre-filled)       CT-SEARCH RESULTS
 | Considered | Verdict | Reason |
 |------------|---------|--------|
 | `R` | Rejected | Used in ct-search event detail for "Copy resource ARN" (Section 8.3 of cloudtrail-search.md) |
-| `t` | Rejected | Used in log views for "Toggle timestamp display" (child-views/README.md) |
+| `t` | Rejected in this draft; shipped | The draft reserved `t` for a log-view timestamp toggle. a9s has no such toggle, and `t` is the shipped CloudTrail key. |
 | `T` | **Chosen** | Completely unbound in all views. Mnemonic: "Trail" (CloudTrail). Uppercase avoids conflict with `t` in log views. |
 | `H` | Rejected | Potential future use for "History". Less intuitive mnemonic. |
 | `ctrl+t` | Rejected | Some terminals intercept ctrl+t. Less discoverable. |
@@ -367,7 +367,7 @@ press `T` to investigate CloudTrail events for that instance.
 
 ```
  a9s v3.25.0  prod-admin:us-east-1                                 ? for help
-┌──────────────────── ec2-instances(42) ────────────────────────────────────────┐
+┌───────────────────────── ec2(42) ─────────────────────────────────────────────┐
 │ NAME                 STATUS      TYPE       AZ           LAUNCH TIME          │
 │ api-prod-01          running     t3.medium  us-east-1a   2026-03-28 09:22    │
 │ api-prod-02          running     t3.medium  us-east-1b   2026-03-28 09:22    │
@@ -446,7 +446,7 @@ User presses `T` on `ci-deploy-role`. Result:
 │ 2026-03-28 22:10:45   UpdateFunctionCode        lambda.amazonaws…  api-han… │
 │ 2026-03-28 20:03:11   CreateDeployment          codedeploy.amazon… prod-ap… │
 │   . . . (15 more)                                                            │
-│-- M: load more --                                                            │
+│── m: load more ──                                                            │
 │                                                                              │
 │                                                                              │
 │                                                                              │

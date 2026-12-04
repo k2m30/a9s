@@ -13,39 +13,41 @@
 - **Esc** returns to ECR list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `ecr_images.yaml`
+
+Built-in default of `~/.a9s/views/ecr_images.yaml`. The file has no top-level type key.
 
 ```yaml
-ecr_images:
-  list:
-    Tag(s):
-      key: image_tags
-      width: 24
-    Digest:
-      key: digest_short
-      width: 16
-    Pushed At:
-      path: ImagePushedAt
-      width: 22
-    Size:
-      path: ImageSizeInBytes
-      width: 12
-    Scan Status:
-      path: ImageScanStatus.Status
-      width: 14
-    Findings:
-      key: finding_counts
-      width: 20
-  detail:
-    - ImageDigest
-    - ImageTags
-    - ImagePushedAt
-    - ImageSizeInBytes
-    - ImageManifestMediaType
-    - ArtifactMediaType
-    - ImageScanStatus
-    - ImageScanFindingsSummary
-    - LastRecordedPullTime
+list:
+  Tag(s):
+    key: image_tags
+    width: 24
+  Digest:
+    key: digest_short
+    width: 16
+  Pushed At:
+    key: pushed_at
+    width: 22
+  Size:
+    key: image_size
+    width: 12
+  Scan Status:
+    key: scan_status
+    width: 14
+  Findings:
+    key: finding_counts
+    width: 20
+
+detail:
+  - ImageDigest
+  - ImageTags
+  - ImagePushedAt
+  - ImageSizeInBytes
+  - ImageManifestMediaType
+  - ArtifactMediaType
+  - ImageScanStatus
+  - ImageScanFindingsSummary
+  - LastRecordedPullTime
 ```
 
 Note on computed fields:

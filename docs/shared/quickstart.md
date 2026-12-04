@@ -1,6 +1,6 @@
 a9s uses the standard [AWS credential chain](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-files.html). Any of these work:
 - Environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`)
-- AWS config file (`~/.aws/config`) — a9s never reads `~/.aws/credentials`
+- Shared config and credentials files (`~/.aws/config`, `~/.aws/credentials`), read by the AWS SDK — a9s code itself reads only `~/.aws/config`, to list profiles
 - EC2 instance metadata / ECS task role / SSO
 
 ```sh

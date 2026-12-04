@@ -1,5 +1,7 @@
 # QA User Stories: Resource Price Column in List Views (Issue #73)
 
+**Status: not implemented.** Issue #73 is closed as not planned. `cmd/pricegen` and the price column do not exist.
+
 Regenerated 2026-07-14 against the refreshed issue #73 scope. This fully replaces the earlier draft, whose scope (a `Cost/mo` column limited to a handful of compute types, several types deliberately showing no column, and "EBS pending #66") is obsolete.
 
 Scope: a single **price column** in resource list views. Every cell is a pure lookup from static, embedded, region-aware rate tables generated at dev time by `cmd/pricegen`. No runtime API calls are ever made — the column works offline and in `--demo`. This is unrelated to the `:costs` Cost Explorer screen, which shows billed actuals; this column shows deterministic list-price estimates for every row.

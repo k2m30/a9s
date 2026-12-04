@@ -1,6 +1,6 @@
 # Child View: ECS Services --> Service Events
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** MUST-HAVE
 
 ---
@@ -14,24 +14,26 @@
 - **New key bindings:**
   - `e` on the ECS Services list opens this events view (documented in ECS Services help screen)
 
-## views.yaml
+## `ecs_svc_events.yaml`
+
+Built-in default of `~/.a9s/views/ecs_svc_events.yaml`. The file has no top-level type key.
 
 ```yaml
-ecs_svc_events:
-  list:
-    Timestamp:
-      path: CreatedAt
-      width: 22
-    Message:
-      path: Message
-      width: 0
-  detail:
-    - CreatedAt
-    - Message
-    - Id
+list:
+  Timestamp:
+    key: timestamp
+    width: 22
+  Message:
+    key: message
+    width: 120
+
+detail:
+  - Id
+  - CreatedAt
+  - Message
 ```
 
-Note: `width: 0` on Message means fill remaining width. ECS service events are essentially a timeline of text messages with timestamps. The message IS the data.
+Note: ECS service events are essentially a timeline of text messages with timestamps. The message IS the data.
 
 Source struct: `ecstypes.ServiceEvent`
 

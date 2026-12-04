@@ -1,6 +1,6 @@
 # Child View: Auto Scaling Groups --> Scaling Activities
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** MUST-HAVE
 
 ---
@@ -13,36 +13,38 @@
 - **Esc** returns to ASG list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `asg_activities.yaml`
+
+Built-in default of `~/.a9s/views/asg_activities.yaml`. The file has no top-level type key.
 
 ```yaml
-asg_activities:
-  list:
-    Start Time:
-      path: StartTime
-      width: 22
-    Status:
-      path: StatusCode
-      width: 14
-    Description:
-      path: Description
-      width: 50
-    Cause:
-      path: Cause
-      width: 40
-  detail:
-    - ActivityId
-    - StartTime
-    - EndTime
-    - StatusCode
-    - StatusMessage
-    - Description
-    - Cause
-    - Details
-    - Progress
-    - AutoScalingGroupName
-    - AutoScalingGroupARN
-    - AutoScalingGroupState
+list:
+  Start Time:
+    key: start_time
+    width: 22
+  Status:
+    key: status_code
+    width: 14
+  Description:
+    key: description
+    width: 50
+  Cause:
+    key: cause
+    width: 40
+
+detail:
+  - ActivityId
+  - StartTime
+  - EndTime
+  - StatusCode
+  - StatusMessage
+  - Description
+  - Cause
+  - Details
+  - Progress
+  - AutoScalingGroupName
+  - AutoScalingGroupARN
+  - AutoScalingGroupState
 ```
 
 Source struct: `autoscalingtypes.Activity`

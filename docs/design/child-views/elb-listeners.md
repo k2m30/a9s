@@ -15,38 +15,40 @@
 - **Esc** returns to ELB list
 - **No new key bindings** beyond the standard set
 
-### views.yaml
+### `elb_listeners.yaml`
+
+Built-in default of `~/.a9s/views/elb_listeners.yaml`. The file has no top-level type key.
 
 ```yaml
-elb_listeners:
-  list:
-    Port:
-      path: Port
-      width: 8
-    Protocol:
-      path: Protocol
-      width: 10
-    Action:
-      key: default_action_type
-      width: 16
-    Target:
-      key: default_action_target
-      width: 32
-    SSL Policy:
-      path: SslPolicy
-      width: 24
-    Certificate:
-      key: certificate_short
-      width: 32
-  detail:
-    - ListenerArn
-    - Port
-    - Protocol
-    - DefaultActions
-    - SslPolicy
-    - Certificates
-    - AlpnPolicy
-    - MutualAuthentication
+list:
+  Port:
+    key: port
+    width: 8
+  Protocol:
+    key: protocol
+    width: 10
+  Action:
+    key: default_action_type
+    width: 16
+  Target:
+    key: default_action_target
+    width: 32
+  SSL Policy:
+    key: ssl_policy
+    width: 24
+  Certificate:
+    key: certificate_short
+    width: 32
+
+detail:
+  - ListenerArn
+  - Port
+  - Protocol
+  - DefaultActions
+  - SslPolicy
+  - Certificates
+  - AlpnPolicy
+  - MutualAuthentication
 ```
 
 Note on computed fields:
@@ -111,29 +113,31 @@ Selected row: full-width blue background.
 - **Esc** returns to Listeners list
 - **No new key bindings** beyond the standard set
 
-### views.yaml
+### `elb_listener_rules.yaml`
+
+Built-in default of `~/.a9s/views/elb_listener_rules.yaml`. The file has no top-level type key.
 
 ```yaml
-elb_listener_rules:
-  list:
-    Priority:
-      path: Priority
-      width: 10
-    Conditions:
-      key: conditions_summary
-      width: 36
-    Action:
-      key: action_type
-      width: 16
-    Target:
-      key: action_target
-      width: 32
-  detail:
-    - RuleArn
-    - Priority
-    - Conditions
-    - Actions
-    - IsDefault
+list:
+  Priority:
+    key: priority
+    width: 10
+  Conditions:
+    key: conditions_summary
+    width: 36
+  Action:
+    key: action_type
+    width: 16
+  Target:
+    key: action_target
+    width: 32
+
+detail:
+  - RuleArn
+  - Priority
+  - Conditions
+  - Actions
+  - IsDefault
 ```
 
 Note on computed fields:

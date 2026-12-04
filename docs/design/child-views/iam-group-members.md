@@ -13,31 +13,34 @@
 - **Esc** returns to IAM Groups list
 - **No new key bindings** beyond the standard set
 
-## views.yaml
+## `iam_group_members.yaml`
+
+Built-in default of `~/.a9s/views/iam_group_members.yaml`. The file has no top-level type key.
 
 ```yaml
-iam_group_members:
-  list:
-    User Name:
-      path: UserName
-      width: 28
-    User ID:
-      path: UserId
-      width: 24
-    Created:
-      path: CreateDate
-      width: 22
-    Password Last Used:
-      path: PasswordLastUsed
-      width: 22
-  detail:
-    - UserName
-    - UserId
-    - Arn
-    - Path
-    - CreateDate
-    - PasswordLastUsed
-    - Tags
+list:
+  User Name:
+    key: user_name
+    width: 28
+  User ID:
+    key: user_id
+    width: 24
+  Created:
+    key: create_date
+    width: 22
+  Password Last Used:
+    key: password_last_used
+    width: 22
+
+detail:
+  - UserName
+  - UserId
+  - Arn
+  - Path
+  - CreateDate
+  - { key: password_last_used, label: PasswordLastUsed }
+  - PermissionsBoundary
+  - Tags
 ```
 
 Source struct: `iamtypes.User` (returned by `GetGroup`)

@@ -1,6 +1,6 @@
 # Issue #119 Scenario Goldens
 
-This workflow auto-generates and verifies deterministic related-view snapshots for Issue #119 behavior (wide two-column and 80-99 stacked layouts).
+This workflow auto-generates and verifies deterministic related-view snapshots for Issue #119 behavior (wide two-column layout, and the narrowed related column at 80-99 columns). The `stacked_*` scenario names do not match the layout: those goldens show the side-by-side layout with a narrower related column.
 
 Test harness: `tests/unit/issue119_scenarios_golden_test.go`.
 Golden output directory: `tests/testdata/golden/issue119/`.
@@ -28,9 +28,9 @@ For each scenario, two files are produced:
 
 ## Scenario map
 
-- `stacked_090_default`: stacked layout visible at width 90
-- `stacked_090_toggle_hidden`: stacked related section hidden after `r`
-- `stacked_090_toggle_restore`: stacked related section restored after second `r`
+- `stacked_090_default`: side-by-side layout with the narrowed related column at width 90
+- `stacked_090_toggle_hidden`: related column hidden after `r` at width 90
+- `stacked_090_toggle_restore`: related column restored after second `r` at width 90
 - `wide_120_two_column`: baseline two-column detail layout
 - `wide_120_right_focus`: right column focused via `Tab`
 - `wide_120_right_filter_cloud`: right column filtered by `/cloud`

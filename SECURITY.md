@@ -4,9 +4,9 @@
 
 a9s is a read-only AWS resource viewer. It **never** makes mutating API calls
 to AWS (no Create, Delete, Update, Put, Modify, Terminate, Start, Stop, or
-Reboot operations). A CI check uses pattern matching on AWS fetcher code to
-catch accidental write API usage, but this is a heuristic safety net, not a
-formal guarantee.
+Reboot operations). A static check (`make verify-readonly`, part of the pre-push
+gate) parses `core/aws/` and `core/runtime/` and flags write-verb AWS method
+calls, but this is a heuristic safety net, not a formal guarantee.
 
 ## Credential Handling
 

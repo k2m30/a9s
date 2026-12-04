@@ -1,6 +1,6 @@
 # Child View: CloudWatch Log Groups --> Log Streams --> Log Events
 
-**Status:** Planned
+**Status:** Implemented
 **Tier:** MUST-HAVE (Foundation — other cross-service views depend on log viewer)
 
 ---
@@ -15,31 +15,30 @@
 - **Esc** returns to Log Groups list
 - **No new key bindings** beyond the standard set
 
-### views.yaml
+### `log_streams.yaml`
+
+Built-in default of `~/.a9s/views/log_streams.yaml`. The file has no top-level type key.
 
 ```yaml
-log_streams:
-  list:
-    Stream Name:
-      path: LogStreamName
-      width: 48
-    Last Event:
-      path: LastEventTimestamp
-      width: 22
-    First Event:
-      path: FirstEventTimestamp
-      width: 22
-    Size:
-      path: StoredBytes
-      width: 12
-  detail:
-    - LogStreamName
-    - LastEventTimestamp
-    - FirstEventTimestamp
-    - StoredBytes
-    - UploadSequenceToken
-    - CreationTime
-    - Arn
+list:
+  Stream Name:
+    key: stream_name
+    width: 48
+  Last Event:
+    key: last_event
+    width: 22
+  First Event:
+    key: first_event
+    width: 22
+
+detail:
+  - LogStreamName
+  - Arn
+  - CreationTime
+  - { key: first_event, label: FirstEventTimestamp }
+  - { key: last_event, label: LastEventTimestamp }
+  - LastIngestionTime
+  - UploadSequenceToken
 ```
 
 ### AWS API
@@ -106,29 +105,26 @@ No status-based row coloring — log streams have no health/status semantics.
 - **Frame title:** `log-events(N) — 2026/03/22/[$LATEST]8a4b2c1d`
 - **View stack:** Log Groups --> Log Streams --> Log Events --> (detail via d)
 - **Esc** returns to Log Streams list
-- **New key bindings:**
-  - `t` — toggle timestamp display (show/hide timestamps to give more room for log message)
-  - `w` — toggle word wrap (log lines can be very long)
 
-### views.yaml
+### `log_events.yaml`
+
+Built-in default of `~/.a9s/views/log_events.yaml`. The file has no top-level type key.
 
 ```yaml
-log_events:
-  list:
-    Timestamp:
-      path: Timestamp
-      width: 22
-    Message:
-      path: Message
-      width: 0
-  detail:
-    - Timestamp
-    - IngestionTime
-    - Message
-    - EventId
-```
+list:
+  Timestamp:
+    key: timestamp
+    width: 22
+  Message:
+    key: message
+    width: 120
 
-Note: `width: 0` on Message means "fill remaining width" — log messages should use all available horizontal space after the timestamp column.
+detail:
+  - { key: timestamp, label: Timestamp }
+  - Message
+  - { key: ingestion_time, label: IngestionTime }
+  - { key: event_id, label: Event ID }
+```
 
 ### AWS API
 
@@ -176,8 +172,8 @@ Row coloring for log events:
 │ <d>     Detail        </>      Filter      <k>       Up         <:>   Command   │
 │ <y>     YAML          <:>      Command     <g>       Top                        │
 │ <c>     Copy Message                       <G>       Bottom                     │
-│ <t>     Toggle Time                        <h/l>     Cols                       │
-│ <w>     Word Wrap                          <pgup/dn> Page                       │
+│                                          <h/l>     Cols                       │
+│                                          <pgup/dn> Page                       │
 │                                                                                 │
 │                       Press any key to close                                    │
 └─────────────────────────────────────────────────────────────────────────────────┘

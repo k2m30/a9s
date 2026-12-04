@@ -2,8 +2,9 @@
 
 ## Overview
 
-All MUST-HAVE, SHOULD-HAVE, and Structural child views from the [devops research](devops-research.md).
-Twenty-four child view levels implemented: S3 Objects, R53 Records, Log Streams, Log Events, Target Health, Lambda Invocations, Lambda Invocation Logs, ECS Service Events, ECS Tasks, ECS Container Logs, CFN Stack Events, CFN Stack Resources, ASG Scaling Activities, CW Alarm History, ELB Listeners, ELB Listener Rules, SFN Executions, SFN Execution History, CodeBuild Builds, CodeBuild Build Logs, Pipeline Stages, ECR Images, Role Policies, and Group Members.
+All MUST-HAVE, SHOULD-HAVE, and Structural child views from the [devops research](../../historical/design/devops-research.md).
+Twenty-nine child view types are implemented: S3 Objects, R53 Records, Log Streams, Log Events, Target Health, Lambda Invocations, Lambda Invocation Logs, ECS Service Events, ECS Tasks, ECS Container Logs, CFN Stack Events, CFN Stack Resources, ASG Scaling Activities, CW Alarm History, ELB Listeners, ELB Listener Rules, SFN Executions, SFN Execution History, CodeBuild Builds, CodeBuild Build Logs, Pipeline Stages, ECR Images, RDS Events, Role Policies, SNS Subscriptions, EventBridge Rule Targets, Glue Job Runs, Group Members, and Transfer Agreements.
+The source of truth is the `Children` field of each type in `core/aws/catalog_*.go`.
 
 ### Status Key
 
@@ -33,14 +34,15 @@ Twenty-four child view levels implemented: S3 Objects, R53 Records, Log Streams,
 | 13 | CodeBuild (cb) | Builds | SHOULD-HAVE | Implemented | [cb-builds.md](cb-builds.md) | Yes: Build Logs (level 2) |
 | 14 | CodePipeline (pipeline) | Pipeline Stages | SHOULD-HAVE | Implemented | [pipeline-stages.md](pipeline-stages.md) | No |
 | 15 | ECR (ecr) | Images | SHOULD-HAVE | Implemented | [ecr-images.md](ecr-images.md) | No |
-| 16 | RDS Instances (dbi) | RDS Events | SHOULD-HAVE | Planned | [dbi-events.md](dbi-events.md) | No |
+| 16 | RDS Instances (dbi) | RDS Events | SHOULD-HAVE | Implemented | [dbi-events.md](dbi-events.md) | No |
 | 17 | IAM Roles (role) | Attached Policies | SHOULD-HAVE | Implemented | [role-policies.md](role-policies.md) | No |
-| 18 | SNS Topics (sns) | Subscriptions | SHOULD-HAVE | Planned | [sns-subscriptions.md](sns-subscriptions.md) | No |
-| 19 | EB Rules (eb-rule) | Targets | SHOULD-HAVE | Planned | [eb-rule-targets.md](eb-rule-targets.md) | No |
-| 20 | Glue Jobs (glue) | Job Runs | SHOULD-HAVE | Planned | [glue-runs.md](glue-runs.md) | No |
+| 18 | SNS Topics (sns) | Subscriptions | SHOULD-HAVE | Implemented | [sns-subscriptions.md](sns-subscriptions.md) | No |
+| 19 | EB Rules (eb-rule) | Targets | SHOULD-HAVE | Implemented | [eb-rule-targets.md](eb-rule-targets.md) | No |
+| 20 | Glue Jobs (glue) | Job Runs | SHOULD-HAVE | Implemented | [glue-runs.md](glue-runs.md) | No |
 | 21 | IAM Groups (iam-group) | Group Members | SHOULD-HAVE | Implemented | [iam-group-members.md](iam-group-members.md) | No |
+| 22 | Transfer Family (transfer) | Agreements (key `e`) | — | Implemented | — (no design file; `ListAgreements` + `DescribeAgreement`) | No |
 
-Total: 21 parent-child relationships, 28 view levels (5 have nested level 2).
+Total: 24 level-1 child view types and 5 nested level-2 child view types, 29 in all. S3 Objects is also the child of an S3 Objects folder row.
 
 ---
 
@@ -156,15 +158,13 @@ Most child views use only the standard key binding set (j/k/g/G/Enter/d/y/c/Esc/
 |-----|---------|--------|-------------|
 | `e` | ECS Services list | Open Service Events | [ecs-svc-events.md](ecs-svc-events.md) |
 | `L` | ECS Services list | Open Container Logs | [ecs-svc-logs.md](ecs-svc-logs.md) |
-| `r` | CFN Stacks list | Open Stack Resources | [cfn-resources.md](cfn-resources.md) |
-| `t` | Log Events / Invocation Logs | Toggle timestamp display | [logs-streams.md](logs-streams.md) |
-| `w` | Log Events / Build Logs / Container Logs | Toggle word wrap | Various |
+| `r` / `R` | CFN Stacks list | Open Stack Resources | [cfn-resources.md](cfn-resources.md) |
+| `e` | Transfer Family servers list | Open Agreements | — |
 
 Notes:
 - `Enter` on ECS Services opens Tasks (the primary child). `e` opens Events (the secondary child).
-- `Enter` on CFN Stacks opens Stack Events (the primary child). `r` opens Stack Resources (the secondary child).
-- `w` for word wrap is reused from the existing Detail View (see design.md section 5, Detail View key bindings).
-- `t` for timestamp toggle is new but intuitive for log views.
+- `Enter` on CFN Stacks opens Stack Events (the primary child). `r` or `R` opens Stack Resources (the secondary child).
+- `w` (word wrap) works only in the detail view and in text views (YAML, JSON). It has no action in a child list.
 
 ---
 

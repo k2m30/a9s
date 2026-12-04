@@ -24,7 +24,7 @@ core/            # platform-agnostic core — importable by external modules; du
   app/           # headless controller — shared list/detail/menu/cost state+render for tui/ and web/
   aws/           # AWS service clients, fetchers, related checkers, enrichers, catalog_<category>.go type defs
   buildinfo/     # version resolution from ldflags / go install
-  cache/         # per-type on-disk availability cache (TypeFile schema v2, no TTL)
+  cache/         # per-type on-disk availability cache (TypeFile schema v4, no TTL)
   catalog/       # canonical resource catalog (ResourceTypeDef, installed via aws.Install)
   config/        # YAML config loading, per-category view defaults (defaults_<category>.go)
   costs/         # Cost Explorer domain state machine
@@ -47,7 +47,7 @@ tests/
   unit/          # unit tests
   integration/   # integration tests
 docs/
-  design/        # visual design spec (incl. child-views/ with 24 view levels)
+  design/        # visual design spec (incl. child-views/ with 29 child view types)
   qa/            # QA user stories
 specs/           # feature specifications
 ```

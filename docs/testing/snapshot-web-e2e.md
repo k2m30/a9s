@@ -13,7 +13,7 @@ live profile.
 
 | Step | Tool | Input | Output |
 |------|------|-------|--------|
-| 1. Collect | `cmd/snapshot` | read-only AWS profile (AWS SDK only) | `snapshot.json` — ONE big raw-facts file, all 66 types |
+| 1. Collect | `cmd/snapshot` | read-only AWS profile (AWS SDK only) | `snapshot.json` — ONE big raw-facts file, all 70 types |
 | 2. Checklist | `cmd/checklist` | `snapshot.json` + `docs/resources/<type>.md` rules | `checklists/<type>.json` — per-type screen checklist |
 | 3. Assert | Playwright, live mode | `checklists/<type>.json` + `./a9s --web -p <profile>` | pass/fail against the rendered DOM |
 
@@ -35,7 +35,7 @@ warrants a collector re-run, not a bug report.
 ## Quick start (s3 example)
 
 ```sh
-# 1. Collect raw facts for all 66 types (profile name never enters code; output is gitignored)
+# 1. Collect raw facts for all 70 types (profile name never enters code; output is gitignored)
 go run ./cmd/snapshot --profile my-real-profile --region eu-west-2
 
 # 2. Derive the expected checklist from the facts + the spec rules

@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'docs/shared/**'
   workflow_dispatch:
 
 permissions:
