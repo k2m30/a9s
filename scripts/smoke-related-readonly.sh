@@ -7,8 +7,9 @@
 # Asserts data-independent invariants the demo cannot exercise on a real
 # account's graph: at least one counted pivot settles on a real detail, a
 # count-1 drill lands on the target detail (or an actionable list for N>1),
-# Esc returns to the same detail, any surviving "(?)" pivot is still
-# actionable (Enter navigates, no dead end), and no raw UPPER_SNAKE or
+# Esc returns to the same detail, a blank (count-less) unknown or deferred
+# pivot is still actionable (Enter navigates, no dead end), the retired "(?)"
+# badge never renders, and no raw UPPER_SNAKE or
 # vacuous tokens leak into the panel. Assertions are pattern-based — no
 # fixture counts — so any account works. Read-only by construction (a9s
 # never writes).
@@ -160,50 +161,50 @@ else
 	echo "PASS  esc-back check skipped — witness detail title was not capturable (non-fatal, pattern-only lane)"
 fi
 
-# --- 3. If any (?) row is visible post-settle: Enter must navigate (frame
-# changes), Esc back — and the return capture must show the pivot now
-# counted OR still (?) with the row still actionable (no dead-end). ---
-if grep -qE '\(\?\)' "$CAPDIR/$DETAIL_CAP"; then
-	before_frame=$(cat "$CAPDIR/$DETAIL_CAP")
-	i=0
-	found_unknown_row=0
-	while [ $i -lt 20 ]; do
-		tmux capture-pane -t "$SESSION" -p -e > "$CAPDIR/unknown_probe_$i.txt" 2>/dev/null || true
-		if grep -qE '\(\?\)' "$CAPDIR/unknown_probe_$i.txt" 2>/dev/null; then
-			found_unknown_row=1
-			break
-		fi
-		i=$((i + 1))
-	done
-
+# --- 3. A blank related row (no count, no error dash) is an unknown or
+# deferred pivot, and it must stay actionable: Enter navigates away from the
+# detail, Esc returns to the same detail with the row still listed. The row is
+# reached through the panel filter, so its position in the panel never
+# matters. `l` focuses the panel without toggling it off. ---
+blank_row=$(sed -nE 's/.*│  ([^ │][^│]*[^ │])[ ]*│$/\1/p' "$CAPDIR/$DETAIL_CAP" |
+	grep -vE '\([0-9]+\+?\)$| —$' | head -1)
+if [ -n "$blank_row" ]; then
+	tmux send-keys -t "$SESSION" l
+	sleep 1
+	tmux send-keys -t "$SESSION" /
+	sleep 1
+	tmux send-keys -t "$SESSION" -l "$blank_row"
+	sleep 1
+	tmux send-keys -t "$SESSION" Enter
+	sleep 1
 	tmux send-keys -t "$SESSION" Enter
 	sleep 5
-	tmux capture-pane -t "$SESSION" -p > "$CAPDIR/unknown_drilled.txt"
-	after_frame=$(cat "$CAPDIR/unknown_drilled.txt")
+	tmux capture-pane -t "$SESSION" -p > "$CAPDIR/blank_drilled.txt"
 
-	if [ "$before_frame" != "$after_frame" ]; then
-		echo "PASS  entering a (?) related row navigates (frame changed)"
-	else
-		echo "FAIL  entering a (?) related row did not change the frame — dead-end pivot"
+	if [ -n "$title_before" ] && grep -qF -- "$title_before" "$CAPDIR/blank_drilled.txt"; then
+		echo "FAIL  entering the blank related row \"$blank_row\" did not leave the detail — dead-end pivot"
 		FAILURES=$((FAILURES + 1))
+	else
+		echo "PASS  entering the blank related row \"$blank_row\" navigates"
 	fi
-	forbid unknown_drilled.txt 'FetchByIDs failed|cannot be found|panic' "no fetch errors or panics after drilling the (?) row"
+	forbid blank_drilled.txt 'FetchByIDs failed|cannot be found|panic' "no fetch errors or panics after drilling the blank row"
 
 	tmux send-keys -t "$SESSION" Escape
 	sleep 2
-	tmux capture-pane -t "$SESSION" -p > "$CAPDIR/unknown_esc_back.txt"
-
-	if grep -qE '\([0-9]+\)' "$CAPDIR/unknown_esc_back.txt" || grep -qE '\(\?\)' "$CAPDIR/unknown_esc_back.txt"; then
-		echo "PASS  the pivot resolves to a count or remains a still-actionable (?) — no dead end"
-	else
-		echo "FAIL  the pivot vanished into neither a count nor a (?) after returning — possible dead end"
-		FAILURES=$((FAILURES + 1))
+	tmux capture-pane -t "$SESSION" -p > "$CAPDIR/blank_esc_back.txt"
+	if [ -n "$title_before" ]; then
+		expect blank_esc_back.txt "$(printf '%s' "$title_before" | sed 's/[.[\*^$()+?{|]/\\&/g')" "esc after the blank-row drill returns to the same detail title"
 	fi
-	[ "$found_unknown_row" -eq 1 ] || true
-	rm -f "$CAPDIR"/unknown_probe_*.txt
+	expect blank_esc_back.txt "│  $(printf '%s' "$blank_row" | sed 's/[.[\*^$()+?{|]/\\&/g')( \([0-9]+\+?\))? *│" "the blank row is still listed (counted or blank) after returning"
 else
-	echo "PASS  no (?) related row observed on the witness detail — nothing to probe (pattern-only, no fixture assumption)"
+	echo "PASS  no blank related row on the witness detail — nothing to probe (pattern-only, no fixture assumption)"
 fi
+
+for cap in blank_drilled.txt blank_esc_back.txt; do
+	[ -f "$CAPDIR/$cap" ] || continue
+	forbid "$cap" '\(\?\)' "no retired (?) badge in $cap"
+done
+forbid "$DETAIL_CAP" '\(\?\)' "no retired (?) badge on the witness detail"
 
 # --- 4. Forbid raw UPPER_SNAKE and vacuous words in the related captures. --
 for cap in "$DETAIL_CAP" drill1.txt drill1_esc.txt; do
