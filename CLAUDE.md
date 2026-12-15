@@ -23,7 +23,7 @@ Applies to every defect: one you found, one a review reported, one a test caught
 
 ## External review
 
-- A task whose production diff is at least 100 lines or touches 3 or more files gets the external pass (area review, CodeRabbit, `/ponytail-review`) before it lands on `main`. How: the `a9s-external-review` skill.
+- A task whose production diff is at least 100 lines or touches 3 or more files gets the external pass (area review, Codex, CodeRabbit, `/ponytail-review`) before it lands on `main`. How: the `a9s-external-review` skill.
 - A tag needs, on the tagged range: Codex, CodeRabbit and the area review resolved, and the live read-only walk (`TestFullRelatedViewValidation` over every `*readonly` profile) green.
 
 ## Architecture
