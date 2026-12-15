@@ -13,12 +13,24 @@ Do NOT inspect, run, mention, or use tests, test fixtures, fakes, demos (core/de
 
 Do NOT review unrelated repository code.
 
-Report only concrete production-code defects in <AREA> — verify each against the actual code before reporting; no speculation. For each finding, provide:
+These defect classes recur in this repo; check each one <AREA> can reach:
+- an ID, name or ARN passed where the target type's rows or the SDK parameter expect another form;
+- an AWS request that asks for less than the screen claims (one page only, a default filter, a status or type subset);
+- a failed, denied, throttled or partial read rendered as healthy, zero or a confirmed verdict instead of "not inspected";
+- a value read from a field the AWS call used does not fill;
+- a state mapping, posture rule or severity that differs from what AWS documents, or an unmapped state that defaults to healthy;
+- the same fact computed in two places, or separately in the TUI and web lanes;
+- an async result applied after a newer request or after a profile/region rotation; session state that `Rotate()` does not clear;
+- a typed value that renders differently from the other types (raw enum, Go bool literal, machine timestamp).
+
+Report only concrete production-code defects in <AREA> — verify each against the actual code before reporting; no speculation. A claim about AWS behaviour quotes the AWS documentation or `go doc` sentence it rests on; without one, it is not a finding. For each finding, provide:
 - Priority (P0/P1/P2/P3)
 - Exact file and line
 - Trigger scenario
 - User impact
-- Concise fix direction
+- The AWS sentence, for an AWS claim
+- Concise fix direction, naming the owning function when the fix belongs in shared code
+- Every other site with the same defect (file:line), or "no other site" with the search you ran
 
 If no production-code defect exists, the report is exactly: "No findings in <AREA>."
 

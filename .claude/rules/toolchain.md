@@ -1,3 +1,10 @@
+---
+paths:
+  - "go.mod"
+  - "Makefile"
+  - ".golangci.yml"
+---
+
 # Toolchain prerequisites
 
 - Go 1.26+ (`brew install go`)

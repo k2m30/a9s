@@ -2,11 +2,14 @@
 
 ## Project Structure & Module Organization
 
-- `cmd/` contains entrypoints and helper binaries: `cmd/a9s` (main app), `cmd/refgen`, and preview tools.
+- `cmd/` — `a9s` (main app) plus generators and gate tools: `readmegen`, `viewsgen`, `refgen`, `catalogen`, `readonlycheck`, `democount`, `snapshot`, `checklist`, `preview`.
 - `core/` holds the renderer-free production code:
   - `core/aws/` read-only AWS fetchers and service clients.
   - `core/app/` headless controller shared by the TUI and web mode.
   - `core/runtime/` app core; `core/runtime/messages/` typed Cmd/Event messages.
+  - `core/session/` session state, cleared by `Rotate()` on a profile or region change.
+  - `core/web/` web mode lane.
+  - `core/iampolicy/` IAM policy parsing and evaluation.
   - `core/catalog/` + per-category `core/aws/catalog_*.go` the resource registry (`ResourceTypeDef` literals).
   - `core/resource/` backward-compat alias layer over `core/catalog` (types + pagination metadata).
   - `core/config/` default and user view configuration loading.
@@ -25,30 +28,35 @@
 - `make security` runs `govulncheck ./...`.
 - `make verify-readonly` fails if write-style AWS API calls are introduced.
 - `make coverage` generates `coverage.out` and prints function coverage.
+- Drive `./a9s --demo` only through the tmux smoke scripts (`make smoke`) or the scenario harness (`tests/integration/SCENARIO_HARNESS.md`), never interactively.
+
+## Invariants
+
+- Read-only: no mutating AWS operations in runtime code.
+- One owner per fact. A fix that would compute a fact that is already computed elsewhere routes through the existing owner; a fix for one resource type is checked against the sibling types and the other lane (TUI vs web).
+- Behaviour that varies by resource type is a field on `ResourceTypeDef`, not reflection or field-name matching.
+- A failed, denied or throttled AWS read reaches the operator as an error with the partial results kept; it is never skipped with `continue`, `return nil` or `_ = err`.
+- No real environment data in tracked files: use account `123456789012` and profile `example-readonly`. `scripts/check-no-real-data.sh` blocks leaks; run `make install-hooks` once per clone.
 
 ## Coding Style & Naming Conventions
 
 - Go version: `1.26.x` (see `go.mod`).
-- Formatting is enforced with `gofmt` (`make fmt`); do not hand-format.
-- `.editorconfig`: tabs for `*.go`, 2-space indentation for YAML/Markdown/JSON.
-- Keep naming aligned with existing patterns:
-  - AWS fetchers in `core/aws/<service>.go`.
-  - Tests as `*_test.go`, often scoped by feature (example: `qa_pagination_view_test.go`).
-- Follow read-only architecture: no mutating AWS operations in runtime code.
+- Formatting is enforced by `make lint` (`gofmt`).
+- Tabs for `*.go`, 2-space indentation for YAML/Markdown/JSON (`.editorconfig`).
+- AWS fetchers live in `core/aws/<service>.go`.
+- Comments say what the code cannot: rationale, constraints, external facts. Incident history, task numbers and reviewer talk go in the commit message.
+- Generated files are never edited by hand: `README.md` (`go run ./cmd/readmegen/ > README.md` from `docs/README.tmpl.md` and `docs/shared/`), `.a9s/views/*.yaml` (`go run ./cmd/viewsgen/`), and the generated blocks in `docs/` (`go run ./cmd/catalogen`; `make check-catalogen` verifies).
 
 ## Testing Guidelines
 
-- Add/update tests with every behavior change; prefer TDD (failing test first).
-- Run at minimum: `make test lint verify-readonly` before opening a PR.
-- For cross-package confidence, run `make coverage`.
-- Integration tests are opt-in and should be run when touching end-to-end behavior.
+- A behaviour change starts with a test that fails for the stated reason; the test asserts what AWS or the documented contract makes true, not the current output.
+- Add or update tests with every behaviour change.
+- Integration tests run with `make integration`, which is part of `make ready-to-push`.
 
-## Commit & Pull Request Guidelines
+## Commit Guidelines
 
 - Use Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`), matching recent history.
-- Keep commits focused and atomic; include tests in the same PR when applicable.
-- PRs should follow `.github/pull_request_template.md`:
-  - clear summary and linked issues (`Fixes #123`)
-  - change type checked
-  - checklist completed (`make test`, `make lint`, docs updates if needed)
-- If UI behavior changes, include a screenshot/GIF or terminal capture for reviewers.
+- Work lands on `main`; one commit per concern, tests in the same commit.
+- A user-visible change adds a line under `Unreleased` in `CHANGELOG.md`.
+- Do not bypass hooks (`--no-verify`); diagnose a hook failure.
+- Before a push: `make ready-to-push`.

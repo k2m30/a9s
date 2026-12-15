@@ -11,7 +11,7 @@ Needs `vhs` and `ffmpeg-full` (`brew install vhs ffmpeg-full`; ffmpeg-full is ke
 1. `make build`
 2. `vhs docs/demos/demo.tape` → `docs/demos/demo-raw.gif`
 3. `bash docs/demos/add-overlays.sh` → `docs/demos/demo.gif`
-4. Delete `docs/demos/demo-raw.gif`; it is never committed.
+4. Delete `docs/demos/demo-raw.gif`.
 5. Open the GIF and check that each caption matches what is on screen.
 
 ## Caption timing
@@ -29,7 +29,6 @@ Multi-character input (`/web`, `:s3`) uses `Type@200ms` or slower and a `Sleep 1
 
 - No Unicode arrows or symbols: they render as empty boxes. Write `Up / Down`, `|`, `--`.
 - Escape colons: `\:s3`.
-- Font: `/System/Library/Fonts/Supplemental/Arial Unicode.ttf`. Binary: `/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg`.
 
 ## The app on camera
 

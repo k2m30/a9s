@@ -12,17 +12,20 @@ defects: an issue count that disagrees between the menu and a list, a related
 pivot stuck unresolved, a `Tab`+`Enter` that no-ops on a deferred pivot, a raw
 enum that only leaks on real data.
 
-Never launch `./a9s` interactively in the foreground — always tmux + staged
-`capture-pane`. Live runs use `*readonly` profiles only. **Never paste a real
-account ID, profile name, or resource name into a file, commit, or report** —
-captures live in `/tmp`; mask identifiers (`<redacted>`, `123456789012`) in
-anything shown to the user (`scripts/check-no-real-data.sh` guards commits).
+This is the exploratory walk. The pre-tag gate is `make ready-to-release`
+plus `TestFullRelatedViewValidation` over every `*-readonly` profile
+(`tests/integration/related_view_validation_test.go`).
 
-## The five checks (the contract)
+Use `*readonly` profiles. Captures stay in /tmp. In anything you report,
+replace account IDs, profile and resource names with `123456789012` /
+`<redacted>`.
+
+## The six checks (the contract)
 
 1. **Main menu** — issue counts and cache/enrichment. Wait for enrichment to
-   **settle** (title reads `resource-types(N)` with NO `[enriching X/Y]`)
-   before trusting any `issues:N` badge.
+   **settle** (title reads `resource-types(N)` with NO `[verifying k/N]`
+   suffix, about 20-30 s live) before trusting any `issues:N` badge; an early
+   read gives false undercounts.
 2. **List per type** — for every non-zero type, the list `(count)` and the
    `!N` issue suffix must match the settled menu's `(count)` and `issues:N`.
 3. **Detail per type** — open one resource; fields render, a RELATED panel is
@@ -35,6 +38,9 @@ anything shown to the user (`scripts/check-no-real-data.sh` guards commits).
    drill lands on the target detail.
 5. **No errors** — no `FetchByIDs failed`, `panic`, `AccessDenied`,
    `unresolved reference`, `map[`, or raw `UPPER_SNAKE` cell anywhere.
+6. **Against AWS** — for each list, compare the row count with the AWS CLI
+   list call for the same type, profile and region (all pages). A difference
+   not explained by a documented filter is a defect.
 
 ## Setup
 
@@ -66,7 +72,7 @@ tmux kill-session -t $S
 ## Judge from the captures
 
 - **Errors (step 5)** — `grep -lE 'FetchByIDs failed|panic|AccessDenied|not authoriz|unresolved reference|map\[' /tmp/trav_*.txt`. Any hit is a defect; quote the line.
-- **Counts (step 2)** — extract each list title (`sed -n '2p'`) and compare its `(count) !N` to the settled menu's `(count) issues:N`. **PRESERVE the trailing `+`** — grep `issues:[0-9]+\+?` / `!?[0-9]+\+?`, never `issues:[0-9]+` (which silently drops the `+`). A `+` marks a **truncated lower bound**: the menu's availability probe and the list paginate to different depths, so `issues:50+` (menu) vs `!51+` (list) are BOTH "≥N, more exist" and are **not a mismatch** — only compare when NEITHER side carries a `+`. Dropping the `+` turns two honest lower bounds into a phantom off-by-one (this cost a long false-positive chase). For **exact** (no-`+`) counts they must match: a menu that undercounts (or a list that over-counts) is a bug — the badge aggregates Wave-1 issue-colored rows + Wave-2 `!`-severity findings only; `~` warnings do NOT bump (docs/attention-signals.md S1). A stable exact mismatch is usually **duplicate resource IDs**: the menu badge (`unifiedIssueCount`) and the list title (`listIssueCount`) count per resource, so two DISTINCT resources sharing an ID (e.g. two ACM certs for one domain — ACM keys on the domain) each count — a fetcher that emits non-unique IDs is the root.
+- **Counts (step 2)** — extract each list title (`sed -n '2p'`) and compare its `(count) !N` to the settled menu's `(count) issues:N`. Keep the trailing `+` when you extract counts (`issues:[0-9]+\+?`). A `+` is a lower bound; compare only when neither side has one. Exact counts must match; both sides count per row through `runtime.IsIssueRow`. A stable exact mismatch usually means a fetcher emits duplicate IDs. The badge aggregates Wave-1 issue-colored rows and Wave-2 `!`-severity findings only; `~` warnings do not bump (docs/attention-signals.md S1).
 - **Details (step 3)** — every detail capture has `detail --` in its title, a `RELATED` block, and no row left dimmed "checking" (a blank deferred/unknown row is fine — it is not an error, and `(?)` is never rendered).
 - **Drills (step 4) — exhaustive.** "Follow ALL related resources" means drill
   **every** actionable pivot, not a sample. `Esc` back from a drill preserves the
@@ -113,33 +119,27 @@ tmux kill-session -t $S
   Enter — but they are still actionable, so the Down walk above must reach every
   one of them (that is why K counts blank and `(0+)` rows).
 
-## Gotchas learned the hard way
+## Gotchas
 
-- **Enrichment settle first.** The menu's `issues:N` is only final after
-  `[enriching X/Y]` clears (~20-30s live). Reading it early gives false
-  undercounts.
 - **Distrust the first render.** Live rows seed from cache instantly then swap;
   `Ctrl+R` and wait 8-10s before judging a list, longer for `s3`/`role`/
   `event` (paginated / slow APIs).
 - **The nav stack goes deep.** Each `:type` pushes a screen; `Esc` unwinds ONE
   level (header shows `[N]` depth). To get a clean settled menu, re-launch
   fresh rather than spamming `Esc`.
-- **Menu ≠ list — rule out the `+` FIRST, then instrument, then theorize.**
-  Before calling it a bug, confirm the grep kept the trailing `+`: `50+` vs
-  `51+` are truncated lower bounds, not a divergence (see step 2). For a stable
-  EXACT mismatch, do NOT theorize about `Wave1Only` / severity / color from the
-  captures — **instrument** both `unifiedIssueCount` (menu) and `listIssueCount`
-  (list) to dump each resource's id + counted decision, run live with the env
-  gate, and diff. That diff nailed the ACM case in one shot (two certs sharing
-  the domain-id: the menu's set-by-id collapsed them, the list's per-row counter
-  did not) after three from-the-capture theories were each refuted. The two
-  aggregations must count per-resource identically (both strip `runtime.Wave1Only`,
-  both count per row not per id).
+- **Menu ≠ list.** For a stable exact mismatch, log each resource ID and the `runtime.IsIssueRow` verdict on both the menu and the list path, run live, and diff the two logs before you form a theory.
 - **`Tab`+`Enter` no-op = wrong landing.** If it stays on the source, the
-  cursor parked on a `(0)` dead-end or a blank deferred pivot; the fix is
-  `detailSkipToDrillable` (see docs/related-resources-engine.md §6). Instrument
-  the live Enter handler (`internal/tui/app_stack.go`) before theorizing — two
-  cursor-lane theories were refuted that way.
+  cursor parked on a `(0)` dead-end or a blank deferred pivot; the landing
+  rule is `detailSkipToDrillable` (`core/app/detail_cursor.go`,
+  docs/related-resources-engine.md §6). Instrument the controller's Enter
+  path in `core/app` before theorizing.
+
+## Verify an AWS response shape
+
+When a round rests on an AWS response shape that no test against AWS has
+shown, sample it over the `*-readonly` profiles: several event names per
+type, several accounts, shapes only, never values. Group by (type, API call,
+account, shape).
 
 ## Make findings permanent
 

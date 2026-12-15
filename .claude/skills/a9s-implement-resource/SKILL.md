@@ -1,6 +1,6 @@
 ---
 name: a9s-implement-resource
-description: Implement (or re-implement) an a9s resource type from its golden UX/UI spec at `docs/resources/<shortName>.md`. Use whenever the user asks to "implement", "wire up", "finish", "fix", or "rebuild" a resource that already has a spec doc — including cases where partial, stubbed, or buggy code exists and must be replaced. Treats the spec doc as the contract and the existing implementation as disposable. Reads ONLY the spec doc and four contract-surface files (`<shortName>_interfaces.go`, `<shortName>_related.go`, `<shortName>_issue_enrichment.go`, `<shortName>_detail_enrichment.go`); never reads existing tests or fetchers. Dispatches `a9s-qa` and `a9s-dev` with scoped file lists. Cleans up stubs and "pretend to work" code tied to TBDs. Trigger this for any request that names a resource shortName and asks for implementation, tests, fixtures, or cleanup — even if the user doesn't explicitly mention the spec doc.
+description: "Implement or rebuild one a9s resource type from its spec at `docs/resources/<shortName>.md`: plan, fixtures and fake, QA red tests, dev implementation, render and cross-type gates. Use when the user asks to implement, wire up, finish or rebuild a type that has a spec."
 argument-hint: <shortName>
 allowed-tools:
   - Read
@@ -8,1010 +8,123 @@ allowed-tools:
   - Grep
   - Write
   - Edit
-  - Bash(go doc *)
+  - Bash(go *)
+  - Bash(git *)
+  - Bash(gh run list *)
   - Bash(mkdir -p *)
   - Bash(ls *)
-  - Bash(rm *)
-  - Bash(git status *)
   - Bash(make *)
-  - Bash(go test *)
-  - AskUserQuestion
   - Agent(a9s-qa)
   - Agent(a9s-dev)
+  - Agent(a9s-acceptance)
+  - Agent(a9s-facilitator)
 ---
 
 # a9s Resource Implementation Skill
 
-Take a resource that already has a golden UX/UI spec at `docs/resources/<shortName>.md` and make the code match. Assume the current code is partial, stubbed, or bug-ridden. Assume the existing tests are disposable. The spec is the contract.
+Take a resource that has a spec at `docs/resources/<shortName>.md` and make the code match it.
 
-This skill must be invoked from the main Claude Code session, because it dispatches `a9s-qa` and `a9s-dev` subagents (Claude Code does not allow subagents to spawn other subagents). If the skill discovers at phase 6 that `Agent` dispatch is unavailable, stop and report:
+Run from the main session. QA and dev are separate subagents so the tests come from the spec, not from the plan notes. The loop protocol (task workspace, `TASKDIR/spec.md`, round log, statuses) is `a9s-team-loop`, and the main session's checklist (writing the spec, dispatching, landing) is `a9s-orchestrate`; this skill says only what is particular to a resource type.
 
-```text
-phase 6 blocked: Agent dispatch unavailable. Re-invoke the skill from the main Claude Code session.
-```
+## The contract
 
-Do not roleplay QA or coder inline — the split exists so QA tests are derived from the pseudocode spec, not from the working notes this skill accumulated in phases 0–5.
-
-## Why it's structured this way
-
-Three beliefs anchor everything below:
-
-- **The doc is the should-be. The code is the is.** If they disagree, the code is wrong — unless the doc is stale, in which case we regenerate it first. Reading existing tests to "preserve coverage" bakes the old bugs into the new implementation. That's why this skill never reads old tests.
-- **TBDs are visible product debt.** The spec makes missing decisions observable. They must be resolved with the user before any code lands, and any code that currently *pretends* to handle a TBD (silent fallback, stub value, hard-coded default) must be removed, not refactored.
-- **Four files are enough to understand the contract surface.** The fetcher body, the existing tests, the mocks file, the fixtures — none of that needs reading. The interface file, the related-defs file, and the two enrichment files tell you what's plugged in and what the signatures look like. Everything else is implementation detail that the coder will rewrite anyway.
+The spec is the contract for behaviour. Its AWS facts are premises: each one is checked against the AWS API reference or `go doc` before tests are written, because a wrong premise passes both the spec-derived tests and the code. The existing code and tests are not the contract.
 
 ## Inputs
 
-- `<shortName>` — e.g. `ec2`, `dbi`, `s3`. The spec doc at `docs/resources/<shortName>.md` must exist; if missing, stop and tell the user to run `a9s-resource-spec` first.
+- `<shortName>` — e.g. `ec2`, `dbi`, `s3`. The spec at `docs/resources/<shortName>.md` must exist; if it is missing, run `a9s-resource-spec` first.
 
-## Files the skill is allowed to read
+## What planning reads
 
-**Required:**
-- `docs/resources/<shortName>.md` — the contract.
+Planning reads the spec, the type's catalog entry in `core/aws/catalog_<category>.go`, and the files the entry names. It does not copy expectations from existing tests; QA rewrites the tests that the spec contradicts (`a9s-qa`).
 
-**Contract surface (read all four if present — some resources don't have all):**
-- `core/aws/<shortName>_interfaces.go` — AWS SDK mock-interface abstractions.
-- `core/aws/<shortName>_related.go` (plus `<shortName>_related_extra.go` if present) — related-target registrations.
-- `core/aws/<shortName>_issue_enrichment.go` — Wave 2 enricher registration and function signature.
-- `core/aws/<shortName>_detail_enrichment.go` — detail-view enricher (may not exist for every resource; that's fine).
+The catalog entry is a `catalog.ResourceTypeDef` literal (`core/catalog/types.go`) with `ShortName: "<shortName>"`. The type's fetcher (`Fetcher`), related defs (`Related`), navigable fields (`Navigable`), reference resolver (`RefToID`), findings (`Findings`), colour (`Color`), state enum (`StateEnum`), list-omitted fields (`ListOmits`), list columns (`Columns`) and Wave 2 signals (`Wave2: IssueEnricher{Signals: ...}`) are fields of that entry. The functions they name may live in a shared service file (`rds.go` for dbi).
 
-**Forbidden to read:**
-- `tests/**` — anything under tests. The new tests come from the pseudocode spec (phase 3), not from legacy tests.
-- `core/aws/<shortName>.go` — the fetcher body itself. The interface file and the spec doc define the contract; reading the old fetcher leaks buggy shape into the new design.
-- Any demo fixture under `core/demo/`. The new fixtures come from phase 4, not from what was there before.
+## Order
 
-You may skim other files (message definitions, registry shape) to ground type signatures, but only the spec and the four surface files are load-bearing.
+Spec check and AWS premises → task spec and fixture list → fixtures and fake (dev) → red tests (QA) → implementation (dev) → acceptance.
 
-## Phases
+### 1. Spec check and AWS premises
 
-Run in order. Phases 0–5 are analysis and planning done by the skill runner. Phases 6a/6b/7 dispatch agents, one at a time in one worktree. Phase 7.5 is the scope-diff gate. Phase 8 is the scenario-harness visual render gate. Phase 9 is the final report checklist (five user-facing gates: §9.1 illegal UI, §9.2 fixture coverage, §9.3 graph-root pivot counts, §9.4 drill-through, §9.5 detail completeness) — implementation is not "done" until 9 emits PASS on every item. Phase 10 is the post-push review loop (CI + reviewer comments).
+Read the spec: identity, §2 related targets, §3 signals per wave, §4 phrases, §6 citations. If spec §3.2 has no Wave 2 signals, the catalog entry has no `Wave2` field and there are no Wave 2 tests.
 
-### Phase 0 — Intake
+List every AWS premise the spec rests on: the list call and its pagination token, default filters and subsets (e.g. ACM key types, `DescribeAlarms` alarm types, `ListTasks` desired status), per-call limits, which fields the list call fills (they become `ListOmits`), the status enum, and the error codes. Each premise carries the sentence from the AWS API reference or `go doc`. A premise without one is checked before the task spec is written; a premise that is wrong is fixed in the spec first.
 
-**Spec check.** Confirm the spec doc exists. If not: "No spec at `docs/resources/<shortName>.md`. Run the `a9s-resource-spec` skill first." Stop.
+### 2. Open questions in the spec
 
-**Contract-surface files.** List which of the four contract-surface files (`<shortName>_interfaces.go`, `<shortName>_related.go`, `<shortName>_issue_enrichment.go`, `<shortName>_detail_enrichment.go`) exist. Note which are missing; the coder will create them in phase 7.
+Settle each TBD from AWS facts and the spec skill's rules; record it in spec §6 as `decision (<date>): <choice>, <reason>`, and list the decisions in the final report so the owner can overrule one. A TBD with no AWS surface moves to §5 Out of Scope; code that pretends to cover it is deleted.
 
-**Wave 2 = None check.** If spec §3.2 says `No Wave 2 signals`, then the issue-enrichment file and the enricher test file are NOT part of the approved scope for this run. Note this in the impl-plan so phases 6b, 7, and 7.5 skip them.
+### 3. Task spec
 
-**Fetcher file location.** The fetcher may live at `core/aws/<shortName>.go` OR in a shared `core/aws/<service>.go` when several resource types share an AWS service (e.g. `redis` lives in `elasticache.go`; `dbi` in `rds.go`; `ng` in `eks.go`). Locate it using the Grep tool (pattern `RegisterPaginated\("<shortName>"`, glob `core/aws/*.go`, output `files_with_matches`) — do NOT invoke `grep` or `rg` as a Bash command per project shell rules.
+Write the task spec at `TASKDIR/spec.md` per `a9s-orchestrate`: one given/when/then row per §4 signal (exact phrase), one Healthy row (blank Status), one multi-finding row (`<top> (+N)` and every phrase in the detail), and one row per AWS premise. Cross-type rules (colour, badge, Attention, drill-through, ARN use) are covered by the existing conformance tests; the new type is added to their tables. `a9s-orchestrate` limits the rows per task, so a type with more rows runs as several tasks (for example list and Wave 1, then Wave 2, then related).
 
-Record the actual path. Phase 7 scope will reference THIS file, not a hypothetical `<shortName>.go`. If the fetcher lives in a shared service file, phase 7 extends (not creates) that file; phase 7.5's approved union includes `core/aws/<service>.go` in place of `core/aws/<shortName>.go`.
+The task spec lists the fixture rows: one per §4 signal, one Healthy, one with two or more findings, the graph root, and the request-contract rows: an item on the second page, an item the default filter excludes, and the list-omitted fields empty in the list answer.
 
-The renderer already wires all five UI surfaces:
+### 4. Round 0 (dev): fixtures, fake, stubs
 
-- **S1** — `mainmenu.go` reads `unifiedIssueCount` from the availability/enrichment chain.
-- **S2** — `typeDef.ResolveColor(r)` reads `r.Fields["status"]` (and falls back to `r.Status` / other keys per the Color function); the Wave-2 enricher writes `FieldUpdates["status"]` which merges into `Fields`.
-- **S3** — `table_render.go` prefixes glyphs onto green rows based on finding severity.
-- **S4** — Status column reads `Fields["status"]` (fetcher seeds; enricher may overwrite via `FieldUpdates`). The `Resource.Status` field is the fetcher's initial value only — downstream Wave-2 updates land in Fields. Color functions that pattern-match on the Status phrase MUST read with the fallback `status := r.Status; if status == "" { status = r.Fields["status"] }` (the `Fields` fallback is what makes Wave-2 phrases like `"account SHUTDOWN"` reachable from a Healthy row).
-- **S5** — unified Attention section (`injectAttentionSection`) renders every issue-severity entry of `Resource.Findings` (Wave-1 and Wave-2 alike) together.
+Dev runs `a9s-create-demo-fixture <shortName>` and lands zero-value stubs for the symbols the spec pins, so QA's red is an assertion failure. Dev reports the exported fixture symbols in the log; QA imports them by name. One agent in the worktree at a time.
 
-The universal rules below govern every per-resource run — they are the same for every resource type and asserted by phase 8's scenario test.
+### 5. QA
 
-## Universal UI rules (apply to every resource)
+Red tests for every row of `TASKDIR/spec.md`, per `a9s-qa` (which also owns the AWS-premise check and the faithful test fake).
 
-These rules are invariant across all resource types. They are enforced by phase 5 (config audit) and phase 8 (scenario-harness visual render gate). Spec files do NOT restate them per-resource.
+QA writes the type's scenario test (`tests/integration/scenario_<short>_visual_test.go`): Healthy blank, each §4 phrase, the multi-finding row and its detail, `sc.AssertNoEnrichmentErrors()`. Dev adds the `drillThroughFixtures` row. Missing harness helpers are added once in `tests/integration/scripted_scenario_helpers_test.go`, not as per-type assertions.
 
-#### Column layout
+### 6. Dev
 
-- The list view carries ONE Status column (S4). Always one. Never split across two or more columns.
-- No parallel "flags" / "policy" / "CIS" / "Issues" / jargon-code columns. All Wave 1 warnings ride in the Status column per spec §4 precedence.
-- Column definitions live in `core/config/defaults.go` → generated into `.a9s/views/<shortName>.yaml` via `go run ./cmd/viewsgen/`. That is the single authority; the spec does not restate columns.
-- Identity / metadata columns (name, engine, version, region, etc.) are per-resource and declared in defaults.go.
+Implement against QA's tests per `a9s-dev`. Files: the type's catalog entry and the functions it names, its fake, its detail fields, generated views and docs. SDK types: `go doc github.com/aws/aws-sdk-go-v2/service/<svc>/types.<Shape>`.
 
-#### Visual rendering
+Cleanup in the same task: delete every stub, commented-out block, or "pretend-to-work" fallback tied to a TBD that step 2 settled:
 
-1. **Healthy rows render a blank Status cell.** Banned strings: `OK`, `ACTIVE`, `available`, `running`, `healthy`, `-`.
-2. **Warning / Broken / Dim rows render the exact §4 "List text" phrase** from the resource's spec. No bare state keyword unless §4 explicitly approves it.
-3. **`!` / `~` glyph prefix appears only on Healthy (green) rows with a Wave 2 finding.** Non-green rows render no glyph regardless of any finding — the color is the signal. This is the LIST view (S3) rule only. In the DETAIL view's Attention section (S5), every entry is prefixed with `!` or `~` regardless of row color — there glyph is the per-entry severity marker, not a row-level flag.
-4. **Menu `issues:N` badge counts INSTANCES, not findings.** N = count of distinct resources that have at least one `!` severity finding attached. An instance with 3 `!` findings contributes 1. An instance with only `~` findings contributes 0. Therefore `N ≤ total instances in the list`. `~` never bumps the badge.
-5. **Related panel counts are non-zero for every §2 pivot with `count shown: yes`** on the graph-root fixture. No exceptions, no "deferred pending sibling enrichment", no "follow-up ticket" excuses. A registered pivot that always returns `0` is a bug, not a deferred feature. If surfacing the pivot requires N+1 calls in the sibling fetcher (GetWorkGroup per workgroup, ListTargetsByRule per rule, ListResourceRecordSets per zone, etc.), do it — that cost is the cost of a working pivot, and it's the only version of the contract that renders a real operator graph. Pivots where §2 explicitly says `count shown: unknown` (e.g. windowed `ct-events`) are the only exemption, and even those must be documented in §2 with the reason.
-
-   **"Implement resource" means implement the whole contract.** No deferrals, no stubs that return 0, no "Phase 7 will wire this" comments. If a pivot can't be wired end-to-end (fetcher populates the field, fixture tags an entry at the graph-root bucket, checker resolves non-zero), the skill is not done. User guidance 2026-04-23: "related resources MUST work. if they don't it's a bug. simple."
-
-   **At least 50% of pivots with `count shown: yes` on the graph-root fixture must render Count ≥ 2 (not just ≥ 1).** A graph-root fixture where every pivot resolves to exactly 1 is a trivially-connected mock — it does not exercise the "which of these related resources is the one I care about" path and provides false confidence. Skill phase 9.3 reports both the Count ≥ 1 total and the Count ≥ 2 ratio; FAIL if the ≥ 2 ratio is below 50%.
-
-   **Every registered related pivot AND every registered navigable field must drill to a non-empty landing.** The phase-8 scenario harness includes a drill-through test that opens the graph-root instance's detail view, follows each related pivot via `DrillRelated`, follows each navigable field via `FollowNavigableField`, and asserts every landing is non-empty. IDs returned by checkers must match the target resource type's `Resource.ID` format. When AWS returns ARNs but the target indexes on bare names/UUIDs:
-
-   - **Navigable fields** route through the central `resource.NavIDFromValue` registry in `core/resource/related.go`. Target types `kms`, `role`, `ecs`, `logs`, `s3`, `iam-user` already have extractors; add new target types there — NOT per-field.
-   - **Related-pivot checkers** extract inline (the checker has full control over what it returns). The canonical pattern is `lambdaARNToName` in `core/aws/ses_related.go` — split by `:function:`, strip any version suffix. Return bare names/UUIDs that match the target resource's `Resource.ID`. If the registered path does not resolve against the fetcher's RawStruct at all (structurally invalid — e.g. docdb DBCluster.DBSubnetGroup is `*string`, not a struct), REMOVE the registration and route navigation through the related-panel checker instead.
-6. **Detail view (S5) renders findings through the unified `Attention (N)` section** — one section, at the top of the detail view, with a count in the header. There are NO per-type section names (`Pending Maintenance`, `Latest Build`, `Target Health`, etc. — those existed before 2026-04-22 and were collapsed into the single Attention section). Every issue-severity entry of `Resource.Findings` (Wave-1 and Wave-2 alike) renders inside it. The renderer (`injectAttentionSection` in `internal/tui/views/detail_fields.go`) handles this universally — no per-resource code required. Entry presentation: each primary entry is `<glyph> <phrase>` with the first letter capitalized for readability (data stays canonical lowercase; the capitalization is purely visual via `capitalizeFirst`). Rows render indented beneath the primary entry as `Label: Value` pairs.
-7. **Multiple findings on the same instance remain individually visible across S2–S5.** S1 and S3 aggregate to one per instance (one count, one glyph — `!` beats `~`, color picks worst severity). But no finding may silently disappear. When an instance carries more than one finding:
-   - **S4** renders the highest-precedence phrase plus a `(+N)` suffix when others exist on the same row — e.g. `storage-full (+2)`. The operator sees there is more to open for.
-   - **S5** Attention section lists every finding — one entry per issue-severity `Finding` in `Resource.Findings` (Wave-1 and Wave-2 alike, with `AttentionDetails` rows as context lines), sorted `!` first then `~`. No entry is collapsed or summarised away.
-   **Precedence is severity-first, wave-second.** Order for picking the top finding on a row:
-   1. **Severity bucket** — Broken > Warning > Dim > Healthy-with-finding. The worst severity wins S2 (color), S3 (glyph, Healthy-only), S4 (phrase).
-   2. **Within the same severity** — Wave 2 beats Wave 1 (Wave 2 findings carry richer cause text). Within Wave 2, `!` beats `~`.
-   3. **Within the same severity + wave** — the resource spec's §4 table pins a tie-breaker order (e.g. `no automated backups` > `publicly accessible` > …). If the spec doesn't, alphabetical by phrase is the safe default.
-
-   This matters for resources like ECR: a repo with `scanOnPush=false` (Wave 1 Warning) AND `CRITICAL>0` (Wave 2 Broken) renders **red** with the Wave 2 Broken phrase in S4, because Broken severity beats Warning severity regardless of wave origin.
-
-## Wave 2 enricher output contract
-
-Every Wave 2 enricher returns an `IssueEnricherResult` whose `Findings` map carries `domain.Finding` entries per resource ID. The contract is codified in the doc comment on `IssueEnricherResult` in `core/aws/issue_enrichment.go` (finding shape: `core/domain/finding.go`); the skill restates it here because violating it produces visible duplication in the Attention section.
-
-- **`Finding.Phrase` is the short S4 phrase.** Lowercase, ≈1–4 words, matching a §4-style phrase (e.g. `"pending maintenance"`, `"unhealthy targets 2/5"`, `"latest build failed"`). This is what renders in the S4 Status cell and beside the glyph on the Attention primary entry row. `Finding.Detail` is the optional full S5 operator sentence for the detail view; empty ⇒ callers fall back to Phrase.
-- **`AttentionDetails` rows are the structured facts that support Phrase.** Concrete values — the specific Action, Description, Earliest Target, failing-target names, failure timestamp — go in `AttentionDetails[id][code].Rows` as `Label: Value` pairs. Rows render beneath the primary entry as indented context.
-- **Never embed Row content in Phrase.** Every fact lives in exactly ONE place. If the enricher sets `Phrase = fmt.Sprintf("pending maintenance: %s (%s)", action, description)` while also emitting `Action` and `Description` as Rows, that's the anti-pattern — the Attention section will render both and the duplication is visible to the user. The test `TestDBI_Enrich_MaintenancePending_HealthyRow` asserts the phrase does not contain any Row value as a substring; copy that shape for every new enricher.
-- **Phrase is stable across instances of the same finding type.** It should not mutate based on the specific facts of one instance (that's what Rows are for). dbi's "pending maintenance" is the same phrase for every instance regardless of which action is pending; the Action row carries the per-instance detail.
-
-Phase 6b QA must include a test per enricher that asserts both `Phrase == <short-phrase>` AND `!strings.Contains(Phrase, rowValue)` for every Row value the enricher emits. Phase 7 coder rejects tasks that build Phrase from concatenation of Row fields.
-
-## Error handling and throttle rules (apply to every AWS call)
-
-These rules are universal — every fetcher, checker, enricher, and FetchByIDs function in `core/aws/` must comply. Violating them produces silent operator-invisible failures: pivot counts go wrong, Attention sections go blank, drill-throughs return empty lists. The operator has no way to know an API call failed.
-
-### Rule E1 — Throttle retry has one owner: the SDK retryer
-
-Throttle retry belongs to the SDK retryer `newRetryer` (`core/aws/retry.go`), which `NewAWSSessionContext` and `CreateServiceClients` set on every client. A call site calls the SDK method directly:
-
-```go
-out, err := api.DescribeX(ctx, &svc.DescribeXInput{...})
-```
-
-No call site wraps a call in a retry of its own: no wrapper, no loop that sleeps or waits on `ctx.Done()` between attempts. `TestT582_NoPerCallRetryInSource` and `TestT582Dev_NoRetryLoopWaitsAroundACall` fail on one, and so does the phase 7.5 gate.
-
-### Rule E2 — Errors are never silently dropped
-
-The banned patterns:
-
-```go
-// BANNED — silent per-item skip
-if err != nil {
-    continue
-}
-
-// BANNED — silent early-exit with partial results
-if err != nil {
-    break
-}
-
-// BANNED — silent all-fail
-if err != nil {
-    return nil
-}
-
-// BANNED — error assigned but not propagated
-_ = err
-```
-
-The app has a proper error-surfacing channel: every user-visible error routes through `messages.FlashMsg{Text, IsError: true}` → `handleFlash` records into `errorHistory` → operator presses `!` to see the full error log. Silent-skip defeats this by never emitting the FlashMsg. The operator loses visibility.
-
-### Rule E3 — Per-item failures aggregate into a composite returned error
-
-When a function iterates a list of IDs and each item may fail independently, the function must:
-
-1. Keep iterating — do NOT abort on first failure. Partial success is valuable.
-2. Collect each failure as `"id: reason"` into a `failures []string` slice.
-3. After the loop, if `len(failures) > 0`, build a composite error with `fmt.Errorf("%s failed for %d of %d items: %s", opName, len(failures), total, strings.Join(failures, "; "))`.
-4. Return `(partialResources, compositeError)`. Callers get both the partial results AND the error detail.
-
-The canonical helper lives in `core/aws/partial_errors.go` (create if absent). Use it instead of inlining the format in every file.
-
-### Rule E4 — Surfacing path per function category
-
-Different function categories surface errors through different channels. All channels terminate in FlashMsg → errorHistory → `!` key.
-
-| Category | Signature | Error field | Where FlashMsg fires |
-|----------|-----------|-------------|----------------------|
-| **Paginated top-level fetcher** | `func(ctx, clients, token) (FetchResult, error)` | Top-level `error` return | `app.go` `ResourcesLoadedMsg` handler → `FlashMsg{IsError:true}` |
-| **FetchByIDs (lazy-add)** | `func(ctx, clients, ids) ([]Resource, error)` | Top-level `error` return (composite per E3) | `(*Core).HandleRelatedCheckStarted` (`core/runtime/related.go`) sets the lazy-add error; the TUI adapter (`internal/tui/runtime_adapter_related.go` `handleRelatedCheckStarted`) converts to a flash |
-| **Related checker** | `func(ctx, clients, src, cache) RelatedCheckResult` | `Result.Err` field on `RelatedCheckResult` | rightcolumn / app.go surfaces `Result.Err` as FlashMsg |
-| **Wave-2 issue enricher** | `func(ctx, clients, res) (IssueEnricherResult, error)` | **BOTH** `IssueEnricherResult.Truncated` + `IssueEnricherResult.TruncatedIDs[id]` (per-row `?` marker) **AND** the top-level `error` return (composite via `AggregateFailures`) | `EnrichmentCheckedMsg.Err` → `handleEnrichmentChecked` → FlashMsg |
-| **Detail enricher** | per-type signature | `DetailEnrichmentResult.Err` | app.go detail-enrichment handler → FlashMsg |
-
-If your category doesn't yet have an error-surfacing mechanism, ADD ONE. Do not silently drop; blocked work is better than invisible work.
-
-### Rule E5 — Partial success is preserved
-
-When 3 of 5 describe calls succeed and 2 fail:
-
-- Return the 3 successful `Resource`s in the slice.
-- Return a composite error naming the 2 failed IDs and reasons.
-- The UI renders 3 rows AND the operator sees an error log entry naming the 2 that didn't resolve.
-
-Returning `(nil, err)` on partial failure erases the 3 successful results — do not. Returning `(resources, nil)` silently hides the 2 failures — do not.
-
-### Rule E6 — An error from an SDK call is terminal
-
-An error returned by an SDK call has already been through the SDK retryer's attempt budget. Do not retry it again. Propagate per E3/E4.
-
-### Rule E7 — ID is ARN IFF the fetcher makes it so, and the contract is explicit
-
-This rule exists because three bugs of identical shape shipped unnoticed (tg 2026-04-24, sfn + elb + acm + msk 2026-04-25). In all five, the fetcher set `ID = bare name` (display-friendly), then the enricher / related checker passed `r.ID` as an AWS SDK `*Arn` parameter. Real AWS returned `InvalidArn` / `ValidationError`. Demo fakes were permissive and hid the bug. Unit tests constructed `Resource{ID: <ARN>}` directly and so agreed with their own fake instead of with production — a sealed echo chamber.
-
-**The rule:**
-
-1. The fetcher is the authority on the shape of `Resource.ID`. Most resource types set `ID = bare name / bare identifier` (display-friendly). A small minority set `ID = ARN` where the ARN is naturally the primary identifier (e.g. sns topics where the ARN IS the primary key the rest of AWS references them by).
-
-2. Enrichers, related checkers, detail enrichers, and FetchByIDs functions MUST read the ARN from `r.Fields["<key>_arn"]` (or `r.Fields["arn"]`), NOT from `r.ID`, unless the fetcher's resource.Resource literal construction explicitly sets `ID: <arn-value>` and a comment at that construction point says so.
-
-3. The fetcher must populate `Fields["<key>_arn"]` for every resource type whose enricher or related checker needs the ARN. If the ARN is only available via a second API call (e.g. CodePipeline list summaries don't expose ARNs), say so in a comment and arrange for the enricher / checker to resolve it — don't leave a stub field that's always empty.
-
-4. Indirection doesn't launder the pattern. `certARN := r.ID; ...Arn: aws.String(certARN)` is the same bug as `Arn: aws.String(r.ID)`. Both are flagged by the static guard.
-
-5. **Escape hatch.** If the fetcher genuinely emits `ID = ARN`, a comment near the local assignment containing the literal string `fetcher emits ID=ARN` quiets the static guard. Use this sparingly and only after verifying the fetcher.
-
-**Enforcement:**
-
-- **Unit test regression pin** per enricher / checker that takes an ARN param: use a **strict fake** that rejects non-ARN values (`strings.HasPrefix(got, "arn:aws:")` → return `ValidationError` / `InvalidArn`). The existing `strictELBv2Fake`, `strictSFNFake`, `strictACMFake`, `strictMSKFake` in `tests/unit/` are the pattern to copy.
-- **Static guard** `TestNoIDAsARN_StaticGuard` in `tests/unit/qa_no_id_as_arn_static_test.go` scans every `_issue_enrichment.go` / `_detail_enrichment.go` / `_related.go` / `_related_extra.go` file and flags direct (`Arn: aws.String(r.ID)`) and indirect (`local := r.ID` flowing into an `*Arn:` field) anti-patterns. Any addition of a new resource type must keep this test green.
-- **Strict demo fakes.** Every demo fake under `core/demo/fakes/` validates `*Arn` input parameters and returns `ValidationError` / `InvalidArn` on non-ARN input, mirroring real AWS. This is what forces the echo chamber open: a unit or integration test that constructs a `Resource` with the wrong shape produces an enricher error instead of a silent empty result.
-- **Scenario harness assertion.** `fullIntegrationScenario.AssertNoEnrichmentErrors()` inspects every `EnrichmentCheckedMsg` drained during the scenario and fails on any non-nil `.Err`. Every scenario test that opens a resource list with wave-2 enrichment must call it before returning. Missing scenarios must be added for every resource type with a registered enricher.
-
-### Enforcement
-
-- Phase 5 contract-surface audit: grep new code for `if err != nil {` followed within 3 lines by `continue`, `break`, `return nil`, or `return`. Any hit without a preceding `failures = append(failures, ...)` line is a reject.
-- Phase 7.5 scope-diff gate: same grep pattern on the coder's delivered files.
-- Phase 8 scenario harness: new test `TestScenario_<short>_PartialFailure` — inject a fake that errors on 2 of N describe calls, assert (a) the partial results render, (b) a FlashMsg with `IsError=true` fires, (c) the error-history contains the composite error text.
-- Phase 9 Rule E gate: report the grep-for-banned-patterns result + the partial-failure scenario test result. FAIL if either is non-clean.
-
-## Universal coverage matrix (mandatory before phase 3)
-
-Phase 3's "one case per signal" is NECESSARY but NOT SUFFICIENT. Rule 7 (`(+N)` suffix + stacking) is a cross-signal invariant and will be missed if each signal is tested in isolation. Before writing the phase 3 pseudocode, produce this coverage table in the impl-plan doc. Every row MUST point to at least one fixture ID and one test case. If the table can't be filled, phase 3 is blocked.
-
-| ID | Invariant | Required fixture shape | Required test |
-|----|-----------|-----------------------|---------------|
-| U1 | Healthy blank S4 | 1 Healthy fixture | `ExpectRowStatusBlank` |
-| U2 | Warning/Broken §4 phrase | ≥1 fixture per §3.1 signal | `ExpectRowStatusEquals` per signal |
-| U3 | `~` glyph on Healthy+~ finding | 1 Healthy + Wave-2 ~ fixture | `ExpectRowNamePrefix("~ ")` |
-| U4 | `!` glyph on Healthy+! finding | 1 Healthy + Wave-2 ! fixture (skip if spec has no `!`) | `ExpectRowNamePrefix("! ")` |
-| U5 | No glyph on non-green rows | any Warning / Broken fixture | `ExpectRowNoGlyphPrefix` |
-| U6 | S1 badge counts `!`-severity instances | all fixtures | `ExpectMenuIssueCount` |
-| **U7a** | **Multi Wave-1: `<top> (+N-1)` suffix** | **1 fixture with ≥2 coexisting Wave-1 warnings** | **`ExpectRowStatusEquals(id, "<top> (+N)")`** |
-| **U7b** | **Wave-1 + Wave-2 stack: bumps suffix** | **1 fixture with Wave-1 Warning AND a Wave-2 finding** | **`ExpectRowStatusEquals(id, "<w1phrase> (+1)")`** |
-| **U7c** | **S5 lists every Wave-2 finding in full** | **same fixture as U7b** | **`ExpectViewContains(<w2 cause>)` on detail** |
-| U7d | `!` beats `~` in multi-finding precedence | 1 fixture with both ! and ~ (if spec has both) | `ExpectRowNamePrefix("! ")` on Healthy stack |
-| **U7e** | **S5 lists every Wave-1 phrase as well — each `Resource.Findings` entry surfaces in detail, not just in the Status column** | **multi-W1 fixture (`warn-<short>-multi`)** | **`ExpectViewContains(<phrase>)` on detail for each Finding's Phrase (with first letter capitalized — Attention applies `capitalizeFirst` at render time); the bare `<top phrase>` must appear without its `(+N)` suffix because the detail enumerates the entries, not the rolled-up Status string** |
-| **U7f** | **Fetcher-written `Resource.Findings` carries fetcher-local Wave-1 findings only — populated in §4 precedence order, one entry per active fetcher-detectable signal, `Source: "wave1"`. Cross-ref Wave-1 phrases (which require sibling-cache access — orphan-style or retention-style signals) arrive ONLY via the enricher's `IssueEnricherResult.Findings` channel, NOT from the fetcher.** | **every `warn-*` and `broken-*` fixture for fetcher-local signals; cross-ref signals tested via U7f'** | **unit test: the ordered Phrase slice of `got.Findings` deep-equals the expected fetcher-local phrases; cross-ref phrases are absent from this slice** |
-| **U7f'** | **Cross-ref Wave-1 phrases (e.g. orphan, past-retention) are emitted by the issue enricher via `IssueEnricherResult.Findings[id]` (`Phrase:"<§4 phrase>"`, issue severity) with `AttentionDetails` rows for context. NO `FieldUpdates["status"]` — the S4 cell derives from the merged Findings at render time. The result is idempotent across re-runs (Findings is map-keyed; overwrites per resource ID).** | **1 fixture per cross-ref signal** | **unit test: `result.Findings[id][0].Phrase == "<§4 phrase>"`; running the enricher twice with the same inputs produces byte-identical outputs (no append, no double-suffix).** |
-| U8 | Broken severity > Warning > `~` | fixture with Wave-1 Warning + Wave-2 Broken (if spec has it) | phrase precedence test |
-| U9 | Related pivot counts (`count shown: yes`) | 1 graph-root fixture | `ExpectRelatedRowCountAtLeast` per pivot |
-| U10 | No jargon columns | all fixtures | `ExpectViewNotContains("CIS", "Flags", …)` |
-| **U11** | **Phrase ≠ Rows content (Wave-2 enricher output contract)** | **every fixture with a Wave-2 finding that has AttentionDetails rows** | **unit test: `finding.Phrase == <short-phrase>` AND `!strings.Contains(finding.Phrase, row.Value)` for every Row** |
-| **U12** | **Partial AWS failure surfaces a FlashMsg with `IsError=true`** | **1 fixture: N items total; describe/get call errors on 2 of them (AccessDenied / NotFound)** | **scenario test: (a) list renders N−2 rows, (b) `FlashMsg` with `IsError=true` was emitted, (c) `errorHistory` contains a composite error naming the 2 failed IDs and reasons** |
-| **U13** | **No per-call retry: every SDK call relies on the SDK retryer** | **n/a — static audit** | **`go test ./tests/unit/ -run 'TestT582_NoPerCallRetryInSource\|TestT582Dev_NoRetryLoopWaitsAroundACall'` green after the change** |
-| **U14** | **No enricher / related checker passes `r.ID` as an ARN-typed param when the fetcher emits `ID = bare name`** | **1 fixture in real fetcher shape** | **unit test: `qa_<short>_uses_arn_from_fields_test.go` with a strict fake that rejects non-ARN input; PLUS `TestNoIDAsARN_StaticGuard` must stay green after adding the enricher/checker** |
-| **U15** | **Demo fake for every AWS operation accepting `*Arn` rejects non-ARN input** | **fake implementation** | **any test that constructs a `Resource` with the wrong ID shape (e.g. ID = bare name where fetcher actually emits ID = ARN) sees a `ValidationError` from the fake instead of silent success; new fakes must follow the pattern in `core/demo/fakes/sfn.go` `validateSFNArn` / `core/demo/fakes/elb.go` / etc.** |
-| **U16** | **Scenario test for the resource type asserts `AssertNoEnrichmentErrors` after draining wave-2** | **1 scenario file `tests/integration/scenario_<short>_visual_test.go`** | **scenario calls `sc.AssertNoEnrichmentErrors()` before returning; this is the integration-level guard that makes `make test` fail if any enricher emits an error against real demo fakes** |
-
-Demo mode runs Wave 2 enrichment end-to-end against typed fakes (the `!m.isDemo` guard was removed 2026-04-22 after it was caught hiding the `(+N)` / `~` / "maintenance scheduled" rendering in the actual demo). Every row in this table is therefore reachable via the scripted scenario harness without message injection, provided the harness drains the `AvailabilityPrefetchedMsg` → `EnrichmentCheckedMsg` chain (it does as of 2026-04-22).
-
-### Phase 1 — Read the spec doc
-
-Load `docs/resources/<shortName>.md` end to end. Extract:
-
-- Identity: list API, describe API (if any).
-- Related-panel targets with discovery mechanism and count-shown policy.
-- Wave 1 signals with state bucket, field, severity implications.
-- Wave 2 signals with API call, cost shape, severity.
-- Wave 3 signals (explicitly out of scope — record but do not implement).
-- Issue-visualization table: per-signal S4 list text, S5 detail text, surfaces reached.
-- Out-of-Scope list.
-- §6 citations — note any `a9s-devops` decisions and `user decision` entries so you know which calls were already made.
-
-Do **not** read existing code. Do **not** read existing tests.
-
-### Phase 2 — Resolve TBDs with the user
-
-Scan the loaded spec for remaining `TBD` markers and for signals explicitly deferred ("§5 Out of Scope per devops" etc).
-
-For each, ask the user **one question at a time** via `AskUserQuestion` with three clearly labelled options:
-
-- **resolve** — user provides the answer; update the spec doc inline and add a §6 citation `user decision (<date>): <answer>`.
-- **defer** — mark the TBD as intentional; cleanup phase (8) deletes any stub code currently covering it, leaving a genuine gap rather than a silent lie.
-- **out of scope** — the feature isn't happening at all; move the row from §3/§4 to §5 Out of Scope and delete related stubs.
-
-Batch related TBDs into one question when the answer obviously applies to all. Record every answer in the spec's §6 Citations before moving on so the next phase works from a clean contract.
-
-### Phase 3 — Behavioral test spec (pseudocode)
-
-Write `docs/resources/<shortName>-impl-plan.md`. Section 1 is the pseudocode-test spec, one case per signal from §3 and §4 of the spec:
-
-```text
-TEST: <short name>
-GIVEN: <AWS fixture state in plain english — e.g. "an EC2 instance with State.Name = stopped, StateReason.Code = Server.SpotInstanceShutdown">
-WHEN:  the list is fetched and rendered
-THEN:
-  - row color = red
-  - S4 text contains "stopped: Server.SpotInstanceShutdown"
-  - S5 sentence contains "Instance stopped by AWS spot reclamation"
-  - S1 issues count does NOT bump (Wave 1 signals don't reach S1)
-  - no `!` / `~` glyph (forbidden on non-green rows)
-```
-
-One case per row in §4 of the spec. Additionally:
-
-- A **silence test** for the Healthy happy path: row green, S4 blank, no finding, no count.
-- One **anti-test** per Wave 3 OUT OF SCOPE item: if a fixture includes this condition, the spec must NOT surface anything.
-- **Mandatory multi-finding cases (rule 7)** — one test per coverage-matrix row U7a/U7b/U7c. These never emerge naturally from enumerating §3 signals; the skill runner inserts them explicitly:
-
-```text
-TEST: multi_w1_<top>_plus_<hidden>_suffix   (covers U7a)
-GIVEN: a fixture with §3.1 warning <top> AND §3.1 warning <hidden> both present
-WHEN:  the list is fetched
-THEN:  Resource.Status == "<top> (+1)"
-       — suffix increments by 1 per hidden warning
-       — the top phrase is the §4 precedence winner, not the later one
-
-TEST: w1_plus_w2_bumps_suffix   (covers U7b)
-GIVEN: a fixture with §3.1 warning <w1> AND a Wave-2 finding
-WHEN:  the enricher runs over a resource slice whose Status is already "<w1>"
-THEN:  FieldUpdates[id]["status"] == "<w1> (+1)"
-       — NOT "<w2cause>" (Wave-1 wins severity precedence)
-       — NOT "<w1> (+1) (+1)" (double-suffix must not accumulate across runs)
-
-TEST: w1_multi_plus_w2_bumps_existing_suffix
-GIVEN: a fixture with N≥2 Wave-1 warnings (Status = "<top> (+N-1)") AND a Wave-2 finding
-WHEN:  the enricher runs
-THEN:  FieldUpdates[id]["status"] == "<top> (+N)"
-       — the existing suffix increments; the phrase does not change
-
-TEST: detail_view_shows_all_findings   (covers U7c)
-GIVEN: the same fixture as w1_plus_w2_bumps_suffix
-WHEN:  OpenDetailResource on it
-THEN:  rendered detail contains the Wave-2 finding's Action/Description rows
-       — "no finding silently disappears" per rule 7
-
-TEST: detail_view_surfaces_every_wave1_phrase   (covers U7e)
-GIVEN: the multi-W1 fixture (`warn-<short>-multi`) with N≥2 coexisting §3.1 warnings
-WHEN:  OpenDetailResource on it
-THEN:  rendered detail contains EACH `Resource.Findings` Phrase verbatim
-       — the list Status shows "<top> (+N-1)", the detail enumerates
-         every phrase so the operator never has to infer hidden warnings.
-
-TEST: fetcher_populates_resource_issues   (covers U7f)
-GIVEN: each §3 fixture (Healthy, single warning, multi warning, transitional, broken)
-WHEN:  FetchXxxPage runs on the fixture
-THEN:  the ordered Phrase slice of got.Findings deep-equals the expected phrases
-       — Healthy → nil / empty
-       — N warnings → N phrases in §4 precedence order
-       — broken / transitional → single-entry slice matching the §4 phrase
-```
-
-Keep cases plain. The QA agent turns them into Go tests in phase 6; the pseudocode stays as the human-readable contract in the impl-plan doc.
-
-### Phase 4 — Fixture list (plain language)
-
-Section 2 of the impl-plan doc. One fixture per test case in phase 3, described as a natural-language sentence plus the exact AWS field values needed. Example:
-
-```text
-FIXTURE: ec2-stopped-spot-reclaim
-A stopped EC2 instance. State.Name = "stopped". StateReason.Code = "Server.SpotInstanceShutdown".
-StateReason.Message = "Instance was stopped due to spot reclamation at 2026-04-12T14:00:00Z".
-StateTransitionReason = "User initiated (2026-04-12 14:00:00 GMT)".
-All other fields use sensible defaults from a typical t3.medium in us-east-1.
-```
-
-Group fixtures by reuse — e.g. one baseline "healthy instance" fixture that several tests mutate. The QA agent uses this list to build typed fakes; the coder does not read it directly.
-
-**Mandatory multi-finding fixtures (rule 7):** the per-signal list above covers §3 but not rule 7. Append these to §2 before dispatching phase 6a:
-
-- **Multi-W1 fixture** — an instance with ≥2 coexisting §3.1 warnings (e.g. `warn-<short>-multi`). Concrete values for every field the §3.1 signals read. Expected `Resource.Status` = `"<top §4 phrase> (+N-1)"` where N is the warning count.
-- **W1 + W2 stacking fixture** — an instance with one §3.1 Warning AND a Wave-2 finding (e.g. `warn-<short>-<w1>-plus-<w2>`). Both the matching §3.2 API response entry AND the fetcher-side fields that trigger the §3.1 Warning. Expected `FieldUpdates[id]["status"]` after enrichment = `"<w1 phrase> (+1)"`.
-- **Wave-3-exclusive fixture** (when applicable) — when the resource has both `!` and `~` Wave-2 signals, add one fixture with both. Verifies U7d precedence (`!` beats `~`).
-
-Skip any fixture whose preconditions are unreachable for this resource (e.g. U7d is skipped when the resource has only `~` Wave-2 signals). Record the skip in the impl-plan with a one-line justification — do NOT silently omit.
-
-### Phase 5 — Contract surface read + view-config audit
-
-Read the four files listed above. From each, extract only:
-
-- **`<shortName>_interfaces.go`**: the aggregate service interface name, every narrow `*API` interface already declared, every AWS SDK method signature wired in. The coder needs to extend this; the QA agent needs these signatures to write mocks.
-- **`<shortName>_related.go` (+ `_extra.go`)**: existing `RegisterRelated` calls — which targets are already wired, which fields they read. Compare to §2 of the spec. Mark deltas.
-- **`<shortName>_issue_enrichment.go`**: the registered enricher function signature, the AWS API it calls, whether it's registered at package init. Compare to §3.2 of the spec.
-- **`<shortName>_detail_enrichment.go`** (if present): same shape as issue enrichment but for detail-view fields. If absent, note that.
-
-Also read **`.a9s/views/<shortName>.yaml`** and **`core/config/defaults.go`** (the `defaultViews` section for this shortName) and audit each declared column against the universal column rules (see "Universal UI rules" in phase 0):
-
-- **Exactly one Status column (S4)** — backing key `status`, carrying phrases derived per spec §4. If absent, coder must add. If present twice or split, coder must merge.
-- **No jargon columns** — any column whose name or backing key looks like an encoded flag set (`CIS`, `Flags`, `Policy`, `Issues`, `NOBKP`, `UNENC`, etc.) is invented UI. It goes on the coder's delete list. Its data belongs in the Status column per §4 precedence.
-- **Identity / metadata columns** — name, engine, version, region, and similar pure-data columns are allowed and per-resource. No authorization list: if the column is a plain identifier the operator would want at 3am glance, it stays.
-- **Unsourced columns** — any column whose value does not trace to an AWS SDK field or a spec §4 derivation is invented. Delete.
-
-Record any column delta in the impl-plan's "Contract surface gap analysis" section alongside the related/enricher deltas. If the only finding is "Status column is correct, no jargon columns, identity columns match AWS fields" — that is the normal case, record it and move on. The same section lists: what the spec §2/§3/§4 demand, what the four surface files currently provide, and the delta the coder must close.
-
-### Phase 6 — Fixtures-first (gate for QA and phase 7)
-
-Phase 6 has two sub-steps, **6a** (dev round 0: fixtures and stubs) and **6b** (QA red tests). Phase 7 is a peer phase, NOT a sub-step of phase 6. All three run **in sequence, one agent in the worktree at a time**, per `.claude/skills/a9s-team-loop/SKILL.md`: 6a → 6b → 7. Read this phase and phase 7 together, then dispatch 6a and wait for its log entry before dispatching 6b.
-
-Rationale for the sequencing:
-- **Fixtures are a single asset**, not two. `core/demo/fixtures/<shortName>.go` feeds BOTH `./a9s --demo` (showcase) AND the unit test suite (6 test files in the tree currently import from here, and counting). Tests import raw SDK-shape fixtures from this file; inline construction in tests is the anti-pattern we are retiring.
-- **Exception: adversarial fixtures** (nil pointers, malformed AWS responses, API error paths, anything the spec marks out of scope) corrupt the demo and stay inline in the QA test file. The `a9s-create-demo-fixture` skill enforces this boundary.
-- **6a blocks 6b**: QA's tests reference fixture symbols and the signatures the spec pins. Round 0 puts both on disk, so QA's red is an assertion failure rather than a build error — a test package that does not compile blinds `go vet` for the production code beside it. QA cannot write under `core/` or `internal/`.
-- **6b blocks 7**: dev implements against tests that already exist. Fixtures are written once in 6a and never rewritten later in this skill invocation; rewriting them would break the tests 6b wrote against their symbols.
-- **6b and 7 never overlap in time.** They touch different directories, but `go vet ./...` and `make test` compile `tests/` together with `core/`, so a half-written test file breaks dev's gate. One agent in the worktree at a time.
-
-Before dispatching 6a, delete the exact stale test files that 6b will rewrite:
-
-```bash
-rm -f tests/unit/aws_<shortName>_test.go \
-      tests/unit/aws_<shortName>_related_test.go \
-      tests/unit/aws_<shortName>_issue_enrichment_test.go \
-      tests/unit/aws_<shortName>_detail_enrichment_test.go
-```
-
-Do NOT use a trailing-glob (`aws_<shortName>*.go`) — some resources have child-view tests (`aws_<shortName>_events_test.go`, etc.) or unrelated neighbours that would match and vanish. Stale legacy versions of the above four files produce duplicate `Test*` declarations once 6b lands; that's a compile error, not a warning.
-
-**Precondition:** verify `Agent(a9s-qa)` and `Agent(a9s-dev)` are callable. If not:
-
-```text
-phase 6 blocked: Agent dispatch unavailable. Re-invoke the skill from the main Claude Code session.
-```
-
-#### 6a. Dev round 0 — fixtures and stubs (blocks 6b and 7)
-
-Dispatch `Agent(a9s-dev)` with a narrow task: the fixtures, plus the round-0 stubs described in `.claude/agents/a9s-dev.md`. Dev uses the `a9s-create-demo-fixture` skill to build a graph-connected fixture file at `core/demo/fixtures/<shortName>.go` (single file per service — no `_fixtures` suffix; fold any existing `<shortName>_fixtures.go`), then lands compile-clean zero-value stubs for every symbol the spec pins: fetcher and enricher signatures, interface methods on the API interface and the fake, `FindingDef` rows with the pinned code, phrase, detail and severity, and any pinned constants. No behaviour behind them — that is phase 7.
-
-```text
-## DEV TASK: <shortName> demo fixtures + round-0 stubs (phase 6a)
-Sequencing: first round of the task. 6b QA and phase 7 wait for this log entry.
-
-### Invoke this skill:
-Skill: a9s-create-demo-fixture with argument <shortName>. Follow the skill end-to-end.
-
-### Files to create or overwrite:
-- core/demo/fixtures/<shortName>.go — single source for demo + tests, raw SDK types
-- core/demo/fixtures/<peer>.go — targeted sibling updates per the skill's phase 2 graph plan (alarm, kms, sg, subnet, vpc, dbi-snap, role, secrets, ct-events, logs, and any other §2 pivot target that needs a matching entry for this fixture's references)
-
-### Files to delete:
-- core/demo/fixtures/<shortName>_fixtures.go (if present — folded into <shortName>.go)
-
-### Expected exports (QA will import these by exact name):
-- `<ShortName>Fixtures` struct + `New<ShortName>Fixtures()` constructor, where `<ShortName>` is Go-idiomatic Pascal-case with AWS-style acronyms preserved UPPERCASE. Key on the SHORTNAME, not the AWS service name — `redis` gets `RedisFixtures`, not `ElastiCacheFixtures`; `dbi` gets `DBIFixtures`, not `RDSFixtures`; `ng` gets `NGFixtures`, not `EKSFixtures`; `msk` gets `MSKFixtures`.
-- Exported ID/ARN `const` (e.g. `ProdDbiID`, `ProdDbiARN`, `ProdRedisID`) for sibling-file cross-reference.
-- One slice element per non-adversarial fixture in docs/resources/<shortName>-impl-plan.md §2.
-
-### Forbidden inputs:
-- Do not read tests/**.
-- Do not write under tests/.
-- Do not include adversarial fixtures (nil pointers, malformed responses, error paths) — those stay inline in the test files.
-
-### Context files (read-only):
-- docs/resources/<shortName>.md (§2 related targets)
-- docs/resources/<shortName>-impl-plan.md (§2 fixture list — authoritative)
-- core/aws/<shortName>_related.go (which fields each pivot reads)
-- core/demo/fixtures/<peer>.go for every §2 target
-- core/demo/handlers.go (confirm typed-fake path suffices)
-
-### Verify before reporting complete:
-- `make build` succeeds.
-- `rg -n '^func New|^const ' core/demo/fixtures/<shortName>.go` lists every exported symbol.
-- The skill's phase 6 "graph renders" checks pass (row count, pivot non-zero counts — reported as a single block).
-```
-
-Record the exact exported symbol list the coder emits — 6b needs it.
-
-#### 6b. QA — red test files (after 6a, before phase 7)
-
-Dispatch `Agent(a9s-qa)`. Two dispatch modes are valid, pick one explicitly:
-
-- **`Mode: score`** (first dispatch) — QA replies with `SCORE: <N> — <rationale>`. Accept or rework the scope, then re-dispatch with `Mode: execute` and `Confirmed score: <N>`.
-- **`Mode: execute`** + `Confirmed score: <N>` — QA writes the tests. Only valid after a score round on the same task.
-
-The a9s-qa agent's VALUE SCORE GATE accepts ONLY these two modes — there is no `Mode: write`; any other mode string is rejected and burns a dispatch round. When continuing the SAME agent (SendMessage), the score→execute pair can ride one conversation.
-
-QA task shape:
-
-```text
-## QA TASK: Tests for <shortName> from spec
-Mode: score
-Sequencing: starts from dev's 6a commit; phase 7 starts from yours.
-
-### Test files to create (or overwrite):
-- tests/unit/aws_<shortName>_test.go — fetcher tests per §3.1 Wave 1 signals
-- tests/unit/aws_<shortName>_issue_enrichment_test.go — Wave 2 enricher tests per §3.2
-- tests/unit/aws_<shortName>_detail_enrichment_test.go — detail enricher tests (if §2 demands one)
-- tests/unit/aws_<shortName>_related_test.go — related-target discovery tests per §2
-
-### Fixture usage rule:
-Tests import from core/demo/fixtures/<shortName>.go (single source of truth).
-The phase 6a output exports these exact symbols — call them by name:
-<paste the symbol list from 6a>
-
-Only adversarial cases (nil pointers, malformed responses, error paths) may be constructed inline
-in the test file — the demo fixture never carries these because they corrupt the showroom.
-
-### What to test:
-- Every signal row in spec §4 becomes one test case.
-- Every related target in spec §2 becomes one discovery test.
-- Silence test: Healthy fixture → row green, S4 blank, no finding.
-- Out-of-Scope anti-tests for every §3.3 Wave 3 entry.
-
-### Forbidden inputs:
-- Do not read existing tests/unit/*<shortName>*.go — rewrite from the pseudocode spec.
-- Do not read core/aws/<shortName>.go — you are testing the contract.
-- Do not write under internal/.
-
-### Context files (read-only):
-- docs/resources/<shortName>.md
-- docs/resources/<shortName>-impl-plan.md
-- core/demo/fixtures/<shortName>.go (symbols and state coverage)
-- core/aws/<shortName>_interfaces.go (mock signatures)
-- core/resource/resource.go, core/domain/finding.go, core/aws/issue_enrichment.go (IssueEnricherResult doc comment)
-```
-
-QA replies `SCORE: <N> — <rationale>`. Accept or rework. On accept, re-dispatch same scope with `Mode: execute` and `Confirmed score: <N>`.
-
-### Phase 7 — Dev handoff (full implementation, after 6b)
-
-Runs after 6b's red tests are committed, starting from that commit.
-
-The fixture file written in 6a is NOT in this file list and MUST NOT be rewritten — QA's tests reference its symbols.
-
-Coder task shape:
-
-```text
-## DEV TASK: Implement <shortName> against the spec (phase 7 — non-fixture implementation)
-Sequencing: starts from QA's 6b red-test commit. You are the only agent in the worktree.
-
-### Files to create or overwrite (closed set — adding any file not in this list is a scope violation caught in phase 7.5):
-- **Fetcher** — either `core/aws/<shortName>.go` OR `core/aws/<service>.go` if the fetcher lives in a shared service file (phase 0 located it). Exactly one of the two.
-- core/aws/<shortName>_interfaces.go — add any missing narrow interface
-- core/aws/<shortName>_related.go — RegisterRelated for every target in §2
-- core/aws/<shortName>_issue_enrichment.go — Wave 2 enricher per §3.2. ONLY include this file when §3.2 has signals; if the spec says `No Wave 2 signals`, omit this file entirely. All enricher body lives here — do NOT spin off `<shortName>_maintenance.go` / `<shortName>_overdue.go` / similar helper files.
-- core/aws/<shortName>_detail_enrichment.go — only if spec §3.2 ("detail text" column) requires fields/API calls beyond what the list fetcher already has. Detail-enrichment is NOT about §2 (related panel) — that's covered by `_related.go` checkers.
-- .a9s/views/<shortName>.yaml — regenerate via `go run ./cmd/viewsgen/` AFTER amending `core/config/defaults.go` (the yaml is generated, never hand-edited)
-- core/config/defaults.go — update the `defaultViews` entry for this shortName per the universal column rules in phase 0 (exactly one Status column, no jargon columns, identity/metadata per-resource)
-
-### Do NOT touch:
-- core/demo/fixtures/<shortName>.go — written in 6a; rewriting breaks QA's test compile.
-- Any file not in the list above. If you think you need a new helper file, reply REJECT with scope expansion request to the skill runner.
-
-### Expected behavior:
-- Fetcher maps AWS fields to resource.Resource per §2 Identity section.
-- Status/S4 column carries the exact text in the §4 "List text" column, never a bare state keyword.
-- Row color follows state bucket from §3.1.
-- Wave 2 enricher emits `domain.Finding` entries whose `Phrase` is the exact §4 "List text" and whose `Detail` is the §4 "Detail text" sentence.
-- No invented UI. No row `·` dot. No `⚠ Background Check` header. No derived banner. See spec §"Allowed visualization surfaces".
-
-### Rule-7 implementation (multi-finding `(+N)` suffix) — framework-derived:
-
-Rule 7 IS wired by universal infrastructure: `listPhraseFromFindings` (`core/app/list_columns.go`) derives the S4 cell from the row's merged `Findings` slice — one finding → `"<phrase>"`, N≥2 → `"<top phrase> (+N-1)"`. NOBODY hand-appends `(+N)`; a fetcher or enricher that writes the suffix itself double-stacks it. The per-resource work is feeding the Findings slice correctly:
-
-1. **Fetcher — emit ALL coexisting Wave-1 findings**: when the resource has multiple §3.1 conditions that can coexist (e.g. `available` + `BackupRetentionPeriod=0` + `PubliclyAccessible=true`), populate `Resource.Findings` with one `domain.Finding` per active condition (`Source: "wave1"`), in §4 precedence order:
-   - 0 conditions → empty slice (Healthy silence, blank S4).
-   - N conditions → N entries; the first-in-precedence renders as the top phrase, the rest count into the `(+N-1)` suffix.
-   Never collapse silently to just the top finding when >1 condition exists — the framework needs the full list to render the count and to surface each entry in the detail Attention section. The common pattern is a `<shortName>StatusFindings(raw) []domain.Finding` helper beside the fetcher (see `acmStatusFindings` in `core/aws/acm.go`).
-
-2. **Enricher — emit Findings, never touch the suffix**: each Wave-2 condition is one `domain.Finding` (Source `"wave2:<short>"`) in `IssueEnricherResult.Findings[id]`. The framework merges it into the row's slice and re-derives the S4 cell; severity precedence is handled by the shared reducer `domain.WorstSeverityFinding`. Do NOT write a `(+N)` suffix into `FieldUpdates["status"]` — `FieldUpdates` is only for Wave-2-derived field values that list columns or Color funcs need.
-
-3. **Color function (`core/aws/catalog_<category>.go`) — MUST strip `(+N)` before matching**: use the package-local `stripFindingSuffix` helper or the shared `colorFromWave1` / `colorFromAnyFinding` helpers (`core/aws/catalog_color_helpers.go`) — do NOT reinvent. Every per-type Color func that pattern-matches on `Resource.Fields["status"]` MUST strip the suffix first, OR match phrase prefix. Failing this, `"publicly accessible (+1)"` falls through all Warning switches and color-buckets Healthy — a spec-§4 violation.
-
-4. **Wave-2 short-cause phrase must NOT be in the Warning color switch**: a Wave-2 `~` finding renders on a HEALTHY (green) row. If the Color func lists `"maintenance scheduled"` among Warning phrases, the row turns yellow and the glyph is suppressed — spec rule 3 violation. The enricher sets the Status phrase; the Color func must treat it as Healthy (the row color is driven by the Wave-1 bucket, not by the Wave-2 phrase).
-
-5. **Cross-ref Wave-1 phrases go through the enricher's Findings channel too** — signals that need sibling-cache access (orphan-style or retention-style) are emitted by the IssueEnricher as `domain.Finding` entries in `IssueEnricherResult.Findings[id]`, exactly like Wave-2 conditions. Routing through Findings is idempotent on re-runs and automatically visible to S4 and S5. **The canonical cross-ref-enricher pattern is the parameterized helper at `core/aws/snapshot_cross_ref.go`** (`EnrichSnapshotCrossRef(SnapshotCrossRefConfig{...})`) — `dbi-snap` and `dbc-snap` are both ~60-line config wrappers around it. When adding a new cross-ref enricher, prefer extending or instantiating this helper over copying the body.
-
-   Dropping fetcher-local Findings population leaves `Resource.Findings` empty; the row renders Healthy, the S4 cell falls back to the raw lifecycle field, and the detail view hides every warning. This is the bug class that leaked through on 2026-04-22 — spec rule 7 violation revealed when the user opened a row that listed `(+3)` on the list but showed no individual issues in detail. The integration test `TestScenario_DBIVisual_DetailSurfacesAllIssues` is the regression pin for fetcher-local; `TestScenario_DBISnapVisual_DetailSurfacesAllIssues` is the pin for cross-ref-via-Findings.
-
-6. **Detail view universally renders via `injectAttentionSection`** (in `internal/tui/views/detail_fields.go` — no per-resource work needed). The Attention section appears at the top of the detail view whenever `Resource.Findings` contains issue-severity entries, with per-entry rows read from `Resource.AttentionDetails` keyed by `Finding.Code`. A resource that forgets to populate Findings will see its detail view silently hide every Wave-1 phrase — the U7e/U7f QA unit tests are the only upstream check. **Do NOT add a per-type `injectXxxSection` function**; that pattern was collapsed on 2026-04-22 into the single unified section and re-introducing it is a regression.
-
-### Forbidden inputs:
-- Do not read tests/** — you write against contract, not test machinery.
-
-### Cleanup pass (REQUIRED — same PR):
-Delete every stub, commented-out block, or "pretend-to-work" fallback related to TBDs now resolved in phase 2:
 - Hard-coded defaults that silently cover a deferred signal → remove.
 - Empty switch branches that log and return nil → remove.
 - Functions named `TODO*` / `FIXME*` / `stub*` / `fake*` in production paths → remove.
-- Fields on resource.Resource populated with literal "" or 0 where the spec says "blank" — fine; where the spec demands a real value — remove the lie, fail closed.
+- Fields populated with literal "" or 0 where the spec says "blank" — fine; where the spec demands a real value — remove the lie, fail closed.
 
-### Context files (read-only):
-- docs/resources/<shortName>.md — the contract
-- docs/resources/<shortName>-impl-plan.md — pseudocode + fixtures + contract-surface gap analysis
-- core/aws/<shortName>_interfaces.go — current mock surface
-- core/domain/resource.go + core/domain/finding.go — Resource struct, Finding, AttentionDetail
-- AWS SDK Go v2 types via `go doc github.com/aws/aws-sdk-go-v2/service/<svc>/types.<Shape>`
-```
+### 7. Acceptance
 
-### Phase 7.5 — Scope-diff gate (runs immediately after coder claims done, BEFORE phase 8)
+Acceptance captures the multi-finding row's list and detail and checks each phrase on screen.
 
-The coder agent cannot be fully trusted to stay inside the approved file list — past runs have silently added helper files (`<shortName>_maintenance.go`, `<shortName>_helpers.go`, etc.) that were never in scope. Gate on the diff, not the claim.
+### After landing
 
-Run:
+After a push, check the CI run on main (`gh run list --branch main --limit 3`); fix a failure before the next task. External review follows `a9s-external-review`; a finding outside the task's concern becomes a backlog row.
 
-```bash
-git status --porcelain -- core/aws/<shortName>*.go core/demo/fixtures/<shortName>*.go .a9s/views/<shortName>.yaml core/config/defaults.go tests/unit/aws_<shortName>*.go
-```
+## What the type must meet
 
-Parse the output. Build the set of files touched. Diff against the approved-scope union:
+### Surfaces
 
-- Phase 6a approved: `core/demo/fixtures/<shortName>.go` + any sibling files listed in the 6a graph plan.
-- Phase 6b approved: `tests/unit/aws_<shortName>_test.go`, `tests/unit/aws_<shortName>_related_test.go`, `tests/unit/aws_<shortName>_issue_enrichment_test.go` (ONLY if §3.2 has Wave 2 signals), `tests/unit/aws_<shortName>_detail_enrichment_test.go` (ONLY if §2 demands a detail enricher).
-- Phase 7 approved: the fetcher (either `core/aws/<shortName>.go` OR the shared `core/aws/<service>.go` located in phase 0 — not both), `core/aws/<shortName>_interfaces.go`, `core/aws/<shortName>_related.go`, `core/aws/<shortName>_issue_enrichment.go` (ONLY if §3.2 has Wave 2 signals), `core/aws/<shortName>_detail_enrichment.go` (ONLY if §2 demands a detail enricher), `.a9s/views/<shortName>.yaml`, `core/config/defaults.go`.
-
-Any file in the `git status` output that is NOT in this union = SCOPE VIOLATION. Do not run phase 8. Return the list to the coder agent with:
+Surfaces S1-S5 and the wave-to-surface mapping are defined in `docs/attention-signals.md` § Visualization Surfaces. Read that section; this skill does not restate it. The menu badge, list title and `ctrl+z` filter all count through `IsIssueRow` (`core/runtime/issue_class.go`).
 
-```text
-Phase 7.5 REJECTED. Out-of-scope files detected:
-- <path>
-- <path>
-Either remove these (and fold their content into an approved file) or reply with a scope-expansion request explaining why a new file is necessary. If justified, update docs/resources/<shortName>-impl-plan.md §3 deltas and the skill runner will re-dispatch.
-```
+- List columns are the catalog entry's `Columns`: one column titled `Status` whose key is the type's `LifecycleKey`, and no flag or code columns (`tests/unit/qa_status_column_uniformity_test.go`). Detail fields are in `core/config/defaults_<category>.go`. Run `go run ./cmd/viewsgen/` after a change.
+- Warning, Broken and Dim rows render the exact §4 "List text" phrase from the spec.
+- The Status cell is `domain.StatusPhrase`: the top finding by severity (ties keep slice order) plus `(+N)` for the other issue-severity findings. The fetcher emits its Wave 1 findings in spec §4 order. Nothing else writes `(+N)`.
+- Phrase and detail sentence come from the type's `FindingDef`; per-row facts go in `AttentionDetails` rows, never into the phrase.
 
-Coder must clean up and report back. Only proceed to phase 8 after the diff is clean.
+### Related panel and navigation
 
-### Phase 8 — Scenario-harness visual render gate
+- Every §2 pivot with `count shown: yes` shows a non-zero count on the graph-root fixture and drills to a non-empty list. A pivot that cannot is a defect of this task.
+- Add the graph-root fixture to `drillThroughFixtures` (`tests/integration/scenario_related_drill_through_test.go`); the ≥2 ratio (`TestScenario_GraphRootAtLeastHalfPivotsCountGE2`) and the landings (`TestScenario_RelatedDrillThrough_All`) are checked there. Give the graph-root row and its targets an ID, a name and an ARN that all differ, so a checker that returns the wrong form lands nothing.
+- A checker or navigable field returns the ID the target's rows are keyed by. The conversion from an ARN or name is the target's `RefToID` on its catalog entry (`resource.ResolveRef`, `core/resource/related.go`); add it there, not in the checker. A navigable path that does not resolve on the stored struct is removed.
 
-Unit tests assert on `Resource.Fields["status"]` and `Resource.Findings`. They do NOT verify that the rendered list view matches the spec — a fetcher can return the right `Status` while the view misreads it, or a `.a9s/views/<shortName>.yaml` can declare a jargon column. Phase 8 closes that gap by asserting on the actual rendered output via the scripted scenario harness (`tests/integration/SCENARIO_HARNESS.md`).
+### Wave 2
 
-#### 8.1 Scenario-harness test file
+Wave 2 is the `Signals` list of the entry's `IssueEnricher`; each `Signal[T]` (`core/aws/issue_enrichment.go`) declares its codes, fields, read and judge, and `runSignals` (`core/aws/issue_signals.go`) runs them.
 
-The skill runner writes `tests/integration/scenario_<shortName>_visual_test.go`. (This is one of the few test files the skill runner authors directly — it is not within QA's scope because it is a render-gate artifact, not a behavioral unit test.)
+- A cross-reference signal (orphan, past retention) reads sibling caches declared in `IssueEnricher.Reads`; the snapshot pattern is `EnrichSnapshotCrossRef` in `core/aws/snapshot_cross_ref.go`.
+- If a signal produces no findings in demo: the type's fake may lack a method the read calls (the read errors and the row is marked not inspected), or the fake's answer has a different shape than the read expects; `handleAvailabilityPrefetched` (`core/runtime/handlers_availability.go`) seeds the cache the enrichment results merge into.
 
-The test drives the real `tui.Model.Update()` loop via `fullIntegrationNewDemoScenario(t)`, navigates to the resource list and each fixture's detail view, and asserts the **universal UI rules** (see phase 0) with resource-specific fixture IDs and §4 phrases plugged in:
+### AWS calls and errors
 
-1. **No jargon column**: assert the rendered frame contains no known-jargon column title (`CIS`, `Flags`, `Policy`, `Issues`, `NOBKP`, `UNENC`, `PUB`, `NOPROT`) via `scenario.ExpectViewNotContains(...)` for each.
-2. **Healthy rows blank S4**: for each fixture whose spec §3 state bucket = Healthy, `scenario.ExpectRowStatusBlank(<fixture ID>)`. Banned render strings (defined in the harness helper): `OK`, `ACTIVE`, `available`, `running`, `healthy`, `-`.
-3. **Warning/Broken rows show §4 phrase**: for each fixture whose bucket ≠ Healthy, `scenario.ExpectRowStatusEquals(<fixture ID>, <exact §4 "List text" phrase>)`.
-4. **Glyph presence/absence**: for each fixture whose Wave 2 finding severity is `~` on a Healthy row, `scenario.ExpectRowNamePrefix(<fixture ID>, "~ ")`. For `!`, `"! "`. For any non-Healthy row, `scenario.ExpectRowNoGlyphPrefix(<fixture ID>)` regardless of finding presence.
-5. **S1 menu count**: `scenario.ExpectMenuIssueCount(<shortName>, <expected N>)` where N = count of distinct fixtures that have at least one `!` severity finding (NOT total finding count — a fixture with 3 `!` findings counts as 1). Must satisfy `N ≤ total fixture count for this type`. When the spec §3.2 has no Wave 2 `!` signals at all, N = 0 and the helper treats that as "badge absent" (no `issues:` string in the menu entry for this type).
-6. **Related pivot counts (rendering)**: for each fixture, `scenario.OpenDetailResource(<shortName>, <fixture ID>)` then for each pivot in spec §2 whose "count shown" is `yes`, `scenario.ExpectRelatedRowCountAtLeast(<pivot display name>, 1)`. Pivots where §2 says `count shown: unknown` are skipped. This asserts the RENDERED count in the right-column panel — a pure visual check.
+- Call the SDK directly; the SDK retryer owns throttle retry and an error it returns is final (pinned by `tests/unit/t582_*`).
+- A function that reads many items keeps going on a per-item error and returns the partial result plus `AggregateFailures(...)` (`core/aws/partial_errors.go`).
+- Wave 2 signals: the signal runner records each failure and marks the row not inspected; a judge never turns a failed read into a clean verdict. Related checkers return `domain.ErrorRelated(target, err)` on a failed read, or `domain.UnknownRelated(target)` when nothing could be searched, never a zero count.
+- Enrichers, checkers and FetchByIDs read an ARN from `Fields["arn"]` (or `<key>_arn`), not from `ID`, unless the catalog entry's fetcher sets `ID` to the ARN. `TestNoIDAsARN_StaticGuard` checks it. The type's fake rejects a non-ARN in every `*Arn` parameter with the service's error code (`validateARN` in `core/demo/fakes/ec2.go`, `validateSFNArn` in `core/demo/fakes/sfn.go`).
+- QA's row tests drive a failing call of each read the type adds (refused, throttled, a partial page), per `a9s-qa`.
 
-7. **Drill-through (navigation)** — orthogonal to rule 6. Rule 6 asserts that the count renders correctly; this rule asserts that PRESSING ENTER on the count actually lands on real resources. The pins live in a separate table-driven file — `tests/integration/scenario_related_drill_through_test.go`. Do NOT add a new test function per resource; add ONE row per graph-root fixture to the `drillThroughFixtures` table:
+## Scope
 
-   ```go
-   {"<label>", "<shortName>", <graphRootID constant or literal>},
-   ```
-
-   Multiple rows per `shortName` are allowed when a resource has more than one graph-root-equivalent fixture (e.g. `dbi/prod-dbi-1` and `dbi/prod-dbi-aurora`). The shared loops run `DrillRelated` on every pivot with Count ≥ 1 and `FollowNavigableField` on every registered navigable field, asserting non-empty landings and enforcing the `resource.NavIDFromValue` bare-ID contract via `assertBareIDs`. No per-resource assertion code needed.
-8. **Multi-W1 suffix (U7a)**: for the `warn-<short>-multi` fixture, `scenario.ExpectRowStatusEquals(<id>, "<top> (+N-1)")`.
-9. **W1+W2 suffix (U7b)**: for the `warn-<short>-<w1>-plus-<w2>` fixture, `scenario.ExpectRowStatusEquals(<id>, "<w1> (+1)")`.
-10. **Healthy + ~ glyph (U3)**: `scenario.ExpectRowNamePrefix(<healthy+w2 id>, "~ ")`.
-11. **Non-green rows no glyph (rule 3)**: `scenario.ExpectRowNoGlyphPrefix(<w1+w2 id>)` — the row has a Wave-2 finding but is Warning-colored; the color is the signal, no glyph.
-12. **S5 Wave-2 finding-row visibility (U7c)**: `scenario.OpenDetailResource(<shortName>, <w1+w2 fixture>)`; then `scenario.ExpectViewContains(<w2 finding Action or Description string>)`. Verifies no Wave-2 finding silently disappears when Status shows the Wave-1 phrase.
-13. **S5 every-Wave-1-phrase visibility (U7e)**: on the multi-W1 fixture, open detail and assert every `Resource.Findings` Phrase appears — BUT with first letter capitalized, because `injectAttentionSection` applies `capitalizeFirst` to every entry at render time. Data (`Finding.Phrase`) stays canonical lowercase (`"publicly accessible"`); the rendered frame has `"Publicly accessible"`. Use a helper or pin the expected strings explicitly:
-
-    ```go
-    multi := selectXxxByID(t, scenario, <multiW1 id>)
-    scenario.OpenDetailResource("<short>", multi)
-    for _, phrase := range multi.Issues {
-        // Attention section capitalizes first rune for presentation.
-        rendered := strings.ToUpper(phrase[:1]) + phrase[1:]
-        scenario.ExpectViewContains(rendered)
-    }
-    ```
-
-    The `(+N)` suffix itself is NOT expected in the detail — the detail enumerates phrases, one per row. This is the U7e regression pin that caught the 2026-04-22 bug.
-
-**Wave-2 in demo mode is native** — no injection required. The phase-8 scenario test drives `fullIntegrationNewDemoScenario`, calls `OpenList`, and asserts every rule above directly. The harness's `shouldDrainFollowups` includes `AvailabilityPrefetchedMsg` / `AvailabilityCheckedMsg` / `EnrichmentCheckedMsg` so the enrichment chain cascades end-to-end.
-
-If a new resource's enricher does not produce expected findings in demo:
-1. Verify the resource's typed fake implements every AWS API the enricher calls (e.g. `DescribePendingMaintenanceActions`, `GetStages`, `GetPolicyVersion`). Missing fake methods cause the enricher to error and findings never land.
-2. Verify the fake's response matches what the enricher expects — empty slices vs error vs missing field all cascade differently.
-3. Verify `handleAvailabilityPrefetched` seeds `resourceCache` from `msg.Resources` so `FieldUpdates` merged by `handleEnrichmentChecked` survive the first `OpenList`.
-
-The scenario test no longer needs a Part-A-then-Part-B structure — all assertions run after `OpenList` returns, with the enrichment having already merged.
-
-The test file runs inside the existing integration test target:
-
-```bash
-go test -tags integration ./tests/integration -run TestScenario_<ShortName>Visual -count=1 -v
-```
-
-If `scenario.ExpectRowStatusBlank` / `ExpectRowNamePrefix` / `ExpectMenuIssueCount` / `ExpectRelatedRowCountAtLeast` are missing from the scenario harness, stop phase 8 and file a global harness-extension task against `tests/integration/scripted_scenario_helpers_test.go` — do NOT roll one's own render assertions per-resource.
-
-#### 8.2 Supporting checks (must pass along with 8.1)
-
-- `make test` — no red in the full unit test suite.
-- `make lint` — no issues.
-- `rg -n 'TODO|FIXME|stub|fake' core/aws/<shortName>*.go` — nothing except legitimate comments.
-
-#### 8.3 Report
-
-```text
-<shortName>: render-gate PASS.
-- columns: <N> declared in defaults.go, <N> in rendered view (match: yes); jargon columns: 0
-- healthy-blank-S4: <N> fixtures checked, <N> violations
-- warning/broken phrases: <N> fixtures checked, <N> violations
-- glyphs: ~<N> / !<N> prefixes verified; <N> non-green rows glyph-free
-- S1 menu badge: expected issues:<N>, got issues:<N>
-- related pivots non-zero: <M>/<total> (skipped: <N> unknown-count)
-- drill-through (rule 7): TestScenario_RelatedDrillThrough_All/<label> PASS (related: <N> pivots landed; navigable: <N> fields landed or N/A)
-- rule-7 U7a (multi-W1 +N suffix): <fixture-id> → "<expected>" OK
-- rule-7 U7b (W1+W2 suffix bump): <fixture-id> → "<expected>" OK
-- rule-7 U7c (S5 all findings): <fixture-id> detail contains <w2 cause> OK
-- rule-7 U7d (! beats ~):        <skipped because no ! signals in spec | OK>
-- rule-7 U7e (S5 every Wave-1 phrase): <fixture> → all <N> entries verbatim in detail OK
-- rule-7 U7f (Resource.Findings population): <N> fixtures, <N> deep-equals OK
-- Wave-2 native in demo:         yes (enrichment chain drains end-to-end)
-- unit tests: <N> passing, 0 failing
-- stubs: 0 / TBDs resolved: <N> / deferred: <N> / out-of-scope: <N>
-Implementation approved — ready for review at core/aws/<shortName>*.go and tests/integration/scenario_<shortName>_visual_test.go.
-```
-
-Rule-7 lines are **required** — "N/A" is only valid when the spec has at most one §3.1 signal AND no Wave-2 signals (extremely rare). Omitting them = render-gate FAIL.
-
-If any rule fails, report the exact failure and the fixture that triggered it. Do NOT summarize as "mostly passing" — a single failed render-gate rule is a blocking defect.
-
-#### 8.4 User-observable visual sanity — MANDATORY before claiming done
-
-Run the scenario test with `-v` and paste the rendered output of ONE multi-warning detail view in the final report. The scenario harness captures the rendered frame via `scenario.currentView()`; emit it to the test log before the assertions so the reader can see exactly what an `./a9s --demo` user would see on that row:
-
-```go
-t.Log("\n" + scenario.currentView())  // just before the ExpectViewContains assertions
-```
-
-This is the regression pin for the 2026-04-22 class of bugs where unit tests green, render-gate green, and the actual user screenshot shows that phrases are silently missing. Ship the rendered detail alongside the PASS report. If the rendered frame lacks any phrase asserted above, the gate fails regardless of what the `Expect*` calls returned.
-
-### Phase 9 — Final report checklist (runs AFTER phase 8 passes)
-
-This phase does not change any code. It is the closeout that proves the five user-facing invariants (§9.1–§9.5) that have been paid for in blood across multiple shipped resources. Skip any of them and the skill is NOT done — regardless of how green phases 6–8 look.
-
-Emit the checklist verbatim in the final report, with each item marked `PASS`, `FAIL`, or `N/A (<reason>)`. If any item is FAIL, keep the skill running until it is PASS. "N/A" is only valid when the resource spec genuinely has no instance of the thing being checked (e.g. no Wave-1 signals at all → no multi-issue fixture possible), and the reason must be cited.
-
-#### 9.1 No illegal UI elements — only S1–S5
-
-Walk the scenario-harness rendered frame from 8.4 and audit for anything outside the five approved surfaces:
-
-- S1 — main-menu `issues:N` badge.
-- S2 — row color (green / yellow / red / dim).
-- S3 — `!` / `~` glyph prefix on Healthy rows only.
-- S4 — Status column phrase (spec §4 text + optional `(+N)` suffix).
-- S5 — unified `Attention (N)` section in the detail view.
-
-Banned (any appearance = FAIL):
-- Banners, toasts, floating overlays summarizing findings.
-- `?` glyph (ambiguity glyph — never approved).
-- Parallel "flags", "policy", "CIS", "issues" columns.
-- `+` on the S1 badge (`issues:N+`). The `+` is reserved for operational count truncation on pagination, NOT on the finding count.
-- Any string where the Status cell of a Healthy row is non-blank (`OK`, `-`, `available`, etc.).
-
-Report format:
-
-```text
-9.1 illegal UI elements: PASS — S1-S5 only, no banners/?-glyph/jargon columns/S4-on-healthy
-```
-
-#### 9.2 Fixture coverage — every signal + one multi-issue instance
-
-- Every §3.1 Wave-1 signal has at least one dedicated fixture. Healthy baseline is a separate fixture.
-- Every §3.2 Wave-2 signal has at least one dedicated fixture.
-- **At least one fixture carries ≥2 active findings simultaneously** (Wave-1 multi, or Wave-1 + Wave-2). This is the rule-7 (+N) / stacking test vehicle. Without it, the multi-issue code paths never run against realistic demo data.
-
-Report format:
-
-```text
-9.2 fixture coverage:
-    Wave-1 signals: <N> required, <N> fixtures present — PASS
-    Wave-2 signals: <N> required, <N> fixtures present — PASS (or N/A — no Wave-2)
-    multi-issue fixture: <fixture-id> carries <finding-1>, <finding-2>, ... — PASS
-```
-
-#### 9.3 Graph-root pivot counts
-
-At least ONE fixture must resolve every registered `count shown: yes` pivot to ≥ 1 AND at least 50% of those pivots to ≥ 2. This is the showroom instance — an operator opens its detail view and sees every pivot populated, proving each registered panel entry works end-to-end AND the multi-resource disambiguation path is exercised (not a trivially-connected "one of each" mock).
-
-If the resource type has engine-split registrations (e.g. dbc covers both DocDB and Aurora, where some pivots are engine-specific), identify the graph-root that covers the union — add fixture entries as needed so one fixture carries the full set.
-
-Report format:
-
-```text
-9.3 graph-root pivot counts: <fixture-id>
-    - <Pivot Display Name 1>: <count>
-    - <Pivot Display Name 2>: <count>
-    - ...
-    non-zero: <N>/<total> registered `count shown: yes` pivots ≥ 1 — PASS
-    (ct-events and other `count shown: unknown` pivots exempt)
-    ≥ 2 ratio: <M>/<total> pivots render Count ≥ 2 — PASS/FAIL (must be ≥ 50%)
-```
-
-FAIL if any `count shown: yes` pivot is 0 on the graph-root. Fix the fixture (or the sibling fetcher enrichment) until it's non-zero — do NOT accept a "best attempt" graph-root that covers 9 of 10 pivots.
-
-FAIL if the ≥ 2 ratio falls below 50%. A trivially-connected graph-root (every pivot exactly 1) does not exercise the "which of these related resources is the one I care about" path and provides false confidence.
-
-#### 9.4 Drill-through validation (related pivots + navigable fields)
-
-Every registered pivot with Count ≥ 1 AND every registered navigable field must drill to a non-empty landing. The drill-through pins live in `tests/integration/scenario_related_drill_through_test.go` as table-driven subtests generated from `drillThroughFixtures`. Adding a new resource means one row, not a new test function.
-
-Report format:
-
-```text
-9.4 drill-through: TestScenario_RelatedDrillThrough_All/<label> — PASS
-    navigable-field drill-through: TestScenario_NavigableFieldDrillThrough_All/<label> — PASS (or SKIP if no navigable fields registered)
-```
-
-FAIL if `TestScenario_RelatedDrillThrough_All/<label>` does not PASS — a Count ≥ 1 that does not land a resource means the checker's ID format does not match the target's `Resource.ID` (the SES/DDB bug class). Fix with per-checker ARN-to-name extraction (see `lambdaARNToName` in `ses_related.go`).
-
-FAIL if navigable fields are registered and `TestScenario_NavigableFieldDrillThrough_All/<label>` does not PASS — options:
-
-- `NavIDFromValue` (in `core/resource/related.go`) has no extractor for the target type, or the wrong extractor is registered — add/fix the entry.
-- The registered `FieldPath` does not resolve against the fetcher's RawStruct at all (as with dbc's `DBSubnetGroup.VpcId` against a docdb DBCluster whose DBSubnetGroup is `*string`, or redis's `SecurityGroups.SecurityGroupId` against a ReplicationGroup that has no such field) — REMOVE the stale entry from `RegisterNavigableFields(...)` and route navigation through the related-panel checker instead. Do not work around structurally-invalid paths with harness hacks.
-
-#### 9.5 Detail view surfaces every finding — with a test
-
-The unified `Attention (N)` section in the detail view must render every finding carried by the selected resource:
-
-- Every Wave-1 finding's Phrase, first letter capitalized, `!`/`~` prefixed per severity.
-- Every Wave-2 finding — Phrase line (Detail sentence when set) plus `AttentionDetails` rows beneath as indented `Label: Value` context.
-
-This must be asserted by a phase-8 scenario test that opens the multi-issue fixture's detail view and calls `ExpectViewContains(...)` for every expected phrase / row value. The test must target a fixture with ≥2 findings so the test proves no finding silently disappears (the 2026-04-22 regression class).
-
-Report format:
-
-```text
-9.5 detail-view completeness test: TestScenario_<Short>Visual#multi_issue_detail
-    Fixture: <multi-issue fixture-id>
-    Findings asserted in detail (via ExpectViewContains):
-      - <Wave-1 phrase A>
-      - <Wave-1 phrase B>
-      - <Wave-2 Summary>
-      - <Wave-2 Row: Label=Value>
-      ...
-    Rendered frame pasted into test log (t.Log(scenario.currentView())): YES
-    PASS
-```
-
-If any expected phrase is missing from the rendered detail frame (even with green unit tests) — FAIL. The rendered frame from 8.4 is the authority.
-
-#### 9.6 No per-call retry + no silent error skip (Rule E gate — MANDATORY)
-
-This is the closeout audit for Rules E1–E6 (`## Error handling and throttle rules` above) and U12/U13 (universal coverage matrix). Every shipped resource has lost operator visibility to silent-skip regressions; this gate is the dam. Run all four checks against the resource's new files (fetcher + related + enricher + detail-enricher + lazy-add). FAIL on any non-clean output — DO NOT release.
-
-Files in scope (replace `<short>`):
-
-```text
-core/aws/<short>.go
-core/aws/<short>_related.go
-core/aws/<short>_related_extra.go         (if present)
-core/aws/<short>_issue_enrichment.go      (if not NoOp)
-core/aws/<short>_detail_enrichment.go     (if present)
-```
-
-##### 9.6.a Static no-per-call-retry audit (E1 + U13)
-
-SDK calls are made directly; the SDK retryer owns throttle retry. Run:
-
-```bash
-go test ./tests/unit/ -run 'TestT582_NoPerCallRetryInSource|TestT582Dev_NoRetryLoopWaitsAroundACall' -count=1
-```
-
-Expected: **ok**. A failure names a per-call retry wrapper or a loop that waits between attempts → coder reject; loop back to phase 7 and call the SDK directly.
-
-Report:
-
-```text
-9.6.a no per-call retry: PASS
-```
-
-##### 9.6.b Static silent-skip audit (E2)
-
-The four banned patterns from Rule E2 must NOT appear in the new files:
-
-```bash
-for f in core/aws/<short>.go core/aws/<short>_related*.go \
-         core/aws/<short>_*_enrichment.go; do
-  [ -f "$f" ] || continue
-  # Pattern: `if err != nil {` followed within 3 lines by `continue` /
-  # `break` / `return nil` / bare `return` / `_ = err`, with NO preceding
-  # `failures = append(failures, ...)` line in the same block.
-  awk '
-    /if err != nil/ { in_block = 1; line_count = 0; saw_aggregate = 0; next }
-    in_block && /failures *= *append/ { saw_aggregate = 1 }
-    in_block { line_count++ }
-    in_block && /(continue|break|return nil|return$|_ = err)/ {
-      if (!saw_aggregate) print FILENAME":"NR": SILENT-SKIP — "$0
-      in_block = 0
-    }
-    in_block && line_count > 5 { in_block = 0 }
-  ' "$f"
-done
-```
-
-Expected output: **empty**. Any line printed is a silent-skip violation → coder reject; loop back to phase 7. Replace with the partial-success pattern from Rule E3 (collect into `failures` slice + `AggregateFailures(...)` at function exit).
-
-Report:
-
-```text
-9.6.b silent skip: PASS — 0 banned `if err != nil { continue/break/return nil }` blocks without aggregation in <N> files
-```
-
-##### 9.6.c Per-category surfacing audit (E4)
-
-For every function category present in the new files, confirm the error reaches a FlashMsg-bound channel per the table in Rule E4. Cite the call site explicitly:
-
-| Category | Where the error must be set | Verification command |
-|---|---|---|
-| Paginated top-level fetcher | `RegisterPaginated` closure returns `(FetchResult, err)` where `err` is the composite | `grep -n "AggregateFailures" core/aws/<short>.go` |
-| FetchByIDs | `RegisterFetchByIDs` closure returns `([]Resource, err)` composite | `grep -n "AggregateFailures\|AggregateMissing" core/aws/<short>.go` |
-| Related checker | `RelatedCheckResult{... Err: <composite>}` on every API-error path | `grep -n "Err:" core/aws/<short>_related*.go` |
-| Wave-2 enricher | `IssueEnricherResult{... TruncatedIDs: ..., Truncated: ...}` AND top-level `error` return | `grep -n "TruncatedIDs\[" core/aws/<short>_issue_enrichment.go` and `grep -n "AggregateFailures" core/aws/<short>_issue_enrichment.go` |
-| Detail enricher | `DetailEnrichmentResult.Err` set on failure path | `grep -n "Err:" core/aws/<short>_detail_enrichment.go` |
-
-If any present category has no surfacing path: FAIL. Either add the surfacing field per E4 or — if no error can ever happen here — add a one-line comment justifying it (e.g. `// no AWS call; pure RawStruct extraction — no Err field needed`).
-
-Report:
-
-```text
-9.6.c surfacing path:
-    paginated fetcher: AggregateFailures at <file>:<line> — PASS
-    FetchByIDs:        AggregateMissing at <file>:<line> — PASS (or N/A — no FetchByIDs)
-    related checkers:  Result.Err set on N of N error paths — PASS
-    Wave-2 enricher:   TruncatedIDs[id] set on N of N per-row paths AND AggregateFailures at exit — PASS (or N/A)
-    detail enricher:   Err on every fail path — PASS (or N/A)
-```
-
-##### 9.6.d Partial-failure scenario test exists and passes (U12)
-
-Per Rule E enforcement (line 250 of this skill) and U12 in the coverage matrix, every resource must have `TestScenario_<short>_PartialFailure` that:
-
-1. Injects a fake that errors on 2 of N describe / get calls (AccessDenied or NotFound).
-2. Asserts the list renders the surviving N−2 rows.
-3. Asserts a `FlashMsg{IsError:true}` was emitted naming the failing IDs.
-4. Asserts the error-history transcript contains the composite error text.
-
-Run:
-
-```bash
-go test ./tests/integration/ -tags integration -run "TestScenario_<short>_PartialFailure" -count=1 -v
-```
-
-Expected: PASS with the composite-error text logged. If the test does not exist, write it before claiming the skill done — loop back to phase 8 (it is a phase-8 deliverable per `## Error handling and throttle rules` § Enforcement).
-
-Report:
-
-```text
-9.6.d partial-failure scenario: TestScenario_<short>_PartialFailure — PASS
-    composite error logged: "<short>: <op> failed for 2 of N items: <id1>: AccessDenied; <id2>: NotFound"
-```
-
-##### 9.6 aggregate result
-
-```text
-9.6 no per-call retry + no silent error skip:
-    9.6.a no per-call retry (E1/U13): PASS
-    9.6.b silent skip (E2):             PASS — 0 banned patterns
-    9.6.c surfacing path (E4):          PASS — per-category table above
-    9.6.d partial-failure scenario (U12): PASS — TestScenario_<short>_PartialFailure
-```
-
-If 9.6.a or 9.6.b is FAIL → loop back to phase 7 (coder fix); do NOT release.
-If 9.6.c is FAIL → loop back to phase 7; if a category genuinely has no error path, document it inline.
-If 9.6.d is FAIL → loop back to phase 8 (QA writes the partial-failure scenario test); coder must add the inject-2-failures fake variant if missing.
-
-#### 9.7 Final report format
-
-Aggregate the six check items plus any skipped ones under a dedicated header in the PR-ready report:
-
-```text
-## Phase 9 Report Checklist
-
-9.1 illegal UI elements: PASS
-9.2 fixture coverage: PASS (Wave-1 N/N, Wave-2 N/N, multi-issue: <id>)
-9.3 graph-root pivot counts: PASS (<fixture>, N/N non-zero, M/total ≥ 2)
-9.4 drill-through: PASS (related: <pass|N/A>, navigable: <pass|skipped>)
-9.5 detail-view completeness: PASS (test: <name>, rendered frame logged)
-9.6 no per-call retry + no silent error skip: PASS (E1/E2/E4/U12/U13)
-
-Implementation: DONE.
-```
-
-If any item is FAIL, do NOT emit "DONE" — loop back to the phase that owns the gap (fixture gaps → phase 6a; test gaps → phase 6b; rendering gaps → phase 7; drill-through gaps → phase 7 coder + one `drillThroughFixtures` row; **silent-skip / per-call-retry / missing-partial-scenario gaps → phase 7 coder for the fix and phase 8 QA for the scenario test**).
-
-### Phase 10 — Post-push review loop (runs AFTER user-approved push)
-
-After the user pushes, code lands in CI and — if a PR exists — collects reviewer comments. The skill is NOT done when phase 9 reports DONE; it is done when phase 10 confirms zero outstanding CI failures and zero unresolved review comments.
-
-Check, in order:
-
-1. **CI status.** `rtk gh run list --branch <branch> --limit 5` — list the most recent workflow runs. Any `failure` or `cancelled` is a blocker. For each failure: `rtk gh run view <id> --log-failed` to get the error, diagnose, fix, commit, push (explicit user approval required per CLAUDE.md / memory).
-2. **Reviewer comments.** If a PR exists (`rtk gh pr list --head <branch>`), fetch `rtk gh pr view <PR> --comments` and `rtk gh api repos/<owner>/<repo>/pulls/<PR>/comments` (inline review comments). Every finding is a bug unless the reviewer marks it as ignorable — do NOT defer, do NOT file a follow-up issue without the user's explicit OK. Fix each finding using the same coder+QA workflow as the implementation phases.
-3. **Consistency sweep.** After any doc-touching fix, re-run the `a9s-consistency-checker` agent per CLAUDE.md.
-
-Loop until both CI and reviewer comments are clean. Only then is the skill truly done.
-
-## What this skill never does
-
-- Does not commit or push without explicit user approval for each action (per CLAUDE.md memory: "authorization stands for the scope specified, not beyond").
-- Does not touch unrelated resources. Scope is one shortName per invocation.
-- Does not skip phase 2. If there are TBDs, they get resolved before any code moves.
-- Does not "preserve" existing test expectations. The pseudocode spec in phase 3 is authoritative; anything in `tests/**` that contradicts it is wrong by definition.
-- Does not defer failures to follow-up issues without explicit user OK. "Fix all" means fix all.
-
-## Handling a spec change or spec error mid-flight
-
-If phase 2 produces a TBD answer that materially changes §2 or §4 of the spec doc, update the spec first, then restart phases 3 and 4 from the amended spec.
-
-If the spec has a factual error — e.g. an AWS field that doesn't exist on the list response — stop the skill and regenerate the spec (`a9s-resource-spec <shortName>`). Do not patch around the error at the impl-plan level; that just moves the drift.
-
-Either way: the impl-plan doc always reflects the current spec. Cheaper than discovering the contradiction in phase 7.
+- One shortName per invocation.
+- Commits land on `main` per CLAUDE.md; push only under the owner's push rule.
+- An existing test that contradicts the spec is rewritten by QA with a one-line reason, unless it holds an AWS fact the spec gets wrong; then the spec is fixed.
+- Defects in the task's concern are fixed in the task; others go to the backlog as rows.
+- A spec row that contradicts AWS is fixed in `docs/resources/<short>.md` with the AWS sentence in §6, then the task spec row changes by a facilitator ruling (`a9s-team-loop`), and the tests that rest on it are re-derived.

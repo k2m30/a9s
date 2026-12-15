@@ -1,43 +1,20 @@
 ---
-description: Run the architecture review checklist — automated checks + agent judgment scoring
+description: Run the architecture review script and report each FAIL with file:line
 ---
 
-Run the full architecture review using the `a9s-arch-review` skill.
-
-## Step 1: Run automated checks
-
-Run the architecture review script and save output:
+Run the architecture checks and save the output:
 
 ```bash
 bash .claude/scripts/arch-review.sh > /tmp/arch-review.txt 2>&1
 ```
 
-Read `/tmp/arch-review.txt` for the structured PASS/FAIL report.
+Read `/tmp/arch-review.txt`. Report each FAIL with file:line, and either fix it or state why it is acceptable. Give no score.
 
-## Step 2: Run toolchain checks
+Judgment notes for WARN lines:
 
-Run these three checks and save their output:
+- `internal/tui/views/resourcelist.go` is over 500 lines: one view with filtering, sorting and pagination.
+- `ResourceListModel.Update()` is over 50 lines: the Bubble Tea type-switch pattern.
+- `internal/tui/views` exports more than 15 symbols: each view is an exported type.
+- AWS fetcher functions of 60-130 lines are multi-step paginated calls; review each on its merits.
 
-```bash
-make lint > /tmp/arch-lint.txt 2>&1
-```
-
-```bash
-make test > /tmp/arch-tests.txt 2>&1
-```
-
-```bash
-make security > /tmp/arch-vulncheck.txt 2>&1
-```
-
-```bash
-make gofix > /tmp/arch-gofix.txt 2>&1
-```
-
-Read all three output files.
-
-## Step 3: Interpret and score
-
-Using the `a9s-arch-review` skill's judgment guidelines, produce the final scored report. Apply known acceptable exceptions before marking anything as a real issue.
-
-Output the report in the format specified by the skill.
+`make lint`, `make test`, `make security` and `make gofix` run in `make ready-to-push`; do not repeat them here.

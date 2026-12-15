@@ -16,7 +16,6 @@ paths:
 `docs/shared/` is the single source of truth for content shared between README and website.
 - README is generated: edit `docs/README.tmpl.md` or `docs/shared/*.md`, then run `go run ./cmd/readmegen/ > README.md`
 - Website uses Hugo `{{< include >}}` shortcodes that resolve to `docs/shared/` via module mount
-- **Never edit README.md directly** — it will be overwritten by readmegen
 
 When code changes affect any of the following, update the shared source and regenerate:
 - Key bindings added/removed/changed → `docs/shared/keybindings.md`

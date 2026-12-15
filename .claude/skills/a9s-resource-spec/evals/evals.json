@@ -4,14 +4,14 @@
     {
       "id": "ec2",
       "prompt": "Generate the a9s UX/UI resource spec for shortName `ec2`. Save to docs/resources/ec2.md.",
-      "expected_output": "Uniform spec with all seven sections, S1-S5 surfaces mapped, AWS-sourced cause text (StateReason.Message / StateTransitionReason), and no internal jargon in S4/S5.",
+      "expected_output": "Uniform spec with all seven sections, each signal's surfaces named per docs/attention-signals.md, AWS-sourced cause text (StateReason.Message / StateTransitionReason), the DescribeInstances pagination and filter contract quoted from AWS, and no internal jargon in S4/S5.",
       "tests": "Dense happy path: many related targets, rich Wave 1, Wave 2 via DescribeInstanceStatus, non-empty Wave 3."
     },
     {
       "id": "dbi",
       "prompt": "Generate the a9s UX/UI resource spec for shortName `dbi`. Save to docs/resources/dbi.md.",
-      "expected_output": "Correctly models the canonical `~` case: `available` + maintenance scheduled = green row + `~` glyph, NOT counted in issues:N.",
-      "tests": "Healthy-with-background-concern path. Tests that `~` does not bump S1."
+      "expected_output": "Pending maintenance is a Wave 2 Warning (`~`) signal: the row turns yellow (S2) and its Status reads `maintenance scheduled` (S4), the detail Attention section lists it (S3, S5), and it does not bump the issues:N count (S1). §1 records the DescribeDBInstances pagination contract with the AWS sentence.",
+      "tests": "Wave 2 Warning path. Tests that a `~` finding does not bump S1 and that the spec cites the surfaces instead of restating them."
     },
     {
       "id": "s3",
