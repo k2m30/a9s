@@ -135,7 +135,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/timestamp.py"
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/tldr-check.py"
           }
         ]
       }
@@ -147,6 +147,16 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/pretool-guard.py"
+          }
+        ]
+      }
+    ],
+    "MessageDisplay": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/stamp-display.py"
           }
         ]
       }
