@@ -68,7 +68,7 @@ The golangci-lint version in `.github/workflows/ci.yml` against `CONTRIBUTING.md
 ...
 
 ### FAIL (N issues)
-- [go-version] go.mod says 1.26.11, .claude/rules/toolchain.md says "Go 1.25+"
+- [go-version] go.mod says 1.26.12, .claude/rules/toolchain.md says "Go 1.25+"
 - [resource-count] README hero says 62, code has 63 (added SES)
 ...
 
