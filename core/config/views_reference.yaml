@@ -10,10 +10,14 @@ ec2:  # ec2/types.Instance
   - BlockDeviceMappings[].Ebs.AttachTime
   - BlockDeviceMappings[].Ebs.DeleteOnTermination
   - BlockDeviceMappings[].Ebs.EbsCardIndex
+  - BlockDeviceMappings[].Ebs.MultiAvailabilityZoneConfiguration.ConfigurationType
+  - BlockDeviceMappings[].Ebs.MultiAvailabilityZoneConfiguration.StandbyAvailabilityZones[].AvailabilityZone
+  - BlockDeviceMappings[].Ebs.MultiAvailabilityZoneConfiguration.StandbyAvailabilityZones[].AvailabilityZoneId
   - BlockDeviceMappings[].Ebs.Operator.HiddenByDefault
   - BlockDeviceMappings[].Ebs.Operator.Managed
   - BlockDeviceMappings[].Ebs.Operator.Principal
   - BlockDeviceMappings[].Ebs.Status
+  - BlockDeviceMappings[].Ebs.TrimState
   - BlockDeviceMappings[].Ebs.VolumeId
   - BlockDeviceMappings[].Ebs.VolumeOwnerId
   - BootMode
@@ -686,12 +690,15 @@ asg:  # autoscaling/types.AutoScalingGroup
 ebs:  # ec2/types.Volume
   - Attachments[].AssociatedResource
   - Attachments[].AttachTime
+  - Attachments[].AvailabilityZone
+  - Attachments[].AvailabilityZoneId
   - Attachments[].DeleteOnTermination
   - Attachments[].Device
   - Attachments[].EbsCardIndex
   - Attachments[].InstanceId
   - Attachments[].InstanceOwningService
   - Attachments[].State
+  - Attachments[].TrimState
   - Attachments[].VolumeId
   - AvailabilityZone
   - AvailabilityZoneId
@@ -701,6 +708,9 @@ ebs:  # ec2/types.Volume
   - Iops
   - KmsKeyId
   - MultiAttachEnabled
+  - MultiAvailabilityZoneConfiguration.ConfigurationType
+  - MultiAvailabilityZoneConfiguration.StandbyAvailabilityZones[].AvailabilityZone
+  - MultiAvailabilityZoneConfiguration.StandbyAvailabilityZones[].AvailabilityZoneId
   - Operator.HiddenByDefault
   - Operator.Managed
   - Operator.Principal
@@ -714,9 +724,12 @@ ebs:  # ec2/types.Volume
   - Tags[].Key
   - Tags[].Value
   - Throughput
+  - TrimOnAttach
   - VolumeArn
   - VolumeId
   - VolumeInitializationRate
+  - VolumePlacement.GroupId
+  - VolumePlacement.PartitionNumber
   - VolumeType
 
 ebs-snap:  # ec2/types.Snapshot
@@ -756,10 +769,15 @@ ami:  # ec2/types.Image
   - BlockDeviceMappings[].Ebs.Encrypted
   - BlockDeviceMappings[].Ebs.Iops
   - BlockDeviceMappings[].Ebs.KmsKeyId
+  - BlockDeviceMappings[].Ebs.MultiAvailabilityZoneConfiguration.ConfigurationType
+  - BlockDeviceMappings[].Ebs.MultiAvailabilityZoneConfiguration.StandbyAvailabilityZones[].AvailabilityZone
+  - BlockDeviceMappings[].Ebs.MultiAvailabilityZoneConfiguration.StandbyAvailabilityZones[].AvailabilityZoneId
   - BlockDeviceMappings[].Ebs.OutpostArn
   - BlockDeviceMappings[].Ebs.SnapshotId
   - BlockDeviceMappings[].Ebs.Throughput
   - BlockDeviceMappings[].Ebs.VolumeInitializationRate
+  - BlockDeviceMappings[].Ebs.VolumePlacement.GroupId
+  - BlockDeviceMappings[].Ebs.VolumePlacement.PartitionNumber
   - BlockDeviceMappings[].Ebs.VolumeSize
   - BlockDeviceMappings[].Ebs.VolumeType
   - BlockDeviceMappings[].NoDevice
@@ -789,6 +807,7 @@ ami:  # ec2/types.Image
   - LastLaunchedTime
   - Name
   - OwnerId
+  - OwnerOrganizationPaths[].Path
   - Platform
   - PlatformDetails
   - ProductCodes[].ProductCodeId
@@ -839,6 +858,9 @@ lt:  # core/aws.LTRaw
   - DefaultVersion.LaunchTemplateData.BlockDeviceMappings[].Ebs.Encrypted
   - DefaultVersion.LaunchTemplateData.BlockDeviceMappings[].Ebs.Iops
   - DefaultVersion.LaunchTemplateData.BlockDeviceMappings[].Ebs.KmsKeyId
+  - DefaultVersion.LaunchTemplateData.BlockDeviceMappings[].Ebs.MultiAvailabilityZoneConfiguration.ConfigurationType
+  - DefaultVersion.LaunchTemplateData.BlockDeviceMappings[].Ebs.MultiAvailabilityZoneConfiguration.StandbyAvailabilityZones[].AvailabilityZone
+  - DefaultVersion.LaunchTemplateData.BlockDeviceMappings[].Ebs.MultiAvailabilityZoneConfiguration.StandbyAvailabilityZones[].AvailabilityZoneId
   - DefaultVersion.LaunchTemplateData.BlockDeviceMappings[].Ebs.SnapshotId
   - DefaultVersion.LaunchTemplateData.BlockDeviceMappings[].Ebs.Throughput
   - DefaultVersion.LaunchTemplateData.BlockDeviceMappings[].Ebs.VolumeInitializationRate
@@ -1151,6 +1173,9 @@ tg:  # elasticloadbalancingv2/types.TargetGroup
   - Port
   - Protocol
   - ProtocolVersion
+  - QuicCidEncryption.Reason
+  - QuicCidEncryption.SecretArn
+  - QuicCidEncryption.SecretStatus
   - TargetControlPort
   - TargetGroupArn
   - TargetGroupName
@@ -1907,11 +1932,15 @@ dbc:  # docdb/types.DBCluster, rds/types.DBCluster
   - CharacterSetName
   - ClusterScalabilityType
   - CrossAccountClone
+  - CustomDataGroupPresent
   - CustomEndpoints[]
+  - DBClusterGroupIdentifier
+  - DBClusterGroupUpgradeWave
   - DBClusterInstanceClass
   - DBClusterOptionGroupMemberships[].DBClusterOptionGroupName
   - DBClusterOptionGroupMemberships[].Status
   - DBSystemId
+  - DataGroupDomainIdentifier
   - DatabaseInsightsMode
   - DatabaseName
   - DomainMemberships[].AuthSecretArn
@@ -2442,6 +2471,7 @@ dbc-snap:  # docdb/types.DBClusterSnapshot, rds/types.DBClusterSnapshot
   - VpcId
   - AllocatedStorage
   - BackupRetentionPeriod
+  - CustomDataGroupPresent
   - DBSystemId
   - DbClusterResourceId
   - EngineMode

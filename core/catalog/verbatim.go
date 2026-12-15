@@ -67,6 +67,7 @@ var VerbatimPaths = map[string]string{
 	"ng/Health.Issues.Code":                   "identifier: the health issue Code AWS reports for the node group, which an operator searches for as AWS wrote it",
 	"lambda/StateReasonCode":                  "identifier: StateReasonCode, the code AWS gives for the function's state reason, which an operator searches for as AWS wrote it",
 	"lambda/LastUpdateStatusReasonCode":       "identifier: LastUpdateStatusReasonCode, the code AWS gives for the last update status reason, which an operator searches for as AWS wrote it",
+	"tg/QuicCidEncryption.Reason":             "identifier: the QUIC connection-id encryption Reason code AWS reports, which an operator searches for as AWS wrote it",
 	"tg_health/TargetHealth.Reason":           "identifier: the target health Reason code AWS reports (Target.FailedHealthChecks), which an operator searches for as AWS wrote it",
 	"tg_health/AdministrativeOverride.Reason": "identifier: the administrative override Reason code AWS reports, which an operator searches for as AWS wrote it",
 	"tg_health/reason":                        "identifier: the target health reason code AWS reports (Target.FailedHealthChecks), which an operator searches for as AWS wrote it",

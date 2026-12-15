@@ -121,6 +121,9 @@ func serviceRouter(req *http.Request) (int, string) {
 
 	// EC2 (EC2 query protocol)
 	if strings.Contains(host, "ec2.") {
+		if op, _ := WireRequest(req, []byte(bodyStr)); op != "" && op != "DescribeInstances" {
+			return 200, WireEmptyBody(req, []byte(bodyStr))
+		}
 		return 200, `<?xml version="1.0" encoding="UTF-8"?>
 <DescribeInstancesResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/">
   <reservationSet>
@@ -394,6 +397,14 @@ func serviceRouter(req *http.Request) (int, string) {
 		if strings.Contains(target, "ListServers") {
 			return 200, `{"Servers":[{"ServerId":"s-mocktransfer1","State":"ONLINE"}]}`
 		}
+	}
+
+	// Route 53 and CloudFront (REST-XML): the root element names the output.
+	if strings.Contains(host, "route53.") {
+		return 200, `<?xml version="1.0" encoding="UTF-8"?><ListHostedZonesResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><HostedZones/><IsTruncated>false</IsTruncated></ListHostedZonesResponse>`
+	}
+	if strings.Contains(host, "cloudfront.") {
+		return 200, `<?xml version="1.0" encoding="UTF-8"?><DistributionList xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"><Marker/><MaxItems>100</MaxItems><IsTruncated>false</IsTruncated><Quantity>0</Quantity></DistributionList>`
 	}
 
 	// Fallback: empty 200
