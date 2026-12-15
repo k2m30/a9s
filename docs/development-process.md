@@ -115,7 +115,7 @@ Lenses, used as tools:
 - `arch-review` skill — architecture checklist for size ≥ `M`.
 - `/ponytail-review` on the integrated diff — over-engineering only; it does not hunt correctness. Inside the team loop every dev and QA round already ran it on its own diff and recorded the outcome on the round entry's `simplified:` line, so the integrated pass is the second look, not the first.
 
-External passes, once per task and pre-tag, never per fix: the area review — a `general-purpose` agent on model `opus` per concern the change touches, reviewing all code in that area, with the prompt in [`review-prompt.md`](review-prompt.md) — Codex (`codex review --base <base>`, the `a9s-external-review` skill) and CodeRabbit:
+External passes, once per task and pre-tag, never per fix: the area review — a `general-purpose` agent on model `opus` per concern the change touches, reviewing all code in that area, with the prompt in [`review-prompt.md`](review-prompt.md) — Codex (read-only, code only, the `a9s-external-review` skill) and CodeRabbit:
 
 ```bash
 coderabbit review --committed --base-commit <base>
