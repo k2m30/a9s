@@ -11,21 +11,19 @@ actually sees rendered. Whole bug classes live only there: a raw enum leaking
 into a column, a phrase emitted on the demo path but not the live one, a
 panel rendered from the wrong stacked screen.
 
-A smoke run is always TWO parts:
+A smoke run is the scripted **base walk** below. When the change has a
+rendered effect, add **session checks**: one check for each surface it
+changes (table below). A change with no rendered effect needs only the base
+walk.
 
-1. **Base walk** — scripted, below.
-2. **Session checks** — composed by you, for what the current session
-   changed. Never skip this part.
-
-Never launch `./a9s` interactively in the foreground — always tmux with
-staged `capture-pane` snapshots. Live runs use `*readonly` profiles only.
+Live runs use `*readonly` profiles only.
 
 ## Base walk
 
 Demo (deterministic, asserted, part of `make ready-to-push`):
 
 ```
-make smoke            # scripts/smoke-demo.sh, ~60s
+make smoke            # scripts/smoke-demo.sh, ~30s
 ```
 
 Menu catalog, list counts and humanized statuses, owner-worded sg risks,
@@ -66,6 +64,14 @@ synthetic resource rows on the current month, the Cost Explorer help
 section, Esc back to the menu, and `-c costs` startup. The cost fixtures
 anchor to the current month at process start, so assertions never rot.
 
+Detail enrichers, demo (deterministic, asserted, part of `make ready-to-push`):
+
+```
+make smoke-enrichers      # scripts/smoke-enrichers-demo.sh
+```
+
+Every catalog on-demand detail enricher renders its fetched payload.
+
 Live (data-independent patterns, credentials required, not in the gate):
 
 ```
@@ -86,12 +92,13 @@ make smoke-related-live PROFILE=<readonly-profile> REGION=<region>
 Pattern-based RELATED-panel checks against a real account: the first
 candidate type (ec2, lambda, s3, sg) that settles a counted badge, a drill
 of the first actionable pivot landing on a detail or list frame with Esc
-returning to the same title, and — if a "(?)" row is visible — Enter
-navigates and the row never dead-ends. Refuses non-readonly profiles.
+returning to the same title, and no retired `(?)` badge on any capture; a
+blank pivot row stays actionable (Enter navigates, no dead end). Refuses
+non-readonly profiles.
 
-## Session checks — compose them every run
+## Session checks
 
-Enumerate what the session changed (`git diff --stat main...` plus the
+When the change has a rendered effect, enumerate what the session changed (`git diff --stat main...` plus the
 conversation) and write a tmux check per touched surface. Map:
 
 | You changed | You verify |

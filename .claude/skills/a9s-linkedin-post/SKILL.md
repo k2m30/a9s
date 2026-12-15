@@ -4,7 +4,7 @@ description: Make the next LinkedIn post from docs/demos/social/linkedin-content
 disable-model-invocation: true
 ---
 
-One invocation makes one post in `docs/demos/social/NN-slug/`: `post.md`, `demo.tape`, `add-overlays.sh`, `final.mp4`. The raw `demo.mp4` is never committed. The newest numbered folder is the reference for every file format.
+One invocation makes one post in `docs/demos/social/NN-slug/`: `post.md`, `demo.tape`, `add-overlays.sh`, `final.mp4`. `docs/demos/social/` is gitignored; the post exists only on this machine. The newest numbered folder is the reference for every file format.
 
 Needs `vhs` and `ffmpeg-full` (`brew install vhs ffmpeg-full`).
 

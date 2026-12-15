@@ -1,100 +1,53 @@
 # a9s Development Guidelines
 
-Your work will be reviewed by Claude Opus agents over the whole area it changed — see [`docs/review-prompt.md`](docs/review-prompt.md).
+Process: `docs/development-process.md` (stages, gates). Team loop: `.claude/skills/a9s-team-loop/SKILL.md`. Read the section you need.
 
-## Process — single source of truth
+## Gates
 
-**Read [`docs/development-process.md`](docs/development-process.md) first.** It defines the lifecycle stages, Definition of Ready, Definition of Done, and the canonical pre-push and pre-release gates. If a rule below conflicts with that document, the document wins until updated.
+- Before a push: `make ready-to-push` green, read from its captured output.
+- Before a tag: `make ready-to-release PROFILE=<readonly-profile> REGION=<region>` on top of a green `make ready-to-push`, plus the tag reviews below. The steps are in the `a9s-release` skill.
+- Docs-only change (`*.md`, `docs/`, `website/`, `specs/`, `.claude/`): `make mdlint` only.
+- Read a gate's result from its captured output and exit code (`make X > gate.txt 2>&1; echo EXIT=$? >> gate.txt`, with the file under the task folder). Read the whole log for a failure; do not truncate it.
 
-Topic rules load from `.claude/rules/`: project layout, commands, toolchain, agent file access, docs sync.
+## Bug protocol
 
-Quick reference:
+Applies to every defect: one you found, one a review reported, one a test caught.
 
-- Pre-push gate (Stage 6): `make ready-to-push`
-- Pre-release gate (Stage 7): `make ready-to-release`
+1. Before the red test or the fix, check whether the defect is structural: two places compute the same fact, an invariant nothing enforces, or the same mistake is possible at sites not yet visited. If so, the fix names one owner of the fact, routes every consumer through it, and adds a guard test that walks the catalog or tree and fails on the next instance. Design the shared mechanism from the inventory of all its consumers, not from a sample.
+2. Decide architectural changes yourself; report what you chose and why.
+3. When a structural fix will rewrite the lines a smaller fix touches, do the structural one first or fold both into one change.
+4. Each review finding ends as one of: fixed (in this task, when it is in the concern the task changed), a backlog row (outside that concern), or disproved with `file:line` evidence. A finding becomes a fix or a row only with a witness: an operator-observable failure, or a documented AWS or contract sentence it violates. Without one it is disproved, not filed.
+5. Before closing a fix, grep the same call shape in sibling types and in the other lane (TUI vs web) and fix or list each site in the commit message.
+6. A test asserts what AWS or the documented contract makes true, never the current output. Its comment states that fact; history goes in the commit message.
+7. Report only numbers and results you produced in this session; mark anything relayed from an agent or a prior report as unverified.
 
-## GitHub
+## External review
 
-- Repository: `k2m30/a9s` — always use this owner/repo for GitHub API calls, issues, and PRs
+- A task whose production diff is at least 100 lines or touches 3 or more files gets the external pass (area review, CodeRabbit, `/ponytail-review`) before it lands on `main`. How: the `a9s-external-review` skill.
+- A tag needs, on the tagged range: Codex, CodeRabbit and the area review resolved, and the live read-only walk (`TestFullRelatedViewValidation` over every `*readonly` profile) green.
 
-## Active Technologies
+## Architecture
 
-- YAML config on disk (`~/.a9s/config.yaml`, `~/.a9s/themes/*.yaml`, `~/.a9s/views/`); YAML cache on disk, per-type layout: `~/.a9s/cache/<profile>--<region>/<shortName>.yaml` (TypeFile schema v4, no TTL)
-- Session-scoped in-memory state owned by `core/session.Session` (RowStore, capability stores, generation counters; cleared on profile/region `Rotate()`)
-- In-process demo fixture store (per resource type, typed fakes in `core/demo/fixtures/` + `fakes/`, loaded at startup)
+- Design reference: `docs/architecture.md`; search it for the section you need.
+- The related-panel contract is `docs/related-resources.md`. A pivot added or removed on a catalog literal cites the AWS API field or the operator workflow in the same commit.
+- Read-only: no mutating AWS call (`make verify-readonly`).
+- One owner per fact: keys `internal/tui/keys/keys.go`, resource types `core/catalog/` and `core/aws/catalog_*.go`, styles `internal/tui/styles/`. A fix that would compute an owned fact again routes through the owner.
+- A failed, denied or throttled AWS read reaches the operator as an error with the partial results kept; it is never skipped with `continue`, `return nil` or `_ = err`.
 
-## Bug Protocol
+## Skills, commands and agents
 
-Applies to every defect — one you found, one a review reported, one a test caught.
+- Loop: `a9s-team-loop` (protocol every role follows), `a9s-orchestrate` (orchestrator and landing checklists), `a9s-external-review`, `a9s-release`.
+- Resource work: `a9s-resource-spec`, `a9s-implement-resource`, `a9s-create-demo-fixture`.
+- Verification: `a9s-smoke` (tmux demo smoke), `a9s-traverse` (live walk on a read-only profile), `/arch-review`.
+- Other: `a9s-bt-v2` (Bubble Tea v2 patterns), `a9s-demo-gif`, `a9s-linkedin-post`.
+- Agents: `a9s-qa`, `a9s-dev`, `a9s-acceptance`, `a9s-facilitator` (the loop roles); `a9s-devops` (AWS practitioner advice); `a9s-consistency-checker` (code and docs drift, before a tag).
 
-1. **Ask whether the bug is architectural BEFORE writing the red test or the fix.** If two places compute the same fact, if a comment asserts an invariant nothing enforces, or if the same mistake is possible at a site nobody has visited yet, the instance fix is the wrong fix. Fix the shape.
-2. **Decide autonomously.** Architectural changes do not need approval. Estimate, choose, execute, and report what you chose and why.
-3. **Order fixes so no work gets rewritten.** If an architectural change will rewrite the lines a smaller fix touches, do the architectural one first or fold them together. Never fix the same lines twice.
-4. **No confidence filter.** Every finding is fixed, made a backlog row with its witness, or disproved with `file:line` evidence. A finding in the concern the task changed is fixed in that task; one outside it is a backlog row, not a new round. "Probably fine", "pre-existing", and "minor" are not dispositions. A stale or misattributed finding is *disproved*, not dropped.
-5. **Fix the class, not the report.** A reviewer names the symptom it happened to see. Before closing, check whether the same defect exists in sibling fields, sibling call sites, or the other lane.
-6. **A test that encodes a defect as intent is worse than no test** — it makes the fix look like a regression. When a test must be inverted, its comment states the correct behaviour as a fact (what AWS or the contract makes true), never the history: no task or issue numbers, no "inverted", no "do not restore". The commit message carries the history.
-7. **Re-derive numbers, never relay them.** Counts from a grep, a subagent, or a prior report are unverified until you reproduce them. Report only what you have run.
+Behaviour changes run as the team loop: `a9s-qa` writes red tests from the spec, blind to the code; `a9s-dev` makes them pass and runs the suite itself; `a9s-acceptance` checks the finished tree. Dev does not edit the tests QA wrote for the task. One agent works in a worktree at a time. One-liners, comments and docs are done directly in the main session. Use `Explore` for a read-only survey that would pull dozens of files into this session.
 
-## External Review Protocol
+## Working rules
 
-- **Nothing merges to `main` without an external pass resolved** (Opus area review, CodeRabbit, `/ponytail-review`).
-- **Never tag a release without CodeRabbit and the area review resolved on the range.**
-
-How and when to run each reviewer: the `a9s-external-review` skill.
-
-## Gate Results Are Samples, Not Verdicts
-
-- `make test-race` runs `-shuffle=on` with a **fresh random seed each invocation**. One green run is one ordering. When something order-dependent is suspected, sweep 10+ seeds and report the rate.
-- Comparing "the same seed" across two trees is **not** a controlled experiment — shuffle permutes the whole test list, so a different test count yields a different order. Compare the same tests in the same order.
-- Read the gate's exit code from captured output (`make ... > /tmp/x.txt; echo "EXIT=$?" >> /tmp/x.txt`), not from a wrapper's status. Never `tail -5` a gate log; the diagnostic is usually above the fold.
-
-## Architecture Principles
-
-> **Full architecture guide**: [`docs/architecture.md`](docs/architecture.md) — covers all concepts, patterns, caching layers, key handling, test philosophy, and design decisions. Read it first when onboarding.
->
-> ⚠️ **Related-resource panel is governed by [`docs/related-resources.md`](docs/related-resources.md) — SINGLE SOURCE OF TRUTH, DO NOT EDIT AD-HOC.** Every `Related` entry on a catalog literal must match that contract. Adding/removing pivots requires an AWS API field citation or a documented DevOps workflow reason in the same PR that touches the registration.
-
-- **Read-only by design** — a9s never makes write calls to AWS
-- **Bubble Tea v2** — all I/O in `tea.Cmd` closures, views are pure functions
-- **Message-driven** — views communicate via typed messages, never import each other
-- **Single source of truth** — key bindings in `keys/keys.go`, types in `types.go`, styles in `styles/`, **related-panel contract in `docs/related-resources.md`**
-
-## Skills and Subagents — in-session tooling
-
-> **The table below describes Claude Code subagents; skills are described by their own `SKILL.md` frontmatter.** They are tools invoked from within the Claude Code session. Work runs as the team loop, whose round order is defined once in `.claude/skills/a9s-team-loop/SKILL.md` — read it there. The main session orchestrates only. Three roles per task: `a9s-qa` writes the failing tests for every spec row from the spec and the stories, blind to the implementation, before the implementer starts; `a9s-dev` makes every one of them pass and runs the whole suite itself until green, with no hand-back rounds; `a9s-acceptance` is the independent check on the finished tree. A dev never alters or inverts a QA test — an inversion goes to the orchestrator with evidence and QA rewrites it.
-
-## Agents
-
-| Agent | Role | Writes to | Rejects without |
-|-------|------|-----------|-----------------|
-| `a9s-qa` | Writes the failing tests for every spec row before implementation, from the spec and the given/when/then stories, blind to the code; no verify rounds | `tests/`, `TASKDIR/log.md` | `WORKTREE` + `TASKDIR/spec.md` |
-| `a9s-dev` | The implementer — makes every QA test pass with the smallest correct change, adds its own edge-case probes, runs the suite itself until green; production code, fixtures, fakes, catalog, generated docs; never edits a QA test | `core/`, `internal/`, `cmd/`, `.a9s/`, `scripts/`, its own probe tests under `tests/`, docs it regenerates | `WORKTREE` + `TASKDIR/spec.md` + QA's red tests |
-| `a9s-facilitator` | Rules when dev logs `OFF`, `LOOP`, `BLOCKED`, or a task stalls — rewrites the spec or names the fix; no code | `TASKDIR/spec.md`, `TASKDIR/log.md` | A stalled loop |
-| `a9s-acceptance` | Skeptical end user — final acceptance on rendered surfaces, docs, gates; blind to the log until verdict | `TASKDIR/` only | Criteria + integrated worktree |
-| `a9s-qa-stories` | Given/when/then stories from design spec (no source code) | Nothing (read-only) | N/A |
-| `a9s-devops` | AWS practitioner — resource priorities, feature advice | All | N/A |
-| `a9s-consistency-checker` | Verifies consistency across code, tests, README, website, config | Nothing (read-only) | N/A |
-| `tui-designer` | TUI wireframes, color schemes, preview mockups | Design artifacts | N/A |
-
-## Rules
-
-- ALWAYS rebuild binary (`make build`) after ANY code change — version is resolved at build time via `core/buildinfo`
-- Resolve ambiguity from the code and the spec; ask only when different readings lead to materially different work
-- TDD is non-negotiable: `a9s-qa` writes the failing test for every spec row and pastes its red output into the log before `a9s-dev` is dispatched; dev makes them pass and runs the suite itself. One agent in a worktree at a time.
-- ALWAYS test ALL resource types (S3, EC2, RDS, Redis, DocumentDB, EKS, Secrets Manager, VPC, SG, Node Groups, etc), not just one
-- NEVER delete code, tests, or helpers just to make a linter happy. Understand WHY the code exists first. If it's genuinely dead, remove it. If it serves a purpose (scaffolding, crash-verification tests), use a targeted `//nolint` with a reason comment. If a linter rule produces widespread false positives, fix the rule in `.golangci.yml`.
-- NEVER make multiple push-and-check cycles. Get it right locally, push once.
-- NEVER commit real environment identifiers — real AWS account IDs, profile names, secret/bucket/DNS names, personal emails. Use synthetic values (`123456789012`, `example-readonly`) or `<placeholders>`. Enforced by `scripts/check-no-real-data.sh`: a generic account-ID-in-ARN heuristic (committed — a pattern, no real value stored) plus the exact terms from the local, git-ignored `.githooks/sensitive_patterns.txt` (never committed — not even hashed; a 12-digit ID or short name is brute-forced from a hash in seconds). Term enforcement is on NEW content only. Modes: tree (`make ready-to-push`), `--staged` (`.githooks/pre-commit`), `--diff` (`.githooks/pre-push`, aborts the push before it reaches the remote), `--audit` (hunt existing leaks). CI is deliberately NOT used — it runs after the push, and a push to a public repo exposes the data immediately. Run `make install-hooks` once per clone. New real term → add it to your local `.githooks/sensitive_patterns.txt`.
-- BEFORE any push, the canonical gate is **`make ready-to-push`** — see [`docs/development-process.md`](docs/development-process.md) §"Stage 6 — Pre-push Validation" for the gate contents and the `core/aws/` live-integration sub-rule. Review the diff first (Stage 5): `a9s-consistency-checker` for cross-file drift, direct BT v2 / security / coverage review, and CodeRabbit / the area review as external passes.
-- BEFORE any release, the canonical gate is **`make ready-to-release`** — see [`docs/development-process.md`](docs/development-process.md) §"Stage 7 — Merge & Release" for the manual checklist (`CHANGELOG.md`, `releases/vX.Y.Z.md`, `docs/architecture.md` alignment, busywork audit on tests added/modified in the release).
-- **Exception**: Docs-only changes (`*.md`, `docs/`, `website/`, `specs/`, `.claude/`, `LICENSE`) skip `ready-to-push`; `make mdlint` is required.
-
-## graphify
-
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
-
-Rules:
-- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
-- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+- Run `make build` before you hand `./a9s` to anyone; the smoke scripts build it themselves.
+- Decide from the code, the spec and the owner's stated preferences, act, and report the decision. Ask only before an irreversible action outside the repo, or when two readings lead to materially different work, because the owner reads questions about work you can decide as stalling.
+- A change to shared behaviour is tested across every catalog type (a table test over `catalog.All()` and `catalog.AllChildren()`), not on a sample.
+- No real environment identifiers in tracked files: use `123456789012` and `example-readonly`. `scripts/check-no-real-data.sh` blocks them in the pre-commit and pre-push hooks (`make install-hooks` once per clone); add a new real term to the local, untracked `.githooks/sensitive_patterns.txt`.
+- `graphify query "<question>"` can locate code when `graphify-out/graph.json` is current; it is git-ignored and may be stale.

@@ -13,12 +13,11 @@ generatedFrom:
   - docs/architecture.md
   - docs/related-resources.md
   - docs/attention-signals.md
-  - docs/historical/analysis/enrichment-visibility.md
 ---
 
 # <shortName> — Resource Spec
 
-Golden UX/UI doc for this resource, written from the operator's perspective. Describes what the list row, Status column, glyphs, and detail view should look like — the should-be, not the is. Implementation conforms to this doc; tests assert against it. When code and this doc disagree, the code is wrong.
+Golden UX/UI doc for this resource, written from the operator's perspective. Describes what the list row, Status column and detail view should look like. The spec is the contract for behaviour; every AWS fact in it carries its AWS reference sentence, and when the code and the spec disagree on AWS behaviour, the AWS reference decides.
 
 ## 1. Identity
 
@@ -27,6 +26,7 @@ Golden UX/UI doc for this resource, written from the operator's perspective. Des
 - **AWS API reference**: <url>
 - **List API**: <list operation as named in attention-signals.md "Source" column, e.g. `DescribeInstances`>
 - **Describe API (if any)**: <per-resource Describe used in Wave 2, or "not used">
+- **List call contract**: <pagination token and page limit; default filters or subsets; per-request limits; fields the list call leaves empty; full status enum; error codes for a refused call and a not-found resource> — each with its quoted AWS sentence.
 
 ## 2. Related Resources Panel (detail view, right column)
 
@@ -36,6 +36,7 @@ Expected targets from `docs/related-resources.md` Per-type contract: `<t1>`, `<t
 
 - **Why related**: <one-sentence DevOps pivot or AWS API field citation from related-resources.md>.
 - **How discovered**: <"read field X on the resource" | "cross-reference the already-loaded `<type>` list by <field>" | "call <AWS API>"> — or `TBD — not specified in related-resources.md` if the doc is silent.
+- **Identifier**: <the form the target's rows are keyed by — ID, name or ARN — and the source field that carries it>.
 - **Count shown**: yes | unknown.
 
 <Repeat the subsection for every target in the contract row. Put `ct-events` last and flag it as:
@@ -63,6 +64,7 @@ One bullet per distinct signal.
   - **State bucket**: Healthy | Warning | Broken | Dim.
   - **API call**: <exact API name + scope: "one account-wide call" | "one per resource" | "one per N resources">.
   - **Cost shape**: account-wide | per-resource | hybrid.
+  - **On failure**: <what the operator sees when the call is refused or fails — `not inspected`, per `docs/attention-signals.md` S4/S5>.
 
 If Wave 2 is `None`, write: `No Wave 2 signals.`
 
@@ -78,12 +80,13 @@ One row per signal from §3:
 
 | Signal (short) | Wave | State bucket | Severity | Surfaces reached | List text (S4) | Detail text (S5) |
 |---|---|---|---|---|---|---|
-| `<condition>` | 1 \| 2 | Healthy \| Warning \| Broken \| Dim | `!` \| `~` \| n/a | `<exact short cause for the status column, e.g. "stopped: Server.SpotInstanceShutdown" — never a bare state keyword>` | `<full one-line operator-readable sentence, e.g. "Instance stopped by AWS spot reclamation on 2026-04-12.">` |
+| `<condition>` | 1 \| 2 | Healthy \| Warning \| Broken \| Dim | `!` \| `~` \| n/a | <surfaces, e.g. S1 S2 S3 S4 S5> | `<exact short cause for the status column, e.g. "stopped: Server.SpotInstanceShutdown" — never a bare state keyword>` | `<full one-line operator-readable sentence, e.g. "Instance stopped by AWS spot reclamation on 2026-04-12.">` |
 
 Rules for filling list and detail text:
 
 - Banned words (internal jargon must never appear here): `Wave 1`, `Wave 2`, `Wave 3`, `finding`, `enrichment`, `probe`, `truncated`, `lower bound`, `bucket`, `severity`.
 - A bare state keyword (`DORMANT`, `stopped`, `available`, `failed`) in the List text column is not acceptable. Pair it with the cause, or put the cause in the adjacent description column. Tests will assert the cause is present.
+- A Warning or Broken row has List text; `n/a (row color only)` is not acceptable.
 - For signals that legitimately have no operator-actionable cause (e.g. pure `Healthy`), you may omit the row from this table entirely; §3 still describes it.
 - Keep both columns short enough to fit: List text ≤ 40 chars, Detail text ≤ 100 chars.
 
@@ -103,9 +106,9 @@ One bullet per claim in §§2–4.1. Citation sources, in order of authority:
 
 - a9s golden doc — `<short claim>` — `docs/<file>.md` § `<heading or table row>`.
 - AWS Go SDK v2 — `<short claim>` — `AWS SDK Go v2 — <package>/types.<Shape> § <Field>`.
-- AWS API Reference (fallback) — `<short claim>` — `AWS API Reference: <page>` § `<field>` (`<URL>`).
-- a9s-devops consultation — `<short claim>` — `a9s-devops (<YYYY-MM-DD>): possible=yes|no, worth=yes|no. <rationale>`.
-- user decision — `<short claim>` — `user (<YYYY-MM-DD>): <answer>. <rationale if given>`.
+- AWS API Reference — `<short claim>` — `AWS API Reference: <page>` § `<field>` (`<URL>`) — "<quoted sentence>".
+- a9s-devops consultation — `<short claim>` — `a9s-devops (<YYYY-MM-DD>): worth=yes|no. <rationale>`.
+- decision — `<short claim>` — `decision (<YYYY-MM-DD>): <choice>, <reason>`.
 
-Golden docs describe a9s *behavior*. The SDK and AWS docs describe the *response shape* — prefer the SDK, it's what the code sees. `a9s-devops` fills gaps the golden docs leave silent using real operator workflow knowledge. `user` resolves material UX/UI calls. If a claim cannot be cited from any of these, replace it with `TBD — a9s-devops confirmed not available in AWS surface, <reason>`.
+Golden docs describe a9s *behavior*. The SDK gives field names; the AWS API reference gives request defaults, pagination, limits and semantics — quote its sentence. `a9s-devops` answers whether a gap is worth filling for an operator. A severity or Status-field choice is a `decision` bullet the owner can overrule.
 ````

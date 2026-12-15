@@ -81,3 +81,4 @@ graphify-out/
 
 # A tool binary built at the repo root is never source
 /phraserw
+docs/demos/demo-raw.gif
