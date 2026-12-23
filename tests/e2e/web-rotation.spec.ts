@@ -137,7 +137,10 @@ function startApp(worldURL: string, dir: string): Promise<{ child: ChildProcess;
   });
   return new Promise((resolve, reject) => {
     let buf = "";
-    const timer = setTimeout(() => reject(new Error(`a9s web server did not start:\n${buf}`)), 20_000);
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error(`a9s web server did not start:\n${buf}`));
+    }, 20_000);
     const onData = (chunk: Buffer) => {
       buf += chunk.toString();
       const m = buf.match(/a9s web server:\s*(\S+)/);
