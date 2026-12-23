@@ -102,7 +102,8 @@ type APIErrorEvent struct {
 // screen keeps no ResourceListModel, so it needs its own signal alongside
 // HasActiveRL, never folded into it); HasIdentity is true when the identity
 // screen is anywhere on the stack. The runtime uses these to decide whether to
-// emit the one-shot -c navigation and the post-switch refresh.
+// emit the one-shot -c navigation, the post-switch refresh and the identity
+// read.
 type ClientsReadyEvent struct {
 	Clients        any
 	Err            error
@@ -115,10 +116,10 @@ type ClientsReadyEvent struct {
 	NewGen         domain.Gen
 }
 
-// hasScreenToReread reports whether the stack holds a screen that shows data
-// of the pair.
+// hasScreenToReread reports whether the stack holds a screen that
+// RefreshActiveListIntent reads again.
 func (ev ClientsReadyEvent) hasScreenToReread() bool {
-	return ev.HasActiveRL || ev.HasActiveCosts || ev.HasIdentity
+	return ev.HasActiveRL || ev.HasActiveCosts
 }
 
 // ProfileSelectedEvent / RegionSelectedEvent mirror the corresponding
@@ -354,8 +355,18 @@ func (c *Core) handleClientsReadySuccess(ev ClientsReadyEvent) ([]UIIntent, []Ta
 		s.SetProfileRegion(profile, region)
 	}
 
+	// The header and the identity screen show the caller. In the demo /
+	// no-cache mode (synthetic creds) only an open identity screen asks for it.
+	if !s.NoCache || ev.HasIdentity {
+		s.IdentityFetching = true
+		tasks = append(tasks, TaskRequest{
+			Key:     TaskKey{Kind: TaskKindFetchIdentity},
+			Payload: FetchIdentityPayload{},
+		})
+	}
+
 	// Demo / no-cache: synchronous prefetch instead of the async probe
-	// pipeline. Identity fetch is skipped in this mode (synthetic creds).
+	// pipeline.
 	// Counts land synchronously (DemoPrefetchCounts), so the navigation task
 	// can be emitted directly here without racing any seed.
 	if s.NoCache {
@@ -379,11 +390,6 @@ func (c *Core) handleClientsReadySuccess(ev ClientsReadyEvent) ([]UIIntent, []Ta
 		s.PendingCommand = pendingCommand
 	}
 
-	s.IdentityFetching = true
-	tasks = append(tasks, TaskRequest{
-		Key:     TaskKey{Kind: TaskKindFetchIdentity},
-		Payload: FetchIdentityPayload{},
-	})
 	tasks = append(tasks, TaskRequest{
 		Key:     TaskKey{Kind: TaskKindLoadAvailCache},
 		Payload: LoadAvailCachePayload{},

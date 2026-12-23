@@ -664,9 +664,16 @@ func (s *Session) EnsureCacheStore() *cache.Store {
 // Between boot and the first ClientsReady the session's own region would
 // otherwise be empty, and a load answering for a different pair would have
 // nothing to be rejected by.
+//
+// The caller resolves region from profile without the lock, so a switch can
+// land in between: a region resolved for a profile the session has left is not
+// taken.
 func (s *Session) ResolvePair(profile, region string) {
 	s.pairMu.Lock()
 	defer s.pairMu.Unlock()
+	if s.Profile != "" && s.Profile != profile {
+		return
+	}
 	resolvedProfile, resolvedRegion := s.Profile, s.Region
 	if resolvedProfile == "" {
 		if profile == "" {

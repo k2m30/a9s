@@ -229,7 +229,7 @@ func TestSnapshotCrossRef_PastRetention_Automated(t *testing.T) {
 	const retentionDays = 7
 	const ageDays = 30
 	parent := testParent{ID: "p1", BackupRetentionPeriod: retentionDays}
-	createdAt := time.Now().Add(-ageDays * 24 * time.Hour)
+	createdAt := time.Now().UTC().Add(-ageDays * 24 * time.Hour)
 	snap := testSnap{ID: "snap-1", ParentID: "p1", Type: "automated", CreatedAt: createdAt}
 	resources := []resource.Resource{snapRes(snap)}
 	cache := parentCache(false, parent)

@@ -61,7 +61,7 @@ func (c *Controller) applyResourcesLoaded(ls *ListState, typeName string, resour
 	// on. The operator is told which one, here rather than in each lane.
 	resources, dups := resource.DedupByID(resources)
 	if len(dups) > 0 {
-		c.flash = Flash{Text: "rows share one ID and only the first is shown: " + strings.Join(dups, ", "), IsError: true}
+		c.setFlash(Flash{Text: "rows share one ID and only the first is shown: " + strings.Join(dups, ", "), IsError: true})
 	}
 
 	// Silent-swap findings carry: a silent swap (a non-append replace — the common cold-boot shape

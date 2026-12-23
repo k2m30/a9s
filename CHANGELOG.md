@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   screen shows the connect error; it stayed on `Loading...`.
 - When a switch fails, rows of the pair that did not connect are no longer
   shown or saved as the restored pair's.
+- In the web UI, the message of a profile or Region switch ends by itself, as
+  in the terminal. It stayed until the next action.
+- A Cost Explorer refresh that fails while the anomaly read is running shows
+  its error. The old numbers looked current.
 - A lookup started before a switch no longer opens the old pair's resource
   after it.
 - With two Cost Explorer screens open, both show the new profile's numbers

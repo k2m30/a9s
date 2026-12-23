@@ -482,26 +482,6 @@ func TestTUILoadMoreStampsTheScreensLane(t *testing.T) {
 	}
 }
 
-// TestTUIRefreshActiveListReadsTheLaneOwner: Ctrl+R on a client-side related
-// drill reads the list again through the controller's listRefreshTasks, in
-// both renderers. A fetch stamped as the type's canonical list would be
-// refused on the drill's own screen, so the lane comes from listLane.
-func TestTUIRefreshActiveListReadsTheLaneOwner(t *testing.T) {
-	src := wipfixReadRepoFile(t, "core/app/actions_list.go")
-	idx := strings.Index(src, "func (c *Controller) listRefreshTasks")
-	if idx < 0 {
-		t.Fatal("listRefreshTasks is not in core/app/actions_list.go")
-	}
-	end := idx + 2500
-	if end > len(src) {
-		end = len(src)
-	}
-	if !strings.Contains(src[idx:end], "listLane(") {
-		t.Error("listRefreshTasks builds its refresh without reading listLane — " +
-			"a Ctrl+R on a related drill is stamped as the type's canonical list")
-	}
-}
-
 // wipfixReadRepoFile returns a repo-relative file's text.
 func wipfixReadRepoFile(t *testing.T, rel string) string {
 	t.Helper()

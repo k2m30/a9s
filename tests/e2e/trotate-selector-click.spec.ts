@@ -16,6 +16,8 @@ const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const BIN = path.join(REPO_ROOT, "a9s");
 const PROFILE_A = "example-readonly";
 const PROFILE_B = "example-readonly-b";
+// Its role_arn names a source_profile that does not exist, so its connect fails.
+const PROFILE_BROKEN = "example-broken";
 
 function startRefusingWorld(): Promise<http.Server> {
   const server = http.createServer((req, res) => {
@@ -31,10 +33,14 @@ function startRefusingWorld(): Promise<http.Server> {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
-function startApp(worldURL: string, dir: string): Promise<{ child: ChildProcess; url: string }> {
+function startApp(worldURL: string, dir: string, profile = PROFILE_A): Promise<{ child: ChildProcess; url: string }> {
   const cfg = path.join(dir, "config");
   const creds = path.join(dir, "credentials");
-  fs.writeFileSync(cfg, `[profile ${PROFILE_A}]\nregion = us-east-1\n\n[profile ${PROFILE_B}]\nregion = us-east-1\n`);
+  fs.writeFileSync(
+    cfg,
+    `[profile ${PROFILE_A}]\nregion = us-east-1\n\n[profile ${PROFILE_B}]\nregion = us-east-1\n\n` +
+      `[profile ${PROFILE_BROKEN}]\nregion = us-east-1\nrole_arn = arn:aws:iam::123456789012:role/example\nsource_profile = example-absent\n`,
+  );
   fs.writeFileSync(
     creds,
     `[${PROFILE_A}]\naws_access_key_id = AKIAIOSFODNN7EXAMPLE\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n\n` +
@@ -52,7 +58,7 @@ function startApp(worldURL: string, dir: string): Promise<{ child: ChildProcess;
     AWS_EC2_METADATA_DISABLED: "true",
     A9S_CONFIG_FOLDER: path.join(dir, "a9s"),
   });
-  const child = spawn(BIN, ["-p", PROFILE_A, "--region", "us-east-1", "--web-addr", "127.0.0.1:0"], {
+  const child = spawn(BIN, ["-p", profile, "--region", "us-east-1", "--web-addr", "127.0.0.1:0"], {
     cwd: REPO_ROOT,
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -129,5 +135,24 @@ test.describe("selector item click (web)", () => {
     await click(page, "eu-west-1");
     await expect(page.locator(".hdr-region")).toHaveText("eu-west-1", { timeout: 15_000 });
     await expect(page.locator(".selector-list")).toHaveCount(0);
+  });
+
+  // The session has no pair to go back to, so nothing is read after the failed
+  // switch and no later message replaces its own.
+  test("the message of a failed switch leaves the page by itself", async ({ page }) => {
+    test.setTimeout(60_000);
+    const own = fs.mkdtempSync(path.join(os.tmpdir(), "a9s-e2e-failed-"));
+    const broken = await startApp(`http://127.0.0.1:${(world.address() as AddressInfo).port}`, own, PROFILE_BROKEN);
+    try {
+      const message = page.locator("#flash", { hasText: "connect: " });
+      await page.goto(broken.url);
+      await command(page, "profile");
+      await page.locator(".selector-item", { hasText: PROFILE_BROKEN }).click();
+      await expect(message).toBeVisible({ timeout: 15_000 });
+      await expect(message).toHaveCount(0, { timeout: 15_000 });
+    } finally {
+      broken.child.kill();
+      fs.rmSync(own, { recursive: true, force: true });
+    }
   });
 });

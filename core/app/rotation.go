@@ -140,20 +140,16 @@ func (c *Controller) connectFailedLocked(text string) {
 	c.identityErrMsg = domain.Sanitize(text)
 }
 
-// rereadTasksLocked returns the fetches that read every screen on the stack
-// that shows data of the pair again under the session's current pair: after a
-// switch connects (or rolls back), and for a screen opened before the first
-// connect. Callers hold c.mu.
+// rereadTasksLocked returns the fetches that read every list and costs screen
+// on the stack again under the session's current pair: after a switch connects
+// (or rolls back), and for a screen opened before the first connect. The
+// identity is read by the connect itself (Core.HandleClientsReady). Callers
+// hold c.mu.
 func (c *Controller) rereadTasksLocked() []runtime.TaskRequest {
 	var tasks []runtime.TaskRequest
 	for i := range c.stack {
 		s := &c.stack[i]
 		tasks = append(tasks, c.listRefreshTasks(s, 0)...)
-		// Without --no-cache the connect itself reads the identity, for the
-		// header (Core.HandleClientsReady).
-		if s.ID == runtime.ScreenIdentity && c.core.NoCache() {
-			tasks = append(tasks, c.identityTaskLocked())
-		}
 		if cs := s.State.Costs; cs != nil {
 			if cs.storeOwed {
 				cs.Store = c.loadCostsStoreLocked()

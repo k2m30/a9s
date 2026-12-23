@@ -6,6 +6,8 @@
 package unit
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -222,32 +224,34 @@ func TestRotationTUI_EarlierTimerLeavesTheFailedSwitchMessage(t *testing.T) {
 	}
 }
 
-// A refresh of a list scoped to one resource does not make its rows the type's
-// population.
+// A refresh of a list scoped to some resources does not make its answer the
+// type's population: the type's own list, opened after it while AWS refuses the
+// type, does not present that answer as the whole type.
 func TestListRefresh_ScopedListLeavesTheTypesRows(t *testing.T) {
 	for _, host := range r2Hosts {
 		t.Run(host.name, func(t *testing.T) {
 			newR2World(t)
 			h := host.open(t, rotProfileA, true)
-			r2OpenEC2OnA(t, h)
-			var core *runtime.Core
-			nav := messages.RelatedNavigate{TargetType: "ec2", RelatedIDs: []string{r2InstAUse1, "i-0a0a0a0a0a0a0a0a9"}, SourceType: "ebs",
-				SourceResource: resource.Resource{ID: "vol-0a0a0a0a0a0a0a0a1", Type: "ebs"}}
-			if tuiHost, ok := h.(*r2TUI); ok {
-				tuiHost.send(nav)
-				core = tuiHost.m.Core()
-			} else {
-				hl := h.(*r2Headless)
-				hl.ctrl.ApplyIntents([]runtime.UIIntent{runtime.PushScreen{ID: runtime.ScreenResourceList, Context: runtime.ScreenContext{ResourceType: "ec2"}}})
-				hl.ctrl.EnsureListState()
-				hl.ctrl.PatchListEscPops(true)
-				core = hl.core
-			}
-			tok := core.Session().EnrichmentTypeGenGet("ec2")
+			answer := []resource.Resource{{ID: "i-population-1", Name: "i-population-1", Type: "ec2"}, {ID: "i-population-2", Name: "i-population-2", Type: "ec2"}}
+			var refused error
+			t.Cleanup(func() { resource.CleanupPaginatedForTest("ec2") })
+			resource.SetPaginatedForTest("ec2", func(context.Context, any, string) (resource.FetchResult, error) {
+				return resource.FetchResult{Resources: answer, Pagination: &resource.PaginationMeta{}}, refused
+			})
+			h.list("ec2")
+			r2Shows(t, h, "precondition: the type's list", "i-population-2")
+			r3Drill(h, "ec2", "i-population-1", "i-0a0a0a0a0a0a0a0a9")
+			answer = []resource.Resource{{ID: "i-population-1", Name: "i-population-1", Type: "ec2"}}
 			h.refresh()
-			if got := core.Session().EnrichmentTypeGenGet("ec2"); got != tok {
-				t.Errorf("a refresh of a scoped list started the type's enrichment again (token %d -> %d)", tok, got)
+			r2Shows(t, h, "precondition: the refreshed drill", "i-population-1")
+			answer, refused = nil, errors.New("refused")
+			h.list("ec2")
+			if s := h.screen(); strings.Contains(s, "i-population-1") && !strings.Contains(s, "i-population-2") {
+				t.Errorf("the type's list opened after the drill's refresh presents the drill's answer as the type:\n%s", r2Clip(s))
 			}
+			h.back()
+			h.back()
+			r2Shows(t, h, "on the type's list beneath the drill", "i-population-2")
 		})
 	}
 }

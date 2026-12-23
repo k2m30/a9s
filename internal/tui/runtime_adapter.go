@@ -120,7 +120,7 @@ func (m *Model) applyIntent(intent runtime.UIIntent) tea.Cmd {
 		// selector-on-top popped by PopSelectorIntent) would keep showing the
 		// previous pair's ARN. Without --no-cache the connect itself reads
 		// the identity, so the screen is loading; with it the screen stays
-		// blank until the re-read of the open screens answers.
+		// blank until the connect's read for the open screen answers.
 		willRefetch := !m.core.NoCache()
 		for _, s := range m.stack {
 			if s.kind == rsKindIdentity {
