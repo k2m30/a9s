@@ -138,6 +138,10 @@ type Controller struct {
 	// the start of each user Apply so it persists until the next action.
 	flash Flash
 
+	// flashGen counts the messages shown (setFlash). A Core call that may show
+	// one is given flashGen+1, which its timer then carries.
+	flashGen domain.Gen
+
 	// errorHistory records one entry per error flash the controller applies.
 	// The '!' / open-error-log action renders these newest-first as a text screen.
 	errorHistory []controllerErrorEntry

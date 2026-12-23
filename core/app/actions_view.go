@@ -23,21 +23,15 @@ func (c *Controller) handleActionOpenIdentity(_ Action) (ViewState, []runtime.Ta
 	// controller pushes ScreenIdentity directly so tests can assert the stack
 	// without standing up a full TUI.
 	c.applyIntents([]runtime.UIIntent{runtime.PushScreen{ID: runtime.ScreenIdentity}})
-	c.identityResult = nil
-	tasks := []runtime.TaskRequest{c.identityTaskLocked()}
-	return c.snapshot(), tasks
-}
-
-// identityTaskLocked starts the read behind the identity screen. Callers hold
-// c.mu.
-func (c *Controller) identityTaskLocked() runtime.TaskRequest {
 	c.core.SetIdentityFetching(true)
 	c.identityLoading = true
+	c.identityResult = nil
 	c.identityErrMsg = ""
-	return runtime.TaskRequest{
+	fetchTask := runtime.TaskRequest{
 		Key:     runtime.TaskKey{Kind: runtime.TaskKindFetchIdentity},
 		Payload: runtime.FetchIdentityPayload{},
 	}
+	return c.snapshot(), []runtime.TaskRequest{fetchTask}
 }
 
 func (c *Controller) handleActionOpenErrorLog(_ Action) (ViewState, []runtime.TaskRequest) {
@@ -48,7 +42,7 @@ func (c *Controller) handleActionOpenErrorLog(_ Action) (ViewState, []runtime.Ta
 		intents, tasks := c.core.HandleFlash(runtime.FlashEvent{
 			Text:    "No errors this session",
 			IsError: false,
-			NewGen:  c.core.ConnectGen(),
+			NewGen:  c.flashGen + 1,
 		})
 		c.applyIntents(intents)
 		return c.snapshot(), tasks
@@ -65,13 +59,9 @@ func (c *Controller) handleActionOpenErrorLog(_ Action) (ViewState, []runtime.Ta
 }
 
 func (c *Controller) handleActionSelectProfile(a Action) (ViewState, []runtime.TaskRequest) {
-	// ConnectGen is read pre-Rotate; HandleProfileSelected calls Rotate internally.
-	// NewGen is passed as the bumped flash gen for the "Switching to …" tick.
-	// The headless controller has no flash.gen to bump, so we pass the current
-	// ConnectGen as a stable stand-in — the ClearFlash tick is adapter-owned.
 	intents, tasks := c.core.HandleProfileSelected(runtime.ProfileSelectedEvent{
 		Profile: a.Arg,
-		NewGen:  c.core.ConnectGen(),
+		NewGen:  c.flashGen + 1,
 	})
 	c.applyIntents(intents)
 	return c.snapshot(), tasks
@@ -80,7 +70,7 @@ func (c *Controller) handleActionSelectProfile(a Action) (ViewState, []runtime.T
 func (c *Controller) handleActionSelectRegion(a Action) (ViewState, []runtime.TaskRequest) {
 	intents, tasks := c.core.HandleRegionSelected(runtime.RegionSelectedEvent{
 		Region: a.Arg,
-		NewGen: c.core.ConnectGen(),
+		NewGen: c.flashGen + 1,
 	})
 	c.applyIntents(intents)
 	return c.snapshot(), tasks

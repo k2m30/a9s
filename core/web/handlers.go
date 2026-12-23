@@ -235,7 +235,7 @@ func (s *Server) applyAction(entry *sessionEntry, action app.Action) app.ViewSta
 	_, tasks := entry.ctrl.Apply(action)
 	renderable := isScreenRenderable(entry.ctrl.Snapshot())
 	isBackground := func(kind runtime.TaskKind) bool {
-		return app.IsBackgroundFetchTask(runtime.TaskRequest{Key: runtime.TaskKey{Kind: kind}}, renderable)
+		return kind == runtime.TaskKindFlashTick || app.IsBackgroundFetchTask(runtime.TaskRequest{Key: runtime.TaskKey{Kind: kind}}, renderable)
 	}
 	background := app.DrainSyncPartition(s.lifetime, entry.ctrl, tasks, isBackground, nil)
 	vs := entry.ctrl.Snapshot()

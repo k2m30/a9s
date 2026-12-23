@@ -128,7 +128,7 @@ func (c *Controller) Handle(ev runtime.Event) (ViewState, []runtime.TaskRequest)
 			Err:     msg.Err,
 			Region:  msg.Region,
 			Gen:     msg.Gen,
-			NewGen:  c.core.ConnectGen(),
+			NewGen:  c.flashGen + 1,
 		}
 		c.fillStackShapeLocked(&ev)
 		crIntents, crTasks := c.core.HandleClientsReady(ev)
@@ -264,7 +264,7 @@ func (c *Controller) Handle(ev runtime.Event) (ViewState, []runtime.TaskRequest)
 	if dirtyStore != nil {
 		if err := dirtyStore.Save(); err != nil {
 			c.mu.Lock()
-			c.flash = Flash{Text: fmt.Sprintf("costs cache save: %v", err), IsError: true}
+			c.setFlash(Flash{Text: fmt.Sprintf("costs cache save: %v", err), IsError: true})
 			c.mu.Unlock()
 		}
 	}

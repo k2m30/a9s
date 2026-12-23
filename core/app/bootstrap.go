@@ -88,7 +88,7 @@ func (c *Controller) routeClientsReady(ev runtime.ClientsReadyEvent) []runtime.T
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.fillStackShapeLocked(&ev)
-	ev.NewGen = c.core.ConnectGen()
+	ev.NewGen = c.flashGen + 1
 	intents, tasks := c.core.HandleClientsReady(ev)
 	c.applyIntents(intents)
 	// The screens before the sweep, as in Handle.

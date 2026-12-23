@@ -277,6 +277,7 @@ func TestRotation_FailedSwitchMessageOutlivesTheReread(t *testing.T) {
 					})
 				}
 				t.Run("web", func(t *testing.T) {
+					r3FlashDurations(t, 2*time.Second, 30*time.Second)
 					newR2World(t)
 					r2OnlyEC2Exists(t)
 					w := newR2Web(t, rotProfileA, noCache)
@@ -341,27 +342,35 @@ func TestRotationWeb_SweepDoesNotHoldThePage(t *testing.T) {
 				t.Fatalf("precondition: the first sweep never ended (ec2 %s)", ec2Count(w))
 			}
 			release := world.gate(slow(tc.key))
-			done := make(chan struct{})
+			done := make(chan string, 1)
 			go func() {
-				defer close(done)
 				raw, _ := json.Marshal(app.Action{Kind: tc.act, Arg: tc.arg})
 				req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, w.base+"/action", strings.NewReader(string(raw)))
 				req.Header.Set("X-A9S-Token", w.token)
 				req.Header.Set("Content-Type", "application/json")
-				if resp, err := w.client.Do(req); err == nil {
-					_ = resp.Body.Close()
+				resp, err := w.client.Do(req)
+				if err != nil {
+					done <- err.Error()
+					return
 				}
+				_ = resp.Body.Close()
+				done <- resp.Status
 			}()
 			if !r2Eventually(r2Settle, func() bool { return world.seen(&world.waiting, slow(tc.key)) > 0 }) {
 				t.Fatal("precondition: the sweep never probed the slow type")
 			}
+			var status string
 			select {
-			case <-done:
+			case status = <-done:
+				release()
 			case <-time.After(3 * time.Second):
 				t.Error("the response is held while a type's probe is still running")
+				release()
+				status = <-done
 			}
-			release()
-			<-done
+			if status != "200 OK" {
+				t.Errorf("the action answered %q, want 200 OK", status)
+			}
 			if !r2Eventually(30*time.Second, func() bool { return ec2Count(w) == "1 true verified" }) {
 				t.Errorf("the menu never filled in after the probes answered: ec2 is %s", ec2Count(w))
 			}
@@ -443,14 +452,28 @@ func TestListRefresh_BothLanesIssueTheSameFetch(t *testing.T) {
 		case "filtered":
 			tuiHost.send(rootKeyPress("t"))
 			headless.apply(app.Action{Kind: app.ActionCloudTrail})
+		case "drill":
+			// A related row scoped in the client: the type's own read, whose
+			// answer belongs to the drill's screen.
+			rec.take()
+			for _, h := range []r2Host{tuiHost, headless} {
+				r3Drill(h, "s3", "bucket-one", "bucket-two")
+				h.refresh()
+				r2Shows(t, h, "on the refreshed drill", "bucket-one")
+				r2Hides(t, h, "on the refreshed drill", "refreshing", `"refreshing":true`)
+			}
 		}
 		return tuiHost, headless
 	}
-	for _, kind := range []string{"plain", "child", "filtered"} {
+	for _, kind := range []string{"plain", "child", "filtered", "drill"} {
 		t.Run(kind, func(t *testing.T) {
 			tuiHost, headless := open(t, kind)
 			opened := rec.take()
-			if !slices.ContainsFunc(opened, func(f r2Fetch) bool { return f.lane == kind }) {
+			lane := kind
+			if kind == "drill" {
+				lane = "plain"
+			}
+			if !slices.ContainsFunc(opened, func(f r2Fetch) bool { return f.lane == lane }) {
 				t.Fatalf("precondition: opening the %s list sent %v", kind, opened)
 			}
 			want := opened[len(opened)-1]

@@ -251,7 +251,7 @@ func (c *Controller) applyIntentsLocked(intents []runtime.UIIntent) {
 			}
 			// Surface the transient notification (e.g. the API-error flash from
 			// HandleAPIError) as Header.Flash; cleared at the start of the next Apply.
-			c.flash = Flash{Text: v.Text, IsError: v.IsError}
+			c.setFlash(Flash{Text: v.Text, IsError: v.IsError})
 
 		case runtime.ClearFlash:
 			if v.Clears(c.flash.IsError) {
@@ -367,6 +367,23 @@ func (c *Controller) applyIntentsLocked(intents []runtime.UIIntent) {
 			_ = v
 		}
 	}
+}
+
+// setFlash shows f under the next flash generation, so the timer of an earlier
+// message does not end it. Callers hold c.mu.
+func (c *Controller) setFlash(f Flash) {
+	c.flash = f
+	c.flashGen++
+}
+
+// ExpireFlash ends the message whose timer (runtime.FlashTickPayload.Gen) ran
+// out, for a host that draws the controller's own flash; the terminal keeps its
+// own copy and generation.
+func (c *Controller) ExpireFlash(gen domain.Gen) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	intents, _ := c.core.HandleClearFlash(runtime.ClearFlashEvent{Gen: gen, CurrentGen: c.flashGen, IsError: c.flash.IsError})
+	c.applyIntentsLocked(intents)
 }
 
 // refreshTasksForIntents scans intents for RefreshActiveListIntent and, when

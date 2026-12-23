@@ -543,11 +543,11 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 		}
 		if snap.Clients == nil || snap.Clients.CostExplorer == nil {
 			return messages.CostsLoaded{
-				Query:  p.Query,
-				Window: p.Window,
-				Err:    fmt.Errorf("cost explorer: no client configured for this session"),
-				Gen:    snap.ConnectGen,
-
+				Query:    p.Query,
+				Window:   p.Window,
+				Grid:     costs.GridResult{Fetched: !p.SkipGrid},
+				Err:      fmt.Errorf("cost explorer: no client configured for this session"),
+				Gen:      snap.ConnectGen,
 				ScreenID: req.ScreenID,
 			}, nil
 		}

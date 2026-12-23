@@ -298,7 +298,7 @@ func (s *Server) getOrCreateSession(sessionID string) *sessionEntry {
 // bound. The parent is the server's lifetime, not any request's: the drain
 // ends at shutdown, or after backgroundTaskTimeout × len(tasks) at worst.
 func (s *Server) bootstrapLiveSession(entry *sessionEntry) {
-	tasks := entry.ctrl.BootstrapLive(s.profile, s.region)
+	tasks := s.startFlashTimers(entry, entry.ctrl.BootstrapLive(s.profile, s.region))
 
 	// Drain the availability fetches (and, when armed, the deferred -c
 	// navigation task nested among them) with a per-result SSE notify so the
@@ -325,6 +325,33 @@ func (s *Server) bootstrapLiveSession(entry *sessionEntry) {
 // past it.
 const backgroundTaskTimeout = 30 * time.Second
 
+// startFlashTimers starts the timer of every message in tasks and returns the
+// other tasks. The page is a renderer like the terminal: the runtime says how
+// long a message stays, and the host runs the clock.
+func (s *Server) startFlashTimers(entry *sessionEntry, tasks []runtime.TaskRequest) []runtime.TaskRequest {
+	rest := tasks[:0:0]
+	for _, t := range tasks {
+		tick, ok := t.Payload.(runtime.FlashTickPayload)
+		if !ok {
+			rest = append(rest, t)
+			continue
+		}
+		s.background.Go(func() { s.expireFlash(entry, tick) })
+	}
+	return rest
+}
+
+// expireFlash waits out one message's time and ends it, or returns at
+// shutdown.
+func (s *Server) expireFlash(entry *sessionEntry, tick runtime.FlashTickPayload) {
+	select {
+	case <-time.After(tick.Duration):
+		entry.ctrl.ExpireFlash(tick.Gen)
+		s.notifySubscribers(entry)
+	case <-s.lifetime.Done():
+	}
+}
+
 // drainBackgroundTasks runs pending (already partitioned as background by
 // handleAction via app.DrainSyncPartition) to completion in its own
 // goroutine, notifying SSE subscribers as each result lands and once more
@@ -344,6 +371,7 @@ const backgroundTaskTimeout = 30 * time.Second
 // and by compare-and-delete, so a superseded task's completion cannot clear
 // the newer task's entry.
 func (s *Server) drainBackgroundTasks(entry *sessionEntry, pending []runtime.TaskRequest) {
+	pending = s.startFlashTimers(entry, pending)
 	if len(pending) == 0 {
 		return
 	}

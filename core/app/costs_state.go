@@ -222,15 +222,24 @@ func (cs *CostsState) resetToRoot() {
 	reconcileCostsScrollToCursor(&cs.DrillStack[0], cs.ViewportCols)
 }
 
+// openCostsStoreLocked returns the store a costs screen on the stack holds, nil
+// when none does. Callers hold c.mu.
+func (c *Controller) openCostsStoreLocked() *costs.Store {
+	for _, s := range c.stack {
+		if cs := s.State.Costs; cs != nil && !cs.storeOwed {
+			return cs.Store
+		}
+	}
+	return nil
+}
+
 // loadCostsStoreLocked returns the session profile's cost store: the one a
 // costs screen on the stack already holds, else the one on disk. Two stores of
 // one profile would each save the whole file over the other's fetches. Callers
 // hold c.mu.
 func (c *Controller) loadCostsStoreLocked() *costs.Store {
-	for _, s := range c.stack {
-		if cs := s.State.Costs; cs != nil && !cs.storeOwed {
-			return cs.Store
-		}
+	if store := c.openCostsStoreLocked(); store != nil {
+		return store
 	}
 	// NoCache (demo, or an explicit --no-cache session) mirrors every other
 	// on-disk cache in the codebase (session.NoCache's own
@@ -973,17 +982,16 @@ func (c *Controller) ApplyCostsLoaded(ev messages.CostsLoaded) *runtime.TaskRequ
 		// is no CostsState left to mutate. The fetch was
 		// still genuinely billed and its data real (billed CE data is never
 		// silently discarded) — merge it into this profile's Store
-		// instead, mirroring every other on-disk cache's NoCache gate:
-		// under NoCache there is no
-		// screen state left to apply to AND no disk cache to touch, so this
-		// is a pure no-op rather than a stray read+write. now falls back to
+		// instead: the one another costs screen holds, else the one on disk.
+		// Under NoCache with no costs screen left there is neither, so this
+		// is a pure no-op. now falls back to
 		// lastCostsNow (the clock this session's costs screen was last
 		// seeded with) rather than a fresh read, so this merge's FetchedAt
 		// stays consistent with whatever clock the rest of the session used —
 		// significant for a fixed injected-clock test, harmless in production.
 		// The zero-value fallback goes through the package seam like every
 		// other clock read here.
-		if ev.Err != nil || c.core.NoCache() {
+		if ev.Err != nil || (c.core.NoCache() && c.openCostsStoreLocked() == nil) {
 			return nil
 		}
 		store := c.loadCostsStoreLocked()
@@ -992,7 +1000,9 @@ func (c *Controller) ApplyCostsLoaded(ev messages.CostsLoaded) *runtime.TaskRequ
 			now = Now()
 		}
 		store.ApplyFetchResult(costsFetchResultFromEvent(ev), now)
-		c.costsDirtyStore = store
+		if !c.core.NoCache() {
+			c.costsDirtyStore = store
+		}
 		return nil
 	}
 	cs.APICalls += ev.Requests
@@ -1014,11 +1024,11 @@ func (c *Controller) ApplyCostsLoaded(ev messages.CostsLoaded) *runtime.TaskRequ
 	}
 
 	if ev.Err != nil {
-		// The failure of one of the screen's own reads answers a read it waits
-		// for, or replaces the error of an earlier one. It says nothing about a
-		// grid that has arrived: a read made before the connect can fail after
-		// the re-read succeeded.
-		answers := ev.ScreenID == 0 || cs.Loading || cs.ErrorMsg != ""
+		// The failure of one of the screen's own grid reads answers a read it
+		// waits for, or replaces the error of an earlier one. It says nothing
+		// about a grid that has arrived: a read made before the connect can fail
+		// after the re-read succeeded.
+		answers := ev.ScreenID == 0 || ev.Grid.Fetched && (cs.Loading || cs.ErrorMsg != "")
 		if matchesAwaited && answers {
 			cs.Loading = false
 			cs.AwaitedIdentity = ""
@@ -1051,7 +1061,8 @@ func (c *Controller) ApplyCostsLoaded(ev messages.CostsLoaded) *runtime.TaskRequ
 		}
 		return nil
 	}
-	if matchesAwaited {
+	// An anomalies-only result shares the grid's query and is no answer to it.
+	if matchesAwaited && ev.Grid.Fetched {
 		cs.Loading = false
 		cs.ErrorMsg = ""
 		cs.AwaitedIdentity = ""
