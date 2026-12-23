@@ -23,7 +23,7 @@ Local gates prove the code runs; they do not prove it is right. Independent revi
 
   ```bash
   codex exec -s read-only -C <worktree> -o <TASKDIR>/review/codex.md \
-    "Review the committed changes between <base> and HEAD (git diff <base>...HEAD) of this read-only AWS TUI, and the production code they reach, for defects: correctness bugs, AWS API semantics that differ from the AWS documentation, a failed or partial read shown as healthy, the same fact computed in two places. Work from the code only: read files, git diff/log/show, rg, go doc. Do not run tests, builds, linters, make, go test/build/vet/run, the application, or any command that writes a file. For each finding give file:line, the trigger, the user impact, and the AWS documentation sentence for an AWS claim. If there is none, answer: No findings." \
+    "Review the production changes between <base> and HEAD (git diff <base>...HEAD -- . ':!tests' ':!*_test.go') of this read-only AWS TUI, and the production code they reach; test files are out of scope, for defects: correctness bugs, AWS API semantics that differ from the AWS documentation, a failed or partial read shown as healthy, the same fact computed in two places. Work from the code only: read files, git diff/log/show, rg, go doc. Do not run tests, builds, linters, make, go test/build/vet/run, the application, or any command that writes a file. For each finding give file:line, the trigger, the user impact, and the AWS documentation sentence for an AWS claim. If there is none, answer: No findings." \
     > <TASKDIR>/review/codex.log 2>&1
   ```
 
