@@ -68,8 +68,8 @@ type Controller struct {
 	enrichmentDetails map[string]map[string]map[domain.FindingCode]domain.AttentionDetail
 
 	// enrichmentGen counts every mutation of enrichmentStore/enrichmentDetails:
-	// applyEnrichmentState's write and the profile/
-	// region-rotation reset in intents.go's MenuClearAvailabilityIntent case.
+	// applyEnrichmentState's write and the profile/region-rotation reset in
+	// rotation.go's rotatePairLocked.
 	// buildListBody's memo (list_body.go) includes this in its cache key
 	// because resolveListRowSeverity and the status-cell override read
 	// these maps directly — a change invisible to a ListState's own
@@ -370,18 +370,27 @@ func (c *Controller) stampDispatchSnapshotLocked(tasks []runtime.TaskRequest) []
 //
 // Callers must hold c.mu.
 func (c *Controller) stampListDispatchLocked(task *runtime.TaskRequest, top *ListState) {
-	if task.ScreenID == 0 && top != nil && stampsScreen(task.Key.Kind, top) {
+	owner := top
+	switch {
+	case task.ScreenID == 0 && top != nil && stampsScreen(task.Key.Kind, top):
 		task.ScreenID = top.instance
+	case task.ScreenID != 0:
+		// A task built for a screen beneath the top (a re-read after a pair
+		// switch) raises that screen's flag, not the top's.
+		owner = nil
+		if s, ok := c.findResourceListScreen(task.ScreenID); ok {
+			owner = s.State.List
+		}
 	}
 	c.core.StampListFetchSeq(task)
 	// The flag this dispatch raised on the screen belongs to this request:
 	// record which, so only the completion that owns it lowers it (a Ctrl+R
 	// issued while an earlier refresh is still out).
-	if top != nil && task.ListSeq != 0 && runtime.TaskProducesListResult(task.Key.Kind) {
+	if owner != nil && task.ListSeq != 0 && runtime.TaskProducesListResult(task.Key.Kind) {
 		if task.Key.Kind == runtime.KindFetchMore {
-			top.loadingMoreSeq = task.ListSeq
+			owner.loadingMoreSeq = task.ListSeq
 		} else {
-			top.loadingSeq = task.ListSeq
+			owner.loadingSeq = task.ListSeq
 		}
 	}
 }

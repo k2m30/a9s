@@ -331,6 +331,21 @@ func (c *Controller) handleActionSelect(_ Action) (ViewState, []runtime.TaskRequ
 			return c.snapshot(), tasks
 		}
 	}
+
+	// Profile/region selector: Enter or a click on an item performs the same
+	// switch as select-profile / select-region.
+	if ss := c.topSelectorState(); ss != nil {
+		body := buildSelectorBody(ss)
+		if len(body.Items) > 0 {
+			item := Action{Arg: body.Items[body.Selected]}
+			switch c.topScreenID() {
+			case runtime.ScreenProfileSelector:
+				return c.handleActionSelectProfile(item)
+			case runtime.ScreenRegion:
+				return c.handleActionSelectRegion(item)
+			}
+		}
+	}
 	return c.snapshot(), nil
 }
 

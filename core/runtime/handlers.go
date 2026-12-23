@@ -95,9 +95,9 @@ type APIErrorEvent struct {
 // message type.
 //
 // StackDepth, HasActiveRL, and HasActiveCosts are renderer-shape inputs the
-// adapter computes from its view stack. StackDepth == 1 means only the main
-// menu is on screen; HasActiveRL is true when the active view is a
-// ResourceListModel; HasActiveCosts is true when an active or
+// controller computes from its screen stack. StackDepth == 1 means only the
+// main menu is on screen; HasActiveRL is true when a resource list is
+// anywhere on the stack; HasActiveCosts is true when an active or
 // overlay-beneath costs screen exists (the costs retry gate — the costs
 // screen keeps no ResourceListModel, so it needs its own signal alongside
 // HasActiveRL, never folded into it). The runtime uses these to decide
@@ -244,6 +244,13 @@ func (c *Core) handleClientsReadyFailure(ev ClientsReadyEvent) ([]UIIntent, []Ta
 		// sticky state until the next successful reconnect. Rewire on
 		// rollback so the retained transport sees the post-rotate stores.
 		s.WireStores(s.Clients)
+
+		// The switch that failed already emptied the stack's lists and costs
+		// screen for the new pair (PairRotatedIntent); they re-read under the
+		// pair this rollback restores.
+		if ev.HasActiveRL || ev.HasActiveCosts {
+			intents = append(intents, RefreshActiveListIntent{})
+		}
 
 		s.IdentityFetching = true
 		tasks = append(tasks, TaskRequest{
@@ -459,6 +466,7 @@ func (c *Core) HandleProfileSelected(ev ProfileSelectedEvent) ([]UIIntent, []Tas
 
 	intents := []UIIntent{
 		MenuClearAvailabilityIntent{},
+		PairRotatedIntent{},
 		ClearIdentityIntent{},
 		PopSelectorIntent{},
 		FlashIntent{Text: "Switching to " + ev.Profile + "..."},
@@ -687,6 +695,7 @@ func (c *Core) HandleRegionSelected(ev RegionSelectedEvent) ([]UIIntent, []TaskR
 
 	intents := []UIIntent{
 		MenuClearAvailabilityIntent{},
+		PairRotatedIntent{},
 		ClearIdentityIntent{},
 		PopSelectorIntent{},
 		FlashIntent{Text: "Switching to " + ev.Region + "..."},

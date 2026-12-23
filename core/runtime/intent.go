@@ -331,6 +331,15 @@ type MenuClearAvailabilityIntent struct{}
 
 func (MenuClearAvailabilityIntent) isIntent() {}
 
+// PairRotatedIntent tells the controller that every later read answers for
+// another profile/region pair. Emitted only by HandleProfileSelected and
+// HandleRegionSelected; the controller applies its per-screen rotation rules
+// (core/app/rotation.go) to the whole stack, and the TUI mirrors the screens
+// the controller dropped.
+type PairRotatedIntent struct{}
+
+func (PairRotatedIntent) isIntent() {}
+
 // PopSelectorIntent tells the adapter to pop the top view from its stack if
 // (and only if) that view is the profile/region/theme selector. Emitted by
 // the selector-confirm handlers so they do not need to inspect renderer

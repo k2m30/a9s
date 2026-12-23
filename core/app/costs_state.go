@@ -64,6 +64,11 @@ type CostsState struct {
 
 	Store *costs.Store `json:"-"`
 	Now   time.Time    `json:"-"`
+
+	// storeOwed is set by a pair rotation: Store is an empty stand-in until
+	// the session connects, when rereadTasksLocked opens the store of the
+	// profile the screen is then read under.
+	storeOwed bool
 }
 
 // metricCycle is the 'b' cycle order. net-unblended is stored-only and
@@ -171,30 +176,20 @@ func (c *Controller) ensureCostsState(now time.Time) {
 	if top.State.Costs != nil {
 		return
 	}
+	top.State.Costs = c.newCostsState(now, c.loadCostsStoreLocked())
+}
+
+// newCostsState builds a costs screen's state at its root drill frame
+// (service pivot, monthly, invoice, trailing 12 months ending at now's own
+// month) over store. Callers hold c.mu.
+func (c *Controller) newCostsState(now time.Time, store *costs.Store) *CostsState {
 	// The cursor starts on the newest (current, open) period, not column 0 —
 	// costsOpenAtNewestDrillLevel is the single helper every reset-to-default
 	// path (initial seed, digit-0 pivot, trailing-anchored zoom-out) shares, so
 	// they can never drift apart on what "today" means.
 	window := costs.BuildWindow(costs.GranularityMonth, now)
-	// NoCache (demo, or an explicit --no-cache session) mirrors every other
-	// on-disk cache in the codebase (session.NoCache's own
-	// EnsureCacheStore-gated family): a memory-only Store, never reading a
-	// real ~/.a9s/cache/<profile>--costs.yaml file and never writing one
-	// (ApplyCostsLoaded's own dirty-store flush is gated the same way).
-	var store *costs.Store
-	if c.core.NoCache() {
-		store = costs.NewMemoryStore(c.core.Profile())
-	} else {
-		store = costs.LoadStore(c.core.Profile())
-	}
-	// LoadStore's own Recovered() (a corrupt/alien-version cache file
-	// set aside to .bak) must always flash — a silent data loss otherwise.
-	if store.Recovered() {
-		c.applyIntents([]runtime.UIIntent{runtime.FlashIntent{
-			Text: "cost cache was corrupt — set aside, recovered with a fresh cache",
-		}})
-	}
-	top.State.Costs = &CostsState{
+	c.lastCostsNow = now
+	return &CostsState{
 		DrillStack: []costs.DrillLevel{costsOpenAtNewestDrillLevel(
 			costs.DimensionService, costs.Filter{}, costs.GranularityMonth, window,
 		)},
@@ -202,7 +197,28 @@ func (c *Controller) ensureCostsState(now time.Time) {
 		Store:  store,
 		Now:    now,
 	}
-	c.lastCostsNow = now
+}
+
+// loadCostsStoreLocked opens the session profile's cost store. Callers hold
+// c.mu.
+func (c *Controller) loadCostsStoreLocked() *costs.Store {
+	// NoCache (demo, or an explicit --no-cache session) mirrors every other
+	// on-disk cache in the codebase (session.NoCache's own
+	// EnsureCacheStore-gated family): a memory-only Store, never reading a
+	// real ~/.a9s/cache/<profile>--costs.yaml file and never writing one
+	// (ApplyCostsLoaded's own dirty-store flush is gated the same way).
+	if c.core.NoCache() {
+		return costs.NewMemoryStore(c.core.Profile())
+	}
+	store := costs.LoadStore(c.core.Profile())
+	// LoadStore's own Recovered() (a corrupt/alien-version cache file
+	// set aside to .bak) must always flash — a silent data loss otherwise.
+	if store.Recovered() {
+		c.applyIntents([]runtime.UIIntent{runtime.FlashIntent{
+			Text: "cost cache was corrupt — set aside, recovered with a fresh cache",
+		}})
+	}
+	return store
 }
 
 // GetCostsDrillStack returns a copy of the nearest ScreenCosts entry's drill
@@ -260,24 +276,6 @@ func (c *Controller) EnsureCostsFetch() []runtime.TaskRequest {
 		return nil
 	}
 	return c.stampDispatchSnapshotLocked(costsTaskSlice(c.ensureCostsShapeFetched(cs)))
-}
-
-// costsRefreshTasks re-dispatches the active/beneath costs screen's own top
-// frame — the counterpart to activeListRefreshTasks for a costs screen
-// opened before AWS finished connecting: the pre-connect
-// fetch failed with executor.go's "no client configured" error (or was
-// never dispatched at all), and ClientsReady landing must recover it
-// without user action. Clears a stale pre-connect ErrorMsg unconditionally
-// — ensureCostsShapeFetched itself only clears it on a fresh dispatch, and a
-// warm shape (nothing to re-fetch) must not keep showing it either. Callers
-// must hold c.mu.
-func (c *Controller) costsRefreshTasks() []runtime.TaskRequest {
-	cs := c.costsStateBeneathOverlay()
-	if cs == nil {
-		return nil
-	}
-	cs.ErrorMsg = ""
-	return costsTaskSlice(c.ensureCostsShapeFetched(cs))
 }
 
 // ForceRefreshCosts implements Ctrl+R on the costs screen:

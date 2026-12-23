@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- After a profile switch the Cost Explorer screen shows the new profile's
+  numbers, at its root frame. It kept the old profile's numbers and drill
+  frame, also when it was under the help or identity screen at the switch.
+  After a Region switch it returns to its root frame.
+- After a profile or Region switch, a resource list on the stack shows the
+  new pair's rows when the operator returns to it. A detail, YAML, JSON,
+  child list or revealed secret of a resource read before the switch, and a
+  list opened from such a resource, are closed; the operator lands on the
+  nearest list, read again.
+- In the web UI, Enter or a click on a profile or Region selector item
+  switches to it. It did nothing.
+
 ## [3.60.1] - 2026-11-30
 
 ### Fixed

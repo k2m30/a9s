@@ -30,11 +30,12 @@ import (
 // the current flash still matches and clears on schedule; a
 // `len(intents)>0||len(tasks)>0` gate would not.
 func (m Model) handleClientsReady(msg messages.ClientsReady) (tea.Model, tea.Cmd) {
-	hasRL := m.activeRS().kind == rsKindList
-	intents, tasks := m.core.HandleClientsReady(runtime.ClientsReadyEvent{
+	ev := runtime.ClientsReadyEvent{
 		Clients: msg.Clients, Err: msg.Err, Region: msg.Region, Gen: msg.Gen,
-		StackDepth: len(m.stack), HasActiveRL: hasRL, NewGen: m.flash.gen + 1,
-	})
+		NewGen: m.flash.gen + 1,
+	}
+	m.ctrl.FillStackShape(&ev)
+	intents, tasks := m.core.HandleClientsReady(ev)
 	if hasFlashWork(intents, tasks) {
 		m.flash.gen++
 	}

@@ -627,8 +627,7 @@ func (m Model) handleRefresh() (tea.Model, tea.Cmd) {
 
 // refreshActiveList refreshes the top-of-stack resource list, reading its
 // resource type + fetch configuration from the controller. Used by
-// handleRefresh and the RefreshActiveListIntent
-// handler in runtime_adapter.go (applyIntent).
+// handleRefresh.
 func (m Model) refreshActiveList() tea.Cmd {
 	rs := m.activeRS()
 	if rs.kind != rsKindList {

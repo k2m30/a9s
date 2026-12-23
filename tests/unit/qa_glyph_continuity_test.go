@@ -210,24 +210,12 @@ func TestSwap_MergesWave2ForWave1CarryingRows(t *testing.T) {
 // Pin 3 — rotation clears stale enrichment state
 // ─────────────────────────────────────────────────────────────────────────
 
-// TestProfileSwitch_StillClearsFindings: a stale
-// enrichmentStore entry for a resource type must not survive a
-// profile/region rotation on the same long-lived Controller instance
-// (internal/tui constructs exactly one Controller for the process
-// lifetime — internal/tui/app.go's New() calls app.New(core) once).
-// MenuClearAvailabilityIntent (fired by both HandleProfileSelected and
-// HandleRegionSelected in core/runtime/handlers.go) clears MenuState
-// fields (core/app/intents.go); Session.Rotate (core/session/session.go)
-// bumps generation counters but never reaches into the Controller, so the
-// rotation handler itself must clear Controller.enrichmentStore.
-//
-// This test drives the closest Controller-observable analogue of a
-// rotation: findings populated under one profile/region pair must be gone
-// once the list for that type is reloaded from the new pair — modeled here
-// by asserting that whatever handles a rotation clears the type's
-// enrichmentStore entry before the next ApplyResourcesLoaded lands, so a
-// same-ID collision across profiles cannot resurrect a dead profile's
-// glyphs.
+// TestProfileSwitch_StillClearsFindings: a stale enrichmentStore entry for a
+// resource type must not survive a profile switch on the same long-lived
+// Controller (the TUI constructs one Controller for the process lifetime).
+// Resource IDs are not unique across accounts and Regions, so a finding
+// read under the old pair would otherwise reappear on a same-ID resource of
+// the new pair once its list loads.
 func TestProfileSwitch_StillClearsFindings(t *testing.T) {
 	ctrl := glyphContinuityPair(t, "glyph-rotate-prof-a", "us-east-1")
 	ctrl.Apply(app.Action{Kind: app.ActionCommand, Arg: "ec2"})
@@ -244,13 +232,9 @@ func TestProfileSwitch_StillClearsFindings(t *testing.T) {
 		t.Fatal("fixture assumption broken — expected the Wave-2 phrase on i-sharedid's Status cell before rotation")
 	}
 
-	// Simulate the ONLY rotation-adjacent clear that production code actually
-	// fires: MenuClearAvailabilityIntent (menu-state only — see
-	// core/app/intents.go). Then the new profile/region's list opens and
-	// re-fetches — an unrelated instance that happens to reuse the same
-	// resource ID (a real risk: EC2 instance IDs and other identifiers are
-	// not globally unique across accounts/regions).
-	ctrl.ApplyIntents([]runtime.UIIntent{runtime.MenuClearAvailabilityIntent{}})
+	// The operator switches profile; the new profile's list then loads an
+	// unrelated instance that reuses the same ID.
+	ctrl.Apply(app.Action{Kind: app.ActionSelectProfile, Arg: "glyph-rotate-prof-b"})
 
 	freshFromNewProfile := []resource.Resource{
 		{ID: "i-sharedid", Name: "i-sharedid", Type: "ec2"},
@@ -258,7 +242,7 @@ func TestProfileSwitch_StillClearsFindings(t *testing.T) {
 	ctrl.ApplyResourcesLoaded("ec2", freshFromNewProfile, nil, false)
 
 	if hasStorePhraseForID(ctrl, "i-sharedid", "system check failed") {
-		t.Error("the OLD profile's enrichment phrase survived a rotation-shaped sequence (MenuClearAvailabilityIntent + fresh fetch) — Controller.enrichmentStore must be cleared on profile/region rotation, not just MenuState")
+		t.Error("the OLD profile's enrichment phrase survived a profile switch and the new profile's fetch — Controller.enrichmentStore must be cleared on profile/region rotation, not just MenuState")
 	}
 
 	got := findingsForID(ctrl, "i-sharedid")

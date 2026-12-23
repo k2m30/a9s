@@ -291,37 +291,43 @@ func (c *Controller) restartAvailabilitySweepLocked() []runtime.TaskRequest {
 // handleActionRefresh's own Loading/Rows reset above is likewise
 // non-destructive whenever the list already has rows to keep.
 func (c *Controller) activeListRefreshTasks(typeGen domain.Gen) []runtime.TaskRequest {
-	ls := c.topListState()
-	if ls == nil {
+	if len(c.stack) == 0 {
 		return nil
 	}
-	typeName := ""
-	if len(c.stack) > 0 {
-		typeName = c.stack[len(c.stack)-1].Ctx.ResourceType
-	}
-	if typeName == "" {
+	return c.listRefreshTasks(&c.stack[len(c.stack)-1], typeGen)
+}
+
+// listRefreshTasks builds the fetch task that re-reads one list screen s,
+// wherever it sits on the stack, stamped with s's own identity so the result
+// returns to s. Nil when s is not a list screen. Callers must hold c.mu.
+func (c *Controller) listRefreshTasks(s *Screen, typeGen domain.Gen) []runtime.TaskRequest {
+	ls := s.State.List
+	typeName := s.Ctx.ResourceType
+	if ls == nil || typeName == "" || (s.ID != runtime.ScreenResourceList && s.ID != runtime.ScreenChildList) {
 		return nil
 	}
 	ls.Refreshing = true
+	task := runtime.TaskRequest{
+		Key:      runtime.TaskKey{Kind: runtime.KindFetchResources, Scope: typeName},
+		Cache:    runtime.CacheNone,
+		ScreenID: ls.instance,
+		// A Ctrl+R issued while the list is a related-navigation drill
+		// (filtered/child/by-ID placeholder, never the type's canonical
+		// top-level list) must not let the resulting ResourcesLoaded default to
+		// FetchProvenanceCanonicalList — the symmetric gate in handle.go's
+		// handleResourcesLoadedEvent would then reject it on this exact screen.
+		Payload: runtime.FetchResourcesPayload{TypeGen: typeGen, Provenance: listLane(s.ID, ls), Region: c.listRegionLocked(ls)},
+	}
+	switch {
 	// A filtered list (the `t` hotkey's event list, a related drill) is the
 	// answer to one lookup: re-running it means asking that lookup again, not
 	// fetching the type's whole list under the filtered screen.
-	if len(ls.FetchFilter) > 0 {
-		return []runtime.TaskRequest{{
-			Key:     runtime.TaskKey{Kind: runtime.KindFetchFiltered, Scope: typeName},
-			Cache:   runtime.CacheNone,
-			Payload: runtime.FetchFilteredPayload{Filter: ls.FetchFilter, Region: c.listRegionLocked(ls)},
-		}}
+	case len(ls.FetchFilter) > 0:
+		task.Key.Kind = runtime.KindFetchFiltered
+		task.Payload = runtime.FetchFilteredPayload{Filter: ls.FetchFilter, Region: c.listRegionLocked(ls)}
+	case ls.ParentContext != nil:
+		task.Key.Kind = runtime.TaskKindFetchChildResources
+		task.Payload = runtime.FetchChildResourcesPayload{ChildType: typeName, ParentContext: ls.ParentContext, Region: c.listRegionLocked(ls)}
 	}
-	// A Ctrl+R issued while the top-of-stack list is a related-navigation
-	// drill (filtered/child/by-ID placeholder, never the type's canonical
-	// top-level list) must not let the resulting ResourcesLoaded default to
-	// FetchProvenanceCanonicalList — the symmetric gate in handle.go's
-	// handleResourcesLoadedEvent would then reject it on this exact screen.
-	payload := runtime.FetchResourcesPayload{TypeGen: typeGen, Provenance: listLane(c.topScreenID(), ls), Region: c.listRegionLocked(ls)}
-	return []runtime.TaskRequest{{
-		Key:     runtime.TaskKey{Kind: runtime.KindFetchResources, Scope: typeName},
-		Cache:   runtime.CacheNone,
-		Payload: payload,
-	}}
+	return []runtime.TaskRequest{task}
 }
