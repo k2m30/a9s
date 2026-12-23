@@ -94,6 +94,18 @@ func (m *Model) applyIntent(intent runtime.UIIntent) tea.Cmd {
 		m.ctrl.ApplyIntents([]runtime.UIIntent{v})
 	case runtime.MenuClearAvailabilityIntent:
 		m.ctrl.ApplyIntents([]runtime.UIIntent{runtime.MenuClearAvailabilityIntent{}})
+	case runtime.PairRotatedIntent:
+		// The controller applies the rotation rules; the renderer drops the
+		// entries of the screens it dropped, so the two stacks stay one.
+		kept := m.ctrl.ApplyPairRotation()
+		stack := m.stack[:0]
+		for i, rs := range m.stack {
+			if i >= len(kept) || kept[i] {
+				stack = append(stack, rs)
+			}
+		}
+		clear(m.stack[len(stack):])
+		m.stack = stack
 	case runtime.ClearIdentityIntent:
 		m.ctrl.ApplyIntents([]runtime.UIIntent{runtime.ClearIdentityIntent{}})
 		// The controller forward above clears ctrl.identityResult, but the
@@ -129,9 +141,7 @@ func (m *Model) applyIntent(intent runtime.UIIntent) tea.Cmd {
 			m.popRSOnly()
 		}
 	case runtime.RefreshActiveListIntent:
-		if m.activeRS().kind == rsKindList {
-			return m.refreshActiveList()
-		}
+		return m.dispatchTaskRequests(m.ctrl.RereadTasks())
 	case runtime.PushScreen:
 		// Controller-first: forward the intent so the controller's
 		// Screen{ID, Ctx} push (core/app/intents.go) lands before the

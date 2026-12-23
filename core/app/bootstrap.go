@@ -87,9 +87,7 @@ func (c *Controller) BootstrapLive(_, _ string) []runtime.TaskRequest {
 func (c *Controller) routeClientsReady(ev runtime.ClientsReadyEvent) []runtime.TaskRequest {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	ev.StackDepth = len(c.stack)
-	ev.HasActiveRL = c.topListState() != nil
-	ev.HasActiveCosts = c.costsStateBeneathOverlay() != nil
+	c.fillStackShapeLocked(&ev)
 	ev.NewGen = c.core.ConnectGen()
 	intents, tasks := c.core.HandleClientsReady(ev)
 	c.applyIntents(intents)

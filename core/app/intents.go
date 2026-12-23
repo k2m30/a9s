@@ -156,17 +156,9 @@ func (c *Controller) applyIntentsLocked(intents []runtime.UIIntent) {
 			if ms := c.rootMenuState(); ms != nil {
 				ms.ClearAvailability()
 			}
-			// This intent is the only rotation-visible chokepoint on the
-			// Controller — fired by both HandleProfileSelected and
-			// HandleRegionSelected (core/runtime/handlers.go), as well as
-			// menu Ctrl+R. session.Rotate bumps generation counters but never
-			// reaches into the Controller, so without this a stale
-			// enrichmentStore[type] entry from a prior profile/region pair can
-			// resurrect its glyphs on a same-ID resource under the new pair. A
-			// frame may never mix findings from two profile/region pairs.
-			c.enrichmentStore = nil
-			c.enrichmentDetails = nil
-			c.enrichmentGen++
+
+		case runtime.PairRotatedIntent:
+			c.rotatePairLocked()
 
 		case runtime.PatchResourceList:
 			// Apply enrichment data (findings + issue badge) to the controller's
@@ -373,18 +365,15 @@ func (c *Controller) applyIntentsLocked(intents []runtime.UIIntent) {
 }
 
 // refreshTasksForIntents scans intents for RefreshActiveListIntent and, when
-// present, returns the active-list (or active costs screen) refresh
-// tasks (a navigation/fetch issued before AWS connect completes must
-// replay once connected). Shared by Handle and BootstrapLive so the scan is
-// not duplicated across the TUI-independent ClientsReady seams. Callers must
-// hold c.mu.
+// present, returns the tasks that read every list and costs screen on the
+// stack again (rereadTasksLocked): a screen opened before AWS connect
+// completes, or emptied by a profile/region switch, is read once connected.
+// Shared by Handle and BootstrapLive so the scan is not duplicated across the
+// TUI-independent ClientsReady seams. Callers must hold c.mu.
 func (c *Controller) refreshTasksForIntents(intents []runtime.UIIntent) []runtime.TaskRequest {
 	for _, intent := range intents {
 		if _, ok := intent.(runtime.RefreshActiveListIntent); ok {
-			if tasks := c.activeListRefreshTasks(0); tasks != nil {
-				return tasks
-			}
-			return c.costsRefreshTasks()
+			return c.rereadTasksLocked()
 		}
 	}
 	return nil

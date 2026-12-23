@@ -123,16 +123,15 @@ func (c *Controller) Handle(ev runtime.Event) (ViewState, []runtime.TaskRequest)
 	// (internal/tui/app_session.go's handleClientsReady also passes Err
 	// unconditionally) instead of being silently dropped.
 	if msg, ok := ev.(messages.ClientsReady); ok {
-		crIntents, crTasks := c.core.HandleClientsReady(runtime.ClientsReadyEvent{
-			Clients:        msg.Clients,
-			Err:            msg.Err,
-			Region:         msg.Region,
-			Gen:            msg.Gen,
-			StackDepth:     len(c.stack),
-			HasActiveRL:    c.topListState() != nil,
-			HasActiveCosts: c.costsStateBeneathOverlay() != nil,
-			NewGen:         c.core.ConnectGen(),
-		})
+		ev := runtime.ClientsReadyEvent{
+			Clients: msg.Clients,
+			Err:     msg.Err,
+			Region:  msg.Region,
+			Gen:     msg.Gen,
+			NewGen:  c.core.ConnectGen(),
+		}
+		c.fillStackShapeLocked(&ev)
+		crIntents, crTasks := c.core.HandleClientsReady(ev)
 		c.applyIntentsLocked(crIntents)
 		tasks = append(tasks, crTasks...)
 		tasks = append(tasks, c.refreshTasksForIntents(crIntents)...)
