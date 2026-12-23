@@ -482,22 +482,22 @@ func TestTUILoadMoreStampsTheScreensLane(t *testing.T) {
 	}
 }
 
-// TestTUIRefreshActiveListReadsTheLaneOwner: Ctrl+R on a
-// client-side related drill goes through refreshActiveList, whose fetch is
-// stamped canonical unconditionally. The refresh is then refused on the
-// drill's own screen and can land on the list beneath it.
+// TestTUIRefreshActiveListReadsTheLaneOwner: Ctrl+R on a client-side related
+// drill reads the list again through the controller's listRefreshTasks, in
+// both renderers. A fetch stamped as the type's canonical list would be
+// refused on the drill's own screen, so the lane comes from listLane.
 func TestTUIRefreshActiveListReadsTheLaneOwner(t *testing.T) {
-	src := wipfixReadRepoFile(t, "internal/tui/runtime_adapter_navigate.go")
-	idx := strings.Index(src, "func (m Model) refreshActiveList")
+	src := wipfixReadRepoFile(t, "core/app/actions_list.go")
+	idx := strings.Index(src, "func (c *Controller) listRefreshTasks")
 	if idx < 0 {
-		t.Fatal("refreshActiveList is not in internal/tui/runtime_adapter_navigate.go")
+		t.Fatal("listRefreshTasks is not in core/app/actions_list.go")
 	}
 	end := idx + 2500
 	if end > len(src) {
 		end = len(src)
 	}
-	if !strings.Contains(src[idx:end], "GetListLane()") {
-		t.Error("refreshActiveList dispatches its refresh without reading GetListLane() — " +
+	if !strings.Contains(src[idx:end], "listLane(") {
+		t.Error("listRefreshTasks builds its refresh without reading listLane — " +
 			"a Ctrl+R on a related drill is stamped as the type's canonical list")
 	}
 }

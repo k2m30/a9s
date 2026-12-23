@@ -177,13 +177,47 @@ type TaskRequest struct {
 	// point can reject a result a later dispatch has already superseded. Zero
 	// for every task that does not produce a canonical top-level list result.
 	ListSeq domain.Gen
-	// ScreenID identifies the list screen that dispatched this task, stamped
-	// by the Controller boundary that produced it. The executor echoes it onto
-	// the resulting messages.ResourcesLoaded or messages.APIError so the apply
+	// ScreenID identifies the list or costs screen that dispatched this task,
+	// stamped by the Controller boundary that produced it. The executor echoes
+	// it onto the resulting messages.ResourcesLoaded, messages.APIError or
+	// messages.CostsLoaded so the apply
 	// point returns the page to the screen that asked for it, rather than to
 	// whichever screen of that type happens to be topmost when it lands. Zero
-	// for a task no list screen owns.
+	// for a task no such screen owns.
 	ScreenID domain.Gen
+}
+
+// ReadID identifies one read: what it asks for, the screen that asked, and the
+// pair it asks under. Two requests with one ReadID have one answer; requests
+// that differ in any part do not.
+type ReadID struct {
+	Key    TaskKey
+	Screen domain.Gen
+	// Visit is the AvailabilityGen at dispatch. A pair switch advances it, and
+	// so does the menu's refresh: after either, the answer to an earlier
+	// request is refused as stale and cannot stand in for a new one.
+	Visit domain.Gen
+}
+
+// ReadID returns t's identity. A task no Controller boundary stamped has no
+// visit.
+func (t TaskRequest) ReadID() ReadID {
+	id := ReadID{Key: t.Key, Screen: t.ScreenID}
+	if t.Snap != nil {
+		id.Visit = t.Snap.AvailabilityGen
+	}
+	return id
+}
+
+// ReadOrder orders requests with one ReadID: a later one replaces an earlier
+// one, whose answer is then discarded (ListSeq for a list read, the
+// DetailOperation ID for a detail one). Zero when requests are not ordered and
+// one answer serves them all.
+func (t TaskRequest) ReadOrder() domain.Gen {
+	if t.ListSeq != 0 {
+		return t.ListSeq
+	}
+	return TaskOpID(t.Payload)
 }
 
 // ConnectPayload carries the profile/region/gen the adapter must use when

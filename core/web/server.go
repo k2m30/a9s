@@ -44,23 +44,10 @@ type sessionEntry struct {
 	ctrl *app.Controller
 	mu   sync.Mutex
 
-	// inFlight dedups background task drains keyed by runtime.TaskKey (kind +
-	// scope): re-opening the same detail mid-flight must not stack a second
-	// concurrent related-check/enrich fan-out for the same key. The map value
-	// is the DetailOperation.ID (runtime.TaskOpID) the running task carries —
-	// zero for non-detail kinds, which fall back to plain same-key dedup. A
-	// Wave 2 sweep never enters it: the executor admits a sweep by its work.
-	// A
-	// new dispatch under the same key is admitted when its op ID is strictly
-	// newer than the recorded one (a fresh detail open/refresh superseding an
-	// older, still-draining fan-out for the same key), not just "not already
-	// running" — otherwise a refresh issued while the original open's
-	// fan-out is still draining is silently dropped. Entries are deleted on completion via
-	// compare-and-delete (see drainBackgroundTasks) so a superseded task's
-	// exit cannot clear the newer task's entry. Guarded by inFlightMu,
-	// independent of mu (the background drain never holds entry.mu — see
-	// drainBackgroundTasks).
-	inFlight   map[runtime.TaskKey]domain.Gen
+	// inFlight holds the background reads that are out: identity to order. See
+	// drainBackgroundTasks for the admission rule. Guarded by inFlightMu,
+	// independent of mu (the background drain never holds entry.mu).
+	inFlight   map[runtime.ReadID]domain.Gen
 	inFlightMu sync.Mutex
 }
 
@@ -272,7 +259,7 @@ func (s *Server) getOrCreateSession(sessionID string) *sessionEntry {
 		return entry
 	}
 	ctrl, _ := newSession(s.profile, s.region, s.command, s.demoMode, s.noCache, s.viewCfg, s.configReport)
-	entry := &sessionEntry{ctrl: ctrl, inFlight: make(map[runtime.TaskKey]domain.Gen)}
+	entry := &sessionEntry{ctrl: ctrl, inFlight: make(map[runtime.ReadID]domain.Gen)}
 	s.sessions[sessionID] = entry
 	s.sessionsMu.Unlock()
 
@@ -345,17 +332,17 @@ const backgroundTaskTimeout = 30 * time.Second
 // bootstrapLiveSession's locking model, so in-flight POST/GET handlers for
 // the same session are never blocked on a slow related-check/enrich fan-out.
 //
-// In-flight dedup: pending tasks whose Key is already draining (tracked in
-// entry.inFlight) are skipped unless the incoming task's DetailOperation ID
-// (runtime.TaskOpID) is strictly newer than the recorded one, in which case
-// it supersedes the running entry — otherwise a refresh dispatched while the
-// original open's fan-out is still draining would be silently dropped for
-// sharing the same Key. Non-detail kinds carry a zero op ID and fall back to
-// plain same-key dedup (running == skip). A Wave 2 sweep is never deduped
-// here: the executor admits it by its work. Each
-// drained key is removed from entry.inFlight on completion (success or
-// timeout) via compare-and-delete, so a superseded task's own completion
-// cannot clear the newer task's entry.
+// In-flight dedup: a pending read whose identity (runtime.TaskRequest.ReadID)
+// is already out (tracked in entry.inFlight) is skipped unless its order
+// (runtime.TaskRequest.ReadOrder) is strictly newer than the recorded one, in
+// which case it supersedes the running entry — otherwise a refresh dispatched
+// while the original read is still out would be dropped, and the original's
+// answer discarded for being superseded. An unordered read falls back to plain
+// dedup (running == skip). A Wave 2 sweep is never deduped here: the executor
+// admits it by its work. An entry is removed when its own call returns, not
+// when the batch and what follows from it end — a sweep runs for minutes —
+// and by compare-and-delete, so a superseded task's completion cannot clear
+// the newer task's entry.
 func (s *Server) drainBackgroundTasks(entry *sessionEntry, pending []runtime.TaskRequest) {
 	if len(pending) == 0 {
 		return
@@ -370,11 +357,11 @@ func (s *Server) drainBackgroundTasks(entry *sessionEntry, pending []runtime.Tas
 			deduped = append(deduped, t)
 			continue
 		}
-		opID := runtime.TaskOpID(t.Payload)
-		if running, ok := entry.inFlight[t.Key]; ok && (opID == 0 || opID <= running) {
+		id, order := t.ReadID(), t.ReadOrder()
+		if running, ok := entry.inFlight[id]; ok && (order == 0 || order <= running) {
 			continue
 		}
-		entry.inFlight[t.Key] = opID
+		entry.inFlight[id] = order
 		deduped = append(deduped, t)
 	}
 	entry.inFlightMu.Unlock()
@@ -383,19 +370,15 @@ func (s *Server) drainBackgroundTasks(entry *sessionEntry, pending []runtime.Tas
 		return
 	}
 
+	release := func(t runtime.TaskRequest) {
+		entry.inFlightMu.Lock()
+		defer entry.inFlightMu.Unlock()
+		if recorded, ok := entry.inFlight[t.ReadID()]; ok && recorded == t.ReadOrder() {
+			delete(entry.inFlight, t.ReadID())
+		}
+	}
 	s.background.Go(func() {
-		defer func() {
-			entry.inFlightMu.Lock()
-			for _, t := range deduped {
-				opID := runtime.TaskOpID(t.Payload)
-				if recorded, ok := entry.inFlight[t.Key]; ok && recorded == opID {
-					delete(entry.inFlight, t.Key)
-				}
-			}
-			entry.inFlightMu.Unlock()
-		}()
-
-		app.DrainSyncPerTaskTimeout(s.lifetime, entry.ctrl, deduped, backgroundTaskTimeout, func() { s.notifySubscribers(entry) })
+		app.DrainSyncPerTask(s.lifetime, entry.ctrl, deduped, backgroundTaskTimeout, release, func() { s.notifySubscribers(entry) })
 		s.notifySubscribers(entry)
 	})
 }

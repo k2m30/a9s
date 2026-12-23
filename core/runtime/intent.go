@@ -250,9 +250,18 @@ type FlashIntent struct {
 func (FlashIntent) isIntent() {}
 
 // ClearFlash clears the active flash message from the adapter's status bar.
-type ClearFlash struct{}
+type ClearFlash struct {
+	// Expired: the message's own timer ran out. False when a read or a sweep
+	// completed.
+	Expired bool
+}
 
 func (ClearFlash) isIntent() {}
+
+// Clears reports whether v ends the message on screen. A completed read or
+// sweep ends the progress message that announced it; it is no answer to an
+// error, which stays until its timer or a later message.
+func (v ClearFlash) Clears(isError bool) bool { return v.Expired || !isError }
 
 // ListResultVerdict carries HandleResourcesLoaded's two answers about the
 // messages.ResourcesLoaded it was handed: the canonical short name it keyed
@@ -332,13 +341,22 @@ type MenuClearAvailabilityIntent struct{}
 func (MenuClearAvailabilityIntent) isIntent() {}
 
 // PairRotatedIntent tells the controller that every later read answers for
-// another profile/region pair. Emitted only by HandleProfileSelected and
-// HandleRegionSelected; the controller applies its per-screen rotation rules
-// (core/app/rotation.go) to the whole stack, and the TUI mirrors the screens
-// the controller dropped.
+// another profile/region pair. Emitted only by Core.rotateTo (a profile or
+// region switch, and the rollback of one that failed); the controller applies
+// its per-screen rotation rules (core/app/rotation.go) to the whole stack, and
+// the TUI mirrors the screens the controller dropped.
 type PairRotatedIntent struct{}
 
 func (PairRotatedIntent) isIntent() {}
+
+// ConnectFailedIntent says that the connect failed and the session has no
+// clients of an earlier pair to go back to: every screen waiting for the
+// connect shows Err instead of a read in progress.
+type ConnectFailedIntent struct {
+	Err string
+}
+
+func (ConnectFailedIntent) isIntent() {}
 
 // PopSelectorIntent tells the adapter to pop the top view from its stack if
 // (and only if) that view is the profile/region/theme selector. Emitted by
@@ -348,10 +366,10 @@ type PopSelectorIntent struct{}
 
 func (PopSelectorIntent) isIntent() {}
 
-// RefreshActiveListIntent tells the adapter to re-fetch the currently-active
-// resource-list view, if there is one. Emitted by HandleClientsReady when
-// PendingRefresh is set so a successful post-switch connect refreshes the
-// list the user was viewing.
+// RefreshActiveListIntent tells the adapter to read every screen on the stack
+// that shows data of the pair again (Controller.rereadTasksLocked). Emitted by
+// HandleClientsReady after a connect with PendingRefresh set, and after a
+// rollback.
 type RefreshActiveListIntent struct{}
 
 func (RefreshActiveListIntent) isIntent() {}

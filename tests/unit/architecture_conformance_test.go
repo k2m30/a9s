@@ -248,7 +248,6 @@ func stripGoComments(src []byte) []byte {
 var rowStoreMutationSeamFiles = map[string]struct{}{
 	"app/list_columns.go":              {}, // read-only Findings[0] access, not a mutation call site
 	"app/list_body.go":                 {}, // applyRowFindings: ListState.Rows direct + AmendRows-wrapped store leg
-	"tui/app_enrich_fold.go":           {}, // applyEnrichment: AmendRows-wrapped store leg only
 	"tui/runtime_adapter_navigate.go":  {}, // comment reference only, no direct mutation call
 	"runtime/handlers_availability.go": {}, // AmendRows-wrapped FieldUpdates fold
 	"runtime/handlers_resources.go":    {}, // stripWave2FindingsRows: AmendRows-wrapped clear leg only

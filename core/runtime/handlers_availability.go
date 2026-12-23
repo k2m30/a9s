@@ -327,7 +327,6 @@ func (c *Core) handleAvailabilityChecked(msg messages.AvailabilityChecked) ([]UI
 
 	var intents []UIIntent
 	var tasks []TaskRequest
-	raisedBanner := false
 
 	// The row says why it has no fresh answer. A partial result is not a
 	// refusal — its rows are on screen — so only a hard failure marks the row,
@@ -395,7 +394,6 @@ func (c *Core) handleAvailabilityChecked(msg messages.AvailabilityChecked) ([]UI
 			intents = append(intents, FlashIntent{Text: line, IsError: true, LogOnly: true})
 		} else {
 			intents = append(intents, FlashIntent{Text: line, IsError: true})
-			raisedBanner = true
 		}
 	}
 
@@ -427,14 +425,8 @@ func (c *Core) handleAvailabilityChecked(msg messages.AvailabilityChecked) ([]UI
 		return intents, tasks
 	}
 
-	// All checks done — clear progress indicator and save cache. The clear is
-	// for the sweep's own progress message; when this last probe is the one
-	// that failed, its banner is three intents old and would never reach the
-	// screen.
-	intents = append(intents, PatchMenuCheckProgress{Checked: 0, Total: 0}) // 0,0 = done
-	if !raisedBanner {
-		intents = append(intents, ClearFlash{})
-	}
+	// All checks done — clear progress indicator and save cache.
+	intents = append(intents, PatchMenuCheckProgress{Checked: 0, Total: 0}, ClearFlash{}) // 0,0 = done
 
 	// The current profile/region pair's Wave-1 sweep has now genuinely
 	// completed (not just interrupted by a mid-sweep pair switch) — latch it

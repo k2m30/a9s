@@ -68,8 +68,8 @@ type Controller struct {
 	enrichmentDetails map[string]map[string]map[domain.FindingCode]domain.AttentionDetail
 
 	// enrichmentGen counts every mutation of enrichmentStore/enrichmentDetails:
-	// applyEnrichmentState's write and the profile/region-rotation reset in
-	// rotation.go's rotatePairLocked.
+	// applyEnrichmentState's write and the reset in rotation.go's
+	// resetWave2Locked.
 	// buildListBody's memo (list_body.go) includes this in its cache key
 	// because resolveListRowSeverity and the status-cell override read
 	// these maps directly — a change invisible to a ListState's own
@@ -116,10 +116,10 @@ type Controller struct {
 	// Guarded by cacheWriteMu, not c.mu.
 	pendingCacheWrites []cacheWrite
 
-	// nextListInstance hands out ListState.instance ids. Monotonic for the
-	// life of the controller, so an id is never reused by a later screen of
-	// the same type — which is the whole point of it.
-	nextListInstance domain.Gen
+	// nextScreenInstance hands out ListState.instance and CostsState.instance
+	// ids. Monotonic for the life of the controller, so an id is never reused
+	// by a later screen — which is the whole point of it.
+	nextScreenInstance domain.Gen
 
 	// identityResult holds the resolved caller identity received via
 	// messages.IdentityLoaded so snapshot can build IdentityBody without

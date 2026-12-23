@@ -291,6 +291,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case messages.Flash:
 		return m.handleFlash(msg)
 	case messages.ByIDFetchFailed:
+		if messages.IsStale(msg, m.core) {
+			return m, nil
+		}
 		// The by-id fetch wrapper's own failure IS this typed message — the
 		// only mechanism that can pop a stranded by-ID placeholder (costs
 		// drill or generic related-navigate), pops only when TargetType AND

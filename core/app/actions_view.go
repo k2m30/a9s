@@ -23,15 +23,21 @@ func (c *Controller) handleActionOpenIdentity(_ Action) (ViewState, []runtime.Ta
 	// controller pushes ScreenIdentity directly so tests can assert the stack
 	// without standing up a full TUI.
 	c.applyIntents([]runtime.UIIntent{runtime.PushScreen{ID: runtime.ScreenIdentity}})
+	c.identityResult = nil
+	tasks := []runtime.TaskRequest{c.identityTaskLocked()}
+	return c.snapshot(), tasks
+}
+
+// identityTaskLocked starts the read behind the identity screen. Callers hold
+// c.mu.
+func (c *Controller) identityTaskLocked() runtime.TaskRequest {
 	c.core.SetIdentityFetching(true)
 	c.identityLoading = true
-	c.identityResult = nil
 	c.identityErrMsg = ""
-	fetchTask := runtime.TaskRequest{
+	return runtime.TaskRequest{
 		Key:     runtime.TaskKey{Kind: runtime.TaskKindFetchIdentity},
 		Payload: runtime.FetchIdentityPayload{},
 	}
-	return c.snapshot(), []runtime.TaskRequest{fetchTask}
 }
 
 func (c *Controller) handleActionOpenErrorLog(_ Action) (ViewState, []runtime.TaskRequest) {

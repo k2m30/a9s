@@ -160,6 +160,9 @@ func (c *Controller) applyIntentsLocked(intents []runtime.UIIntent) {
 		case runtime.PairRotatedIntent:
 			c.rotatePairLocked()
 
+		case runtime.ConnectFailedIntent:
+			c.connectFailedLocked(v.Err)
+
 		case runtime.PatchResourceList:
 			// Apply enrichment data (findings + issue badge) to the controller's
 			// enrichment store. Resource rows themselves arrive via applyResourcesLoaded
@@ -251,7 +254,9 @@ func (c *Controller) applyIntentsLocked(intents []runtime.UIIntent) {
 			c.flash = Flash{Text: v.Text, IsError: v.IsError}
 
 		case runtime.ClearFlash:
-			c.flash = Flash{}
+			if v.Clears(c.flash.IsError) {
+				c.flash = Flash{}
+			}
 
 		case runtime.ClearActiveListLoadingIntent:
 			// A failed AWS fetch must drop the in-flight indicator belonging

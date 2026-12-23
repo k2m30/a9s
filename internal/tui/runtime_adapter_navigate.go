@@ -6,7 +6,7 @@
 // handleNavigate calls core.HandleNavigate, applies the navigation decision to
 // the view stack, and translates the returned TaskRequests into tea.Cmd values.
 //
-// handleCopy, handleRefresh / refreshResourceList, and handleReveal stay here as
+// handleCopy, handleRefresh, and handleReveal stay here as
 // TUI-only helpers: their bodies depend on adapter state (view stack, view-typed
 // methods, flash, tea.Cmd returns) and read/write the session owned by core.
 package tui
@@ -38,6 +38,9 @@ import (
 // TaskRequests into tea.Cmd values. View construction and tea.Cmd wrapping
 // stay here so the runtime is renderer-agnostic.
 func (m Model) handleNavigate(msg messages.Navigate) (tea.Model, tea.Cmd) {
+	if msg.Gen != 0 && msg.Gen != m.core.AvailabilityGen() {
+		return m, nil
+	}
 	ev := runtime.NavigateEvent{
 		Target:         translateNavigateTarget(msg.Target),
 		ResourceType:   msg.ResourceType,
@@ -512,12 +515,9 @@ func (m Model) handleCopy() (tea.Model, tea.Cmd) {
 // availability checks on the main menu, or re-triggers related-resource
 // checks plus enrichment on a detail view.
 //
-// Stays in the adapter: every branch inspects view-typed state (active
-// view kind, MainMenuModel, ResourceListModel, DetailModel) and returns
-// tea.Cmd values. The runtime-owned mutations (gen bumps, cache deletes,
-// applyEnrichment, ProbeResources/ProbeTruncated reset, RuleSets swap) all
-// touch the session owned by core — same data the runtime would mutate via
-// c.session.
+// The adapter keeps the renderer's half: the flash, the right-column widget
+// and the tea.Cmd translation. What a refresh drops and reads again is the
+// controller's.
 func (m Model) handleRefresh() (tea.Model, tea.Cmd) {
 	rs := m.activeRS()
 
@@ -533,135 +533,32 @@ func (m Model) handleRefresh() (tea.Model, tea.Cmd) {
 		if m.ctrl.RestartAvailabilitySweep() == nil {
 			return m, nil
 		}
-		m.flash = flashState{text: "Refreshing availability...", isError: false, active: true}
+		m.setFlash("Refreshing availability...")
 		cmd := m.loadAvailabilityCache()
 		return m, cmd
 	}
 
-	// Detail view: begin a fresh DetailOperation and re-dispatch enrich +
-	// related, routed through ctrl.Apply(ActionRefresh) exactly like the
-	// rsKindCosts branch below routes costs refresh — core/app/actions_list.go's
-	// handleActionRefresh owns the RelatedRows reset, the RelatedCache
-	// invalidation, and the operation itself; this branch keeps only the
-	// renderer-only right-column widget reset, the SES cache swap, and the
-	// flash.
-	if rs.kind == rsKindDetail {
-		rt := rs.resourceType
-		srcRes := m.ctrl.GetDetailResource()
-		// Reset right column widget on the active rendererState.
+	// Every other screen: core/app/actions_list.go's handleActionRefresh owns
+	// what is read again and how; this adapter keeps only the renderer-only
+	// right-column widget reset and the flash.
+	switch rs.kind {
+	case rsKindDetail:
 		if rs.rightColVisible || rs.rightColAutoShown {
-			defs := resource.GetRelated(rt)
-			rs.rightCol = views.NewRightColumn(defs, srcRes, rt)
+			srcRes := m.ctrl.GetDetailResource()
+			defs := resource.GetRelated(rs.resourceType)
+			rs.rightCol = views.NewRightColumn(defs, srcRes, rs.resourceType)
 			rcw := views.ComputeRightColWidth(rs.width, 32)
 			rs.rightCol.SetSize(rcw, rs.height)
 		}
-		m.flash = flashState{text: "Refreshing...", isError: false, active: true}
-		_, tasks := m.ctrl.Apply(app.Action{Kind: app.ActionRefresh})
-		if len(tasks) == 0 {
-			return m, nil
-		}
-		return m, m.dispatchTaskRequests(tasks)
-	}
-
-	if rs.kind == rsKindCosts {
-		// Controller.handleActionRefresh's own topCostsState branch owns the
-		// force-refetch-open-period logic — routed generically
-		// through Apply so this transport carries no costs-specific logic.
-		_, tasks := m.ctrl.Apply(app.Action{Kind: app.ActionRefresh})
-		if len(tasks) == 0 {
-			return m, nil
-		}
-		cmds := make([]tea.Cmd, len(tasks))
-		for i, t := range tasks {
-			cmds[i] = m.executeTaskCmd(t)
-		}
-		return m, tea.Batch(cmds...)
-	}
-
-	if rs.kind != rsKindList {
+		m.setFlash("Refreshing...")
+	case rsKindList:
+		m.setFlash("Refreshing...")
+	case rsKindCosts:
+	default:
 		return m, nil
 	}
-	rt := rs.resourceType
-	parentCtx := m.ctrl.GetListParentContext()
-	escPops := m.ctrl.GetListEscPops()
-
-	// Pre-fetch cleanup: strip stale Wave 2 findings from the session-owned
-	// mirrors (ResourceCache[rt]/LazyResourceCache/ProbeResources) BEFORE
-	// deleting the cache entry, so a later cache-open (before this rerun's
-	// fresh EnrichmentChecked lands) never reseeds from a stale wave2 row.
-	// Deleting the cache entry afterwards is still correct (forces a fresh
-	// fetch).
-	//
-	// The controller's own rendered rows (ls.Rows / c.resourceCache) keep
-	// their Wave-2 state until the rerun lands: clearing them here would blank
-	// every Wave-2 glyph for the full AWS round-trip. Wave-2 state is
-	// stale-until-replaced: ApplyWave2ToRow strips-then-conditionally-reappends
-	// per resource ID against the FULL fresh findings map when the rerun's
-	// result lands, so any row missing from that map is cleared then.
-	if parentCtx == nil && !escPops {
-		(&m).applyEnrichment(rt)
-	}
-
-	// A list read in another Region is not the session's list of the type.
-	if m.ctrl.TopRegion() == "" {
-		m.core.DeleteResourceCache(rt)
-	}
-	m.core.RefreshTypeStores(rt)
-	m.flash = flashState{text: "Refreshing...", isError: false, active: true}
-
-	// Top-level list with a registered enricher: bump per-type gen (via the
-	// shared Core.RefreshListEnrichment, the single source also used by the
-	// headless/web list-refresh branch in core/app/actions_list.go) and
-	// dispatch a wrapped fetch that stamps TypeGen onto the outgoing
-	// ResourcesLoadedMsg so the tail branch in app.go can seed probeResources
-	// and dispatch probeEnrichment on success. A 0 token means rt has no
-	// registered issue enricher — dispatch the normal, unstamped refetch.
-	if parentCtx == nil && !escPops {
-		if tok := m.core.RefreshListEnrichment(rt); tok != 0 {
-			cmd := m.refreshActiveListWithEnrichmentRerun(tok)
-			return m, cmd
-		}
-	}
-	return m, m.refreshActiveList()
-}
-
-// refreshActiveList refreshes the top-of-stack resource list, reading its
-// resource type + fetch configuration from the controller. Used by
-// handleRefresh.
-func (m Model) refreshActiveList() tea.Cmd {
-	rs := m.activeRS()
-	if rs.kind != rsKindList {
-		return nil
-	}
-	rt, region := rs.resourceType, m.ctrl.TopRegion()
-	gen := m.core.AvailabilityGen()
-
-	if ff := m.ctrl.GetListFetchFilter(); len(ff) > 0 {
-		return m.fetchResourcesFiltered(rt, ff, region, gen)
-	}
-	if pc := m.ctrl.GetListParentContext(); pc != nil {
-		return m.fetchChildResources(rt, pc, region)
-	}
-	// The screen's own lane, from the one owner. A client-side related drill
-	// reaches here — it has neither a fetch filter nor a parent context — and
-	// a refresh stamped as the canonical list is refused by the delivery gate
-	// on the drill itself and can land on the list beneath it instead.
-	return m.fetchResources(rt, region, gen, m.ctrl.GetListLane())
-}
-
-// refreshActiveListWithEnrichmentRerun wraps refreshActiveList with an
-// enrichment-rerun token stamp — mirrors refreshResourceListWithEnrichmentRerun
-// in probe_adapter.go but reads config from the controller.
-func (m Model) refreshActiveListWithEnrichmentRerun(tok domain.Gen) tea.Cmd {
-	inner := m.refreshActiveList()
-	return func() tea.Msg {
-		msg := inner()
-		if loaded, ok := msg.(messages.ResourcesLoaded); ok {
-			loaded.TypeGen = tok
-			return loaded
-		}
-		return msg
-	}
+	_, tasks := m.ctrl.Apply(app.Action{Kind: app.ActionRefresh})
+	return m, m.dispatchTaskRequests(tasks)
 }
 
 // handleReveal fetches a revealed value using the resource type's registered
@@ -700,14 +597,21 @@ func (m Model) handleIdentityError(msg messages.IdentityError) (tea.Model, tea.C
 	if um, ok := updated.(Model); ok {
 		m = um
 	}
-	// Update the identity rendererState error field if an identity rs is active.
-	if rs := m.activeRS(); rs.kind == rsKindIdentity {
-		rs.identityLoading = false
-		if msg.Err != "" {
-			rs.identityErr = msg.Err
+	m.setIdentityError(msg.Err)
+	return m, cmd
+}
+
+// setIdentityError ends the read of every identity screen on the stack, also
+// one beneath an overlay, with its error.
+func (m *Model) setIdentityError(text string) {
+	for _, rs := range m.stack {
+		if rs.kind == rsKindIdentity {
+			rs.identityLoading = false
+			if text != "" {
+				rs.identityErr = domain.Sanitize(text)
+			}
 		}
 	}
-	return m, cmd
 }
 
 // handleToggleRelated handles the 'r' key on detail screens: toggles the right-column

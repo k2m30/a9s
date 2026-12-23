@@ -100,8 +100,9 @@ type APIErrorEvent struct {
 // anywhere on the stack; HasActiveCosts is true when an active or
 // overlay-beneath costs screen exists (the costs retry gate — the costs
 // screen keeps no ResourceListModel, so it needs its own signal alongside
-// HasActiveRL, never folded into it). The runtime uses these to decide
-// whether to emit the one-shot -c navigation and the post-switch refresh.
+// HasActiveRL, never folded into it); HasIdentity is true when the identity
+// screen is anywhere on the stack. The runtime uses these to decide whether to
+// emit the one-shot -c navigation and the post-switch refresh.
 type ClientsReadyEvent struct {
 	Clients        any
 	Err            error
@@ -110,7 +111,14 @@ type ClientsReadyEvent struct {
 	StackDepth     int
 	HasActiveRL    bool
 	HasActiveCosts bool
+	HasIdentity    bool
 	NewGen         domain.Gen
+}
+
+// hasScreenToReread reports whether the stack holds a screen that shows data
+// of the pair.
+func (ev ClientsReadyEvent) hasScreenToReread() bool {
+	return ev.HasActiveRL || ev.HasActiveCosts || ev.HasIdentity
 }
 
 // ProfileSelectedEvent / RegionSelectedEvent mirror the corresponding
@@ -145,7 +153,7 @@ func (c *Core) HandleClearFlash(ev ClearFlashEvent) ([]UIIntent, []TaskRequest) 
 	if ev.Gen != ev.CurrentGen {
 		return nil, nil
 	}
-	intents := []UIIntent{ClearFlash{}}
+	intents := []UIIntent{ClearFlash{Expired: true}}
 	if ev.IsError {
 		intents = append(intents, SetErrorHintIntent{Show: true})
 	}
@@ -210,25 +218,28 @@ func (c *Core) HandleClientsReady(ev ClientsReadyEvent) ([]UIIntent, []TaskReque
 	return c.handleClientsReadySuccess(ev)
 }
 
-// handleClientsReadyFailure rolls Profile / Region back to the captured
-// rollback target, emits the error flash, schedules the
-// 5 s clear tick, and — when there are still valid clients (rollback to
-// the old session) — refires identity and availability tasks against the
-// retained transport so the post-rollback UI is consistent.
+// handleClientsReadyFailure rolls the session back to the captured rollback
+// target and its clients, emits the error flash and schedules the 5 s clear
+// tick. The rollback is a pair change like the switch it undoes: what the
+// failed pair left on the stack and in the session goes with it. With clients
+// to go back to, every screen, the identity and the availability are read
+// again; with none, the screens show the connect error.
 func (c *Core) handleClientsReadyFailure(ev ClientsReadyEvent) ([]UIIntent, []TaskRequest) {
 	s := c.session
+	var intents []UIIntent
 	if s.HasPrevState {
-		s.SetProfileRegion(s.PrevProfile, s.PrevRegion)
+		intents = c.rotateTo(s.PrevProfile, s.PrevRegion)
 	}
-	s.HasPrevState = false
-	s.PrevProfile = ""
-	s.PrevRegion = ""
+	if s.PrevClients != nil {
+		s.Clients, s.PrevClients = s.PrevClients, nil
+	}
 	s.PendingRefresh = false
 
 	_, region := s.CurrentPair()
 	errText := failureLine(failureSubject{work: subjectConnect}, ev.Err, region)
-	intents := []UIIntent{
-		FlashIntent{Text: errText, IsError: true},
+	intents = append(intents, FlashIntent{Text: errText, IsError: true})
+	if s.Clients == nil {
+		intents = append(intents, ConnectFailedIntent{Err: errText})
 	}
 	tasks := []TaskRequest{{
 		Key:     TaskKey{Kind: TaskKindFlashTick},
@@ -236,19 +247,12 @@ func (c *Core) handleClientsReadyFailure(ev ClientsReadyEvent) ([]UIIntent, []Ta
 	}}
 
 	if s.Clients != nil {
-		// Session.Rotate() (run earlier on the switch attempt
-		// that just failed) installed fresh IAMPolicies / IdentityStore /
-		// RuleSets on the session. The retained transport still points at
-		// the pre-rotate (now-discarded) stores, so Pattern-C related
-		// checks (Glue tags, EBS Backup) and IAM lazy-add would read
-		// sticky state until the next successful reconnect. Rewire on
-		// rollback so the retained transport sees the post-rotate stores.
+		// Session.Rotate() installed fresh IAMPolicies / IdentityStore /
+		// RuleSets on the session; the restored transport still points at the
+		// discarded ones.
 		s.WireStores(s.Clients)
 
-		// The switch that failed already emptied the stack's lists and costs
-		// screen for the new pair (PairRotatedIntent); they re-read under the
-		// pair this rollback restores.
-		if ev.HasActiveRL || ev.HasActiveCosts {
+		if ev.hasScreenToReread() {
 			intents = append(intents, RefreshActiveListIntent{})
 		}
 
@@ -321,6 +325,7 @@ func (c *Core) handleClientsReadySuccess(ev ClientsReadyEvent) ([]UIIntent, []Ta
 	s.HasPrevState = false
 	s.PrevProfile = ""
 	s.PrevRegion = ""
+	s.PrevClients = nil
 
 	var tasks []TaskRequest
 
@@ -422,66 +427,69 @@ func emitNavigateForCommand(cmd string) TaskRequest {
 }
 
 // maybeRefreshIntents returns the refresh intents + flash when a pending
-// post-switch refresh should fire (PendingRefresh is set AND an active
-// resource list OR an active/beneath costs screen exists — a costs
-// fetch dispatched before AWS finished connecting fails with "no client
-// configured for this session" and must recover once ClientsReady lands,
-// exactly like a pre-connect list navigation's own replay). Clears
-// PendingRefresh so it does not re-fire on the next ClientsReadyMsg.
+// post-switch refresh should fire (PendingRefresh is set AND a screen that
+// shows data of the pair exists: a read dispatched before AWS finished
+// connecting fails with no client and must recover once ClientsReady lands).
+// Clears PendingRefresh so it does not re-fire on the next ClientsReadyMsg.
 func (c *Core) maybeRefreshIntents(ev ClientsReadyEvent) ([]UIIntent, []TaskRequest) {
 	if !c.session.PendingRefresh {
 		return nil, nil
 	}
 	c.session.PendingRefresh = false
-	if !ev.HasActiveRL && !ev.HasActiveCosts {
+	if !ev.hasScreenToReread() {
 		return nil, nil
 	}
 	return []UIIntent{
-		FlashIntent{Text: "Connected. Refreshing..."},
-		RefreshActiveListIntent{},
-	}, nil
-}
-
-// HandleProfileSelected captures the pre-switch profile/region as the
-// rollback target (only on first switch — rapid A→B→C keeps A), rotates
-// the session, sets the new profile, clears region so the new profile's
-// default region resolves, asks the adapter to clear main-menu
-// availability and pop the selector, and schedules the new connect.
-func (c *Core) HandleProfileSelected(ev ProfileSelectedEvent) ([]UIIntent, []TaskRequest) {
-	s := c.session
-	hadPrev := s.HasPrevState
-	prevProf := s.PrevProfile
-	prevReg := s.PrevRegion
-	if !hadPrev {
-		hadPrev = true
-		prevProf = s.Profile
-		prevReg = s.Region
-	}
-	s.Rotate()
-	s.HasPrevState = hadPrev
-	s.PrevProfile = prevProf
-	s.PrevRegion = prevReg
-	s.SetProfileRegion(ev.Profile, "")
-	s.PendingRefresh = true
-
-	intents := []UIIntent{
-		MenuClearAvailabilityIntent{},
-		PairRotatedIntent{},
-		ClearIdentityIntent{},
-		PopSelectorIntent{},
-		FlashIntent{Text: "Switching to " + ev.Profile + "..."},
-	}
-	tasks := []TaskRequest{
-		{
-			Key:     TaskKey{Kind: TaskKindConnect},
-			Payload: ConnectPayload{Profile: ev.Profile, Region: "", Gen: s.ConnectGen},
-		},
-		{
+			FlashIntent{Text: "Connected. Refreshing..."},
+			RefreshActiveListIntent{},
+		}, []TaskRequest{{
 			Key:     TaskKey{Kind: TaskKindFlashTick},
 			Payload: FlashTickPayload{Gen: ev.NewGen, Duration: flashDuration},
-		},
+		}}
+}
+
+// rotateTo leaves the session's pair for profile/region: the session forgets
+// everything read under the old one, and the returned intents make the screens
+// forget it too. The one pair change behind a profile switch, a region switch
+// and the rollback of either.
+func (c *Core) rotateTo(profile, region string) []UIIntent {
+	c.session.Rotate()
+	c.session.SetProfileRegion(profile, region)
+	return []UIIntent{MenuClearAvailabilityIntent{}, PairRotatedIntent{}, ClearIdentityIntent{}}
+}
+
+// switchTo rotates the session to profile/region and starts its connect. The
+// pair left is the rollback target, unless an earlier switch is still
+// unanswered: a rapid A→B→C keeps A. label names the target in the message.
+func (c *Core) switchTo(profile, region, label string, newGen domain.Gen) ([]UIIntent, []TaskRequest) {
+	s := c.session
+	prevProfile, prevRegion := s.PrevProfile, s.PrevRegion
+	if !s.HasPrevState {
+		prevProfile, prevRegion = s.CurrentPair()
 	}
-	return intents, tasks
+	intents := c.rotateTo(profile, region)
+	s.HasPrevState = true
+	s.PrevProfile = prevProfile
+	s.PrevRegion = prevRegion
+	s.PendingRefresh = true
+
+	return append(intents, PopSelectorIntent{}, FlashIntent{Text: "Switching to " + label + "..."}),
+		[]TaskRequest{
+			{
+				Key:     TaskKey{Kind: TaskKindConnect},
+				Payload: ConnectPayload{Profile: profile, Region: region, Gen: s.ConnectGen},
+			},
+			{
+				Key:     TaskKey{Kind: TaskKindFlashTick},
+				Payload: FlashTickPayload{Gen: newGen, Duration: flashDuration},
+			},
+		}
+}
+
+// HandleProfileSelected switches to the profile, with no region: the new
+// profile's own default resolves at the connect.
+func (c *Core) HandleProfileSelected(ev ProfileSelectedEvent) ([]UIIntent, []TaskRequest) {
+	return c.switchTo(ev.Profile, "", ev.Profile, ev.NewGen)
 }
 
 // ProfilesLoadedEvent / ValueRevealedEvent / EnterChildViewEvent /
@@ -674,41 +682,7 @@ func (c *Core) HandleThemeFileRead(ev ThemeFileReadEvent) ([]UIIntent, []TaskReq
 	return intents, tasks
 }
 
-// HandleRegionSelected mirrors HandleProfileSelected for the region switch.
-// Profile is preserved on the new connect; only the region changes.
+// HandleRegionSelected switches the region and keeps the profile.
 func (c *Core) HandleRegionSelected(ev RegionSelectedEvent) ([]UIIntent, []TaskRequest) {
-	s := c.session
-	hadPrev := s.HasPrevState
-	prevProf := s.PrevProfile
-	prevReg := s.PrevRegion
-	if !hadPrev {
-		hadPrev = true
-		prevProf = s.Profile
-		prevReg = s.Region
-	}
-	s.Rotate()
-	s.HasPrevState = hadPrev
-	s.PrevProfile = prevProf
-	s.PrevRegion = prevReg
-	s.SetProfileRegion(s.Profile, ev.Region)
-	s.PendingRefresh = true
-
-	intents := []UIIntent{
-		MenuClearAvailabilityIntent{},
-		PairRotatedIntent{},
-		ClearIdentityIntent{},
-		PopSelectorIntent{},
-		FlashIntent{Text: "Switching to " + ev.Region + "..."},
-	}
-	tasks := []TaskRequest{
-		{
-			Key:     TaskKey{Kind: TaskKindConnect},
-			Payload: ConnectPayload{Profile: s.Profile, Region: ev.Region, Gen: s.ConnectGen},
-		},
-		{
-			Key:     TaskKey{Kind: TaskKindFlashTick},
-			Payload: FlashTickPayload{Gen: ev.NewGen, Duration: flashDuration},
-		},
-	}
-	return intents, tasks
+	return c.switchTo(c.session.Profile, ev.Region, ev.Region, ev.NewGen)
 }

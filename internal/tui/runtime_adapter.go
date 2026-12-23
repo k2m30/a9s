@@ -82,7 +82,7 @@ func (m *Model) applyIntent(intent runtime.UIIntent) tea.Cmd {
 		m.flash.isError = snap.Header.Flash.IsError
 		m.flash.active = true
 	case runtime.ClearFlash:
-		m.flash.active = false
+		m.clearFlash(v)
 	case runtime.SetErrorHintIntent:
 		m.showErrorHint = v.Show
 	case runtime.ClearActiveListLoadingIntent:
@@ -106,6 +106,9 @@ func (m *Model) applyIntent(intent runtime.UIIntent) tea.Cmd {
 		}
 		clear(m.stack[len(stack):])
 		m.stack = stack
+	case runtime.ConnectFailedIntent:
+		m.ctrl.ApplyIntents([]runtime.UIIntent{v})
+		m.setIdentityError(v.Err)
 	case runtime.ClearIdentityIntent:
 		m.ctrl.ApplyIntents([]runtime.UIIntent{runtime.ClearIdentityIntent{}})
 		// The controller forward above clears ctrl.identityResult, but the
@@ -115,13 +118,9 @@ func (m *Model) applyIntent(intent runtime.UIIntent) tea.Cmd {
 		// by SetIdentityIntent's loop over m.stack (app_dispatch.go). Without
 		// this, a rotation that reveals an already-pushed identity rs (e.g.
 		// selector-on-top popped by PopSelectorIntent) would keep showing the
-		// previous pair's ARN. Reset every identity rs to a truthful state;
-		// loading=true is only truthful when a post-connect refetch will
-		// actually follow — HandleClientsReady's no-cache branch skips
-		// TaskKindFetchIdentity entirely (core/runtime/handlers.go, "Identity
-		// fetch is skipped in this mode (synthetic creds)"), so no-cache
-		// rotation zeroes the data and leaves loading=false (a blank identity
-		// screen; pressing i again re-fetches) instead of spinning forever.
+		// previous pair's ARN. Without --no-cache the connect itself reads
+		// the identity, so the screen is loading; with it the screen stays
+		// blank until the re-read of the open screens answers.
 		willRefetch := !m.core.NoCache()
 		for _, s := range m.stack {
 			if s.kind == rsKindIdentity {

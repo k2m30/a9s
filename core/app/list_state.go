@@ -170,8 +170,8 @@ func (c *Controller) ensureListState() {
 // for its own fetches to carry, and its rows keep the Region the screen was
 // pushed for. Callers hold c.mu (write).
 func (c *Controller) initListState(ls *ListState, ctx runtime.ScreenContext) {
-	c.nextListInstance++
-	ls.instance = c.nextListInstance
+	c.nextScreenInstance++
+	ls.instance = c.nextScreenInstance
 	ls.Region = ctx.Region
 	applyListDefaults(ls, ctx.ResourceType)
 }

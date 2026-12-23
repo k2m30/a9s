@@ -247,8 +247,14 @@ func TestSession_Rotate_PreservesProfileRegionClientsCommandNoCache(t *testing.T
 	if s.Region != "eu-central-1" {
 		t.Errorf("Region after Rotate() = %q, want %q (preserve-list)", s.Region, "eu-central-1")
 	}
-	if s.Clients != preClients {
-		t.Errorf("Clients after Rotate() = %p, want %p (preserve-list — caller swaps after reconnect)", s.Clients, preClients)
+	// The old pair's clients answer for no pair the session is on; they wait in
+	// the rollback slot, and a second switch before the connect keeps them there.
+	if s.Clients != nil || s.PrevClients != preClients {
+		t.Errorf("after Rotate() Clients = %p, PrevClients = %p, want nil and %p", s.Clients, s.PrevClients, preClients)
+	}
+	s.Rotate()
+	if s.Clients != nil || s.PrevClients != preClients {
+		t.Errorf("after a second Rotate() Clients = %p, PrevClients = %p, want nil and %p", s.Clients, s.PrevClients, preClients)
 	}
 	if s.PreSuppliedClients != preSupplied {
 		t.Errorf("PreSuppliedClients after Rotate() = %p, want %p (preserve-list — demo/test bootstrap channel)", s.PreSuppliedClients, preSupplied)

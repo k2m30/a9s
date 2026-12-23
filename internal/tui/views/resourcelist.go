@@ -3,6 +3,7 @@
 package views
 
 import (
+	"cmp"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -420,15 +421,26 @@ func lookupRegionMarker(body app.ListBody) string {
 	return styles.DimText.Render("── from " + body.LookupRegion + " ──")
 }
 
-// emptyListView is the whole screen for a list that holds no rows. It carries
+// fetchErrorMarker is the failure of the list's last read, already classified
+// by the runtime. Empty when it did not fail.
+func fetchErrorMarker(body app.ListBody) string {
+	if body.LastFetchError == "" {
+		return ""
+	}
+	return styles.FlashError.Render("── error: " + body.LastFetchError + " ──")
+}
+
+// emptyListView is the whole screen for a list that holds no rows. A list
+// whose read failed says so instead of claiming there is nothing. It carries
 // the Region marker too: a lookup answered by another Region and a history
 // with nothing in it are the same empty screen without it, and telling them
 // apart is the marker's whole job.
 func emptyListView(body app.ListBody) string {
+	text := cmp.Or(fetchErrorMarker(body), "No resources found")
 	if marker := lookupRegionMarker(body); marker != "" {
-		return "No resources found\n" + marker
+		text += "\n" + marker
 	}
-	return "No resources found"
+	return text
 }
 
 // RenderList renders the list body from a controller-supplied ListBody. Every
@@ -528,11 +540,10 @@ func (m *ResourceListModel) RenderList(body app.ListBody) string {
 
 	// A fetch failure over cached content swaps the refreshing
 	// marker for an error marker — cached rows stay on screen, nothing goes
-	// blank. LastFetchError is consumed verbatim (already-classified text
-	// from HandleAPIError); this view performs no further formatting.
-	if body.LastFetchError != "" {
+	// blank.
+	if marker := fetchErrorMarker(body); marker != "" {
 		sb.WriteString("\n")
-		sb.WriteString(styles.FlashError.Render("── error: " + body.LastFetchError + " ──"))
+		sb.WriteString(marker)
 	}
 
 	return sb.String()

@@ -2,12 +2,10 @@
 
 package tui
 
-// app_enrich_fold.go — Wave-2 enrichment helpers that mutate cached row
-// Findings/AttentionDetails directly.
+// app_enrich_fold.go — Wave-2 enrichment helpers over cached rows.
 //
 // The Wave-2 fold itself lives on runtime.Core.applyEnrichment (core/
-// runtime/helpers.go); Model.applyEnrichment here is CLEAR-only, stripping
-// wave2 findings from one type's cached rows ahead of a rerun.
+// runtime/helpers.go).
 // wave2FindingsByID and wave2DetailsByID rebuild list-view input from the
 // authoritative r.Findings + r.AttentionDetails state on each cached row —
 // a row may carry several independently-evaluated wave2 findings, and both
@@ -29,40 +27,7 @@ import (
 
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
-	"github.com/k2m30/a9s/v3/core/runtime"
 )
-
-// applyEnrichment strips every Wave-2 finding (and companion AttentionDetail)
-// from resourceType's cached rows — a per-type Wave-2 clear, mirroring
-// core/runtime's Core.ClearAllWave2Findings but scoped to one canonical type.
-// Its one production call site (handleRefresh's pre-fetch cleanup) passes no
-// finding data of its own: the actual Wave-2 fold that appends fresh
-// findings back onto cached rows lives entirely on runtime.Core.applyEnrichment
-// (core/runtime/helpers.go), reached via handleEnrichmentChecked → AmendRows
-// once the fresh EnrichmentChecked result lands.
-//
-// Folds into RowStore's retained rows for canon via m.core.AmendRows'
-// copy-on-write mutation (a type's rows live in exactly one RowStore entry).
-// See RowStore.Amend's doc comment for why in-place
-// mutation is not valid here.
-func (m *Model) applyEnrichment(resourceType string) {
-	canon := resourceType
-	if t := resource.FindResourceType(resourceType); t != nil {
-		canon = t.ShortName
-	}
-
-	m.core.AmendRows(canon, func(rows []resource.Resource) []resource.Resource {
-		if len(rows) == 0 {
-			return rows
-		}
-		out := make([]resource.Resource, len(rows))
-		copy(out, rows)
-		for i := range out {
-			runtime.ApplyWave2ToRow(&out[i], resource.ResourceTypeDef{}, nil, nil)
-		}
-		return out
-	})
-}
 
 // primaryWave2Finding extracts the WORST-severity wave2 Finding (and its
 // companion AttentionDetail, if present) from r.Findings / r.AttentionDetails.

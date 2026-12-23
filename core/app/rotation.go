@@ -4,6 +4,7 @@ package app
 
 import (
 	"github.com/k2m30/a9s/v3/core/costs"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/runtime"
 )
 
@@ -67,15 +68,21 @@ func (c *Controller) ApplyPairRotation() (kept []bool) {
 	return c.rotatePairLocked()
 }
 
+// resetWave2Locked forgets the previous scan's Wave-2 findings, of every type.
+// Callers hold c.mu.
+func (c *Controller) resetWave2Locked() {
+	c.enrichmentStore = nil
+	c.enrichmentDetails = nil
+	c.enrichmentGen++
+}
+
 // rotatePairLocked is the controller's one step for a profile or region
 // switch: it forgets the Wave-2 findings of the old pair and applies each
 // screen's rotation rule across the whole stack. Callers hold c.mu.
 func (c *Controller) rotatePairLocked() (kept []bool) {
 	// A frame may never mix findings from two profile/region pairs: a stale
 	// entry would resurrect its glyphs on a same-ID resource of the new pair.
-	c.enrichmentStore = nil
-	c.enrichmentDetails = nil
-	c.enrichmentGen++
+	c.resetWave2Locked()
 
 	kept = make([]bool, len(c.stack))
 	out := c.stack[:0]
@@ -107,24 +114,46 @@ func (c *Controller) emptyForReread(s *Screen) {
 		// The new pair's store is opened when it connects: a failed switch
 		// rolls the session back, and the store must be the profile's the
 		// screen is read under then.
-		cs := c.newCostsState(Now(), costs.NewMemoryStore(c.core.Profile()))
+		cs := c.newCostsState(Now(), costs.NewMemoryStore(c.core.Profile()), old.ViewportCols)
 		cs.Loading = true
 		cs.storeOwed = true
-		cs.ViewportCols = old.ViewportCols
-		reconcileCostsScrollToCursor(&cs.DrillStack[0], cs.ViewportCols)
 		s.State.Costs = cs
 	}
 }
 
-// rereadTasksLocked returns the fetches that read every list and costs screen
-// on the stack again under the session's current pair: after a switch
-// connects (or rolls back), and for a screen opened before the first connect.
-// Callers hold c.mu.
+// connectFailedLocked shows text on every screen that waits for the connect
+// that just failed, in place of a read in progress. Callers hold c.mu.
+func (c *Controller) connectFailedLocked(text string) {
+	for i := range c.stack {
+		if ls := c.stack[i].State.List; ls != nil {
+			ls.clearFetchInFlight(false, 0)
+			ls.clearFetchInFlight(true, 0)
+			ls.setFetchError(text)
+		}
+		if cs := c.stack[i].State.Costs; cs != nil {
+			cs.Loading = false
+			cs.AwaitedIdentity = ""
+			cs.ErrorMsg = domain.Sanitize(text)
+		}
+	}
+	c.identityLoading = false
+	c.identityErrMsg = domain.Sanitize(text)
+}
+
+// rereadTasksLocked returns the fetches that read every screen on the stack
+// that shows data of the pair again under the session's current pair: after a
+// switch connects (or rolls back), and for a screen opened before the first
+// connect. Callers hold c.mu.
 func (c *Controller) rereadTasksLocked() []runtime.TaskRequest {
 	var tasks []runtime.TaskRequest
 	for i := range c.stack {
 		s := &c.stack[i]
 		tasks = append(tasks, c.listRefreshTasks(s, 0)...)
+		// Without --no-cache the connect itself reads the identity, for the
+		// header (Core.HandleClientsReady).
+		if s.ID == runtime.ScreenIdentity && c.core.NoCache() {
+			tasks = append(tasks, c.identityTaskLocked())
+		}
 		if cs := s.State.Costs; cs != nil {
 			if cs.storeOwed {
 				cs.Store = c.loadCostsStoreLocked()
@@ -150,10 +179,13 @@ func (c *Controller) RereadTasks() []runtime.TaskRequest {
 // from the controller's stack. Callers hold c.mu.
 func (c *Controller) fillStackShapeLocked(ev *runtime.ClientsReadyEvent) {
 	ev.StackDepth = len(c.stack)
-	ev.HasActiveRL = false
+	ev.HasActiveRL, ev.HasIdentity = false, false
 	for _, s := range c.stack {
 		if s.State.List != nil {
 			ev.HasActiveRL = true
+		}
+		if s.ID == runtime.ScreenIdentity {
+			ev.HasIdentity = true
 		}
 	}
 	ev.HasActiveCosts = c.costsStateBeneathOverlay() != nil

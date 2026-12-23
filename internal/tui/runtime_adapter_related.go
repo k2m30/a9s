@@ -130,11 +130,7 @@ func (m Model) handleRelatedNavigate(msg messages.RelatedNavigate) (tea.Model, t
 			}
 			// No by-ID fetcher or clients not yet ready: fall back to a filtered
 			// list that auto-opens the single match.
-			m.flash = flashState{
-				text:    fmt.Sprintf("Resource %s not in cache; loading %s list", result.TargetID, msg.TargetType),
-				isError: false,
-				active:  true,
-			}
+			m.setFlash(fmt.Sprintf("Resource %s not in cache; loading %s list", result.TargetID, msg.TargetType))
 			initCmd := m.newRelatedList(*rt, msg.SourceResource, relatedListOpts{
 				pendingFilter:        result.TargetID,
 				relatedIDs:           []string{result.TargetID},

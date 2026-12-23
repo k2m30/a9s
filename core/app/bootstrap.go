@@ -91,6 +91,7 @@ func (c *Controller) routeClientsReady(ev runtime.ClientsReadyEvent) []runtime.T
 	ev.NewGen = c.core.ConnectGen()
 	intents, tasks := c.core.HandleClientsReady(ev)
 	c.applyIntents(intents)
-	tasks = append(tasks, c.refreshTasksForIntents(intents)...)
+	// The screens before the sweep, as in Handle.
+	tasks = append(c.refreshTasksForIntents(intents), tasks...)
 	return c.stampDispatchSnapshotLocked(tasks)
 }

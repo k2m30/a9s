@@ -104,7 +104,7 @@ func (c *Controller) Handle(ev runtime.Event) (ViewState, []runtime.TaskRequest)
 	// default nil,nil path (orchestrator.go), so nothing else pops this
 	// placeholder; it would otherwise strand the user on a permanently empty
 	// list.
-	if msg, ok := ev.(messages.ByIDFetchFailed); ok {
+	if msg, ok := ev.(messages.ByIDFetchFailed); ok && !messages.IsStale(msg, c.core) {
 		c.popAutoOpenSinglePlaceholderOnNotFound(msg)
 	}
 
@@ -133,8 +133,10 @@ func (c *Controller) Handle(ev runtime.Event) (ViewState, []runtime.TaskRequest)
 		c.fillStackShapeLocked(&ev)
 		crIntents, crTasks := c.core.HandleClientsReady(ev)
 		c.applyIntentsLocked(crIntents)
-		tasks = append(tasks, crTasks...)
+		// The screens before the sweep: a host that drains in order would
+		// otherwise leave them loading until every type is probed.
 		tasks = append(tasks, c.refreshTasksForIntents(crIntents)...)
+		tasks = append(tasks, crTasks...)
 	}
 
 	// messages.ValueRevealed is explicitly excluded from HandleEvent

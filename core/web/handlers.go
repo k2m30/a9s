@@ -158,7 +158,9 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 
 // isScreenRenderable reports whether vs's active body already has SOMETHING
 // to show a caller besides an empty screen: a list or costs body with rows
-// already on it, or an explicit Loading shell. Used to bind the
+// already on it, or an explicit Loading shell; any other body (menu, help)
+// shows itself, and a list or costs fetch is for a screen beneath it. Used to
+// bind the
 // IsBackgroundFetchTask classifier to the post-Apply snapshot so a renderable
 // fetch screen defers its fetch task to the background, while a genuinely cold
 // open keeps it blocking so the response carries the shell itself.
@@ -169,7 +171,7 @@ func isScreenRenderable(vs app.ViewState) bool {
 	if cb := vs.Body.Costs; cb != nil {
 		return cb.Loading || len(cb.Rows) > 0
 	}
-	return false
+	return true
 }
 
 // handleAction decodes a semantic Action from the request body (JSON or form),
