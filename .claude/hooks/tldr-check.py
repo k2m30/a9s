@@ -3,7 +3,7 @@
 owner's global CLAUDE.md asks.
 
 On a miss it asks for one short message with only the TL;DR, so the reply is
-not sent twice. The [hh:mm:ss] stamp is added on screen by stamp-display.py.
+not sent twice. The [hh:mm:ss] stamp is added on screen by the user-level MessageDisplay hook.
 """
 import json
 import re
