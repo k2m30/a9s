@@ -188,7 +188,8 @@ func (c *Controller) handleActionRefresh(_ Action) (ViewState, []runtime.TaskReq
 		_, tasks := c.beginDetailWorkloadLocked(rt, srcRes, true, true)
 		return c.snapshot(), tasks
 	}
-	// List view: delete cache and re-fetch.
+	// List view: delete cache and re-fetch. The TUI reaches this branch the
+	// same way as the detail one.
 	if ls := c.topListState(); ls != nil {
 		typeName := ""
 		if top := c.stack[len(c.stack)-1]; len(c.stack) > 0 {
@@ -197,21 +198,18 @@ func (c *Controller) handleActionRefresh(_ Action) (ViewState, []runtime.TaskReq
 		if typeName == "" {
 			return c.snapshot(), nil
 		}
-		c.core.DeleteResourceCache(typeName)
-		c.core.RefreshTypeStores(typeName)
-		// Cached content stays visible under the refreshing marker while
-		// the refetch runs — only blank Loading/Rows when there is nothing to
-		// show yet (the empty-list case never had a marker to keep rows under).
-		if len(ls.Rows) == 0 {
-			ls.Loading = true
-			ls.Rows = nil
+		// A list read in another Region is not the session's list of the type.
+		if c.topRegionLocked() == "" {
+			c.core.DeleteResourceCache(typeName)
 		}
-		ls.LastFetchError = ""
-		// Mirrors the TUI's list-refresh-with-enricher branch
-		// (runtime_adapter_navigate.go): no-op (returns 0) when typeName has no
-		// registered issue enricher, in which case the resulting fetch task's
-		// FetchResourcesPayload.TypeGen is 0 — a normal, unstamped refetch.
-		tok := c.core.RefreshListEnrichment(typeName)
+		c.core.RefreshTypeStores(typeName)
+		// The type's enrichment runs again only with its whole list: a scoped
+		// list's rows are not the type's population. A type with no issue
+		// enricher returns 0, a normal, unstamped refetch.
+		var tok domain.Gen
+		if isTopLevelCanonicalList(c.topScreenID(), ls) {
+			tok = c.core.RefreshListEnrichment(typeName)
+		}
 		tasks := c.activeListRefreshTasks(tok)
 		return c.snapshot(), tasks
 	}
@@ -232,7 +230,8 @@ func (c *Controller) handleActionRefresh(_ Action) (ViewState, []runtime.TaskReq
 // strips stale wave2 findings from every retained row
 // (Core.ClearAllWave2Findings — must run before the reset below: a cached
 // list opened before the new sweep's fresh EnrichmentChecked lands must
-// never show the previous run's attention state), resets the probe-origin
+// never show the previous run's attention state) and the controller's own
+// copy of them (resetWave2Locked), resets the probe-origin
 // bookkeeping (ResetProbeMaps), clears the menu's rendered
 // availability/issue-count state (MenuClearAvailabilityIntent), and clears
 // the swept-pair latch (ClearPairSwept) so an explicit manual refresh always
@@ -262,6 +261,7 @@ func (c *Controller) restartAvailabilitySweepLocked() []runtime.TaskRequest {
 	c.core.ResetEnrichmentMaps()
 	c.core.ClearAllWave2Findings()
 	c.core.ResetProbeMaps()
+	c.resetWave2Locked()
 	c.applyIntents([]runtime.UIIntent{runtime.MenuClearAvailabilityIntent{}})
 	c.core.Session().ClearPairSwept()
 	return []runtime.TaskRequest{{
@@ -285,11 +285,7 @@ func (c *Controller) restartAvailabilitySweepLocked() []runtime.TaskRequest {
 //
 // This is also the replay path for a navigation issued before AWS
 // connect completes — once ClientsReady lands, the pending refresh must
-// re-fetch the list the user is already looking at. Cached content must
-// stay visible under the refreshing marker during that replay, so this
-// helper only sets Refreshing and leaves Rows/Loading as they are —
-// handleActionRefresh's own Loading/Rows reset above is likewise
-// non-destructive whenever the list already has rows to keep.
+// re-fetch the list the user is already looking at.
 func (c *Controller) activeListRefreshTasks(typeGen domain.Gen) []runtime.TaskRequest {
 	if len(c.stack) == 0 {
 		return nil
@@ -299,7 +295,9 @@ func (c *Controller) activeListRefreshTasks(typeGen domain.Gen) []runtime.TaskRe
 
 // listRefreshTasks builds the fetch task that re-reads one list screen s,
 // wherever it sits on the stack, stamped with s's own identity so the result
-// returns to s. Nil when s is not a list screen. Callers must hold c.mu.
+// returns to s. Nil when s is not a list screen. Rows already on s stay
+// visible under the refreshing marker; an empty list shows as loading. The
+// error of the read this one replaces is dropped. Callers must hold c.mu.
 func (c *Controller) listRefreshTasks(s *Screen, typeGen domain.Gen) []runtime.TaskRequest {
 	ls := s.State.List
 	typeName := s.Ctx.ResourceType
@@ -307,6 +305,11 @@ func (c *Controller) listRefreshTasks(s *Screen, typeGen domain.Gen) []runtime.T
 		return nil
 	}
 	ls.Refreshing = true
+	if len(ls.Rows) == 0 {
+		ls.Loading = true
+		ls.Rows = nil
+	}
+	ls.LastFetchError = ""
 	task := runtime.TaskRequest{
 		Key:      runtime.TaskKey{Kind: runtime.KindFetchResources, Scope: typeName},
 		Cache:    runtime.CacheNone,

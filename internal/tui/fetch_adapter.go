@@ -113,7 +113,7 @@ func (m *Model) fetchResourcesFiltered(resourceType string, filter map[string]st
 // runtime emits KindFetchByIDDetail for any by-ID-capable type on a
 // cache-miss exact-ID drill.
 func (m *Model) fetchByIDDetail(targetType, id, region string) tea.Cmd {
-	ctx, clients := m.appCtx, m.core.Clients()
+	ctx, clients, gen := m.appCtx, m.core.Clients(), m.core.AvailabilityGen()
 	if clients == nil {
 		// Clients() is nil until the Init()/ClientsReady round trip installs
 		// it (handleClientsReadySuccess's own PreSuppliedClients fallback,
@@ -129,19 +129,19 @@ func (m *Model) fetchByIDDetail(targetType, id, region string) tea.Cmd {
 	fn := resource.GetFetchByIDs(targetType)
 	if fn == nil {
 		return func() tea.Msg {
-			return messages.ByIDFetchFailed{TargetType: targetType, ID: id, Region: region, Reason: fmt.Sprintf("no by-id fetcher for %s", targetType)}
+			return messages.ByIDFetchFailed{Gen: gen, TargetType: targetType, ID: id, Region: region, Reason: fmt.Sprintf("no by-id fetcher for %s", targetType)}
 		}
 	}
 	return func() tea.Msg {
 		res, err := fn(ctx, clients, []string{id})
 		if err != nil {
-			return messages.ByIDFetchFailed{TargetType: targetType, ID: id, Region: region, Reason: err.Error()}
+			return messages.ByIDFetchFailed{Gen: gen, TargetType: targetType, ID: id, Region: region, Reason: err.Error()}
 		}
 		if len(res) == 0 {
-			return messages.ByIDFetchFailed{TargetType: targetType, ID: id, Region: region, Reason: fmt.Sprintf("%s %s not found", targetType, id)}
+			return messages.ByIDFetchFailed{Gen: gen, TargetType: targetType, ID: id, Region: region, Reason: fmt.Sprintf("%s %s not found", targetType, id)}
 		}
 		r := res[0]
-		return messages.Navigate{Target: messages.TargetDetail, ResourceType: targetType, Resource: &r, Region: region}
+		return messages.Navigate{Target: messages.TargetDetail, ResourceType: targetType, Resource: &r, Region: region, Gen: gen}
 	}
 }
 

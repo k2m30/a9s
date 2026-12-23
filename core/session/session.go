@@ -97,9 +97,17 @@ type Session struct {
 	cacheRoot string
 
 	// Session-scoped AWS transport. Set by handleClientsReady; cleared
-	// explicitly by handlers, not by Rotate (the caller decides whether to
-	// reuse the still-valid old clients on a rotation that may fail).
+	// explicitly by handlers. They answer for the pair the session names, and
+	// for no other: Rotate moves them to PrevClients, so between a switch and
+	// its connect the session has none.
 	Clients *awsclient.ServiceClients
+
+	// PrevClients is the rollback slot: the clients of the last pair that
+	// connected, held while a switch away from it is unanswered. A failed
+	// connect moves them back to Clients, a successful one drops them. A
+	// second switch before the first is answered finds Clients empty and
+	// leaves the slot as it is. No read uses them.
+	PrevClients *awsclient.ServiceClients
 
 	// PreSuppliedClients is the bootstrap-channel transport supplied by tests
 	// or demo mode via WithClients. Lives across Rotate because it represents
@@ -293,7 +301,7 @@ type Session struct {
 
 	// Per-type Wave 2 progress/control state, cleared on Session.Rotate().
 	// Wave 2 findings live on each cached resource.Resource.Findings slice
-	// (see internal/tui/app_enrich_fold.go applyEnrichment).
+	// (see core/runtime/helpers.go applyEnrichment).
 	// EnrichmentRan is the per-type "the Wave-2 enricher has answered"
 	// latch, guarded by enrichmentRanMu. The availability-cache producer
 	// (Core.availabilityFromResourceCache) reads it from the menu-badge
@@ -990,8 +998,12 @@ func (s *Session) Rotate() {
 	s.PendingDetailRefresh = make(map[string]domain.Gen)
 	s.DetailEnrichDone = make(map[string]bool)
 
+	if s.Clients != nil {
+		s.PrevClients, s.Clients = s.Clients, nil
+	}
+
 	// Session-identity / rollback-latch / fetch-latch fields. Profile/Region/
-	// Clients/PreSuppliedClients/Command/NoCache are deliberately NOT cleared
+	// PreSuppliedClients/Command/NoCache are deliberately NOT cleared
 	// — the caller (handleProfileSelected / handleRegionSelected) is responsible
 	// for setting Profile/Region to the new target, and for capturing rollback
 	// state via local vars BEFORE Rotate (so the rapid A→B→C case keeps A as

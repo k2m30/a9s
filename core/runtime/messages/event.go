@@ -214,9 +214,15 @@ type ByIDFetchFailed struct {
 	// Region is the Region the resource was read in, "" for the session's.
 	Region string
 	Reason string
+	// Gen is the session AvailabilityGen the lookup was dispatched at, the
+	// same stamp its success carries.
+	Gen domain.Gen
 }
 
-func (ByIDFetchFailed) isEvent() {}
+func (ByIDFetchFailed) isEvent()               {}
+func (m ByIDFetchFailed) GenStamp() domain.Gen { return m.Gen }
+func (ByIDFetchFailed) GenAspect() Aspect      { return AspectAvailability }
+func (ByIDFetchFailed) AcceptZeroGen() bool    { return true }
 
 // ClearFlash is sent after the flash auto-clear timer expires.
 type ClearFlash struct {
@@ -614,6 +620,10 @@ type CostsLoaded struct {
 	// so Gen==0 only ever originates from a synthetic/unstamped construction
 	// — AcceptZeroGen=true so those messages still pass the guard.
 	Gen domain.Gen
+	// ScreenID names the costs screen whose fetch this answers
+	// (runtime.TaskRequest.ScreenID). Zero for a hand-built event, which goes
+	// to the nearest costs screen.
+	ScreenID domain.Gen
 }
 
 func (CostsLoaded) isEvent()               {}

@@ -5,26 +5,11 @@
 // and converts the result to TUI message types.
 package tui
 
-import (
-	tea "charm.land/bubbletea/v2"
+import tea "charm.land/bubbletea/v2"
 
-	"github.com/k2m30/a9s/v3/core/runtime"
-	"github.com/k2m30/a9s/v3/core/runtime/messages"
-)
-
-// loadAvailabilityCache returns a tea.Cmd that reads the per-type disk cache
-// (profile/region set on m.core) and converts the result to
-// messages.AvailabilityCacheLoaded via the shared runtime.CacheStoreToEvent
-// conversion — the same one the headless/web executor path uses, so both
-// renderers seed identically.
+// loadAvailabilityCache returns a tea.Cmd that reads the per-type disk cache of
+// the session's pair (Core.LoadAvailability, the read the headless/web
+// executor path uses).
 func (m *Model) loadAvailabilityCache() tea.Cmd {
-	return func() tea.Msg {
-		store := m.core.LoadAvailabilityCache()
-		if store == nil {
-			return messages.AvailabilityCacheLoaded{
-				Entries: make(map[string]int),
-			}
-		}
-		return runtime.CacheStoreToEvent(store)
-	}
+	return func() tea.Msg { return m.core.LoadAvailability() }
 }

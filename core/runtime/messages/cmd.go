@@ -2,7 +2,10 @@
 
 package messages
 
-import "github.com/k2m30/a9s/v3/core/resource"
+import (
+	"github.com/k2m30/a9s/v3/core/domain"
+	"github.com/k2m30/a9s/v3/core/resource"
+)
 
 // ViewTarget identifies a destination view for Navigate.
 type ViewTarget int
@@ -29,6 +32,10 @@ type Navigate struct {
 	ReplaceCurrent bool // when true, pop current view before pushing target (used by auto-open flows)
 	// Region is the Region the resource was read in, "" for the session's.
 	Region string
+	// Gen is the session AvailabilityGen at the dispatch of the read this
+	// navigation opens the result of; a navigation to a resource of a pair the
+	// operator has left is stale. Zero for a navigation no read stands behind.
+	Gen domain.Gen
 }
 
 func (Navigate) isCmd() {}

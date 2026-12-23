@@ -297,13 +297,7 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 		return messages.IdentityLoaded{Identity: identity, Gen: gen}, nil
 
 	case TaskKindLoadAvailCache:
-		store := c.LoadAvailabilityCache()
-		if store == nil {
-			return messages.AvailabilityCacheLoaded{
-				Entries: make(map[string]int),
-			}, nil
-		}
-		return cacheStoreToEvent(store), nil
+		return c.LoadAvailability(), nil
 
 	case TaskKindDemoPrefetchCounts:
 		gen := snap.AvailabilityGen
@@ -526,14 +520,14 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 		}
 		fn := resource.GetFetchByIDs(p.TargetType)
 		if fn == nil {
-			return messages.ByIDFetchFailed{TargetType: p.TargetType, ID: p.ID, Region: p.Region, Reason: fmt.Sprintf("no by-id fetcher for %s", p.TargetType)}, nil
+			return messages.ByIDFetchFailed{Gen: snap.AvailabilityGen, TargetType: p.TargetType, ID: p.ID, Region: p.Region, Reason: fmt.Sprintf("no by-id fetcher for %s", p.TargetType)}, nil
 		}
 		res, err := fn(ctx, snap.Clients.InRegion(p.Region), []string{p.ID})
 		if err != nil {
-			return messages.ByIDFetchFailed{TargetType: p.TargetType, ID: p.ID, Region: p.Region, Reason: err.Error()}, nil
+			return messages.ByIDFetchFailed{Gen: snap.AvailabilityGen, TargetType: p.TargetType, ID: p.ID, Region: p.Region, Reason: err.Error()}, nil
 		}
 		if len(res) == 0 {
-			return messages.ByIDFetchFailed{TargetType: p.TargetType, ID: p.ID, Region: p.Region, Reason: fmt.Sprintf("%s %s not found", p.TargetType, p.ID)}, nil
+			return messages.ByIDFetchFailed{Gen: snap.AvailabilityGen, TargetType: p.TargetType, ID: p.ID, Region: p.Region, Reason: fmt.Sprintf("%s %s not found", p.TargetType, p.ID)}, nil
 		}
 		out := FetchOutcome{
 			ResourceType: p.TargetType, Gen: snap.AvailabilityGen,
@@ -553,6 +547,8 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 				Window: p.Window,
 				Err:    fmt.Errorf("cost explorer: no client configured for this session"),
 				Gen:    snap.ConnectGen,
+
+				ScreenID: req.ScreenID,
 			}, nil
 		}
 		// Unlike every other case in this switch, KindFetchCosts is not
@@ -637,6 +633,7 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 			Requests:           result.RequestCount + anomalyRequests,
 			Err:                err,
 			Gen:                snap.ConnectGen,
+			ScreenID:           req.ScreenID,
 		}, nil
 
 	case TaskKindFlashTick,
@@ -794,14 +791,26 @@ func (c *Core) saveProbeResourcesToTypeFiles(pair session.Pair, probeResources m
 	return firstErr
 }
 
+// LoadAvailability loads the disk cache of the session's pair and returns it as
+// the event every host applies. The store is read under the session's lock: a
+// list or sweep save may be writing the same store from another goroutine.
+func (c *Core) LoadAvailability() messages.AvailabilityCacheLoaded {
+	c.LoadAvailabilityCache()
+	ev := CacheStoreToEvent(nil)
+	_ = c.ReadCacheStore(func(store *cache.Store) error {
+		ev = CacheStoreToEvent(store)
+		return nil
+	})
+	return ev
+}
+
 // CacheStoreToEvent converts a *cache.Store's loaded per-type files into a
 // messages.AvailabilityCacheLoaded event carrying the counts-only projection
 // (Entries/Truncated/IssueCounts/IssueTruncated/IssueKnown). Row/Findings data
 // stays in the Store itself — handleAvailabilityCacheLoaded reads it directly
 // via Core.CacheStore()/EnsureCacheStore() to seed session.ProbeResources, so
-// it is not duplicated onto this event. Exported so renderer adapters (e.g.
-// the TUI's tea.Cmd-based loadAvailabilityCache) share this single
-// conversion instead of re-deriving it.
+// it is not duplicated onto this event. The caller owns store: the session's
+// own is converted by LoadAvailability, under its lock.
 func CacheStoreToEvent(store *cache.Store) messages.AvailabilityCacheLoaded {
 	if store == nil {
 		// Mirrors the TaskKindLoadAvailCache case above: a nil store (no

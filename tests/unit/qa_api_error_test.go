@@ -228,9 +228,14 @@ func TestQA_APIError_AutoDismiss(t *testing.T) {
 	// Apply ClearFlashMsg directly — the timer duration is a tea.Tick concern, not ours.
 	// Gen=1: fresh model starts at gen=0; APIErrorMsg increments it once.
 	m, _ = rootApplyMsg(m, messages.ClearFlash{Gen: 1})
-	plain = stripANSI(rootViewContent(m))
-	if strings.Contains(plain, "access denied") {
+	// The message is the header's; the list that holds no rows because its read
+	// failed goes on saying so in its own frame.
+	header, frame, _ := strings.Cut(stripANSI(rootViewContent(m)), "\n")
+	if strings.Contains(header, "access denied") {
 		t.Error("flash error should be cleared after ClearFlashMsg")
+	}
+	if !strings.Contains(frame, "access denied") {
+		t.Errorf("the list whose read failed does not show the error:\n%s", frame[:min(300, len(frame))])
 	}
 }
 

@@ -20,6 +20,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nearest list, read again.
 - In the web UI, Enter or a click on a profile or Region selector item
   switches to it. It did nothing.
+- A read started while a profile or Region switch connects no longer shows
+  the old pair's rows, caller or spend under the new pair's name, nor saves
+  them in the new pair's cache. The screen is read when the pair connects.
+- When a switch fails, the message says so for its full time. The next
+  completed read or scan cleared it. If no pair ever connected, the open
+  screen shows the connect error; it stayed on `Loading...`.
+- When a switch fails, rows of the pair that did not connect are no longer
+  shown or saved as the restored pair's.
+- A lookup started before a switch no longer opens the old pair's resource
+  after it.
+- With two Cost Explorer screens open, both show the new profile's numbers
+  after a switch. The lower one stayed on `Loading...`.
+- In the web UI, a list or Cost Explorer screen switched or refreshed while
+  its earlier read is still running no longer stays on `Loading...`.
+- In the web UI, a profile or Region switch and Ctrl+R on the menu answer at
+  once and the menu fills in as the types answer. The page was frozen until
+  every type was read.
+- An identity read that fails while help covers the identity screen shows its
+  error on return, not a spinner.
+- In the terminal, a list whose read failed and that holds no rows shows the
+  error. It said `No resources found`.
 
 ## [3.60.1] - 2026-11-30
 

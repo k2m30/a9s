@@ -58,3 +58,10 @@ func (m Model) handleAPIError(msg messages.APIError) (tea.Model, tea.Cmd) {
 	cmd := m.dispatchHandlerResult(intents, tasks)
 	return m, cmd
 }
+
+// setFlash shows a progress message with no timer of its own: the read or
+// sweep it announces ends it. The generation moves on, so the timer of an
+// earlier message cannot end it, or the message after it.
+func (m *Model) setFlash(text string) {
+	m.flash = flashState{text: text, active: true, gen: m.flash.gen + 1}
+}

@@ -1019,7 +1019,7 @@ func (c *Controller) applyListFieldUpdates(typeName string, updates map[string]m
 // a stripped Wave-2 Finding's Code are dropped alongside it.
 //
 // This is the controller-side half of a Ctrl+R refresh's stale-findings
-// cleanup. internal/tui's Model.applyEnrichment strips Wave-2 findings from
+// cleanup. Core.RefreshListEnrichment strips Wave-2 findings from
 // the session-owned stores (Core.ResourceCache / LazyResourceCache /
 // ProbeResources); applyResourcesLoaded materializes copies
 // (MaterializeListFields) into ls.Rows / the RowStore, so without this

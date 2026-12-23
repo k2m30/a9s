@@ -928,7 +928,7 @@ func TestHandleClientsReady_Failure_NilClients_NoBootstrapTasks(t *testing.T) {
 }
 
 // Session.Rotate() installs fresh per-session stores (PolicyStore /
-// IdentityStore / RuleSetStore); the failure path must rewire the retained
+// IdentityStore / RuleSetStore); the failure path must rewire the restored
 // transport with them, or Pattern-C related checkers (Glue tags, EBS Backup)
 // and IAM lazy-add read the discarded pre-rotate stores until the next
 // successful reconnect.
@@ -943,7 +943,7 @@ func TestHandleClientsReady_Failure_RewiresPostRotateStores(t *testing.T) {
 	sc.SetIAMPolicies(preRotateIAM)
 	sc.SetIdentityStore(preRotateID)
 	sc.SetRuleSets(preRotateRS)
-	s.Clients = sc
+	s.PrevClients = sc
 
 	// session.New() already installed fresh "post-rotate" stores on
 	// s.IAMPolicies / s.IdentityStore / s.RuleSets — capture them for
@@ -962,14 +962,17 @@ func TestHandleClientsReady_Failure_RewiresPostRotateStores(t *testing.T) {
 		Err: errors.New("connect failed"),
 	})
 
+	if s.Clients != sc || s.PrevClients != nil {
+		t.Errorf("after the failed connect Clients = %p, PrevClients = %p, want the clients of the slot %p and nil", s.Clients, s.PrevClients, sc)
+	}
 	if sc.IAMPolicies() != postRotateIAM {
-		t.Error("failure path must rewire retained Clients with post-rotate IAMPolicies (P3 invariant)")
+		t.Error("failure path must rewire the restored Clients with post-rotate IAMPolicies (P3 invariant)")
 	}
 	if sc.IdentityStore() != postRotateID {
-		t.Error("failure path must rewire retained Clients with post-rotate IdentityStore (P3 invariant)")
+		t.Error("failure path must rewire the restored Clients with post-rotate IdentityStore (P3 invariant)")
 	}
 	if sc.RuleSets() != postRotateRS {
-		t.Error("failure path must rewire retained Clients with post-rotate RuleSets (P3 invariant)")
+		t.Error("failure path must rewire the restored Clients with post-rotate RuleSets (P3 invariant)")
 	}
 }
 

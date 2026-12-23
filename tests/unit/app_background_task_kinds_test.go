@@ -23,6 +23,11 @@ func TestIsBackgroundTaskKind_TableAllKnownKinds(t *testing.T) {
 		{"KindEnrichRow", runtime.KindEnrichRow, true},
 		{"TaskKindProbeEnrich", runtime.TaskKindProbeEnrich, true},
 		{"TaskKindSaveCache", runtime.TaskKindSaveCache, true},
+		// The availability sweep: one read per resource type, and the menu
+		// shows what each answered when it answers.
+		{"TaskKindLoadAvailCache", runtime.TaskKindLoadAvailCache, true},
+		{"TaskKindProbeAvailability", runtime.TaskKindProbeAvailability, true},
+		{"TaskKindDemoPrefetchCounts", runtime.TaskKindDemoPrefetchCounts, true},
 
 		// -- blocking: result IS the screen content --
 		{"KindFetchResources", runtime.KindFetchResources, false},
@@ -33,12 +38,9 @@ func TestIsBackgroundTaskKind_TableAllKnownKinds(t *testing.T) {
 		{"KindFetchProfiles", runtime.KindFetchProfiles, false},
 		{"KindFetchReveal", runtime.KindFetchReveal, false},
 
-		// -- blocking: connect / identity / cache-load gate the first render --
-		{"TaskKindProbeAvailability", runtime.TaskKindProbeAvailability, false},
+		// -- blocking: connect / identity gate the first render --
 		{"TaskKindConnect", runtime.TaskKindConnect, false},
 		{"TaskKindFetchIdentity", runtime.TaskKindFetchIdentity, false},
-		{"TaskKindLoadAvailCache", runtime.TaskKindLoadAvailCache, false},
-		{"TaskKindDemoPrefetchCounts", runtime.TaskKindDemoPrefetchCounts, false},
 
 		// -- blocking: renderer-only adapter kinds --
 		{"TaskKindFlashTick", runtime.TaskKindFlashTick, false},

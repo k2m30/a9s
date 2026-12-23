@@ -65,6 +65,11 @@ type CostsState struct {
 	Store *costs.Store `json:"-"`
 	Now   time.Time    `json:"-"`
 
+	// instance identifies this screen among every screen of the controller's
+	// life (nextScreenInstance): its fetches carry it, and their results come
+	// back to it.
+	instance domain.Gen
+
 	// storeOwed is set by a pair rotation: Store is an empty stand-in until
 	// the session connects, when rereadTasksLocked opens the store of the
 	// profile the screen is then read under.
@@ -154,6 +159,22 @@ func costsCurrentCol(window []costs.Period, now time.Time) int {
 	return col
 }
 
+// costsStateFor returns the costs screen a result belongs to: the one whose
+// instance the fetch named, wherever it sits on the stack, or nil when that
+// screen is gone. A result that names no screen (a hand-built one) goes to the
+// nearest costs screen. Callers must hold c.mu.
+func (c *Controller) costsStateFor(screenID domain.Gen) *CostsState {
+	if screenID == 0 {
+		return c.costsStateBeneathOverlay()
+	}
+	for _, s := range c.stack {
+		if s.State.Costs != nil && s.State.Costs.instance == screenID {
+			return s.State.Costs
+		}
+	}
+	return nil
+}
+
 // EnsureCostsState seeds the top-of-stack costs screen with its root drill
 // frame (service pivot, monthly, invoice, trailing 12 months ending at
 // now's own month) and loads the on-disk per-profile cost cache. Set-once —
@@ -176,32 +197,41 @@ func (c *Controller) ensureCostsState(now time.Time) {
 	if top.State.Costs != nil {
 		return
 	}
-	top.State.Costs = c.newCostsState(now, c.loadCostsStoreLocked())
+	top.State.Costs = c.newCostsState(now, c.loadCostsStoreLocked(), 0)
 }
 
-// newCostsState builds a costs screen's state at its root drill frame
-// (service pivot, monthly, invoice, trailing 12 months ending at now's own
-// month) over store. Callers hold c.mu.
-func (c *Controller) newCostsState(now time.Time, store *costs.Store) *CostsState {
-	// The cursor starts on the newest (current, open) period, not column 0 —
-	// costsOpenAtNewestDrillLevel is the single helper every reset-to-default
-	// path (initial seed, digit-0 pivot, trailing-anchored zoom-out) shares, so
-	// they can never drift apart on what "today" means.
-	window := costs.BuildWindow(costs.GranularityMonth, now)
+// newCostsState builds a costs screen's state at its root view over store.
+// Callers hold c.mu.
+func (c *Controller) newCostsState(now time.Time, store *costs.Store, viewportCols int) *CostsState {
 	c.lastCostsNow = now
-	return &CostsState{
-		DrillStack: []costs.DrillLevel{costsOpenAtNewestDrillLevel(
-			costs.DimensionService, costs.Filter{}, costs.GranularityMonth, window,
-		)},
-		Metric: costs.MetricInvoice,
-		Store:  store,
-		Now:    now,
-	}
+	c.nextScreenInstance++
+	cs := &CostsState{instance: c.nextScreenInstance, Store: store, Now: now, ViewportCols: viewportCols}
+	cs.resetToRoot()
+	return cs
 }
 
-// loadCostsStoreLocked opens the session profile's cost store. Callers hold
-// c.mu.
+// resetToRoot returns cs to the view the screen opens at: one drill frame,
+// service pivot, monthly, invoice, trailing 12 months ending at cs.Now's own
+// month, with the cursor on the newest (current, open) period.
+func (cs *CostsState) resetToRoot() {
+	window := costs.BuildWindow(costs.GranularityMonth, cs.Now)
+	cs.DrillStack = []costs.DrillLevel{costsOpenAtNewestDrillLevel(
+		costs.DimensionService, costs.Filter{}, costs.GranularityMonth, window,
+	)}
+	cs.Metric = costs.MetricInvoice
+	reconcileCostsScrollToCursor(&cs.DrillStack[0], cs.ViewportCols)
+}
+
+// loadCostsStoreLocked returns the session profile's cost store: the one a
+// costs screen on the stack already holds, else the one on disk. Two stores of
+// one profile would each save the whole file over the other's fetches. Callers
+// hold c.mu.
 func (c *Controller) loadCostsStoreLocked() *costs.Store {
+	for _, s := range c.stack {
+		if cs := s.State.Costs; cs != nil && !cs.storeOwed {
+			return cs.Store
+		}
+	}
 	// NoCache (demo, or an explicit --no-cache session) mirrors every other
 	// on-disk cache in the codebase (session.NoCache's own
 	// EnsureCacheStore-gated family): a memory-only Store, never reading a
@@ -413,9 +443,10 @@ func (c *Controller) ensureCostsShapeFetched(cs *CostsState) *runtime.TaskReques
 			return nil
 		}
 		return &runtime.TaskRequest{
-			Key:     runtime.TaskKey{Kind: runtime.KindFetchCosts, Scope: q.Identity() + "|anomalies-only"},
-			Cache:   runtime.CacheNone,
-			Payload: runtime.FetchCostsPayload{Query: q, Window: top.Window, SkipGrid: true},
+			Key:      runtime.TaskKey{Kind: runtime.KindFetchCosts, Scope: q.Identity() + "|anomalies-only"},
+			Cache:    runtime.CacheNone,
+			ScreenID: cs.instance,
+			Payload:  runtime.FetchCostsPayload{Query: q, Window: top.Window, SkipGrid: true},
 		}
 	}
 	cs.Loading = true
@@ -429,9 +460,10 @@ func (c *Controller) ensureCostsShapeFetched(cs *CostsState) *runtime.TaskReques
 	// in flight" apart from "every row display-filtered."
 	cs.AwaitedIdentity = q.Identity()
 	return &runtime.TaskRequest{
-		Key:     runtime.TaskKey{Kind: runtime.KindFetchCosts, Scope: q.Identity()},
-		Cache:   runtime.CacheNone,
-		Payload: runtime.FetchCostsPayload{Query: q, Window: top.Window, SkipAnomalies: !plan.Anomalies},
+		Key:      runtime.TaskKey{Kind: runtime.KindFetchCosts, Scope: q.Identity()},
+		Cache:    runtime.CacheNone,
+		ScreenID: cs.instance,
+		Payload:  runtime.FetchCostsPayload{Query: q, Window: top.Window, SkipAnomalies: !plan.Anomalies},
 	}
 }
 
@@ -633,12 +665,7 @@ func (c *Controller) applyCostMetricCycle(cs *CostsState) *runtime.TaskRequest {
 func (c *Controller) applyCostPivot(cs *CostsState, n int) *runtime.TaskRequest {
 	switch n {
 	case 0:
-		window := costs.BuildWindow(costs.GranularityMonth, cs.Now)
-		cs.DrillStack = []costs.DrillLevel{costsOpenAtNewestDrillLevel(
-			costs.DimensionService, costs.Filter{}, costs.GranularityMonth, window,
-		)}
-		cs.Metric = costs.MetricInvoice
-		reconcileCostsScrollToCursor(&cs.DrillStack[0], cs.ViewportCols)
+		cs.resetToRoot()
 		return c.ensureCostsShapeFetched(cs)
 	case 1, 2, 3, 4, 5, 6:
 		// Only Row resets (a new pivot dimension's rows are unrelated
@@ -940,14 +967,13 @@ func costsResourceDrillRefusalNote(err error) string {
 // Handle appends it to the tasks it returns, mirroring every other
 // controller action.
 func (c *Controller) ApplyCostsLoaded(ev messages.CostsLoaded) *runtime.TaskRequest {
-	cs := c.costsStateBeneathOverlay()
+	cs := c.costsStateFor(ev.ScreenID)
 	if cs == nil {
-		// The costs screen was fully popped before this delivery arrived —
-		// costsStateBeneathOverlay finds no ScreenCosts entry anywhere on
-		// the stack, so there is no CostsState left to mutate. The fetch was
+		// The costs screen was popped before this delivery arrived, so there
+		// is no CostsState left to mutate. The fetch was
 		// still genuinely billed and its data real (billed CE data is never
-		// silently discarded) — merge it into a fresh disk-backed Store for this
-		// profile instead, mirroring every other on-disk cache's NoCache gate:
+		// silently discarded) — merge it into this profile's Store
+		// instead, mirroring every other on-disk cache's NoCache gate:
 		// under NoCache there is no
 		// screen state left to apply to AND no disk cache to touch, so this
 		// is a pure no-op rather than a stray read+write. now falls back to
@@ -960,7 +986,7 @@ func (c *Controller) ApplyCostsLoaded(ev messages.CostsLoaded) *runtime.TaskRequ
 		if ev.Err != nil || c.core.NoCache() {
 			return nil
 		}
-		store := costs.LoadStore(c.core.Profile())
+		store := c.loadCostsStoreLocked()
 		now := c.lastCostsNow
 		if now.IsZero() {
 			now = Now()
@@ -988,7 +1014,12 @@ func (c *Controller) ApplyCostsLoaded(ev messages.CostsLoaded) *runtime.TaskRequ
 	}
 
 	if ev.Err != nil {
-		if matchesAwaited {
+		// The failure of one of the screen's own reads answers a read it waits
+		// for, or replaces the error of an earlier one. It says nothing about a
+		// grid that has arrived: a read made before the connect can fail after
+		// the re-read succeeded.
+		answers := ev.ScreenID == 0 || cs.Loading || cs.ErrorMsg != ""
+		if matchesAwaited && answers {
 			cs.Loading = false
 			cs.AwaitedIdentity = ""
 			if isResourceDrillQuery(ev.Query) && isClassifiedResourceDrillRefusal(ev.Err) {

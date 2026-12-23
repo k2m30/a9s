@@ -182,6 +182,21 @@ func DrainSyncPerTaskTimeout(
 	perTaskTimeout time.Duration,
 	onEvent func(),
 ) {
+	DrainSyncPerTask(parent, c, pending, perTaskTimeout, nil, onEvent)
+}
+
+// DrainSyncPerTask is DrainSyncPerTaskTimeout for a host that tracks which
+// reads are out: onAnswered (nil allowed) is called with each executed task
+// once its call returned and before its result is applied, so a request made
+// because of that result is never taken for a duplicate of it.
+func DrainSyncPerTask(
+	parent context.Context,
+	c *Controller,
+	pending []runtime.TaskRequest,
+	perTaskTimeout time.Duration,
+	onAnswered func(runtime.TaskRequest),
+	onEvent func(),
+) {
 	timedOut := 0
 
 	iterations := 0
@@ -212,6 +227,12 @@ func DrainSyncPerTaskTimeout(
 		}
 
 		taskCtx, cancel := context.WithTimeout(parent, perTaskTimeout)
+		if req.Key.Kind == runtime.TaskKindDemoPrefetchCounts {
+			// One task that reads every resource type in turn, each under its
+			// own deadline: a budget for one read would end it after a few.
+			cancel()
+			taskCtx, cancel = context.WithCancel(parent)
+		}
 		snap := req.Snap
 		if snap == nil {
 			s := c.captureDispatch()
@@ -220,6 +241,9 @@ func DrainSyncPerTaskTimeout(
 		ev, err := c.core.ExecuteTaskAt(taskCtx, req, *snap)
 		budgetExpired := taskCtx.Err() == context.DeadlineExceeded
 		cancel()
+		if onAnswered != nil {
+			onAnswered(req)
+		}
 		if err != nil {
 			if errors.Is(err, runtime.ErrAdapterOnlyTask) {
 				// Renderer-only kind — irrelevant in a headless sync context.

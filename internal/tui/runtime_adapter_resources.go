@@ -112,7 +112,7 @@ func (m Model) handleResourcesLoaded(msg messages.ResourcesLoaded) (tea.Model, t
 			if ok {
 				m.ctrl.ClearListAutoOpenSingle()
 				shortName := rs.resourceType
-				rCopy, region := r, m.ctrl.TopRegion()
+				rCopy, region, gen := r, m.ctrl.TopRegion(), m.core.AvailabilityGen()
 				listType := shortName
 				return m, tea.Batch(coreCmd, func() tea.Msg {
 					return messages.Navigate{
@@ -121,6 +121,7 @@ func (m Model) handleResourcesLoaded(msg messages.ResourcesLoaded) (tea.Model, t
 						Resource:       &rCopy,
 						ReplaceCurrent: true,
 						Region:         region,
+						Gen:            gen,
 					}
 				})
 			}
@@ -155,7 +156,7 @@ func (m Model) handleResourcesLoaded(msg messages.ResourcesLoaded) (tea.Model, t
 			if td != nil && td.StubCreator != nil {
 				if targetID, ok := m.ctrl.GetListExactRelatedTargetID(); ok {
 					m.ctrl.ClearListAutoOpenSingle()
-					stub, region := td.StubCreator(targetID), m.ctrl.TopRegion()
+					stub, region, gen := td.StubCreator(targetID), m.ctrl.TopRegion(), m.core.AvailabilityGen()
 					listType := shortName
 					return m, tea.Batch(coreCmd, func() tea.Msg {
 						return messages.Navigate{
@@ -164,6 +165,7 @@ func (m Model) handleResourcesLoaded(msg messages.ResourcesLoaded) (tea.Model, t
 							Resource:       &stub,
 							ReplaceCurrent: true,
 							Region:         region,
+							Gen:            gen,
 						}
 					})
 				}

@@ -86,8 +86,8 @@ func (m *Model) applyIntents(intents []runtime.UIIntent) []tea.Cmd {
 		case runtime.FlashIntent:
 			// Forwarded and re-emitted above; nothing renderer-side is left.
 		case runtime.ClearFlash:
-			// Controller half (c.flash = Flash{}) already applied by the forward.
-			m.flash.active = false
+			// Controller half already applied by the forward.
+			m.clearFlash(v)
 		case runtime.PushScreen:
 			// Controller half (the Screen{ID, Ctx} push) already applied by the
 			// forward above. Only the rendererState half + the per-screen-kind
@@ -151,6 +151,13 @@ func (m *Model) applyIntents(intents []runtime.UIIntent) []tea.Cmd {
 		}
 	}
 	return cmds
+}
+
+// clearFlash is the renderer half of a ClearFlash intent.
+func (m *Model) clearFlash(v runtime.ClearFlash) {
+	if v.Clears(m.flash.isError) {
+		m.flash.active = false
+	}
 }
 
 // pushScreen resolves the runtime-emitted PushScreen via the screens

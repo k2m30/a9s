@@ -2,8 +2,8 @@
 
 package tui
 
-// app_enrich_fold_whitebox_test.go — Model.applyEnrichment is the TUI's
-// per-type Wave-2 clear, run by handleRefresh before a re-fetch.
+// app_enrich_fold_whitebox_test.go — Core.RefreshListEnrichment is
+// the per-type Wave-2 clear, run by a list's Ctrl+R before the re-fetch.
 //
 // What it must keep is the part that cannot be recomputed: wave-1 supporting
 // rows come from data only the fetcher held, so a clear that drops them leaves
@@ -38,7 +38,7 @@ func TestApplyEnrichment_ClearsWave2AndKeepsWave1SupportingRows(t *testing.T) {
 	}
 	m.core.SetResourceCache("ec2", &domain.ListViewCacheEntry{Resources: []domain.Resource{row}})
 
-	m.applyEnrichment("ec2")
+	m.core.RefreshListEnrichment("ec2")
 
 	entry, ok := m.core.AnyOriginResourceCache("ec2")
 	if !ok || len(entry.Resources) != 1 {
@@ -84,7 +84,7 @@ func TestApplyEnrichment_LeavesOtherTypesAlone(t *testing.T) {
 	m.core.SetResourceCache("s3", &domain.ListViewCacheEntry{Resources: []domain.Resource{s3Row}})
 	m.core.SetResourceCache("ec2", &domain.ListViewCacheEntry{Resources: []domain.Resource{{ID: "i-0", Type: "ec2"}}})
 
-	m.applyEnrichment("ec2")
+	m.core.RefreshListEnrichment("ec2")
 
 	entry, ok := m.core.AnyOriginResourceCache("s3")
 	if !ok || len(entry.Resources) != 1 {
