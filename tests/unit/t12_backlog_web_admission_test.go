@@ -110,8 +110,9 @@ func TestT12Backlog_WebHostAdmitsSweepsByWork(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the whole sweep did not start")
 	}
-	drain([]runtime.TaskRequest{t12WebSweep(page)})
-	drain([]runtime.TaskRequest{t12WebSweep(nil)})
+	// One batch runs in order: once the page's sweep has asked, the second
+	// whole sweep has already been refused, or admitted, beside the first.
+	drain([]runtime.TaskRequest{t12WebSweep(nil), t12WebSweep(page)})
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		ledger.mu.Lock()
