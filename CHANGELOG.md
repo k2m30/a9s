@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   nearest list, read again.
 - In the web UI, Enter or a click on a profile or Region selector item
   switches to it. It did nothing.
+- In the web UI, the header and the page title name the new profile and Region
+  after a switch. They kept the old ones until the page was reloaded.
 - A read started while a profile or Region switch connects no longer shows
   the old pair's rows, caller or spend under the new pair's name, nor saves
   them in the new pair's cache. The screen is read when the pair connects.
