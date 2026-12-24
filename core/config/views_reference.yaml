@@ -1219,6 +1219,10 @@ sg:  # ec2/types.SecurityGroup
   - IpPermissionsEgress[].UserIdGroupPairs[].UserId
   - IpPermissionsEgress[].UserIdGroupPairs[].VpcId
   - IpPermissionsEgress[].UserIdGroupPairs[].VpcPeeringConnectionId
+  - MaxRules
+  - MaxRulesUpdate.Message
+  - MaxRulesUpdate.Status
+  - MaxRulesUpdate.Value
   - OwnerId
   - SecurityGroupArn
   - Tags[].Key
