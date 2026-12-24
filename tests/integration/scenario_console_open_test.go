@@ -48,10 +48,8 @@ func TestConsoleOpen_Demo_KeyFlashesDisabledAndNeverExecsBrowser(t *testing.T) {
 	// Not scenario.Press("o"): Press calls applyAndDrain, which recursively
 	// executes every returned tea.Cmd — including the flash's real
 	// auto-clear timer (handleFlash's ApplyIntents-driven ClearFlash tick).
-	// Draining that timer for real (tests/integration's TestMain does not
-	// shrink flash durations the way tests/unit's does) sleeps out the
-	// flash's real lifetime and clears it before any assertion could see
-	// it, racing a false "no flash" failure regardless of wording. A single
+	// Draining that timer clears the flash before any assertion could see
+	// it, a false "no flash" failure regardless of wording. A single
 	// non-draining applyMsg captures the flash text (set synchronously
 	// during Update(), before its cmd is ever invoked) with no race, then
 	// the returned cmd is drained explicitly afterward — purely to prove,
