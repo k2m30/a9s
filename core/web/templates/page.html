@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>a9s — {{.VS.Header.Profile}} / {{.VS.Header.Region}}</title>
+<title>{{template "title" .VS.Header}}</title>
 <style>
 :root {
   --bg:      #1a1b26;
@@ -66,8 +66,9 @@ body { background: var(--bg); color: var(--fg); height: 100vh; overflow: hidden;
   z-index: 20;
 }
 
-/* main content (frame-title + body + footer) — swapped as one fragment on
-   navigation so the title/footer update, not just the body. */
+/* main content (header + frame-title + body + footer) — swapped as one
+   fragment, so the profile and Region named above the data are the ones it was
+   read under. */
 #main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 
 /* main body */
@@ -239,18 +240,6 @@ body { background: var(--bg); color: var(--fg); height: 100vh; overflow: hidden;
 </style>
 </head>
 <body data-token="{{.Token}}">
-
-<div id="header">
-  <div class="hdr-left">
-    <span class="hdr-version">a9s {{.VS.Header.Version}}</span>
-    <span class="hdr-profile">{{.VS.Header.Profile}}</span>
-    <span class="hdr-region">{{.VS.Header.Region}}</span>
-    {{if .VS.Header.Mode}}<span class="hdr-mode">[{{.VS.Header.Mode}}]</span>{{end}}
-  </div>
-  <div class="hdr-right">
-    {{if .VS.Header.RightSide}}<span style="color:var(--dim)">{{.VS.Header.RightSide}}</span>{{end}}
-  </div>
-</div>
 
 <div id="main">
 {{template "main.html" .VS}}

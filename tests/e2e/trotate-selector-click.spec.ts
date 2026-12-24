@@ -91,8 +91,6 @@ async function click(page: Page, item: string): Promise<void> {
     page.waitForResponse((r) => r.url().includes("/action") && r.request().method() === "POST", { timeout: 15_000 }),
     page.locator(".selector-item", { hasText: item }).click(),
   ]);
-  // An action swaps only #main; the header is rendered with the page.
-  await page.reload();
 }
 
 async function command(page: Page, cmd: string): Promise<void> {

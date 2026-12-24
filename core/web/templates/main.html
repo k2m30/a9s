@@ -1,4 +1,16 @@
+{{define "title"}}a9s — {{.Profile}} / {{.Region}}{{end}}
 {{define "main.html"}}
+<div id="header" data-title="{{template "title" .Header}}">
+  <div class="hdr-left">
+    <span class="hdr-version">a9s {{.Header.Version}}</span>
+    <span class="hdr-profile">{{.Header.Profile}}</span>
+    <span class="hdr-region">{{.Header.Region}}</span>
+    {{if .Header.Mode}}<span class="hdr-mode">[{{.Header.Mode}}]</span>{{end}}
+  </div>
+  <div class="hdr-right">
+    {{if .Header.RightSide}}<span style="color:var(--dim)">{{.Header.RightSide}}</span>{{end}}
+  </div>
+</div>
 {{if .Header.Flash.Text}}<div id="flash" class="{{if .Header.Flash.IsError}}hdr-flash-err{{else}}hdr-flash-ok{{end}}">{{.Header.Flash.Text}}</div>{{else if .Header.ErrorHintVisible}}<div id="flash" class="hdr-flash-err">! for errors</div>{{end}}
 {{if .FrameTitle}}<div id="frame-title">{{.FrameTitle}}</div>{{end}}
 <div id="body" data-copy-text="{{.CopyText}}" data-copy-label="{{.CopyLabel}}" data-console-url="{{.ConsoleURL}}" data-is-demo="{{.IsDemo}}">

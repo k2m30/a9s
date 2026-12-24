@@ -7,7 +7,17 @@
 
   const token = document.body.getAttribute("data-token") || "";
 
-  // sendAction posts a semantic action to /action and swaps the #body content.
+  // showMain puts a server-rendered fragment on the page. The title is outside
+  // the fragment, which carries it, so tab, header and data name one pair.
+  function showMain(html) {
+    var el = document.getElementById("main");
+    if (!el) return;
+    el.innerHTML = html;
+    var header = document.getElementById("header");
+    if (header) document.title = header.dataset.title;
+  }
+
+  // sendAction posts a semantic action to /action and swaps the #main content.
   // done, if provided, is called after the round-trip settles (success or
   // failure) — used by clickSelect to release its double-click guard.
   function sendAction(kind, arg, n, done) {
@@ -37,8 +47,7 @@
           return r.text().then(function (t) { console.error(t); });
         }
         return r.text().then(function (html) {
-          var el = document.getElementById("main");
-          if (el) el.innerHTML = html;
+          showMain(html);
           // Screen changed: clear the row-click debounce so a same-index click
           // on the new screen is never suppressed. Covers clickField /
           // clickRelated / clickSelect / keyboard actions.
@@ -518,8 +527,7 @@
       })
         .then(function (r) { return r.text(); })
         .then(function (html) {
-          var el = document.getElementById("main");
-          if (el && html) el.innerHTML = html;
+          if (html) showMain(html);
         })
         .catch(function () {});
     });

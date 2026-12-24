@@ -200,9 +200,6 @@ test.describe("profile switch on the costs screen (web)", () => {
     await press(page, "Enter");
     await expect(page.locator(".costs-breadcrumb")).toContainText(LABEL_A);
 
-    // The web selector does not switch profile on Enter or click
-    // (handleActionSelect has no selector branch), so the switch goes through
-    // the page's own sendAction with the action the controller takes for it.
     await Promise.all([
       page.waitForResponse((r) => r.url().includes("/action") && r.request().method() === "POST", {
         timeout: 30_000,
@@ -213,22 +210,13 @@ test.describe("profile switch on the costs screen (web)", () => {
       ),
     ]);
 
-    await page.reload();
-    await expect(page.locator(".hdr-profile"), "the profile switch did not happen").toHaveText(PROFILE_B, {
-      timeout: 20_000,
+    // No reload: the operator stays on the page, and the name above the
+    // numbers must be the account they belong to.
+    await expect(page.locator("#main"), `the costs screen never showed ${PROFILE_B}'s numbers`).toContainText(LABEL_B, {
+      timeout: 30_000,
     });
-
-    // The page is re-rendered from the server's state, so what it shows is
-    // what the session holds, not a fragment the browser kept.
-    await expect
-      .poll(
-        async () => {
-          await page.reload();
-          return (await page.locator("#main").textContent()) || "";
-        },
-        { timeout: 30_000, message: `the costs screen never showed ${PROFILE_B}'s numbers` },
-      )
-      .toContain(LABEL_B);
+    await expect(page.locator(".hdr-profile"), "the header names another profile than the numbers").toHaveText(PROFILE_B);
+    await expect(page).toHaveTitle(`a9s — ${PROFILE_B} / us-east-1`);
     const main = page.locator("#main");
     await expect(main.locator(".costs-table")).toBeVisible();
     await expect(main, `${PROFILE_A}'s numbers are still on the costs screen`).not.toContainText(LABEL_A);

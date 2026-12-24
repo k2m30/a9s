@@ -63,8 +63,8 @@ func renderPage(w io.Writer, vs app.ViewState, token string) error {
 	return templates.ExecuteTemplate(w, "page.html", pageData{VS: vs, Token: token})
 }
 
-// renderMainFragment writes the main content fragment (frame-title + body +
-// footer) for the given ViewState to w. Used by POST /action and GET /body so
+// renderMainFragment writes the main content fragment (header + frame-title +
+// body + footer) for the given ViewState to w. Used by POST /action and GET /body so
 // navigation swaps the title/footer too, not just the body — otherwise the
 // frame title stays stale on the prior screen after navigating.
 func renderMainFragment(w io.Writer, vs app.ViewState) error {
