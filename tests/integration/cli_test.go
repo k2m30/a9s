@@ -13,6 +13,7 @@ import (
 
 	"github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/resource"
+	"github.com/k2m30/a9s/v3/core/runtime"
 	"github.com/k2m30/a9s/v3/internal/tui"
 )
 
@@ -23,6 +24,8 @@ func TestMain(m *testing.M) {
 	// into catalog.Find / catalog.All (transitively via tui.New, etc.).
 	aws.Install()
 	resource.WireProjection()
+	// The scenario harness runs every message timer to its end.
+	runtime.SetFlashDurationsForTest(time.Millisecond, time.Millisecond)
 
 	// Package-wide hermetic default: a scenario that presses a copy key
 	// would otherwise overwrite whatever the developer had on the
