@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.61.0] - 2026-12-28
+
 ### Fixed
 
 - After a profile switch the Cost Explorer screen shows the new profile's
@@ -4513,6 +4515,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Pre-existing lint warning in `cmd/preview/main.go` (if-else chain → switch)
 
+[3.61.0]: https://github.com/k2m30/a9s/compare/v3.60.1...v3.61.0
 [3.60.1]: https://github.com/k2m30/a9s/compare/v3.60.0...v3.60.1
 [3.60.0]: https://github.com/k2m30/a9s/compare/v3.59.0...v3.60.0
 [3.46.0]: https://github.com/k2m30/a9s/compare/v3.45.0...v3.46.0
