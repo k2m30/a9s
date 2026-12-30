@@ -13,20 +13,38 @@ const EC2_DETAIL_TITLE = "detail -- i-0a1b2c3d4e5f60001 (web-prod-01)";
 // the data-agnostic live checks live in live-readonly.spec.ts.
 test.skip(server.live, "demo-only spec — skipped in live mode (A9S_E2E_PROFILE set)");
 
-// press dispatches a real keystroke to the page and waits for the resulting
-// POST /action to return, so the #main fragment has been swapped before the
-// next assertion. Every mapped key in app.js calls sendAction -> POST /action.
+// press dispatches a real keystroke and waits until the page has swapped in
+// the answer of the POST /action it caused. The response itself arrives before
+// the swap, so waiting for it alone can read the old fragment. Every mapped key
+// in app.js calls sendAction -> POST /action, which reads the answer with
+// Response.text and swaps in the same task (countSwaps).
 async function press(page: Page, key: string): Promise<void> {
-  await Promise.all([
-    page.waitForResponse(
-      (r) => r.url().includes("/action") && r.request().method() === "POST",
-      { timeout: 10_000 },
-    ),
-    page.keyboard.press(key),
-  ]);
+  const before = await page.evaluate(() => (window as any).swaps as number);
+  await page.keyboard.press(key);
+  await page.waitForFunction((n) => (window as any).swaps > n, before, { timeout: 10_000 });
+}
+
+async function countSwaps(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    (window as any).swaps = 0;
+    const send = window.fetch;
+    window.fetch = async (...args) => {
+      const res = await send(...args);
+      if (String(args[0]).includes("/action")) {
+        const text = res.text.bind(res);
+        res.text = async () => {
+          const html = await text();
+          setTimeout(() => (window as any).swaps++);
+          return html;
+        };
+      }
+      return res;
+    };
+  });
 }
 
 test.beforeEach(async ({ page }) => {
+  await countSwaps(page);
   await page.goto(server.url);
   await expect(page.locator("#main")).toBeVisible();
   await expect(page.locator(".menu-entry").first()).toBeVisible();
