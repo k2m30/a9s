@@ -7,7 +7,7 @@ You are reviewing the Go repo at <REPO> (a read-only AWS TUI). Task:
 
 Review ALL production code related to <AREA>. This is NOT a diff review.
 
-Scope: every production-code path that implements, calls, or depends on <AREA>, across every AWS resource type it reaches, plus only the direct production-code dependencies necessary to verify those paths. Production code lives under core/, internal/, cmd/. Useful: `graphify query "<question>"` works in the repo; docs/resources/<shortName>.md describes each type's intended behavior.
+Scope: every production-code path that implements, calls, or depends on <AREA>, across every AWS resource type it reaches, plus only the direct production-code dependencies necessary to verify those paths. Production code lives under core/, internal/, cmd/. Useful: docs/resources/<shortName>.md describes each type's intended behavior.
 
 Do NOT inspect, run, mention, or use tests, test fixtures, fakes, demos (core/demo/), coverage, git diff, or git status. Do NOT download anything, modify any repo file, or run commands that change state. The only network exception is looking up the most recent AWS documentation (WebFetch/WebSearch/context7) to verify API semantics.
 

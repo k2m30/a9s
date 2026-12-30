@@ -31,7 +31,7 @@ esac
 ALLOW_ACCT='123456789012|111122223333|111222333444|210987654321|987654321098|123456789000|000000000000|111111111111|222222222222|333333333333|444444444444|555555555555|666666666666|777777777777|888888888888|999999999999|999988887777'
 PATTERNS="$ROOT/.githooks/sensitive_patterns.txt"
 DENYLIST_PATH='.githooks/sensitive_patterns.txt'
-PATHSPEC=". :!:scripts/check-no-real-data.sh :!:.githooks/sensitive_patterns.txt :!:docs/historical :!:.a9s/views_reference.yaml :!:graphify-out"
+PATHSPEC=". :!:scripts/check-no-real-data.sh :!:.githooks/sensitive_patterns.txt :!:docs/historical :!:.a9s/views_reference.yaml"
 
 EFF=""
 if [ -f "$PATTERNS" ]; then

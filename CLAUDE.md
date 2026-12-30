@@ -50,4 +50,3 @@ Behaviour changes run as the team loop: `a9s-qa` writes red tests from the spec,
 - Decide from the code, the spec and the owner's stated preferences, act, and report the decision. Ask only before an irreversible action outside the repo, or when two readings lead to materially different work, because the owner reads questions about work you can decide as stalling.
 - A change to shared behaviour is tested across every catalog type (a table test over `catalog.All()` and `catalog.AllChildren()`), not on a sample.
 - No real environment identifiers in tracked files: use `123456789012` and `example-readonly`. `scripts/check-no-real-data.sh` blocks them in the pre-commit and pre-push hooks (`make install-hooks` once per clone); add a new real term to the local, untracked `.githooks/sensitive_patterns.txt`.
-- `graphify query "<question>"` can locate code when `graphify-out/graph.json` is current; it is git-ignored and may be stale.
