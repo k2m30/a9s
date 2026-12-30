@@ -179,14 +179,30 @@ var wafSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 	},
 }
 
-// wafOrphaned reports whether the web ACL protects nothing; a session with no
-// WAF client reads nothing.
+// wafOrphaned reports whether the web ACL protects nothing, asking the service
+// that reports associations for its scope; a session with no WAF client reads
+// nothing. ListResourcesForWebACL answers one resource type per call, so a
+// REGIONAL ACL is asked type by type until one names a resource: that decides
+// the verdict whatever the other types answered. With no association found, a
+// type that failed leaves it unknown.
 func wafOrphaned(ctx context.Context, clients *ServiceClients, r resource.Resource) (bool, error) {
 	if clients.WAFv2 == nil {
 		return false, nil
 	}
-	associations, err := wafAssociations(ctx, clients, wafScopeOf(r), wafARNOf(r))
-	return err == nil && len(associations) == 0, err
+	arn := wafARNOf(r)
+	if wafScopeOf(r) == wafScopeCloudFront {
+		ids, _, err := wafDistributionIDs(ctx, clients, arn)
+		return err == nil && len(ids) == 0, err
+	}
+	var failed error
+	for _, rt := range wafRegionalResourceTypes {
+		arns, err := wafResourcesOfType(ctx, clients.WAFv2, arn, rt)
+		if len(arns) > 0 {
+			return false, nil
+		}
+		failed = cmp.Or(failed, err)
+	}
+	return failed == nil, failed
 }
 
 // wafRegionalResourceTypes are the resource types a REGIONAL web ACL can
@@ -200,26 +216,6 @@ var wafRegionalResourceTypes = []wafv2types.ResourceType{
 	wafv2types.ResourceTypeAppRunnerService,
 	wafv2types.ResourceTypeVerifiedAccessInstance,
 	wafv2types.ResourceTypeAgentcoreGateway,
-}
-
-// wafAssociations returns the resources this web ACL protects, from the
-// service that reports them for its scope. ListResourcesForWebACL answers
-// one resource type per call, so a REGIONAL ACL's answer is the union over
-// wafRegionalResourceTypes; a type that fails fails the whole answer.
-func wafAssociations(ctx context.Context, clients *ServiceClients, scope, arn string) ([]string, error) {
-	if scope == wafScopeCloudFront {
-		ids, _, err := wafDistributionIDs(ctx, clients, arn)
-		return ids, err
-	}
-	var all []string
-	for _, rt := range wafRegionalResourceTypes {
-		arns, err := wafResourcesOfType(ctx, clients.WAFv2, arn, rt)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, arns...)
-	}
-	return all, nil
 }
 
 // wafResourcesOfType returns the resources of one type a REGIONAL web ACL

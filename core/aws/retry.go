@@ -35,9 +35,13 @@ var retryMaxBackoffForTest atomic.Int64
 var errNoTimeForRetry = errors.New("no time left before the deadline for another attempt")
 
 // isThrottle is the one definition of a throttle in a9s, read by the retryer
-// and by ErrClass: an error code the SDK lists as a throttle, or an HTTP 429
-// whose code no protocol models as one.
+// and by ErrClass: an error code the SDK lists as a throttle, an HTTP 429
+// whose code no protocol models as one, or a call quotaLimiter refused to
+// send, which the retryer does not retry.
 func isThrottle(err error) bool {
+	if isQuotaRefusal(err) {
+		return true
+	}
 	if apiErr, ok := errors.AsType[smithy.APIError](err); ok {
 		if _, listed := retry.DefaultThrottleErrorCodes[apiErr.ErrorCode()]; listed {
 			return true
@@ -57,9 +61,10 @@ func isThrottle(err error) bool {
 // error.
 //
 // The client-side retry quota is off: under a burst of parallel throttles it
-// would end retries early, the moment they are needed most. Load on a
-// throttled API is bounded by a9s's fan-out caps (EnrichmentParallelism and
-// the sweep's window), not by the quota.
+// would end retries early, the moment they are needed most. quotaLimiter
+// keeps a9s's own attempts inside the quotas AWS documents; AWS still
+// throttles a paced call when other programs use the same account's quota, and
+// an operation that has no documented one.
 func newRetryer() aws.Retryer {
 	maxBackoff := retryMaxBackoff
 	if d := retryMaxBackoffForTest.Load(); d > 0 {

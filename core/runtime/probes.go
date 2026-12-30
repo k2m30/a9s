@@ -1043,6 +1043,15 @@ func badgeLowerBound(shortName string, tf cache.TypeFile, pageTruncated bool) bo
 	return issueLowerBound(shortName, pageTruncated, marked)
 }
 
+// rowCheckTimeout bounds the Wave 2 check of the one row an operator opened.
+const rowCheckTimeout = 10 * time.Second
+
+// EnrichmentPassTimeout bounds one type's background Wave 2 pass. It is the
+// time EnrichmentCap rows take at 1 request a second, the slowest quota in
+// awsclient.RequestQuotas a pass spends once per row, and rowCheckTimeout for
+// the answers.
+const EnrichmentPassTimeout = awsclient.EnrichmentCap*time.Second + rowCheckTimeout
+
 // probeEnrichmentRows runs shortName's Wave-2 enricher over exactly the rows
 // given: the type's retained rows for a sweep, one row for KindEnrichRow,
 // which passes onDemand and the row's per-signal marks.
@@ -1063,7 +1072,11 @@ func (c *Core) probeEnrichmentRows(ctx context.Context, clients *awsclient.Servi
 		}
 		resources = kept
 	}
-	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	timeout := rowCheckTimeout
+	if !onDemand {
+		timeout, ctx = EnrichmentPassTimeout, awsclient.WithBackgroundCheck(ctx)
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	// The enricher sees only the lists its registration declares, so a read

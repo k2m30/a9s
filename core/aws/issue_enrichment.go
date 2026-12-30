@@ -205,11 +205,8 @@ func (e checkErr) Error() string { return string(e) }
 const EnrichmentCap = 50
 
 // EnrichmentParallelism bounds concurrent per-resource API calls in Wave-2
-// enrichers that fan out via aws.ForEachParallel. Kept well under typical AWS
-// service-side throttling limits (the SDK retryer still retries a throttled
-// call as a second line of defense against bursts); 8 gives a meaningful wall-clock
-// speedup over a sequential loop without materially increasing the odds of
-// tripping per-second rate limits on accounts with default quotas.
+// enrichers that fan out via aws.ForEachParallel. It bounds how many calls are
+// out at once, not how many leave in a second: that is quotaLimiter's.
 const EnrichmentParallelism = 8
 
 // PerParentPageCap limits per-parent pagination walks in enrichers to avoid
@@ -481,9 +478,9 @@ func newRowResult() IssueEnricherResult {
 //
 // A call the Wave 2 deadline cut off names the deadline, not the operation:
 // nothing refused it, and the row reads the way the runner marks one it never
-// started.
+// started. So does a call whose place in the request quota came after it.
 func checkOf(err error) string {
-	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+	if isQuotaRefusal(err) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return CheckDeadline
 	}
 	if opErr, ok := errors.AsType[*smithy.OperationError](err); ok {

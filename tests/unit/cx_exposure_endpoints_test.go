@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -340,18 +341,11 @@ func (h *cxResourcesTransport) Do(req *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 }
 
-// A GetResources call whose context ends while it waits for the account's
-// quota is never sent, so it holds no place in the quota: a related-panel
-// read right after five calls filled the window and five more were cancelled
-// is sent as soon as the first five leave the window.
+// API Gateway allows "GetResources | 5 requests every 2 seconds per account".
+// A call cancelled while it waits for that quota is never sent and holds no
+// place in it: a related-panel read after one call sent and nine cancelled
+// leaves 2/5 s after the first.
 func TestCx_APIGW_CancelledCallGivesItsQuotaPlaceBack(t *testing.T) {
-	transport := &cxResourcesTransport{}
-	clients := &awsclient.ServiceClients{APIGatewayV1: apigateway.NewFromConfig(aws.Config{
-		Region:      "us-east-1",
-		Credentials: credentials.NewStaticCredentialsProvider("AKIAFAKE00000EXAMPLE", "fakeSecretAccessKeyFakeSecretAccessKey00", ""),
-		HTTPClient:  transport,
-		Retryer:     func() aws.Retryer { return aws.NopRetryer{} },
-	}), APIGatewayV2: &w6aAPIGWV2Fake{}}
 	i := slices.IndexFunc(resource.GetRelated("apigw"), func(d resource.RelatedDef) bool { return d.TargetType == "lambda" && d.Checker != nil })
 	if i < 0 {
 		t.Fatal("apigw has no lambda related checker")
@@ -360,29 +354,36 @@ func TestCx_APIGW_CancelledCallGivesItsQuotaPlaceBack(t *testing.T) {
 	row := func(i int) resource.Resource {
 		return w6aRESTRes("cx1quota"+string(rune('a'+i)), "acme-quota", "REGIONAL", "")
 	}
-
-	var wg sync.WaitGroup
-	for i := range 10 {
-		wg.Go(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
-			defer cancel()
-			checker(ctx, clients, row(i), nil)
+	synctest.Test(t, func(t *testing.T) {
+		transport := &cxResourcesTransport{}
+		clients := awsclient.CreateServiceClients(aws.Config{
+			Region:      "us-east-1",
+			Credentials: credentials.NewStaticCredentialsProvider("AKIAFAKE00000EXAMPLE", "fakeSecretAccessKeyFakeSecretAccessKey00", ""),
+			HTTPClient:  transport,
 		})
-	}
-	wg.Wait()
+		clients.APIGatewayV2 = &w6aAPIGWV2Fake{}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	checker(ctx, clients, row(10), nil)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		var wg sync.WaitGroup
+		for i := range 10 {
+			wg.Go(func() { checker(ctx, clients, row(i), nil) })
+		}
+		synctest.Wait()
+		cancel()
+		wg.Wait()
 
-	transport.mu.Lock()
-	defer transport.mu.Unlock()
-	if len(transport.sent) != 6 {
-		t.Fatalf("GetResources sent %d times, want 6: five that fit the window and the panel's", len(transport.sent))
-	}
-	if wait := transport.sent[5].Sub(transport.sent[0]); wait > 2600*time.Millisecond {
-		t.Errorf("panel GetResources sent %v after the window filled, want about 2s: cancelled calls still held quota places", wait.Round(100*time.Millisecond))
-	}
+		checker(t.Context(), clients, row(10), nil)
+
+		transport.mu.Lock()
+		defer transport.mu.Unlock()
+		if len(transport.sent) != 2 {
+			t.Fatalf("GetResources sent %d times, want 2: the first call and the panel's", len(transport.sent))
+		}
+		if wait := transport.sent[1].Sub(transport.sent[0]); wait > 400*time.Millisecond+time.Millisecond {
+			t.Errorf("panel GetResources sent %v after the first, want 400ms: cancelled calls still held quota places", wait)
+		}
+	})
 }
 
 const cxSharedTrailBucket = "acme-central-trail-logs"

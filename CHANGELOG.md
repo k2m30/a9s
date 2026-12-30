@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Rows no longer stay unchecked because a9s itself sent AWS more requests than
+  the account's quota allows. Every call, retries included, now waits for its
+  place in the request quota AWS documents for it, per account and Region. A
+  background check of 50 Lambda functions sent up to 48 requests in a second to
+  operations that allow 15.
+- A read you wait for goes before the queued calls of a background check.
+- A background check has 60 s instead of 10 s, the time 50 rows take at the
+  slowest quota, 1 request a second.
+- The web ACL check stops at the first resource type that has an association,
+  so an ACL on a load balancer takes one call instead of seven, and a failed
+  read of another resource type no longer leaves that ACL unchecked.
+
 ## [3.61.0] - 2026-12-28
 
 ### Fixed

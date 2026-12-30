@@ -293,8 +293,7 @@ func (s *Server) getOrCreateSession(sessionID string) *sessionEntry {
 // per enrichable type — on the order of 100+ tasks. A single timeout shared
 // across that entire batch would expire mid-sweep and drop every remaining
 // task (stale disk counts, no issue badges). Per-task budgets let the queue
-// always finish;
-// see backgroundTaskTimeout's doc comment for why 30s is the right per-task
+// always finish; see backgroundTaskTimeout's doc comment for the per-task
 // bound. The parent is the server's lifetime, not any request's: the drain
 // ends at shutdown, or after backgroundTaskTimeout × len(tasks) at worst.
 func (s *Server) bootstrapLiveSession(entry *sessionEntry) {
@@ -313,17 +312,13 @@ func (s *Server) bootstrapLiveSession(entry *sessionEntry) {
 // backgroundTaskTimeout bounds a SINGLE task's Core.ExecuteTask call within a
 // background drain (bootstrapLiveSession's availability sweep, and
 // drainBackgroundTasks' related-check fan-out / detail enrichment /
-// save-cache) — not the whole batch. Each probe/enrich task already
-// self-bounds its one AWS list-or-describe call at 10s internally
-// (Core.ProbeResourceAvailability / Core.ProbeEnrichment both wrap the call
-// in their own context.WithTimeout(ctx, 10*time.Second), inclusive of
-// the SDK retryer's backoff), so 30s gives that inner
-// deadline comfortable headroom to fire first in the normal case while still
-// acting as a real backstop against a task that ignores ctx internally or
-// blocks on something other than the AWS call (e.g. a lock wait). It bounds
-// one task, never a batch: a batch-wide deadline drops everything queued
-// past it.
-const backgroundTaskTimeout = 30 * time.Second
+// save-cache) — not the whole batch. A background Wave 2 pass bounds itself
+// at runtime.EnrichmentPassTimeout; this bound is that and enough more for the
+// pass's own deadline to fire first. It is the backstop against a task that
+// ignores ctx internally or blocks on something other than an AWS call (e.g. a
+// lock wait). It bounds one task, never a batch: a batch-wide deadline drops
+// everything queued past it.
+const backgroundTaskTimeout = runtime.EnrichmentPassTimeout + 20*time.Second
 
 // startFlashTimers starts the timer of every message in tasks and returns the
 // other tasks. The page is a renderer like the terminal: the runtime says how

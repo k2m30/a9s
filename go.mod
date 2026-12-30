@@ -62,6 +62,7 @@ require (
 	github.com/aws/smithy-go v1.33.1
 	github.com/charmbracelet/x/ansi v0.12.4
 	golang.org/x/sync v0.25.0
+	golang.org/x/time v0.16.0
 	golang.org/x/tools v0.54.0
 	gopkg.in/yaml.v3 v3.0.1
 )

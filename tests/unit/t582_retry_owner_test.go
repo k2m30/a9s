@@ -26,6 +26,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -267,37 +268,41 @@ func TestT582_PersistentThrottleUsesOneAttemptBudgetEverywhere(t *testing.T) {
 
 // A fan-out that hits a throttle on many reads at once is when retries
 // matter most. A client-side retry quota drains under such a burst and fails
-// the remaining reads early; with none, every read uses its full budget.
+// the remaining reads early; with none, every read uses its full budget. The
+// attempts leave inside the request quota, so the burst takes minutes of the
+// bubble's clock.
 func TestT582_ParallelThrottleBurstIsNotCutShortByARetryQuota(t *testing.T) {
 	const burst = 200
 	for _, svc := range t582Services {
 		t.Run(svc.name, func(t *testing.T) {
-			c, stub := t582Clients(t, svc, t582AlwaysThrottle)
-			if err := svc.call(context.Background(), c); t582APICode(err) != "ThrottlingException" {
-				t.Fatalf("single call: err %v, want ThrottlingException", err)
-			}
-			budget := stub.n.Load()
+			synctest.Test(t, func(t *testing.T) {
+				c, stub := t582Clients(t, svc, t582AlwaysThrottle)
+				if err := svc.call(context.Background(), c); t582APICode(err) != "ThrottlingException" {
+					t.Fatalf("single call: err %v, want ThrottlingException", err)
+				}
+				budget := stub.n.Load()
 
-			c, stub = t582Clients(t, svc, t582AlwaysThrottle)
-			var wg sync.WaitGroup
-			var early atomic.Int64
-			var sample atomic.Value
-			for range burst {
-				wg.Go(func() {
-					err := svc.call(context.Background(), c)
-					if t582APICode(err) != "ThrottlingException" {
-						early.Add(1)
-						sample.Store(fmt.Sprint(err))
-					}
-				})
-			}
-			wg.Wait()
-			if got, want := stub.n.Load(), int64(burst)*budget; got != want {
-				t.Errorf("%d parallel throttled calls made %d requests, want %d (%d attempts each)", burst, got, want, budget)
-			}
-			if n := early.Load(); n > 0 {
-				t.Errorf("%d of %d calls ended without the throttle error, e.g. %v", n, burst, sample.Load())
-			}
+				c, stub = t582Clients(t, svc, t582AlwaysThrottle)
+				var wg sync.WaitGroup
+				var early atomic.Int64
+				var sample atomic.Value
+				for range burst {
+					wg.Go(func() {
+						err := svc.call(context.Background(), c)
+						if t582APICode(err) != "ThrottlingException" {
+							early.Add(1)
+							sample.Store(fmt.Sprint(err))
+						}
+					})
+				}
+				wg.Wait()
+				if got, want := stub.n.Load(), int64(burst)*budget; got != want {
+					t.Errorf("%d parallel throttled calls made %d requests, want %d (%d attempts each)", burst, got, want, budget)
+				}
+				if n := early.Load(); n > 0 {
+					t.Errorf("%d of %d calls ended without the throttle error, e.g. %v", n, burst, sample.Load())
+				}
+			})
 		})
 	}
 }

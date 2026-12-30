@@ -161,7 +161,7 @@ func apigwRESTIntegrations(ctx context.Context, clients any, apiID string) ([]ap
 	if !ok {
 		return nil, false, errClientMissing
 	}
-	resources, complete, err := apigwRESTResources(ctx, c, api, apiID)
+	resources, complete, err := apigwRESTResources(ctx, api, apiID)
 	var items []apigwIntegration
 	links := false
 	for _, r := range resources {

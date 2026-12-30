@@ -9,11 +9,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	apigwtypes "github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 	apigwv2types "github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -146,41 +146,45 @@ func (h *t4r2RESTTransport) Do(req *http.Request) (*http.Response, error) {
 }
 
 // "GetResources | 5 requests every 2 seconds per account | can't be
-// increased": the related panel's reads of more REST APIs than that send no
-// more than five in their first two seconds, each asking for the largest page.
+// increased": of the related panel's reads of 8 REST APIs no more than five
+// leave in any two seconds, each asking for the largest page.
 func TestT4R2_APIGW_GetResourcesStaysInsideTheAccountQuota(t *testing.T) {
-	transport := &t4r2RESTTransport{}
-	v1 := apigateway.NewFromConfig(aws.Config{
-		Region:      "us-east-1",
-		Credentials: credentials.NewStaticCredentialsProvider("AKIAFAKE00000EXAMPLE", "fakeSecretAccessKeyFakeSecretAccessKey00", ""),
-		HTTPClient:  transport,
-		Retryer:     func() aws.Retryer { return aws.NopRetryer{} },
-	})
 	i := slices.IndexFunc(resource.GetRelated("apigw"), func(d resource.RelatedDef) bool { return d.TargetType == "lambda" && d.Checker != nil })
 	if i < 0 {
 		t.Fatal("apigw has no lambda related checker")
 	}
 	checker := resource.GetRelated("apigw")[i].Checker
-	clients := &awsclient.ServiceClients{APIGatewayV1: v1, APIGatewayV2: &w6aAPIGWV2Fake{}}
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
-	defer cancel()
-	var wg sync.WaitGroup
-	for i := range 8 {
-		wg.Go(func() {
-			checker(ctx, clients, w6aRESTRes(fmt.Sprintf("rstr2q%04d", i), fmt.Sprintf("acme-q%d", i), "REGIONAL", ""), nil)
+	synctest.Test(t, func(t *testing.T) {
+		transport := &t4r2RESTTransport{}
+		clients := awsclient.CreateServiceClients(aws.Config{
+			Region:      "us-east-1",
+			Credentials: credentials.NewStaticCredentialsProvider("AKIAFAKE00000EXAMPLE", "fakeSecretAccessKeyFakeSecretAccessKey00", ""),
+			HTTPClient:  transport,
 		})
-	}
-	wg.Wait()
-	transport.mu.Lock()
-	defer transport.mu.Unlock()
-	if len(transport.sent) != 5 {
-		t.Errorf("GetResources sent %d times inside 1.5s, want 5", len(transport.sent))
-	}
-	for _, l := range transport.limits {
-		if l != "500" {
-			t.Errorf("GetResources limit = %q, want 500", l)
+		clients.APIGatewayV2 = &w6aAPIGWV2Fake{}
+		var wg sync.WaitGroup
+		for i := range 8 {
+			wg.Go(func() {
+				checker(t.Context(), clients, w6aRESTRes(fmt.Sprintf("rstr2q%04d", i), fmt.Sprintf("acme-q%d", i), "REGIONAL", ""), nil)
+			})
 		}
-	}
+		wg.Wait()
+		transport.mu.Lock()
+		defer transport.mu.Unlock()
+		if len(transport.sent) != 8 {
+			t.Fatalf("GetResources sent %d times, want 8", len(transport.sent))
+		}
+		for i := 5; i < len(transport.sent); i++ {
+			if span := transport.sent[i].Sub(transport.sent[i-5]); span < 2*time.Second-time.Millisecond {
+				t.Errorf("6 GetResources calls left within %v, want at most 5 every 2s", span)
+			}
+		}
+		for _, l := range transport.limits {
+			if l != "500" {
+				t.Errorf("GetResources limit = %q, want 500", l)
+			}
+		}
+	})
 }
 
 func TestT4R2_Trail_OnlyAnOwnLogBucketIsJudgedOnTheAccountBlock(t *testing.T) {

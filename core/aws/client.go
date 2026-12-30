@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -105,10 +106,6 @@ type ServiceClients struct {
 	bucketRegionMu sync.Mutex
 	bucketRegions  map[string]string
 
-	// apigwResources paces this Region's REST GetResources calls
-	// (apigwRESTResources).
-	apigwResources callWindow
-
 	// Region is the region resolved from the session's AWS config at
 	// construction time (profile config, AWS_REGION/AWS_DEFAULT_REGION env,
 	// or the SDK default). Immutable after CreateServiceClients returns — safe
@@ -188,11 +185,16 @@ func NewAWSSessionContext(ctx context.Context, profile, region string) (aws.Conf
 }
 
 // CreateServiceClients creates all service clients from the given AWS config,
-// each retrying through newRetryer.
+// each retrying through newRetryer and all of them paced by one quotaLimiter
+// of their own.
 func CreateServiceClients(cfg aws.Config) *ServiceClients {
+	// InRegion builds the other Regions' sets from the config as it was handed
+	// in: a limiter belongs to one Region.
+	session := cfg
 	cfg.Retryer = newRetryer
+	cfg.APIOptions = append(slices.Clone(cfg.APIOptions), newQuotaLimiter().install)
 	return &ServiceClients{
-		cfg:    cfg,
+		cfg:    session,
 		Region: cfg.Region,
 		EC2:    ec2.NewFromConfig(cfg),
 		// S3/SNS/SFN/Lambda are wrapped with in-flight call coalescing
