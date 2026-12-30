@@ -99,7 +99,9 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 		complete, err := ecrReadScanResults(ctx, scanAPI, repositoryName, &img)
 		return scannedImage{img, complete}, err
 	}) {
-		img := got.answer.img
+		img, scan := got.item, got.answer.img
+		img.ImageScanStatus = cmp.Or(scan.ImageScanStatus, img.ImageScanStatus)
+		img.ImageScanFindingsSummary = cmp.Or(scan.ImageScanFindingsSummary, img.ImageScanFindingsSummary)
 		if got.err != nil && !IsNotFoundErr(got.err) {
 			failures = append(failures, FailedCall(aws.ToString(img.ImageDigest), got.err))
 		}
@@ -111,7 +113,11 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 		if !got.answer.complete {
 			// Not inspected, not clean: the scan results exist but were not
 			// all read, so the counts are a lower bound, or unknown when no
-			// page was.
+			// page was. The detail, YAML and JSON print the object's counts
+			// as exact, so it carries none that were read in part.
+			raw := got.item
+			raw.ImageScanStatus = img.ImageScanStatus
+			r.RawStruct = raw
 			r.Fields["finding_counts"] = cmp.Or(r.Fields["finding_counts"], "?")
 			if got.item.ImageScanStatus == img.ImageScanStatus {
 				r.Fields["scan_status"] = "?"
