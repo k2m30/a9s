@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.62.0] - 2026-12-30
+
 ### Changed
 
 - Lists, related panels and row checks that need one AWS call per item make up
