@@ -31,7 +31,7 @@ func TestT12SweepWorkIsTheRowsAsJudged(t *testing.T) {
 // Only a newer enrichment of the whole type, in the same pair, takes over from
 // a running sweep.
 func TestTquotaDevSweepSupersedesOnlyOlderWorkOfItsType(t *testing.T) {
-	old := sweepWork{profile: "example-readonly", region: "us-east-1", shortName: "ses", gen: 2, typeGen: 4, whole: true}
+	old := sweepWork{profile: "example-readonly", region: "us-east-1", shortName: "ses", sweepGens: sweepGens{gen: 2, typeGen: 4}, whole: true}
 	with := func(change func(*sweepWork)) sweepWork {
 		w := old
 		w.typeGen++

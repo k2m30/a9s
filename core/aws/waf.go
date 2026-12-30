@@ -39,8 +39,8 @@ func (c *ServiceClients) wafIn(scope string) WAFv2API {
 
 // wafDistributionIDs returns the CloudFront distributions the web ACL at
 // webACLArn is associated with. AWS answers this through CloudFront alone:
-// wafv2:ListResourcesForWebACL covers the regional resource types and its
-// reference directs CloudFront callers to ListDistributionsByWebACLId.
+// wafv2:ListResourcesForWebACL has no resource type for a distribution, and
+// its reference directs CloudFront callers to ListDistributionsByWebACLId.
 // complete is false when the answer stopped at PerParentPageCap pages.
 func wafDistributionIDs(ctx context.Context, c *ServiceClients, webACLArn string) (ids []string, complete bool, err error) {
 	api, ok := c.CloudFront.(CloudFrontListDistributionsByWebACLIdAPI)

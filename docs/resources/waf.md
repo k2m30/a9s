@@ -40,7 +40,7 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `alarm`,
 ### `cf`
 
 - **Why related**: CloudFront distributions with this Web ACL attached (docs/related-resources.md §`waf`).
-- **How discovered**: only ACLs with `Scope=CLOUDFRONT` (us-east-1 global) can bind to CloudFront; for those, call `cloudfront:ListDistributionsByWebACLId(WebACLId=<ACL ARN>)` — paged through `NextMarker` up to the per-parent page cap, past which the count reads as a lower bound (`N+`) — and match the returned distributions against the already-loaded `cf` list. `REGIONAL`-scope ACLs resolve to 0 without a call. — a9s-devops: `wafv2:ListResourcesForWebACL` covers regional resource types only, so the CloudFront association is enumerated from the CloudFront side; deterministic and bounded per ACL.
+- **How discovered**: only ACLs with `Scope=CLOUDFRONT` (us-east-1 global) can bind to CloudFront; for those, call `cloudfront:ListDistributionsByWebACLId(WebACLId=<ACL ARN>)` — paged through `NextMarker` up to the per-parent page cap, past which the count reads as a lower bound (`N+`) — and match the returned distributions against the already-loaded `cf` list. `REGIONAL`-scope ACLs resolve to 0 without a call. — a9s-devops: `wafv2:ListResourcesForWebACL` has no resource type for a distribution, so the CloudFront association is enumerated from the CloudFront side; deterministic and bounded per ACL.
 - **Count shown**: yes.
 
 ### `elb`
@@ -81,7 +81,7 @@ No Wave 1 signals — the list API does not return fields usable for attention. 
   - **State bucket**: Warning.
   - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
 
-- **Signal**: the web ACL protects nothing — `ListResourcesForWebACL` returns no associations for a `REGIONAL` ACL, `cloudfront:ListDistributionsByWebACLId` no distributions for a `CLOUDFRONT` one. `ListResourcesForWebACL` answers one resource type per call (`APPLICATION_LOAD_BALANCER` when none is named), so a `REGIONAL` ACL is asked once per regional type — `APPLICATION_LOAD_BALANCER`, `API_GATEWAY`, `APPSYNC`, `COGNITO_USER_POOL`, `APP_RUNNER_SERVICE`, `VERIFIED_ACCESS_INSTANCE`, `AGENTCORE_GATEWAY` — up to the first type that names a resource, and protects nothing only when every answer is empty. A call that fails ends the reads and leaves the row not inspected with its cause: a denial can be for that ACL alone, so nothing is carried to another. A distribution list that stopped at its page cap with none found leaves a `CLOUDFRONT` row not inspected (`stopped at the page limit`). The call has a quota of one request per second ([AWS WAF quotas](https://docs.aws.amazon.com/waf/latest/developerguide/limits.html)), so in an account with many unassociated ACLs the background pass marks the rows it does not reach `stopped at the time limit`.
+- **Signal**: the web ACL protects nothing — `ListResourcesForWebACL` returns no associations, and for a `CLOUDFRONT` ACL `cloudfront:ListDistributionsByWebACLId`, asked first, no distributions. `ListResourcesForWebACL` answers one resource type per call (`APPLICATION_LOAD_BALANCER` when none is named), so an ACL is asked once per type of its scope — `AMPLIFY` and `AMPLIFY_GEN_3` for `CLOUDFRONT`, every other type the SDK lists for `REGIONAL` (`APPLICATION_LOAD_BALANCER`, `API_GATEWAY`, `APPSYNC`, `COGNITO_USER_POOL`, `APP_RUNNER_SERVICE`, `VERIFIED_ACCESS_INSTANCE`, `ELB_PROXY`, `AGENTCORE_GATEWAY`) — up to the first type that names a resource, and protects nothing only when every answer is empty. A call that fails ends the reads and leaves the row not inspected with its cause: a denial can be for that ACL alone, so nothing is carried to another. A distribution list that stopped at its page cap with none found leaves a `CLOUDFRONT` row not inspected (`stopped at the page limit`). The call has a quota of one request per second ([AWS WAF quotas](https://docs.aws.amazon.com/waf/latest/developerguide/limits.html)), so in an account with many unassociated ACLs the background pass marks the rows it does not reach `stopped at the time limit`.
   - **State bucket**: Warning.
   - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
 
@@ -104,7 +104,7 @@ One row per signal from §3 that has operator-readable surface text:
 |---|---|---|---|---|---|
 | `Rules==[]` with `DefaultAction.Allow` (lets every request through) | 2 | Warning | `~` | S2, S3, S4, S5 | `web ACL has no rules` |
 | `GetLoggingConfiguration` reports no destination for this web ACL under any `LogScope` | 2 | Warning | `~` | S2, S3, S4, S5 | `no logging configuration` |
-| the web ACL protects nothing (`ListResourcesForWebACL` for `REGIONAL`, `ListDistributionsByWebACLId` for `CLOUDFRONT`) | 2 | Warning | `~` | S2, S3, S4, S5 | `not associated with any resource` |
+| the web ACL protects nothing (`ListResourcesForWebACL`, and `ListDistributionsByWebACLId` for `CLOUDFRONT`) | 2 | Warning | `~` | S2, S3, S4, S5 | `not associated with any resource` |
 
 ## 4.1 UX review (two sentences)
 

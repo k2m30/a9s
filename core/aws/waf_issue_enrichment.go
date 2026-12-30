@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	wafv2svc "github.com/aws/aws-sdk-go-v2/service/wafv2"
@@ -177,27 +178,29 @@ var wafSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 	},
 }
 
-// wafOrphaned reports whether the web ACL protects nothing, asking the service
-// that reports associations for its scope; a session with no WAF client reads
-// nothing. ListResourcesForWebACL answers one resource type per call, so a
-// REGIONAL ACL is asked type by type until one names a resource, which decides
-// the verdict, or fails, which leaves it unknown; so does a distribution list
-// that stopped at its page cap.
+// wafOrphaned reports whether the web ACL protects nothing; a session with no
+// WAF client reads nothing. A CLOUDFRONT ACL's distributions are asked for
+// first. ListResourcesForWebACL then answers one resource type per call, so
+// the ACL is asked for each type of its scope until one names a resource,
+// which decides the verdict, or fails, which leaves it unknown; so does a
+// distribution list that stopped at its page cap.
 func wafOrphaned(ctx context.Context, p SignalPass, r resource.Resource) (bool, error) {
-	clients := p.Clients
-	if clients.WAFv2 == nil {
+	arn, scope := wafARNOf(r), wafScopeOf(r)
+	api := p.Clients.wafIn(scope)
+	if api == nil {
 		return false, nil
 	}
-	arn := wafARNOf(r)
-	if wafScopeOf(r) == wafScopeCloudFront {
-		ids, complete, err := wafDistributionIDs(ctx, clients, arn)
+	if scope == wafScopeCloudFront {
+		ids, complete, err := wafDistributionIDs(ctx, p.Clients, arn)
 		if err == nil && len(ids) == 0 && !complete {
 			err = errPageCap
 		}
-		return err == nil && len(ids) == 0, err
+		if err != nil || len(ids) > 0 {
+			return false, err
+		}
 	}
-	for _, rt := range wafRegionalResourceTypes {
-		arns, err := wafResourcesOfType(ctx, clients.WAFv2, arn, rt)
+	for _, rt := range wafResourceTypes(scope) {
+		arns, err := wafResourcesOfType(ctx, api, arn, rt)
 		if err != nil || len(arns) > 0 {
 			return false, err
 		}
@@ -205,20 +208,17 @@ func wafOrphaned(ctx context.Context, p SignalPass, r resource.Resource) (bool, 
 	return true, nil
 }
 
-// wafRegionalResourceTypes are the resource types a REGIONAL web ACL can
-// protect: every wafv2 ResourceType but AMPLIFY, whose applications take a
-// CLOUDFRONT-scope ACL.
-var wafRegionalResourceTypes = []wafv2types.ResourceType{
-	wafv2types.ResourceTypeApplicationLoadBalancer,
-	wafv2types.ResourceTypeApiGateway,
-	wafv2types.ResourceTypeAppsync,
-	wafv2types.ResourceTypeCognitioUserPool,
-	wafv2types.ResourceTypeAppRunnerService,
-	wafv2types.ResourceTypeVerifiedAccessInstance,
-	wafv2types.ResourceTypeAgentcoreGateway,
+// wafResourceTypes are the resource types ListResourcesForWebACL answers for a
+// web ACL of scope. Amplify applications take a CLOUDFRONT ACL
+// (GetWebACLInput.Scope), every other type a REGIONAL one.
+func wafResourceTypes(scope string) []wafv2types.ResourceType {
+	return slices.DeleteFunc(wafv2types.ResourceType("").Values(), func(rt wafv2types.ResourceType) bool {
+		global := rt == wafv2types.ResourceTypeAmplify || rt == wafv2types.ResourceTypeAmplifyGen3
+		return global != (scope == wafScopeCloudFront)
+	})
 }
 
-// wafResourcesOfType returns the resources of one type a REGIONAL web ACL
+// wafResourcesOfType returns the resources of one type a web ACL
 // protects. ResourceType is always named: omitted, it means
 // APPLICATION_LOAD_BALANCER.
 func wafResourcesOfType(ctx context.Context, api WAFv2ListResourcesForWebACLAPI, arn string, rt wafv2types.ResourceType) ([]string, error) {

@@ -659,7 +659,7 @@ func TestTquotaDev_InvocationLogPastTheQuotaLoadsInParts(t *testing.T) {
 	}
 }
 
-// 50 web ACLs with no association: the association check needs 7 calls each at
+// 50 web ACLs with no association: the association check needs 8 calls each at
 // one a second and cannot finish. The logging check (4 scopes at 5 a second)
 // and the rules check (5 a second) have quotas of their own, and are answered
 // on every row.
@@ -703,7 +703,7 @@ func TestTquotaDev_ASlowWAFCheckLeavesTheOthersAnsweredOnEveryRow(t *testing.T) 
 			t.Errorf("rows without an answer, by check: %v; want the logging and rules checks on all", unread)
 		}
 		if orphans < 7 {
-			t.Errorf("%d rows have their association answer; 70 calls are enough for 10, one row after another", orphans)
+			t.Errorf("%d rows have their association answer; 70 calls are enough for 8, one row after another", orphans)
 		}
 	})
 }

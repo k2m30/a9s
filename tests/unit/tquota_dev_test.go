@@ -159,7 +159,7 @@ func TestTquotaDev_WAFOrphanCheckStopsAtTheFirstAssociation(t *testing.T) {
 		{"an ALB, a later type fails", alb, cognito, 1, false, false},
 		{"a user pool, an earlier type fails", cognito, api, 2, false, true},
 		{"no association, one type fails", "", api, 2, false, true},
-		{"no association", "", "", 7, true, false},
+		{"no association", "", "", 8, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fake := &tqDevWAF{attached: tc.attached, failing: tc.failing}

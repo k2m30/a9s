@@ -279,3 +279,48 @@ func TestTquotaDev_CancelledCallsAreNotCountedAheadOfTheNext(t *testing.T) {
 		wg.Wait()
 	})
 }
+
+// tqDevCancelInAdmit is a context cancelled while its call is on the way to
+// the limiter's lock: admit asks it for the call's turn just before.
+type tqDevCancelInAdmit struct {
+	context.Context
+	cancel context.CancelFunc
+}
+
+func (c tqDevCancelInAdmit) Value(key any) any {
+	if key == (callTurnKey{}) {
+		c.cancel()
+	}
+	return c.Context.Value(key)
+}
+
+// A call cancelled before it has a place in the queue takes no token.
+func TestTquotaDev_ACallCancelledBeforeItsPlaceTakesNoToken(t *testing.T) {
+	bucket := rate.NewLimiter(1, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	if err := (&quotaLimiter{}).admit(tqDevCancelInAdmit{ctx, cancel}, []*rate.Limiter{bucket}); !errors.Is(err, context.Canceled) {
+		t.Errorf("the call was answered %v, want it cancelled", err)
+	}
+	if left := bucket.Tokens(); left < 1 {
+		t.Errorf("%v of 1 token left", left)
+	}
+}
+
+// A check whose time ends while the other one reads the images of the pass has
+// none of them, and each is unread with that cause.
+func TestTquotaDev_AnImageReadCutShortLeavesItsImagesUnread(t *testing.T) {
+	p := newSignalPass(&ServiceClients{}, nil, nil, false, nil).SignalPass
+	reading, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	go passOnce(t.Context(), p, "lt/images", func(context.Context) (imageFacts, error) { //nolint:errcheck // it reads until the test ends
+		close(reading)
+		<-release
+		return imageFacts{}, nil
+	})
+	<-reading
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if facts := ltImages(ctx, p, []string{"ami-1"}); !errors.Is(facts.unread["ami-1"], context.Canceled) {
+		t.Errorf("unread %v, want ami-1 with the ended context", facts.unread)
+	}
+}

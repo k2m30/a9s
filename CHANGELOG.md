@@ -18,7 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A background check has 60 s instead of 10 s, the time 50 rows take at the
   slowest quota, 1 request a second.
 - The web ACL check stops at the first resource type that has an association,
-  so an ACL on a load balancer takes one call instead of seven.
+  so an ACL on a load balancer takes one call instead of eight.
+- A web ACL that protects only an Amplify application or an Elastic Load
+  Balancing proxy is no longer reported as not associated with any resource.
+  The check needs three more read permissions, in `docs/iam-policy.json`:
+  `amplify:ListResourcesForWebACL`, `amplifygen3:ListResourcesForWebACL` and
+  `elasticloadbalancing:ListProxyWafAssociations`.
 - A CloudFront web ACL is no longer reported as not associated with any
   resource when its list of distributions was not read to the end.
 - A service log or invocation log that takes longer to search than a read has

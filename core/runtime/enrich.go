@@ -82,11 +82,14 @@ func (c *Core) sweepTask(rt string, rows []string) TaskRequest {
 // handed as every retained row (whole) or a page's. Rows whose fields a
 // later load changed are other work, since a judge reads them.
 type sweepWork struct {
+	sweepGens
 	profile, region, shortName string
-	gen, typeGen               domain.Gen
 	whole                      bool
 	rows                       string
 }
+
+// sweepGens is the enrichment epoch of a sweep: every type's, then its own.
+type sweepGens struct{ gen, typeGen domain.Gen }
 
 func newSweepWork(snap DispatchSnapshot, shortName string, whole bool, rows []resource.Resource) sweepWork {
 	rows = slices.SortedFunc(slices.Values(rows), func(a, b resource.Resource) int { return strings.Compare(a.ID, b.ID) })
@@ -96,8 +99,8 @@ func newSweepWork(snap DispatchSnapshot, shortName string, whole bool, rows []re
 	}
 	return sweepWork{
 		profile: snap.Profile, region: snap.Region, shortName: shortName,
-		gen: snap.EnrichmentGen, typeGen: snap.EnrichmentTypeGen[shortName],
-		whole: whole, rows: b.String(),
+		sweepGens: sweepGens{gen: snap.EnrichmentGen, typeGen: snap.EnrichmentTypeGen[shortName]},
+		whole:     whole, rows: b.String(),
 	}
 }
 
@@ -120,7 +123,7 @@ func judgedAs(r resource.Resource) string {
 type sweepAdmission struct {
 	mu      sync.Mutex
 	running map[sweepWork]context.CancelFunc
-	newest  map[sweepWork]sweepWork // by ofType
+	newest  map[sweepWork]sweepGens // by ofType
 }
 
 // admit returns the context w runs under and what ends it, or false when w is
@@ -134,9 +137,9 @@ func (a *sweepAdmission) admit(ctx context.Context, w sweepWork) (context.Contex
 		return nil, nil, false
 	}
 	if a.newest == nil {
-		a.newest = make(map[sweepWork]sweepWork)
+		a.newest = make(map[sweepWork]sweepGens)
 	}
-	a.newest[w.ofType()] = w
+	a.newest[w.ofType()] = w.sweepGens
 	for old, cancel := range a.running {
 		if w.supersedes(old) {
 			cancel()
@@ -159,7 +162,7 @@ func (a *sweepAdmission) admit(ctx context.Context, w sweepWork) (context.Contex
 // sweeping, in the same pair. A sweep of a page's rows is work beside the
 // type's, never a newer version of it.
 func (w sweepWork) supersedes(old sweepWork) bool {
-	return w.whole && w.ofType() == old.ofType() && old.olderThan(w)
+	return w.whole && w.ofType() == old.ofType() && old.olderThan(w.sweepGens)
 }
 
 // ofType is what every sweep of w's type in w's pair has in common.
@@ -167,6 +170,6 @@ func (w sweepWork) ofType() sweepWork {
 	return sweepWork{profile: w.profile, region: w.region, shortName: w.shortName}
 }
 
-func (w sweepWork) olderThan(v sweepWork) bool {
-	return w.gen < v.gen || w.gen == v.gen && w.typeGen < v.typeGen
+func (g sweepGens) olderThan(h sweepGens) bool {
+	return g.gen < h.gen || g.gen == h.gen && g.typeGen < h.typeGen
 }

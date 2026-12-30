@@ -52,12 +52,15 @@ var iamActions = map[string][]string{
 	// https://docs.aws.amazon.com/waf/latest/developerguide/security_iam_service-with-iam.html
 	"wafv2.ListResourcesForWebACL": {
 		"wafv2:ListResourcesForWebACL",
+		"amplify:ListResourcesForWebACL",
+		"amplifygen3:ListResourcesForWebACL",
 		"apprunner:ListAssociatedServicesForWebAcl",
 		"appsync:ListResourcesForWebACL",
 		"bedrock-agentcore:GatewayListResourcesForWebACL",
 		"cognito-idp:ListResourcesForWebACL",
 		"ec2:DescribeVerifiedAccessInstanceWebAclAssociations",
 		"elasticloadbalancing:DescribeWebACLAssociation",
+		"elasticloadbalancing:ListProxyWafAssociations",
 	},
 }
 

@@ -56,7 +56,7 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			for _, r := range p.Rows {
 				launches = append(launches, ltLaunch(r))
 			}
-			return imdsVerdicts(ctx, p.Clients, launches), nil
+			return imdsVerdicts(ctx, p.Clients, launches, func(ids []string) imageFacts { return ltImages(ctx, p, ids) }), nil
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, v imdsVerdict) error {
 			if v.raise {
@@ -152,11 +152,7 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 					absent = append(absent, id)
 				}
 			}
-			slices.Sort(absent)
-			var facts imageFacts
-			if p.Clients.EC2 != nil {
-				facts = imagesByID(ctx, p.Clients.EC2, slices.Compact(absent))
-			}
+			facts := ltImages(ctx, p, absent)
 			for _, r := range p.Rows {
 				imageID := aws.ToString(ltData(r).ImageId)
 				img, ok := owned[imageID]
@@ -207,6 +203,45 @@ func ltOwnedImages(cache resource.ResourceCache) (map[string]ec2types.Image, str
 		owned[r.ID] = img
 	}
 	return owned, check
+}
+
+// ltImages is the pass's one DescribeImages, for the images a check needs of
+// it; none needed is no call. What it asks for comes from the pass alone, so
+// the answer is the same whichever check comes first: each image a template
+// names that the complete ami list does not hold, for the deprecated-AMI
+// verdict, and each one whose own default may decide the IMDS verdict
+// (imdsImagesNeeded), whatever the account's defaults say.
+func ltImages(ctx context.Context, p SignalPass, asked []string) imageFacts {
+	if len(asked) == 0 {
+		return imageFacts{}
+	}
+	facts, err := passOnce(ctx, p, "lt/images", func(ctx context.Context) (imageFacts, error) {
+		if p.Clients.EC2 == nil {
+			return imageFacts{}, nil
+		}
+		owned, amiCheck := ltOwnedImages(p.Cache)
+		var ids []string
+		for _, r := range p.all {
+			if ltData(r) == nil {
+				continue
+			}
+			l := ltLaunch(r)
+			_, held := owned[l.ImageID]
+			undecided := l.Tokens == "" && len(imdsOpen([]imdsLaunch{l})) > 0
+			if strings.HasPrefix(l.ImageID, "ami-") && (undecided || !held && amiCheck == "") {
+				ids = append(ids, l.ImageID)
+			}
+		}
+		slices.Sort(ids)
+		return imagesByID(ctx, p.Clients.EC2, slices.Compact(ids)), nil
+	})
+	if err != nil {
+		facts.unread = make(map[string]error, len(asked))
+		for _, id := range asked {
+			facts.unread[id] = err
+		}
+	}
+	return facts
 }
 
 // imageDeprecated reports whether AWS's deprecation time for img has passed.

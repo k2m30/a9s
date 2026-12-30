@@ -365,13 +365,10 @@ func (l *quotaLimiter) admit(ctx context.Context, buckets []*rate.Limiter) error
 	if len(buckets) == 0 {
 		return nil
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	w := &quotaWaiter{ctx: ctx, buckets: buckets, turn: callTurnOf(ctx), admitted: make(chan struct{})}
 	w.background, _ = ctx.Value(backgroundCheckKey{}).(bool)
-	if !l.enqueue(w) {
-		return quotaRefusal{}
+	if err := l.enqueue(w); err != nil {
+		return err
 	}
 	select {
 	case <-w.admitted:
@@ -405,11 +402,14 @@ func (l *quotaLimiter) leaveLocked() {
 	l.waiting = slices.DeleteFunc(l.waiting, func(w *quotaWaiter) bool { return w.ctx.Err() != nil })
 }
 
-// enqueue gives w its place, or reports false when that is not before its
-// deadline.
-func (l *quotaLimiter) enqueue(w *quotaWaiter) bool {
+// enqueue gives w its place. It refuses a call whose context has ended, and one
+// whose place is not before its deadline.
+func (l *quotaLimiter) enqueue(w *quotaWaiter) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
 	l.leaveLocked()
 	at := len(l.waiting)
 	if i := slices.IndexFunc(l.waiting, w.before); i >= 0 {
@@ -417,11 +417,11 @@ func (l *quotaLimiter) enqueue(w *quotaWaiter) bool {
 	}
 	now := time.Now()
 	if deadline, ok := w.ctx.Deadline(); ok && !now.Add(w.wait(now, l.waiting[:at])).Before(deadline) {
-		return false
+		return quotaRefusal{}
 	}
 	l.waiting = slices.Insert(l.waiting, at, w)
 	l.sendLocked(now)
-	return true
+	return nil
 }
 
 // wait is how long after now the call goes, at the earliest, with ahead before
