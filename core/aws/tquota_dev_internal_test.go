@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -12,6 +13,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"golang.org/x/time/rate"
 
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -246,4 +249,33 @@ func TestTquotaDev_GoneWithoutTheDeclarationIsAFault(t *testing.T) {
 	if err == nil || !slices.ContainsFunc(res.Marks["r-000"]["slip"], isSignalFault) {
 		t.Errorf("marks %v, error %v, want a declaration fault", res.Marks, err)
 	}
+}
+
+// The calls of a cancelled pass are out of the queue from that moment, though
+// none of them has run since: a call that comes next is not refused for them.
+func TestTquotaDev_CancelledCallsAreNotCountedAheadOfTheNext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		bucket := []*rate.Limiter{rate.NewLimiter(1, 1)}
+		l := &quotaLimiter{}
+		if err := l.admit(t.Context(), bucket); err != nil {
+			t.Fatal(err)
+		}
+		old, cancel := context.WithCancel(t.Context())
+		var wg sync.WaitGroup
+		for range 500 {
+			wg.Go(func() {
+				if err := l.admit(old, bucket); !errors.Is(err, context.Canceled) {
+					t.Errorf("a cancelled call was answered %v", err)
+				}
+			})
+		}
+		synctest.Wait()
+		next, cancelNext := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancelNext()
+		cancel()
+		if err := l.admit(next, bucket); err != nil {
+			t.Errorf("the next call, due in 1 s: %v", err)
+		}
+		wg.Wait()
+	})
 }

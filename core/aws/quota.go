@@ -317,6 +317,7 @@ type quotaLimiter struct {
 }
 
 type quotaWaiter struct {
+	ctx        context.Context //nolint:containedctx // a waiter is one call, and leaves the queue when that call's context ends
 	buckets    []*rate.Limiter
 	background bool
 	turn       callTurn
@@ -367,9 +368,9 @@ func (l *quotaLimiter) admit(ctx context.Context, buckets []*rate.Limiter) error
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	w := &quotaWaiter{buckets: buckets, turn: callTurnOf(ctx), admitted: make(chan struct{})}
+	w := &quotaWaiter{ctx: ctx, buckets: buckets, turn: callTurnOf(ctx), admitted: make(chan struct{})}
 	w.background, _ = ctx.Value(backgroundCheckKey{}).(bool)
-	if !l.enqueue(ctx, w) {
+	if !l.enqueue(w) {
 		return quotaRefusal{}
 	}
 	select {
@@ -385,28 +386,37 @@ func (l *quotaLimiter) admit(ctx context.Context, buckets []*rate.Limiter) error
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	i := slices.Index(l.waiting, w)
-	if i < 0 {
+	select {
+	case <-w.admitted:
 		return nil
+	default:
+		l.leaveLocked()
 	}
-	l.waiting = slices.Delete(l.waiting, i, i+1)
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return quotaRefusal{}
 	}
 	return ctx.Err()
 }
 
-// enqueue gives w its place, or reports false when that is not before ctx's
+// leaveLocked takes the calls whose context ended out of the queue. They do it
+// for themselves when they run, and for each other: a call that comes before
+// then must not be refused for a place none of them wants.
+func (l *quotaLimiter) leaveLocked() {
+	l.waiting = slices.DeleteFunc(l.waiting, func(w *quotaWaiter) bool { return w.ctx.Err() != nil })
+}
+
+// enqueue gives w its place, or reports false when that is not before its
 // deadline.
-func (l *quotaLimiter) enqueue(ctx context.Context, w *quotaWaiter) bool {
+func (l *quotaLimiter) enqueue(w *quotaWaiter) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.leaveLocked()
 	at := len(l.waiting)
 	if i := slices.IndexFunc(l.waiting, w.before); i >= 0 {
 		at = i
 	}
 	now := time.Now()
-	if deadline, ok := ctx.Deadline(); ok && !now.Add(w.wait(now, l.waiting[:at])).Before(deadline) {
+	if deadline, ok := w.ctx.Deadline(); ok && !now.Add(w.wait(now, l.waiting[:at])).Before(deadline) {
 		return false
 	}
 	l.waiting = slices.Insert(l.waiting, at, w)
@@ -454,6 +464,7 @@ func (l *quotaLimiter) sendLocked(now time.Time) {
 		l.wake = time.AfterFunc(next, func() {
 			l.mu.Lock()
 			defer l.mu.Unlock()
+			l.leaveLocked()
 			l.sendLocked(time.Now())
 		})
 	}
