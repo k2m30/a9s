@@ -158,7 +158,7 @@ func clusterTaggedNodes(ctx context.Context, clients any, clusterName string) (n
 		}
 	}
 	if len(refused) == len(tags) {
-		return nil, false, errors.Join(refused...)
+		return nodes, true, errors.Join(refused...)
 	}
 	return nodes, partial, nil
 }

@@ -79,9 +79,8 @@ var sharedCloudFrontFixtures = shared(func() *CloudFrontFixtures {
 					},
 				},
 				// WebACLId — required for the cf:waf related-panel pivot
-				// (checkCfWAF), and the only place the waf:cf direction reads
-				// the association from: cloudfront:ListDistributionsByWebACLId
-				// matches on this field.
+				// (checkCfWAF); cloudfront:ListDistributionsByWebACLId, which
+				// the waf:cf direction reads, matches on this field.
 				WebACLId: aws.String(WAFCloudFrontACLArn),
 				// ViewerCertificate.ACMCertificateArn — required for the
 				// cf:acm related-panel pivot (checkCfACM). ProdACMCertARN1

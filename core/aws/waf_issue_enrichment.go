@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	wafv2svc "github.com/aws/aws-sdk-go-v2/service/wafv2"
@@ -30,6 +31,26 @@ const (
 type wafScopeErr struct {
 	scope wafv2types.LogScope
 	err   error
+}
+
+func (e wafScopeErr) Error() string { return string(e.scope) + " log scope: " + e.err.Error() }
+func (e wafScopeErr) Unwrap() error { return e.err }
+
+// causeForSep joins the operation or permission a cause names and the part of
+// the read it was asked for, when one check asks it for several.
+const causeForSep = " for "
+
+// cause is what the row records for a scope: the read's own cause, naming the
+// scope beside the operation or permission. A bound of a9s's own has no scope.
+func (e wafScopeErr) cause(of string) string {
+	call, denied := strings.CutSuffix(of, deniedSuffix)
+	switch {
+	case denied:
+		return call + causeForSep + string(e.scope) + deniedSuffix
+	case isOperationName(of):
+		return of + causeForSep + string(e.scope)
+	}
+	return of
 }
 
 // wafLoggingConfigurations is the one reader of a web ACL's logging
@@ -104,7 +125,7 @@ var wafSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			case len(scopeErrs) > 0:
 				var errs []error
 				for _, se := range scopeErrs {
-					errs = append(errs, se.err)
+					errs = append(errs, se)
 				}
 				return false, errors.Join(errs...)
 			}

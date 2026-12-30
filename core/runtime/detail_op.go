@@ -49,6 +49,10 @@ type DetailOperation struct {
 	// (awsclient.WithDetailPass), so a re-check reads AWS again instead of
 	// the answers an earlier pass memoized.
 	Pass uint64
+	// Places is the one limit of the operation's calls: its enrichment, its
+	// row check, and its related checkers in every pass each run as an item of
+	// it, so EnrichmentParallelism calls are out however many of them run.
+	Places awsclient.CallPlaces
 }
 
 // BeginDetailOperation starts a new DetailOperation for resourceType/res,
@@ -73,8 +77,8 @@ type DetailOperation struct {
 // Must be called while the caller's own serialization is already held:
 // core/app's beginDetailWorkloadLocked calls this under Controller.mu.
 func (c *Core) BeginDetailOperation(resourceType string, res resource.Resource, region string, refresh bool) (op DetailOperation, tasks []TaskRequest) {
-	op = c.detailOperation(c.session.DetailOpGen.Bump(), resourceType, res, region, refresh)
-	c.session.DetailOpKey, c.session.DetailOpPass = op.key(), 0
+	op = c.detailOperation(resourceType, res, region, refresh)
+	c.beginOperation(&op)
 
 	if trace.Enabled() {
 		trace.Emit(trace.Event{
@@ -148,7 +152,7 @@ func (c *Core) rowCheckTask(op DetailOperation) (TaskRequest, bool) {
 
 // detailOperation normalizes region to "" when the session's clients read it,
 // so the operation keys the resource the way every session-Region open does.
-func (c *Core) detailOperation(id domain.Gen, resourceType string, res resource.Resource, region string, refresh bool) DetailOperation {
+func (c *Core) detailOperation(resourceType string, res resource.Resource, region string, refresh bool) DetailOperation {
 	// A row built outside the catalog's bound functions carries no type; the
 	// operation is the identity downstream code trusts, so it takes the type
 	// the detail was opened under.
@@ -160,13 +164,18 @@ func (c *Core) detailOperation(id domain.Gen, resourceType string, res resource.
 		region = ""
 	}
 	return DetailOperation{
-		ID:           id,
 		ResourceType: resourceType,
 		Resource:     res,
 		Region:       region,
 		Clients:      clients,
 		Refresh:      refresh,
 	}
+}
+
+// beginOperation makes op the session's active operation.
+func (c *Core) beginOperation(op *DetailOperation) {
+	op.ID, op.Places = c.session.DetailOpGen.Bump(), awsclient.NewCallPlaces()
+	c.session.DetailOpKey, c.session.DetailOpPass, c.session.DetailOpPlaces = op.key(), 0, op.Places
 }
 
 func (op DetailOperation) key() string {
@@ -201,14 +210,14 @@ func (op DetailOperation) relatedCheckTask() TaskRequest {
 // owed — the enrichment when it has not reported since its last dispatch
 // (refresh sets its SkipCache), the row check while the row is still capped.
 func (c *Core) RecheckDetail(resourceType string, res resource.Resource, region string, refresh, related bool) []TaskRequest {
-	op := c.detailOperation(c.session.DetailOpGen, resourceType, res, region, refresh)
+	op := c.detailOperation(resourceType, res, region, refresh)
 	var tasks []TaskRequest
 	if op.key() == c.session.DetailOpKey {
 		if !related {
 			return nil
 		}
 		c.session.DetailOpPass++
-		op.Pass = c.session.DetailOpPass
+		op.ID, op.Pass, op.Places = c.session.DetailOpGen, c.session.DetailOpPass, c.session.DetailOpPlaces
 		return []TaskRequest{op.relatedCheckTask()}
 	}
 	enrichOwed := resource.GetDetailEnricher(resourceType) != nil && !c.session.DetailEnrichDone[op.key()]
@@ -216,8 +225,7 @@ func (c *Core) RecheckDetail(resourceType string, res resource.Resource, region 
 	if !enrichOwed && !rowOwed && !related {
 		return nil
 	}
-	op.ID = c.session.DetailOpGen.Bump()
-	c.session.DetailOpKey, c.session.DetailOpPass = op.key(), 0
+	c.beginOperation(&op)
 	if enrichOwed {
 		task, _ := c.enrichDetailTask(op)
 		tasks = append(tasks, task)

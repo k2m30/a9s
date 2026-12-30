@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"slices"
 
@@ -43,7 +42,9 @@ func FetchEC2InstancesByIDs(ctx context.Context, api EC2DescribeInstancesAPI, id
 // the message names, by their prefix, are dropped and the rest asked for
 // again until a call succeeds; every dropped or unreturned ID is reported in
 // a composite error beside the rows that were found. An empty ID list is
-// never sent, since EC2 reads it as "every resource".
+// never sent, since EC2 reads it as "every resource". A batch that fails for
+// any other reason costs its own IDs, each a failure beside the rows of the
+// batches that answered.
 func fetchEC2ByIDs(ctx context.Context, op, notFoundCode, idPrefix string, ids []string, describe func(ctx context.Context, ids []string) ([]resource.Resource, error)) ([]resource.Resource, error) {
 	requested := without(ids, []string{""})
 	if len(requested) == 0 {
@@ -52,15 +53,18 @@ func fetchEC2ByIDs(ctx context.Context, op, notFoundCode, idPrefix string, ids [
 	idPattern := regexp.MustCompile(regexp.QuoteMeta(idPrefix) + `[0-9a-zA-Z]+`)
 	var rows []resource.Resource
 	var missing []string
+	var failures []Failure
 	for _, got := range readEach(ctx, slices.Collect(slices.Chunk(requested, ec2MaxIDsPerCall)), func(ctx context.Context, batch []string) (ec2Batch, error) {
 		return describeEC2Batch(ctx, batch, notFoundCode, idPattern, describe)
 	}) {
-		if got.err != nil {
-			return nil, fmt.Errorf("%s: %w", op, got.err)
-		}
 		rows, missing = append(rows, got.answer.rows...), append(missing, got.answer.missing...)
+		if got.err != nil {
+			for _, id := range without(got.item, got.answer.missing) {
+				failures = append(failures, FailedCall(id, got.err))
+			}
+		}
 	}
-	return rows, AggregateMissing(op, missing, len(requested))
+	return rows, JoinAggregates(AggregateFailures(op, failures, len(requested)), AggregateMissing(op, missing, len(requested)))
 }
 
 // ec2MaxIDsPerCall is the most IDs one EC2 describe call is sent: "you should
@@ -97,7 +101,7 @@ func describeEC2Batch(ctx context.Context, batch []string, notFoundCode string, 
 			}
 		}
 		if !ErrCodeIs(err, notFoundCode) || len(bad) == 0 {
-			return ec2Batch{}, err
+			return ec2Batch{missing: missing}, err
 		}
 		missing = append(missing, bad...)
 		remaining = without(remaining, bad)

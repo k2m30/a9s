@@ -275,7 +275,9 @@ func TestTlistDev_EveryFailedLogScopeIsACause(t *testing.T) {
 		off    bool
 	}{
 		{"two scopes fail", map[wafv2types.LogScope]error{wafv2types.LogScopeCustomer: denied, wafv2types.LogScopeSecurityLake: broken, wafv2types.LogScopeCloudwatchTelemetryRuleManaged: none},
-			[]string{"GetLoggingConfiguration denied", "GetLoggingConfiguration"}, false},
+			[]string{"GetLoggingConfiguration for CUSTOMER denied", "GetLoggingConfiguration for SECURITY_LAKE"}, false},
+		{"two scopes denied", map[wafv2types.LogScope]error{wafv2types.LogScopeCustomer: denied, wafv2types.LogScopeSecurityLake: denied, wafv2types.LogScopeCloudwatchTelemetryRuleManaged: none},
+			[]string{"GetLoggingConfiguration for CUSTOMER denied", "GetLoggingConfiguration for SECURITY_LAKE denied"}, false},
 		{"found beside two failures", map[wafv2types.LogScope]error{wafv2types.LogScopeCustomer: denied, wafv2types.LogScopeSecurityLake: broken}, nil, false},
 		{"none anywhere", map[wafv2types.LogScope]error{wafv2types.LogScopeCustomer: none, wafv2types.LogScopeSecurityLake: none, wafv2types.LogScopeCloudwatchTelemetryRuleManaged: none}, nil, true},
 	} {

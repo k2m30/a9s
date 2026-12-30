@@ -52,7 +52,7 @@ func ForEachParallel(ctx context.Context, n, limit int, fn func(ctx context.Cont
 
 	for i := range n {
 		itemCtx := ctx
-		if outer == nil {
+		if ctx.Value(callTurnKey{}) == nil {
 			itemCtx = context.WithValue(ctx, callTurnKey{}, callTurn{began, i})
 		}
 		own := &place{places: places}
@@ -112,6 +112,26 @@ func readEach[T, A any](ctx context.Context, items []T, read func(ctx context.Co
 type place struct {
 	places chan struct{}
 	held   atomic.Bool
+}
+
+// CallPlaces is the places of one limit, held by whoever starts the work that
+// shares it: work begun apart, whose loops would each have a limit of their
+// own.
+type CallPlaces chan struct{}
+
+// NewCallPlaces is a limit of EnrichmentParallelism.
+func NewCallPlaces() CallPlaces { return make(CallPlaces, EnrichmentParallelism) }
+
+// Enter makes the caller an item of p: its calls hold a place, and its loops
+// take theirs from p. leave gives the place back. A nil p sets no limit. When
+// ctx ends before a place is free there is none to hold, and ctx fails the
+// caller's calls.
+func (p CallPlaces) Enter(ctx context.Context) (itemCtx context.Context, leave func()) {
+	own := &place{places: p}
+	if p == nil || own.take(ctx) != nil {
+		return ctx, func() {}
+	}
+	return context.WithValue(ctx, placeKey{}, own), own.give
 }
 
 type placeKey struct{}

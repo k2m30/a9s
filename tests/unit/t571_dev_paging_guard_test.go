@@ -2,6 +2,7 @@ package unit_test
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"path/filepath"
 	"slices"
@@ -348,6 +349,82 @@ func t571PageAllCall(e ast.Expr) bool {
 	return ok && id.Name == "PageAll"
 }
 
+// t571Branch is a branch of an if or a tagless switch.
+type t571Branch struct {
+	conds []ast.Expr
+	body  []ast.Stmt
+}
+
+func t571Branches(st ast.Stmt) []t571Branch {
+	switch st := st.(type) {
+	case *ast.IfStmt:
+		return []t571Branch{{[]ast.Expr{st.Cond}, st.Body.List}}
+	case *ast.SwitchStmt:
+		var out []t571Branch
+		for _, c := range st.Body.List {
+			clause := c.(*ast.CaseClause)
+			out = append(out, t571Branch{clause.List, clause.Body})
+		}
+		return out
+	}
+	return nil
+}
+
+// t571DropsAnswer is where a loop over the answers of a readEach whose read
+// walks pages leaves an item on its error before it looked at the item's
+// answer, or no position when it does not.
+func t571DropsAnswer(info *types.Info, walkers map[types.Object]bool, loop *ast.RangeStmt) token.Pos {
+	call, ok := loop.X.(*ast.CallExpr)
+	v, named := loop.Value.(*ast.Ident)
+	if !ok || !named {
+		return token.NoPos
+	}
+	walks := false
+	for _, arg := range call.Args {
+		if read, isLit := arg.(*ast.FuncLit); isLit {
+			ast.Inspect(read.Body, func(n ast.Node) bool {
+				e, isExpr := n.(ast.Expr)
+				walks = walks || isExpr && t571WalkCall(info, walkers, e)
+				return !walks
+			})
+		}
+	}
+	if !walks {
+		return token.NoPos
+	}
+	reads := func(n ast.Node, field string) bool {
+		found := false
+		ast.Inspect(n, func(n ast.Node) bool {
+			sel, isSel := n.(*ast.SelectorExpr)
+			if isSel && sel.Sel.Name == field {
+				id, isIdent := sel.X.(*ast.Ident)
+				found = found || isIdent && info.Uses[id] == info.Defs[v]
+			}
+			return !found
+		})
+		return found
+	}
+	for _, st := range loop.Body.List {
+		for _, br := range t571Branches(st) {
+			leaves := false
+			for _, body := range br.body {
+				switch body.(type) {
+				case *ast.ReturnStmt, *ast.BranchStmt:
+					leaves = true
+				}
+			}
+			tests := slices.ContainsFunc(br.conds, func(e ast.Expr) bool { return reads(e, "err") })
+			if leaves && tests && !reads(st, "answer") {
+				return st.Pos()
+			}
+		}
+		if reads(st, "answer") {
+			return token.NoPos
+		}
+	}
+	return token.NoPos
+}
+
 // A related checker whose walk fails on page N has the items of pages
 // 1..N-1 in hand: they are a lower bound beside the failure, never dropped
 // for an error row. The walk's (complete, err) reach the answer through
@@ -364,6 +441,11 @@ func TestT571_RelatedWalkErrorKeepsTheItemsRead(t *testing.T) {
 			walkers = t571Walkers(pkg)
 		}
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if loop, ok := n.(*ast.RangeStmt); ok {
+				if at := t571DropsAnswer(info, walkers, loop); at.IsValid() {
+					found = append(found, filepath.Base(path)+":"+strconv.Itoa(pkg.Fset.Position(at).Line)+" "+fn.Name.Name)
+				}
+			}
 			block, ok := n.(*ast.BlockStmt)
 			if !ok {
 				return true
@@ -381,38 +463,38 @@ func TestT571_RelatedWalkErrorKeepsTheItemsRead(t *testing.T) {
 				if errObj == nil {
 					errObj = info.Uses[errID]
 				}
-				ifs, ok := block.List[i+1].(*ast.IfStmt)
-				if !ok {
-					continue
-				}
 				itemsID, _ := as.Lhs[0].(*ast.Ident)
-				tests, weighsItems := false, false
-				ast.Inspect(ifs.Cond, func(c ast.Node) bool {
-					if id, ok := c.(*ast.Ident); ok {
-						tests = tests || info.Uses[id] == errObj
-						weighsItems = weighsItems || (itemsID != nil && id.Name == itemsID.Name)
+				for _, br := range t571Branches(block.List[i+1]) {
+					tests, weighsItems := false, false
+					for _, cond := range br.conds {
+						ast.Inspect(cond, func(c ast.Node) bool {
+							if id, ok := c.(*ast.Ident); ok {
+								tests = tests || info.Uses[id] == errObj
+								weighsItems = weighsItems || (itemsID != nil && id.Name == itemsID.Name)
+							}
+							return true
+						})
 					}
-					return true
-				})
-				// A branch that also asks whether the walk found anything
-				// returns only when it found nothing.
-				if !tests || weighsItems {
-					continue
-				}
-				for _, body := range ifs.Body.List {
-					ret, isReturn := body.(*ast.ReturnStmt)
-					if !isReturn {
+					// A branch that also asks whether the walk found anything
+					// returns only when it found nothing.
+					if !tests || weighsItems {
 						continue
 					}
-					keeps := false
-					ast.Inspect(ret, func(r ast.Node) bool {
-						if id, ok := r.(*ast.Ident); ok && itemsID != nil && id.Name == itemsID.Name && id.Name != "_" {
-							keeps = true
+					for _, body := range br.body {
+						ret, isReturn := body.(*ast.ReturnStmt)
+						if !isReturn {
+							continue
 						}
-						return !keeps
-					})
-					if !keeps {
-						found = append(found, filepath.Base(path)+":"+strconv.Itoa(pkg.Fset.Position(ifs.Pos()).Line)+" "+fn.Name.Name)
+						keeps := false
+						ast.Inspect(ret, func(r ast.Node) bool {
+							if id, ok := r.(*ast.Ident); ok && itemsID != nil && id.Name == itemsID.Name && id.Name != "_" {
+								keeps = true
+							}
+							return !keeps
+						})
+						if !keeps {
+							found = append(found, filepath.Base(path)+":"+strconv.Itoa(pkg.Fset.Position(ret.Pos()).Line)+" "+fn.Name.Name)
+						}
 					}
 				}
 			}

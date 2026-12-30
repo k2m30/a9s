@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The EC2 list says when AWS refused `DescribeInstanceStatus`, the ECR image
   list when it refused the scan findings, and the Backup plan list when it
-  refused a plan's selections. The columns stayed empty with no reason.
+  refused a plan's selections. The lists showed no error.
 - A check whose list of items stopped at the page limit or failed on a later
   page gives the verdict the pages it read decide, and says what stopped it
   for the rest. An IAM user whose access key or MFA device was read, a load
@@ -36,8 +36,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and an item on a page that was not read is no longer taken as absent.
 - Inline IAM policies on a group page that was read stay in the list when a
   later page fails.
-- A web ACL with no logging configuration found names every log scope that
-  could not be read, not only the first.
+- A web ACL with no logging configuration found names each log scope that could
+  not be read, as in `wafv2:GetLoggingConfiguration for SECURITY_LAKE denied`.
+  It named the first failed call only, and no scope.
+- An image whose scan findings were read in part shows them as a lower bound
+  (`3+C`) with its critical or high finding. It showed `?` and no finding.
+- "Open routes" and "Open methods" of an API show `N+` when some routes or
+  deployments were not read, and an open method of a REST API stays reported
+  when another of its deployments cannot be read.
+- A related row found before a later page of its list failed stays in the
+  related panel, as a lower bound: the EventBridge rules of an SQS queue, the
+  secrets of an MSK cluster and the nodes of an EKS cluster.
+- A lookup of more than 1,000 EC2 instances, images, snapshots or network
+  interfaces keeps the ones it got when one of its calls fails, and the
+  EventBridge rule list keeps the rules it read when a later page fails.
 - In the demo, node groups keep the same order on every load.
 - Rows no longer stay unchecked because a9s itself sent AWS more requests than
   the account's quota allows. Every call, retries included, now waits for its

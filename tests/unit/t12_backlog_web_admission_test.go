@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/k2m30/a9s/v3/core/app"
@@ -75,6 +76,10 @@ func t12WebSweep(rows []string) runtime.TaskRequest {
 // executor admits a sweep by its work, and the host's dedup by task key
 // leaves every sweep to it.
 func TestT12Backlog_WebHostAdmitsSweepsByWork(t *testing.T) {
+	synctest.Test(t, webHostAdmitsSweepsByWork)
+}
+
+func webHostAdmitsSweepsByWork(t *testing.T) {
 	resource.SetPaginatedForTest("lambda", func(_ context.Context, _ any, token string) (resource.FetchResult, error) {
 		if token == "" {
 			return resource.FetchResult{Resources: t12WebFunctionRows(1, 50), Pagination: &resource.PaginationMeta{IsTruncated: true, NextToken: "page-2", PageSize: 50, TotalHint: -1}}, nil
@@ -110,19 +115,11 @@ func TestT12Backlog_WebHostAdmitsSweepsByWork(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the whole sweep did not start")
 	}
-	// One batch runs in order: once the page's sweep has asked, the second
-	// whole sweep has already been refused, or admitted, beside the first.
+	// Each sweep of a batch runs on its own, so the page's can answer before
+	// the second whole one asks to be admitted. Wait returns once nothing but
+	// the first sweep, held on release, is left: the second was refused.
 	drain([]runtime.TaskRequest{t12WebSweep(nil), t12WebSweep(page)})
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		ledger.mu.Lock()
-		paged := ledger.asked["acme-worker-80"]
-		ledger.mu.Unlock()
-		if paged >= 2 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	synctest.Wait()
 	close(ledger.release)
 	released = true
 	wait()

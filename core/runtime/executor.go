@@ -360,6 +360,8 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 		}
 		readCtx, cancel := context.WithTimeout(ctx, detailReadTimeout)
 		defer cancel()
+		readCtx, leave := p.Op.Places.Enter(readCtx)
+		defer leave()
 		enriched, err := enricher(readCtx, p.DetailCtx, p.Op.Resource)
 		return messages.EnrichDetailResult{
 			ResourceType: p.Op.ResourceType,
@@ -383,7 +385,9 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 			msg.Uninspected, msg.Check = true, awsclient.CheckCap
 			return msg, nil
 		}
-		r := c.probeEnrichmentRows(ctx, p.Op.Clients, p.Op.ResourceType, []resource.Resource{row}, true, p.Marks)
+		checkCtx, leave := p.Op.Places.Enter(ctx)
+		defer leave()
+		r := c.probeEnrichmentRows(checkCtx, p.Op.Clients, p.Op.ResourceType, []resource.Resource{row}, true, p.Marks)
 		// An account-wide enricher answers for rows it was not asked about;
 		// this task answers for one row and carries nothing else.
 		msg.Check, msg.Uninspected = r.TruncatedIDs[id]
@@ -922,7 +926,8 @@ func (c *Core) runRelatedCheckers(
 // lazy-add FetchByIDs call) makes shares one coalescing namespace scoped to
 // this operation (core/aws/coalesce.go) — an operation's enricher and every
 // one of its related checkers coalesce concurrent identical calls with each
-// other; a later operation (fresh open or refresh) can never join them.
+// other; a later operation (fresh open or refresh) can never join them. The
+// check is an item of op.Places, the limit the operation's reads share.
 func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.ResourceCache, mainCacheKeys map[string]struct{}, def resource.RelatedDef) (result messages.RelatedCheckResult) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -951,6 +956,8 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 
 	checkCtx, cancel := context.WithTimeout(awsclient.WithDetailPass(awsclient.WithDetailOp(ctx, op.ID), op.Pass), RelatedCheckerTimeout)
 	defer cancel()
+	checkCtx, leave := op.Places.Enter(checkCtx)
+	defer leave()
 
 	// An operation in another Region reads that Region's lists: the
 	// session's are not its lists, and none of what it reads enters them.

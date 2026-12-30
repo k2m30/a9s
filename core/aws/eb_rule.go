@@ -185,8 +185,9 @@ func ebRulesOnBuses(ctx context.Context, api EventBridgeListRulesAPI, buses []st
 			complete = false
 		}
 	}
-	// Every bus refused is no list at all: the failure is the page's.
-	if len(failures) == len(buses) {
+	// Every bus refused before its first rule is no list at all: the failure is
+	// the page's.
+	if len(failures) == len(buses) && len(rules) == 0 {
 		return nil, false, fmt.Errorf("fetching EventBridge rules: %w", firstErr)
 	}
 	return rules, complete, AggregateFailures("eb-rule: ListRules", failures, len(buses))

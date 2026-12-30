@@ -53,7 +53,7 @@ detail:
 Note on computed fields:
 - `image_tags`: comma-separated tags from `ImageTags[]` (e.g., "v2.3.1, latest"). Untagged images show "<untagged>"
 - `digest_short`: first 12 chars of `ImageDigest` after the `sha256:` prefix (e.g., `a1b2c3d4e5f6`)
-- `finding_counts`: summarized from the image's `DescribeImageScanFindings` severity counts (e.g., "2H 5M" for 2 high, 5 medium). Empty if never scanned; `?` when the scan results could not be read, with `scan_status` also `?` and the row grey (`scan results not read`).
+- `finding_counts`: summarized from the image's `DescribeImageScanFindings` severity counts (e.g., "2H 5M" for 2 high, 5 medium). Empty if never scanned; `3+C` when the scan was read in part, and the row keeps the colour of the findings read; `?` when none of it could be read, with `scan_status` also `?` and the row grey (`scan results not read`).
 
 Source struct: `ecrtypes.ImageDetail`
 

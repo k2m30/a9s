@@ -400,6 +400,9 @@ type Session struct {
 	// DetailOpPass is the latest related re-check pass of that operation
 	// (core/runtime.DetailOperation.Pass), 0 before its first re-check.
 	DetailOpPass uint64
+	// DetailOpPlaces is the limit every read of that operation shares, its
+	// re-check passes included (core/runtime.DetailOperation.Places).
+	DetailOpPlaces awsclient.CallPlaces
 	// DetailEnrichDone holds the resource keys whose detail enrichment has
 	// reported since its last dispatch, as a success or as a failure.
 	DetailEnrichDone map[string]bool
@@ -1001,7 +1004,7 @@ func (s *Session) Rotate() {
 	s.EnrichmentGen.Bump()
 	s.ConnectGen.Bump()
 	s.DetailOpGen.Bump()
-	s.DetailOpKey, s.DetailOpPass = "", 0
+	s.DetailOpKey, s.DetailOpPass, s.DetailOpPlaces = "", 0, nil
 	s.PendingDetailRefresh = make(map[string]domain.Gen)
 	s.DetailEnrichDone = make(map[string]bool)
 

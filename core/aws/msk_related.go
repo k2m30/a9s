@@ -228,13 +228,11 @@ func checkMSKSecrets(ctx context.Context, clients any, res resource.Resource, ca
 		}
 		return out.SecretArnList, out.NextToken, nil
 	})
-	switch {
-	case err != nil && isAWSRefusal(err):
-		return relatedAnswer("secrets", relatedRead{unread: true})
-	case err != nil:
-		return ReadFailed("secrets", err)
+	read := pagedRead(complete, err)
+	if err != nil && isAWSRefusal(err) {
+		read = relatedRead{unread: true}
 	}
-	return listedRelated(ctx, clients, cache, "secrets", arns, !complete)
+	return alsoRead(listedRelated(ctx, clients, cache, "secrets", arns, false), read)
 }
 
 // mskSCRAMEnabled reports whether a provisioned cluster accepts SASL/SCRAM.

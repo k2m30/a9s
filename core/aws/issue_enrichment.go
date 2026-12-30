@@ -388,6 +388,10 @@ func wave2Finding(code domain.FindingCode, values ...string) domain.Finding {
 // An UnusableAnswerErr is an answer that came back short, so the row names
 // the call and the missing field.
 func skipCause(id string, err error) (cause string, failure Failure, failed bool) {
+	if scoped, ok := errors.AsType[wafScopeErr](err); ok {
+		cause, failure, failed = skipCause(id, scoped.err)
+		return scoped.cause(cause), failure, failed
+	}
 	if c, ok := errors.AsType[checkErr](err); ok {
 		return string(c), Failure{}, false
 	}
@@ -611,6 +615,13 @@ func isOperationName(cause string) bool {
 // notAnsweredSentence is the sentence of a row whose mark names no cause.
 const notAnsweredSentence = "A check for this row did not answer, so its posture is unknown rather than clean. Ctrl+R on the list runs it again."
 
+// callOf is the operation or permission of a cause, without the part it was
+// asked for.
+func callOf(cause string) string {
+	call, _, _ := strings.Cut(cause, causeForSep)
+	return call
+}
+
 // NotInspectedSentence is the Attention sentence under a not-inspected
 // headline naming check, the causes projectMarks joins: each declared
 // cause's own sentence, each cause family's, one for the permissions AWS
@@ -637,15 +648,19 @@ func NotInspectedSentence(check string) string {
 			add(causeFamilies[family].sentence)
 		case isDenied(cause):
 			denied = append(denied, strings.TrimSuffix(cause, deniedSuffix))
-		case isOperationName(cause):
+		case isOperationName(callOf(cause)):
 			calls = append(calls, cause)
 		default:
 			add(notAnsweredSentence)
 		}
 	}
 	if len(denied) > 0 {
-		permissions := strings.Join(denied, " and ")
-		add("AWS refused " + permissions + " to the role a9s browses with, so this row's posture is unknown rather than clean. Grant " + permissions + " to that role, then press Ctrl+R on the list.")
+		var grants []string
+		for _, d := range denied {
+			grants = addCauses(grants, callOf(d))
+		}
+		permissions := strings.Join(grants, " and ")
+		add("AWS refused " + strings.Join(denied, " and ") + " to the role a9s browses with, so this row's posture is unknown rather than clean. Grant " + permissions + " to that role, then press Ctrl+R on the list.")
 	}
 	if len(calls) > 0 {
 		add("a9s got no usable answer from " + strings.Join(calls, " or ") + " for this row, so its posture is unknown rather than clean. Ctrl+R on the list reads it again.")

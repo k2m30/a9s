@@ -3,11 +3,11 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -60,7 +60,9 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 	if err != nil {
 		err = fmt.Errorf("describing images for %s: %w", repositoryName, err)
 	}
-	if len(images) == 0 && err != nil {
+	// The position after a token is a rank in the whole list, which a partial
+	// one does not give: the failure keeps the cursor it was asked with.
+	if err != nil && (len(images) == 0 || continuationToken != "") {
 		return resource.FetchResult{}, err
 	}
 	listErr := err
@@ -93,30 +95,34 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 	scanAPI, _ := api.(ECRDescribeImageScanFindingsAPI)
 	resources := make([]resource.Resource, 0, len(pageImages))
 	var failures []Failure
-	for i, got := range readEach(ctx, pageImages, func(ctx context.Context, img ecrtypes.ImageDetail) (scannedImage, error) {
+	for _, got := range readEach(ctx, pageImages, func(ctx context.Context, img ecrtypes.ImageDetail) (scannedImage, error) {
 		complete, err := ecrReadScanResults(ctx, scanAPI, repositoryName, &img)
 		return scannedImage{img, complete}, err
 	}) {
 		img := got.answer.img
-		if got.err != nil {
-			img = pageImages[i]
-			if !IsNotFoundErr(got.err) {
-				failures = append(failures, FailedCall(aws.ToString(img.ImageDigest), got.err))
-			}
+		if got.err != nil && !IsNotFoundErr(got.err) {
+			failures = append(failures, FailedCall(aws.ToString(img.ImageDigest), got.err))
 		}
-		r := convertECRImage(img, repositoryURI, repositoryName)
+		count := resource.FormatExact
 		if !got.answer.complete {
-			// Not inspected, not clean: the scan results exist but could not
-			// be read, so the counts are unknown rather than empty.
-			r.Fields["scan_status"] = "?"
-			r.Fields["finding_counts"] = "?"
+			count = resource.FormatTruncated
+		}
+		r := convertECRImage(img, repositoryURI, repositoryName, count)
+		if !got.answer.complete {
+			// Not inspected, not clean: the scan results exist but were not
+			// all read, so the counts are a lower bound, or unknown when no
+			// page was.
+			r.Fields["finding_counts"] = cmp.Or(r.Fields["finding_counts"], "?")
+			if got.item.ImageScanStatus == img.ImageScanStatus {
+				r.Fields["scan_status"] = "?"
+			}
 			r = withWave1(r, wave1Finding(CodeECRImageScanUnread))
 		}
 		resources = append(resources, r)
 	}
 
 	nextToken := ""
-	isTruncated := start+len(pageImages) < len(images)
+	isTruncated := listErr == nil && start+len(pageImages) < len(images)
 	if isTruncated {
 		nextToken = ecrImageToken(pageImages[len(pageImages)-1])
 	}
@@ -263,8 +269,10 @@ func checkECRImageScan(status string) string { return ecrImageScanPrefix + statu
 
 func isECRImageScan(cause string) bool { return strings.HasPrefix(cause, ecrImageScanPrefix) }
 
-// convertECRImage converts a single ecrtypes.ImageDetail into a generic Resource.
-func convertECRImage(img ecrtypes.ImageDetail, repositoryURI, repositoryName string) resource.Resource {
+// convertECRImage converts a single ecrtypes.ImageDetail into a generic
+// Resource. count words its finding counts: exact, or a lower bound for a scan
+// read in part.
+func convertECRImage(img ecrtypes.ImageDetail, repositoryURI, repositoryName string, count func(n int) string) resource.Resource {
 	digest := ""
 	if img.ImageDigest != nil {
 		digest = *img.ImageDigest
@@ -301,7 +309,7 @@ func convertECRImage(img ecrtypes.ImageDetail, repositoryURI, repositoryName str
 
 	findingCounts := ""
 	if img.ImageScanFindingsSummary != nil {
-		findingCounts = formatFindingCounts(img.ImageScanFindingsSummary.FindingSeverityCounts)
+		findingCounts = formatFindingCounts(img.ImageScanFindingsSummary.FindingSeverityCounts, count)
 	}
 
 	imageURI := ""
@@ -334,7 +342,7 @@ func convertECRImage(img ecrtypes.ImageDetail, repositoryURI, repositoryName str
 			"repository_name": repositoryName,
 		},
 		RawStruct: img,
-	}, ecrImageFindings(img)...)
+	}, ecrImageFindings(img, count)...)
 }
 
 // ecrImageFindings derives Wave-1 Findings directly from the same
@@ -342,7 +350,7 @@ func convertECRImage(img ecrtypes.ImageDetail, repositoryURI, repositoryName str
 // so the row's color always matches the same priority order: a failed scan
 // outranks a CRITICAL count, which outranks a HIGH count, which outranks an
 // untagged (dangling) image. Healthy/unscanned images carry no finding.
-func ecrImageFindings(img ecrtypes.ImageDetail) []domain.Finding {
+func ecrImageFindings(img ecrtypes.ImageDetail, count func(n int) string) []domain.Finding {
 	if img.ImageScanStatus != nil && img.ImageScanStatus.Status == ecrtypes.ScanStatusFailed {
 		return []domain.Finding{wave1Finding(CodeECRImageScanFailed)}
 	}
@@ -350,10 +358,10 @@ func ecrImageFindings(img ecrtypes.ImageDetail) []domain.Finding {
 	if img.ImageScanFindingsSummary != nil {
 		counts := img.ImageScanFindingsSummary.FindingSeverityCounts
 		if c, ok := counts["CRITICAL"]; ok && c > 0 {
-			return []domain.Finding{wave1Finding(CodeECRImageCritical, strconv.Itoa(int(c)))}
+			return []domain.Finding{wave1Finding(CodeECRImageCritical, count(int(c)))}
 		}
 		if h, ok := counts["HIGH"]; ok && h > 0 {
-			return []domain.Finding{wave1Finding(CodeECRImageHigh, strconv.Itoa(int(h)))}
+			return []domain.Finding{wave1Finding(CodeECRImageHigh, count(int(h)))}
 		}
 	}
 
@@ -390,7 +398,7 @@ func computeImageStatus(img ecrtypes.ImageDetail) string {
 
 // formatFindingCounts formats FindingSeverityCounts as "1C 3H 5M"
 // (only non-zero, sorted by severity: CRITICAL, HIGH, MEDIUM, LOW, INFORMATIONAL).
-func formatFindingCounts(counts map[string]int32) string {
+func formatFindingCounts(counts map[string]int32, format func(n int) string) string {
 	if len(counts) == 0 {
 		return ""
 	}
@@ -409,7 +417,7 @@ func formatFindingCounts(counts map[string]int32) string {
 	var parts []string
 	for _, sev := range severityOrder {
 		if count, ok := counts[sev.key]; ok && count > 0 {
-			parts = append(parts, fmt.Sprintf("%d%s", count, sev.abbr))
+			parts = append(parts, format(int(count))+sev.abbr)
 		}
 	}
 

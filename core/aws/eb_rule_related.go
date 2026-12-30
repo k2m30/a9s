@@ -100,7 +100,6 @@ func ebRulesWithDLQ(ctx context.Context, clients any, cache resource.ResourceCac
 		rule := got.item
 		if got.err != nil {
 			failures = append(failures, FailedCall(rule.ID, got.err))
-			continue
 		}
 		read.partial = read.partial || !got.answer.complete
 		if slices.ContainsFunc(got.answer.items, func(t eventbridgetypes.Target) bool {

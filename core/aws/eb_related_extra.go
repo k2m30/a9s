@@ -124,16 +124,16 @@ func checkEbTG(ctx context.Context, clients any, res resource.Resource, cache re
 		}
 		return lbs, readErr
 	}) {
-		if got.err != nil {
-			reads.fail(got.item, got.err)
-			continue
-		}
-		reads.read++
 		for _, found := range got.answer {
 			if aws.ToString(found.LoadBalancerName) == got.item {
 				lbARNs = append(lbARNs, aws.ToString(found.LoadBalancerArn))
 			}
 		}
+		if got.err != nil {
+			reads.fail(got.item, got.err)
+			continue
+		}
+		reads.read++
 	}
 	if len(lbARNs) == 0 {
 		return reads.answer("tg", "eb-related: DescribeLoadBalancers", nil, false)

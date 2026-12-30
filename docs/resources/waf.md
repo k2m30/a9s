@@ -77,7 +77,7 @@ No Wave 1 signals — the list API does not return fields usable for attention. 
   - **State bucket**: Warning.
   - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
 
-- **Signal**: `GetLoggingConfiguration` reports no destination for this web ACL under any `LogScope` — `CUSTOMER`, `SECURITY_LAKE` and `CLOUDWATCH_TELEMETRY_RULE_MANAGED` are all asked, and a configuration under any of them is logging. When none is found, each scope whose read fails with anything but "not found" is a cause, and the row is not inspected.
+- **Signal**: `GetLoggingConfiguration` reports no destination for this web ACL under any `LogScope` — `CUSTOMER`, `SECURITY_LAKE` and `CLOUDWATCH_TELEMETRY_RULE_MANAGED` are all asked, and a configuration under any of them is logging. When none is found, each scope whose read fails with anything but "not found" is a cause that names it (`wafv2:GetLoggingConfiguration for SECURITY_LAKE denied`), and the row is not inspected.
   - **State bucket**: Warning.
   - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
 

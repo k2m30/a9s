@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -372,9 +371,6 @@ func apigwJudgeREST(result *IssueEnricherResult, r resource.Resource, a apigwAns
 // and no Deny matches it.
 func apigwRESTAuthorizerFindings(result *IssueEnricherResult, r resource.Resource, a apigwAnswer) error {
 	apiID := r.ID
-	if a.deployErr != nil {
-		return a.deployErr
-	}
 	policy := readPolicy("apigw", apigwRESTPolicy(r), a.ownAccount, "")
 	opens := map[string]bool{}
 	undecided := false
@@ -404,13 +400,14 @@ func apigwRESTAuthorizerFindings(result *IssueEnricherResult, r resource.Resourc
 			}
 		}
 	}
-	var err error
+	err := a.deployErr
 	switch {
 	case undecided && policy.markUnread(result, apiID):
-		return nil
+		return err
 	case undecided && len(opens) == 0:
-		err = notInspected(checkAPIGWMethodGrantUnknown)
+		err = errors.Join(err, notInspected(checkAPIGWMethodGrantUnknown))
 	}
+	openMethods := apigwOpenRow("Open methods", len(opens), a.deployErr != nil)
 	endpoint := strings.ToLower(r.Fields["endpoint"])
 	switch {
 	case len(opens) == 0:
@@ -419,11 +416,11 @@ func apigwRESTAuthorizerFindings(result *IssueEnricherResult, r resource.Resourc
 		// makes an unread field unknown rather than misconfigured.
 	case endpoint == "private":
 		setWave2Finding(result, apiID, CodeAPIGWNoAuthorizer, []domain.DetailRow{
-			apigwOpenRow("Open methods", len(opens), "~"),
+			openMethods("~"),
 			{Label: "Endpoint", Value: endpoint, Tier: "~"}})
 	default:
 		setWave2Finding(result, apiID, CodeAPIGWNoAuthorizerPublic, []domain.DetailRow{
-			apigwOpenRow("Open methods", len(opens), "!"),
+			openMethods("!"),
 			{Label: "Endpoint", Value: endpoint, Tier: "!"}})
 	}
 	return err
@@ -470,8 +467,14 @@ func apigwRequestPattern(verb, path string) string {
 // Region and account, is not known.
 const checkAPIGWMethodGrantUnknown = "Region or account unknown"
 
-func apigwOpenRow(label string, opens int, tier string) domain.DetailRow {
-	return domain.DetailRow{Label: label, Value: strconv.Itoa(opens), Tier: tier}
+// apigwOpenRow is the count of what lets a caller through; cut says something
+// was not read, where more of them may be.
+func apigwOpenRow(label string, opens int, cut bool) func(tier string) domain.DetailRow {
+	value := resource.FormatExact(opens)
+	if cut {
+		value = resource.FormatTruncated(opens)
+	}
+	return func(tier string) domain.DetailRow { return domain.DetailRow{Label: label, Value: value, Tier: tier} }
 }
 
 // apigwOpenMethod reports whether a method or route lets a caller through
@@ -524,7 +527,7 @@ func apigwHTTPNoAuthorizer(result *IssueEnricherResult, r resource.Resource, a a
 	default:
 		return a.routesUnread
 	}
-	setWave2Finding(result, r.ID, CodeAPIGWNoAuthorizer, []domain.DetailRow{apigwOpenRow("Open routes", len(opens), tierOf(CodeAPIGWNoAuthorizer))})
+	setWave2Finding(result, r.ID, CodeAPIGWNoAuthorizer, []domain.DetailRow{apigwOpenRow("Open routes", len(opens), a.routesErr != nil || a.routesCut != nil || a.routesUnread != nil)(tierOf(CodeAPIGWNoAuthorizer))})
 	return a.routesErr
 }
 

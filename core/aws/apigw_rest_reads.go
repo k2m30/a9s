@@ -35,7 +35,8 @@ func apigwRESTResources(ctx context.Context, api APIGatewayV1GetResourcesAPI, ap
 // stage's own and its canary's) to the methods it serves, read once per
 // deployment: GetDeployment with the "apisummary" embed returns "a
 // summary of the RestApi at the date and time that the deployment resource
-// was created", path by path and verb by verb.
+// was created", path by path and verb by verb. The error joins the reads that
+// failed; the deployments that answered stand beside it.
 func apigwDeployedMethods(ctx context.Context, api APIGatewayV1GetDeploymentAPI, apiID string, stages []apigwv1types.Stage) (map[string]map[string]map[string]apigwv1types.MethodSnapshot, error) {
 	deployed := map[string]map[string]map[string]apigwv1types.MethodSnapshot{}
 	var errs []error
@@ -54,10 +55,7 @@ func apigwDeployedMethods(ctx context.Context, api APIGatewayV1GetDeploymentAPI,
 			errs = append(errs, got.err)
 		}
 	}
-	if len(errs) > 0 {
-		return nil, errors.Join(errs...)
-	}
-	return deployed, nil
+	return deployed, errors.Join(errs...)
 }
 
 func apigwStageDeployments(stages []apigwv1types.Stage) []string {
