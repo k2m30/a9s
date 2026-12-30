@@ -316,9 +316,9 @@ type Session struct {
 	EnrichmentTruncatedIDs map[string]map[string]string
 	// EnrichmentMarks is the per-(row, signal) record EnrichmentTruncatedIDs
 	// projects, for a type whose enricher declares signals: type to row ID to
-	// signal name to cause. The on-demand row check reads it to run the
+	// signal name to causes. The on-demand row check reads it to run the
 	// signals the cap stopped.
-	EnrichmentMarks map[string]map[string]map[string]string
+	EnrichmentMarks map[string]map[string]map[string][]string
 	// EnrichmentWarnOnlyMarks is, per type, the marked rows whose marked
 	// signals own no code the issue badge counts: what they left unread can
 	// raise a warning at most, so their mark cannot make the badge short. A
@@ -498,7 +498,7 @@ func New() *Session {
 		EnrichmentTypeGen:        make(map[string]domain.Gen),
 		listFetchSeq:             make(map[domain.Gen]domain.Gen),
 		EnrichmentTruncatedIDs:   make(map[string]map[string]string),
-		EnrichmentMarks:          make(map[string]map[string]map[string]string),
+		EnrichmentMarks:          make(map[string]map[string]map[string][]string),
 		EnrichmentWarnOnlyMarks:  make(map[string]map[string]bool),
 		EnrichmentRowAnswered:    make(map[string]map[string]struct{}),
 		EnrichmentSignalAnswered: make(map[string]map[string]SignalAnswer),
@@ -971,7 +971,7 @@ type SignalAnswer struct {
 // ever cleared together.
 func (s *Session) EnrichmentRowsReset() {
 	s.EnrichmentTruncatedIDs = make(map[string]map[string]string)
-	s.EnrichmentMarks = make(map[string]map[string]map[string]string)
+	s.EnrichmentMarks = make(map[string]map[string]map[string][]string)
 	s.EnrichmentWarnOnlyMarks = make(map[string]map[string]bool)
 	s.EnrichmentRowAnswered = make(map[string]map[string]struct{})
 	s.EnrichmentSignalAnswered = make(map[string]map[string]SignalAnswer)

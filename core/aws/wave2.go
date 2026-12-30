@@ -165,12 +165,12 @@ type cannedSignal struct {
 func (s cannedSignal) declared() (string, []domain.FindingCode, []string) {
 	return "canned", s.codes, nil
 }
-func (cannedSignal) afterRows() bool       { return false }
-func (cannedSignal) proves() bool          { return false }
+func (cannedSignal) needs() []string       { return nil }
 func (cannedSignal) declarationErr() error { return nil }
 
-func (s cannedSignal) start(ctx context.Context, p *signalPass) (signalRead, map[string]bool, func()) {
-	return nil, nil, func() {
+func (s cannedSignal) start(p *signalPass) *startedSignal {
+	st := &startedSignal{name: "canned", finish: func() {}}
+	st.reads = []*signalRead{{of: st, rows: p.Rows, done: make(chan struct{}), settle: func(resource.Resource) {}, read: func(ctx context.Context, _ []resource.Resource) {
 		res, err := s.fn(ctx, p.Clients, p.Rows, p.Cache)
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -184,5 +184,6 @@ func (s cannedSignal) start(ctx context.Context, p *signalPass) (signalRead, map
 			p.markLocked("canned", id, cause)
 		}
 		p.errs = append(p.errs, err)
-	}
+	}}}
+	return st
 }

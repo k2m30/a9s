@@ -58,7 +58,7 @@ type EnrichRowPayload struct {
 	TypeGen domain.Gen
 	// Marks is the row's per-signal marks at dispatch: the check runs the
 	// signals among them that the cap stopped.
-	Marks map[string]string
+	Marks map[string][]string
 }
 
 func (EnrichRowPayload) isTaskPayload() {}
@@ -115,20 +115,28 @@ func judgedAs(r resource.Resource) string {
 // sweep whose work is already running is not started again, since its
 // answer is the running one's, and a sweep of a whole type cancels the ones
 // it supersedes, whose answers are discarded as stale: their calls would take
-// its places in the request quota.
+// its places in the request quota. So would those of an older sweep that comes
+// after a newer one of its type, which newest holds, and it is not started.
 type sweepAdmission struct {
 	mu      sync.Mutex
 	running map[sweepWork]context.CancelFunc
+	newest  map[sweepWork]sweepWork // by ofType
 }
 
 // admit returns the context w runs under and what ends it, or false when w is
-// already running.
+// not to run. The slot w was dispatched under is its type's
+// (Session.EnrichSweepMembers), and the answer of the sweep that made w
+// needless frees it.
 func (a *sweepAdmission) admit(ctx context.Context, w sweepWork) (context.Context, func(), bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.running[w] != nil {
+	if a.running[w] != nil || w.olderThan(a.newest[w.ofType()]) {
 		return nil, nil, false
 	}
+	if a.newest == nil {
+		a.newest = make(map[sweepWork]sweepWork)
+	}
+	a.newest[w.ofType()] = w
 	for old, cancel := range a.running {
 		if w.supersedes(old) {
 			cancel()
@@ -151,6 +159,14 @@ func (a *sweepAdmission) admit(ctx context.Context, w sweepWork) (context.Contex
 // sweeping, in the same pair. A sweep of a page's rows is work beside the
 // type's, never a newer version of it.
 func (w sweepWork) supersedes(old sweepWork) bool {
-	return w.whole && w.profile == old.profile && w.region == old.region && w.shortName == old.shortName &&
-		(old.gen < w.gen || old.gen == w.gen && old.typeGen < w.typeGen)
+	return w.whole && w.ofType() == old.ofType() && old.olderThan(w)
+}
+
+// ofType is what every sweep of w's type in w's pair has in common.
+func (w sweepWork) ofType() sweepWork {
+	return sweepWork{profile: w.profile, region: w.region, shortName: w.shortName}
+}
+
+func (w sweepWork) olderThan(v sweepWork) bool {
+	return w.gen < v.gen || w.gen == v.gen && w.typeGen < v.typeGen
 }

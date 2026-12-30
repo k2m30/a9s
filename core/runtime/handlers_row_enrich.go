@@ -167,8 +167,8 @@ func (c *Core) storedWave2(canon string) (map[string][]domain.Finding, map[strin
 func (c *Core) recordSignalAnswer(canon string, msg messages.RowEnriched) {
 	marks := c.session.EnrichmentMarks[canon]
 	var cleared []string
-	for name, cause := range marks[msg.ResourceID] {
-		if _, still := msg.Marks[name]; cause == awsclient.CheckCap && !still {
+	for name, causes := range marks[msg.ResourceID] {
+		if _, still := msg.Marks[name]; slices.Contains(causes, awsclient.CheckCap) && !still {
 			cleared = append(cleared, name)
 		}
 	}
@@ -176,7 +176,7 @@ func (c *Core) recordSignalAnswer(canon string, msg messages.RowEnriched) {
 	case len(msg.Marks) == 0:
 		delete(marks, msg.ResourceID)
 	case marks == nil:
-		c.session.EnrichmentMarks[canon] = map[string]map[string]string{msg.ResourceID: msg.Marks}
+		c.session.EnrichmentMarks[canon] = map[string]map[string][]string{msg.ResourceID: msg.Marks}
 	default:
 		marks[msg.ResourceID] = msg.Marks
 	}
@@ -231,7 +231,7 @@ func (c *Core) keepSignalAnswers(msg messages.EnrichmentChecked) messages.Enrich
 	for id, ans := range byRow {
 		rowMarks := maps.Clone(marks[id])
 		for _, name := range ans.Signals {
-			if rowMarks[name] == awsclient.CheckCap {
+			if slices.Contains(rowMarks[name], awsclient.CheckCap) {
 				delete(rowMarks, name)
 			}
 		}
@@ -305,7 +305,7 @@ func (c *Core) keepRowAnswers(msg messages.EnrichmentChecked) messages.Enrichmen
 	findings := maps.Clone(msg.Findings)
 	details := maps.Clone(msg.AttentionDetails)
 	for id := range rowAnswered {
-		if truncated[id] != awsclient.CheckCap {
+		if !slices.Contains(awsclient.CausesOf(truncated[id]), awsclient.CheckCap) {
 			continue
 		}
 		delete(truncated, id)

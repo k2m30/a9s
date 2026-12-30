@@ -98,7 +98,7 @@ Deliberately not Wave-1 signals (a9s-devops 2026-07-14): `DefaultVersionNumber !
 
 ### 3.2 Wave 2 — bounded extra API calls
 
-The deprecated-AMI and user-data signals ride the fetcher's `DescribeLaunchTemplateVersions(Versions=["$Default"])` call, one per template; the IMDSv1 and deprecated-AMI signals share one batched `DescribeImages` read, and the encryption signal one `GetEbsEncryptionByDefault` read.
+The deprecated-AMI and user-data signals ride the fetcher's `DescribeLaunchTemplateVersions(Versions=["$Default"])` call, one per template; the IMDSv1 and deprecated-AMI signals each make one batched `DescribeImages` read, for the images each needs, and the encryption signal one `GetEbsEncryptionByDefault` read.
 
 - **Signal**: any `BlockDeviceMappings[].Ebs.Encrypted == false` — explicitly disabled EBS encryption — while the Region does not encrypt new EBS volumes by default. With encryption by default on, "you cannot disable it for individual volumes or snapshots in that Region" (Amazon EBS User Guide, "Enable Amazon EBS encryption by default"), so the explicit `false` is overridden. `nil` takes the Region default and is never flagged.
   - **State bucket**: Warning.
@@ -112,7 +112,7 @@ The deprecated-AMI and user-data signals ride the fetcher's `DescribeLaunchTempl
 
 - **Signal**: `MetadataOptions.HttpTokens != "required"` — IMDSv1 allowed. Each setting follows the EC2 order of precedence: the value the template sets, then the Region's account-level default (`GetInstanceMetadataDefaults`), then, for `HttpTokens` alone, the AMI's `ImdsSupport` (`v2.0` requires IMDSv2; absent allows IMDSv1). An account with `HttpTokensEnforced = enabled` fails every launch that resolves to `optional`, so no signal. A disabled endpoint, set on the template or by the account default, is NOT a risk and produces no signal. A failed account-defaults read, an AMI `DescribeImages` does not return, or one chosen at launch (a `resolve:ssm:` reference, or no `ImageId`) leaves the row not inspected.
   - **State bucket**: Warning.
-  - **API call**: `GetInstanceMetadataDefaults`, read once for the session and shared with the asg pass, and the pass's one `DescribeImages` walk (`image-id` filter, up to 200 values per request) for every AMI of a template only its image can decide: one that leaves `HttpTokens` unset where the Region's defaults neither enforce IMDSv2, require tokens nor disable the endpoint; none when every template or the defaults decide it.
+  - **API call**: `GetInstanceMetadataDefaults`, read once for the session and shared with the asg pass, and one `DescribeImages` walk (`image-id` filter, up to 200 values per request) for every AMI of a template only its image can decide: one that leaves `HttpTokens` unset where the Region's defaults neither enforce IMDSv2, require tokens nor disable the endpoint; none when every template or the defaults decide it.
   - **Cost shape**: per-page batch.
 
 - **Signal**: credential in the `$Default` version's `UserData`.

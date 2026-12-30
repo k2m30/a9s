@@ -135,9 +135,8 @@ func (c *Core) enrichDetailTask(op DetailOperation) (TaskRequest, bool) {
 func (c *Core) rowCheckTask(op DetailOperation) (TaskRequest, bool) {
 	canon := resource.CanonicalShortName(op.ResourceType)
 	marks := c.session.EnrichmentMarks[canon][op.Resource.ID]
-	capped := slices.Contains(slices.Collect(maps.Values(marks)), awsclient.CheckCap)
-	check, ok := c.session.EnrichmentTruncatedIDs[canon][op.Resource.ID]
-	if !ok || op.Region != "" || (check != awsclient.CheckCap && !capped) || !c.HasIssueEnricher(op.ResourceType) || c.session.RowStore.Snapshot(canon).Origin == session.OriginDisk {
+	capped := slices.Contains(awsclient.CausesOf(c.session.EnrichmentTruncatedIDs[canon][op.Resource.ID]), awsclient.CheckCap)
+	if op.Region != "" || !capped || !c.HasIssueEnricher(op.ResourceType) || c.session.RowStore.Snapshot(canon).Origin == session.OriginDisk {
 		return TaskRequest{}, false
 	}
 	return TaskRequest{

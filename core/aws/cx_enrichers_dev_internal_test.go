@@ -29,7 +29,7 @@ func TestCXDev2_OnDemandRerunsTheCodelessSignals(t *testing.T) {
 	e := IssueEnricher{Signals: signals}
 	row := t7bDevRows(1)
 
-	res, _ := e.Run(context.Background(), &ServiceClients{}, row, nil, true, map[string]string{"coded": CheckCap, "refused": "GetRefused"})
+	res, _ := e.Run(context.Background(), &ServiceClients{}, row, nil, true, map[string][]string{"coded": {CheckCap}, "refused": {"GetRefused"}})
 	if coded.Load() != 1 || codeless.Load() != 1 || refusedRead.Load() != 0 {
 		t.Errorf("reads coded/column/refused = %d/%d/%d, want 1/1/0", coded.Load(), codeless.Load(), refusedRead.Load())
 	}
@@ -39,7 +39,7 @@ func TestCXDev2_OnDemandRerunsTheCodelessSignals(t *testing.T) {
 
 	coded.Store(0)
 	codeless.Store(0)
-	_, _ = e.Run(context.Background(), &ServiceClients{}, row, nil, true, map[string]string{"refused": "GetRefused"})
+	_, _ = e.Run(context.Background(), &ServiceClients{}, row, nil, true, map[string][]string{"refused": {"GetRefused"}})
 	if coded.Load()+codeless.Load()+refusedRead.Load() != 0 {
 		t.Errorf("reads coded/column/refused = %d/%d/%d for a row with no cap mark, want none", coded.Load(), codeless.Load(), refusedRead.Load())
 	}

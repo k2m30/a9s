@@ -180,10 +180,9 @@ var wafSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 // wafOrphaned reports whether the web ACL protects nothing, asking the service
 // that reports associations for its scope; a session with no WAF client reads
 // nothing. ListResourcesForWebACL answers one resource type per call, so a
-// REGIONAL ACL is asked type by type until one names a resource: that decides
-// the verdict whatever the other types answered. With no association found, a
-// type that failed leaves it unknown, and so does a distribution list that
-// stopped at its page cap.
+// REGIONAL ACL is asked type by type until one names a resource, which decides
+// the verdict, or fails, which leaves it unknown; so does a distribution list
+// that stopped at its page cap.
 func wafOrphaned(ctx context.Context, p SignalPass, r resource.Resource) (bool, error) {
 	clients := p.Clients
 	if clients.WAFv2 == nil {
@@ -197,42 +196,13 @@ func wafOrphaned(ctx context.Context, p SignalPass, r resource.Resource) (bool, 
 		}
 		return err == nil && len(ids) == 0, err
 	}
-	var failed error
 	for _, rt := range wafRegionalResourceTypes {
-		arns, err := wafPassResourcesOfType(ctx, p, arn, rt)
-		if len(arns) > 0 {
-			return false, nil
-		}
-		failed = cmp.Or(failed, err)
-		if isQuotaRefusal(err) {
-			break
+		arns, err := wafResourcesOfType(ctx, clients.WAFv2, arn, rt)
+		if err != nil || len(arns) > 0 {
+			return false, err
 		}
 	}
-	return failed == nil, failed
-}
-
-// wafPassResourcesOfType is wafResourcesOfType for one row of a pass. AWS
-// authorizes each resource type through that type's own service, so a role
-// refused a type for one ACL is refused it for all: the first ACL to ask
-// decides that for the pass, and the others wait for its answer. An answer or
-// any other failure is that ACL's alone.
-func wafPassResourcesOfType(ctx context.Context, p SignalPass, arn string, rt wafv2types.ResourceType) ([]string, error) {
-	type ownAnswer struct {
-		arn  string
-		arns []string
-		err  error
-	}
-	first, denied := passOnce(ctx, p, "waf/associations/"+string(rt), func(ctx context.Context) (ownAnswer, error) {
-		arns, err := wafResourcesOfType(ctx, p.Clients.WAFv2, arn, rt)
-		if IsAccessDenied(err) {
-			return ownAnswer{}, err
-		}
-		return ownAnswer{arn, arns, err}, nil
-	})
-	if denied != nil || first.arn == arn {
-		return first.arns, cmp.Or(denied, first.err)
-	}
-	return wafResourcesOfType(ctx, p.Clients.WAFv2, arn, rt)
+	return true, nil
 }
 
 // wafRegionalResourceTypes are the resource types a REGIONAL web ACL can

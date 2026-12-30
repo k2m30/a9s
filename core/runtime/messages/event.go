@@ -461,7 +461,7 @@ type EnrichmentChecked struct {
 	// signals (IssueEnricherResult.Marks/Answered): the session keeps Marks
 	// for the on-demand row check, and the fold replaces a partly answered
 	// row's Answered codes.
-	Marks    map[string]map[string]string
+	Marks    map[string]map[string][]string
 	Answered map[string][]domain.FindingCode
 	// Handed is the IDs of the rows the enricher was given. The result speaks
 	// for them alone: a row the store gained since the dispatch keeps its
@@ -560,7 +560,7 @@ type RowEnriched struct {
 	// codes the check answered, for a type that declares signals: the check
 	// ran only the signals the cap stopped, so the row keeps every other
 	// signal's codes. Answered is nil for any other type.
-	Marks       map[string]string
+	Marks       map[string][]string
 	Answered    []domain.FindingCode
 	Err         error
 	OperationID domain.Gen

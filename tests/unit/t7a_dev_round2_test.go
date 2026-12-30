@@ -59,17 +59,17 @@ func t7aDevCodes(fs []domain.Finding) []domain.FindingCode {
 func TestT7aDev_SweepKeepsTheSignalARowCheckAnswered(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
-		otherMark map[string]string
+		otherMark map[string][]string
 	}{
 		{"row check answered every mark", nil},
-		{"row check left a refused status read", map[string]string{t7aDevStatus: t7aDevStatus}},
+		{"row check left a refused status read", map[string][]string{t7aDevStatus: {t7aDevStatus}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, core := newTestControllerAndCore(t)
 			rows := uninspectedEC2Rows()
 			id := rows[0].ID
 			core.ObserveRows("ec2", rows, nil, session.OriginFetch, false)
-			sweepMarks := map[string]string{t7aDevUserData: awsclient.CheckCap}
+			sweepMarks := map[string][]string{t7aDevUserData: {awsclient.CheckCap}}
 			for k, v := range tc.otherMark {
 				sweepMarks[k] = v
 			}
@@ -83,13 +83,13 @@ func TestT7aDev_SweepKeepsTheSignalARowCheckAnswered(t *testing.T) {
 					ResourceType: "ec2",
 					Findings:     map[string][]domain.Finding{id: findings},
 					TruncatedIDs: map[string]string{id: projection},
-					Marks:        map[string]map[string]string{id: sweepMarks},
+					Marks:        map[string]map[string][]string{id: sweepMarks},
 					Answered:     map[string][]domain.FindingCode{id: answered},
 				})
 			}
 			sweep(nil)
 
-			var left map[string]string
+			var left map[string][]string
 			if tc.otherMark != nil {
 				left = tc.otherMark
 			}
@@ -142,7 +142,7 @@ func TestT7aDev_OpenDetailKeepsTheFoldedRow(t *testing.T) {
 		ResourceType: "ec2",
 		Findings:     map[string][]domain.Finding{},
 		TruncatedIDs: map[string]string{id: awsclient.CheckCap},
-		Marks:        map[string]map[string]string{id: {t7aDevUserData: awsclient.CheckCap}},
+		Marks:        map[string]map[string][]string{id: {t7aDevUserData: {awsclient.CheckCap}}},
 		Answered:     map[string][]domain.FindingCode{id: t7aDevSweepAnswered},
 	})
 	for _, in := range intents {
@@ -177,7 +177,7 @@ func TestT7aDev_DeadLetterVerdictNeedsThisPassState(t *testing.T) {
 	if slices.Contains(t7aDevCodes(res.Findings[id]), awsclient.CodeLambdaNoDLQ) {
 		t.Errorf("%s carries %v, judged on a state this pass did not read", id, res.Findings[id])
 	}
-	if got := res.Marks[id]["ListFunctionEventInvokeConfigs"]; got != "lambda:GetFunction denied" {
+	if got := res.Marks[id]["ListFunctionEventInvokeConfigs"]; !slices.Equal(got, []string{"lambda:GetFunction denied"}) {
 		t.Errorf("%s dead-letter verdict marked %q, want GetFunction's cause %q", id, got, "GetFunction")
 	}
 	if mark := res.TruncatedIDs[id]; !strings.Contains(mark, "GetFunction") || strings.Contains(mark, "function state unknown") {
@@ -198,7 +198,7 @@ func TestT7aDev_PageLimitIsNotTheRowCap(t *testing.T) {
 		ResourceType: "ec2",
 		Findings:     map[string][]domain.Finding{},
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckPageCap},
-		Marks:        map[string]map[string]string{rows[0].ID: {t7aDevUserData: awsclient.CheckPageCap}},
+		Marks:        map[string]map[string][]string{rows[0].ID: {t7aDevUserData: {awsclient.CheckPageCap}}},
 		Answered:     map[string][]domain.FindingCode{rows[0].ID: t7aDevSweepAnswered},
 	})
 	if ran := openDetailWithWorkload(t, c, core, t7aDevStored(t, core, rows[0].ID)); ran != 0 {

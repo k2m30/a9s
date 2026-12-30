@@ -46,7 +46,7 @@ func TestT7aDev_UnknownOwnAccountMarksTheExposureReadAlone(t *testing.T) {
 	if got := res.TruncatedIDs[id]; got != awsclient.CheckOwnAccountUnknown {
 		t.Errorf("TruncatedIDs[%s] = %q, want %q", id, got, awsclient.CheckOwnAccountUnknown)
 	}
-	if marks := res.Marks[id]; len(marks) != 1 || !slices.Contains(slices.Collect(maps.Values(marks)), awsclient.CheckOwnAccountUnknown) {
+	if marks := res.Marks[id]; len(marks) != 1 || !slices.Contains(slices.Concat(slices.Collect(maps.Values(marks))...), awsclient.CheckOwnAccountUnknown) {
 		t.Errorf("marks = %v, want one signal marked %q", marks, awsclient.CheckOwnAccountUnknown)
 	}
 	if !slices.Contains(res.Answered[id], awsclient.CodeLambdaStatePending) {

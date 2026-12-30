@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -169,7 +170,7 @@ func TestT12Backlog_DependentVerdictFollowsItsWriter(t *testing.T) {
 	signals := []signal{writer, reader}
 	sweep, _ := runSignals(context.Background(), &ServiceClients{}, rows, nil, signals...)
 	last := "r-" + strconv.Itoa(EnrichmentCap)
-	if got := sweep.Marks[last]; got["writer"] != CheckCap || got["reader"] != CheckCap {
+	if got := sweep.Marks[last]; !slices.Equal(got["writer"], []string{CheckCap}) || !slices.Equal(got["reader"], []string{CheckCap}) {
 		t.Fatalf("sweep marks %s %v, want the writer at the cap and the reader with the writer's cause", last, got)
 	}
 	if _, marked := sweep.Marks["r-0"]; marked || len(sweep.Findings["r-0"]) == 0 {
@@ -202,7 +203,7 @@ func TestT12Backlog_DependentVerdictOfACodelessWriterCarriesItsBound(t *testing.
 	last := "r-" + strconv.Itoa(EnrichmentCap)
 	reader.Applies = func(_ SignalPass, r resource.Resource) bool { return r.ID == last }
 	sweep, _ := runSignals(context.Background(), &ServiceClients{}, rows, nil, writer, reader)
-	if got := sweep.Marks[last]["reader"]; got != CheckCap {
+	if got := sweep.Marks[last]["reader"]; !slices.Equal(got, []string{CheckCap}) {
 		t.Errorf("reader mark = %q, want the codeless writer's bound %q", got, CheckCap)
 	}
 }
@@ -226,7 +227,7 @@ func TestT12Backlog_UnknownFieldNoSignalLeftIsASlip(t *testing.T) {
 		t.Errorf("error = %v, want the slip recorded as a fault", err)
 	}
 	for _, r := range rows {
-		if cause := res.Marks[r.ID]["reader"]; !isSignalFault(cause) {
+		if cause := res.Marks[r.ID]["reader"]; !slices.ContainsFunc(cause, isSignalFault) {
 			t.Errorf("%s reader mark = %q, want the fault", r.ID, cause)
 		}
 	}

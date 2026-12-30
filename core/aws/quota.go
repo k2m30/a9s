@@ -376,7 +376,7 @@ func (l *quotaLimiter) admit(ctx context.Context, buckets []*rate.Limiter) error
 	case <-w.admitted:
 		return nil
 	default:
-		giveWay(ctx)
+		placeOf(ctx).give()
 	}
 	select {
 	case <-w.admitted:

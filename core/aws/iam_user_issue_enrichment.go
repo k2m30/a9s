@@ -96,9 +96,7 @@ var userSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 		Codes:   []domain.FindingCode{iamUserCodeNoMFA},
 		Fields:  []string{"mfa"},
 		Applies: iamUserServed,
-		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (iamUserMFA, error) {
-			return readIAMUserMFA(ctx, p, r), nil
-		},
+		Read:    readIAMUserMFA,
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a iamUserMFA) error {
 			// ListMFADevices is not called for a programmatic-only user, so
 			// MFA was never looked at there — "true" would claim coverage
@@ -136,9 +134,7 @@ var userSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 		Name:    "access keys",
 		Codes:   []domain.FindingCode{iamUserCodeOldKey, iamUserCodeKeyUnused, iamUserCodeTwoActiveKeys},
 		Applies: iamUserServed,
-		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (iamUserKeys, error) {
-			return readIAMUserKeys(ctx, p, r), nil
-		},
+		Read:    readIAMUserKeys,
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a iamUserKeys) error {
 			iamUserRaise(out, r, iamUserKeyVerdicts(a))
 			return errors.Join(a.errs...)
@@ -148,9 +144,7 @@ var userSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 		Name:    "attached, inline and group policies",
 		Codes:   []domain.FindingCode{iamUserCodeAdminAttached, iamUserCodePrivEsc},
 		Applies: iamUserServed,
-		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (iamUserPolicies, error) {
-			return readIAMUserPolicies(ctx, p, r), nil
-		},
+		Read:    readIAMUserPolicies,
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a iamUserPolicies) error {
 			iamUserRaise(out, r, iamUserPolicyVerdicts(a))
 			return errors.Join(a.errs...)
@@ -161,8 +155,13 @@ var userSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 		Fields:  []string{"risk"},
 		Applies: iamUserServed,
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (iamUserRisk, error) {
-			login, err := readIAMUserLogin(ctx, p, r)
-			return iamUserRisk{login: login, loginErr: err, mfa: readIAMUserMFA(ctx, p, r), keys: readIAMUserKeys(ctx, p, r), policies: readIAMUserPolicies(ctx, p, r)}, nil
+			var a iamUserRisk
+			var errs [3]error
+			a.login, a.loginErr = readIAMUserLogin(ctx, p, r)
+			a.mfa, errs[0] = readIAMUserMFA(ctx, p, r)
+			a.keys, errs[1] = readIAMUserKeys(ctx, p, r)
+			a.policies, errs[2] = readIAMUserPolicies(ctx, p, r)
+			return a, errors.Join(errs[:]...)
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a iamUserRisk) error {
 			// The column names the first verdict that stands once every read
@@ -221,9 +220,9 @@ func readIAMUserLogin(ctx context.Context, p SignalPass, r resource.Resource) (i
 	})
 }
 
-func readIAMUserMFA(ctx context.Context, p SignalPass, r resource.Resource) iamUserMFA {
+func readIAMUserMFA(ctx context.Context, p SignalPass, r resource.Resource) (iamUserMFA, error) {
 	userName := iamUserNameOf(r)
-	a, _ := passOnce(ctx, p, "iam-user/mfa/"+userName, func(ctx context.Context) (iamUserMFA, error) {
+	return passOnce(ctx, p, "iam-user/mfa/"+userName, func(ctx context.Context) (iamUserMFA, error) {
 		login, err := readIAMUserLogin(ctx, p, r)
 		a := iamUserMFA{login: login}
 		if err != nil {
@@ -250,12 +249,11 @@ func readIAMUserMFA(ctx context.Context, p SignalPass, r resource.Resource) iamU
 		a.hasMFA = len(devices) > 0
 		return a, nil
 	})
-	return a
 }
 
-func readIAMUserKeys(ctx context.Context, p SignalPass, r resource.Resource) iamUserKeys {
+func readIAMUserKeys(ctx context.Context, p SignalPass, r resource.Resource) (iamUserKeys, error) {
 	userName := iamUserNameOf(r)
-	a, _ := passOnce(ctx, p, "iam-user/keys/"+userName, func(ctx context.Context) (iamUserKeys, error) {
+	return passOnce(ctx, p, "iam-user/keys/"+userName, func(ctx context.Context) (iamUserKeys, error) {
 		// ListAccessKeys pages by IsTruncated and Marker
 		// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListAccessKeys.html).
 		keys, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]iamtypes.AccessKeyMetadata, *string, error) {
@@ -280,12 +278,11 @@ func readIAMUserKeys(ctx context.Context, p SignalPass, r resource.Resource) iam
 		}
 		return a, nil
 	})
-	return a
 }
 
-func readIAMUserPolicies(ctx context.Context, p SignalPass, r resource.Resource) iamUserPolicies {
+func readIAMUserPolicies(ctx context.Context, p SignalPass, r resource.Resource) (iamUserPolicies, error) {
 	userName := iamUserNameOf(r)
-	a, _ := passOnce(ctx, p, "iam-user/policies/"+userName, func(ctx context.Context) (iamUserPolicies, error) {
+	return passOnce(ctx, p, "iam-user/policies/"+userName, func(ctx context.Context) (iamUserPolicies, error) {
 		if p.Clients.IAM == nil {
 			return iamUserPolicies{}, nil
 		}
@@ -299,7 +296,6 @@ func readIAMUserPolicies(ctx context.Context, p SignalPass, r resource.Resource)
 		}
 		return a, nil
 	})
-	return a
 }
 
 func iamUserMFAVerdicts(a iamUserMFA) []iamUserVerdict {

@@ -329,7 +329,7 @@ var cfSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			cfg, _ := cfConfig(ctx, p, r)
 			origins := cfOrigins(r, cfg)
 			headAPI, _ := p.Clients.S3.(S3HeadBucketAPI)
-			buckets, _ := passOnce(ctx, p, "cf/s3-buckets", func(context.Context) (map[string]bool, error) { return cachedBucketNames(p.Cache), nil })
+			buckets := passFact(p, "cf/s3-buckets", func() map[string]bool { return cachedBucketNames(p.Cache) })
 			gone, err := cfOriginBucketsGone(ctx, headAPI, origins, buckets)
 			v := cfGone{origins: origins, gone: gone}
 			switch {

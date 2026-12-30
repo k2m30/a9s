@@ -127,7 +127,7 @@ func TestT7b_RefusedReadCostsOnlyItsSignal(t *testing.T) {
 						}
 					}
 					if named[r.ID] && !fieldOnly && !columnNamed[r.ID] && !slices.ContainsFunc(signals, func(s t7aSignalDecl) bool {
-						return strings.Contains(marks[s.name], o.name)
+						return strings.Contains(strings.Join(marks[s.name], ", "), o.name)
 					}) {
 						t.Errorf("%s: row %s: its %s was refused, no signal is marked with the call (marks %v)", pair, r.ID, o.name, marks)
 					}

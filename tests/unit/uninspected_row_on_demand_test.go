@@ -66,7 +66,7 @@ func cappedEC2List(t *testing.T) (*app.Controller, *runtime.Core, []resource.Res
 	sweepSaveAfterEnrichment(t, core, c, messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
-		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Marks:        map[string]map[string][]string{rows[0].ID: {"canned": {awsclient.CheckCap}}, rows[1].ID: {"canned": {awsclient.CheckCap}}},
 		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 	})
 	for _, r := range rows {
@@ -164,7 +164,7 @@ func TestCappedRow_DetailOpenRunsItsChecks(t *testing.T) {
 	intents, _ := core.HandleEvent(messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
-		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Marks:        map[string]map[string][]string{rows[0].ID: {"canned": {awsclient.CheckCap}}, rows[1].ID: {"canned": {awsclient.CheckCap}}},
 		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 	})
 	c.ApplyIntents(intents)
@@ -185,7 +185,7 @@ func TestCappedRow_DetailOpenRunsItsChecks(t *testing.T) {
 	intents, _ = core.HandleEvent(messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
-		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Marks:        map[string]map[string][]string{rows[0].ID: {"canned": {awsclient.CheckCap}}, rows[1].ID: {"canned": {awsclient.CheckCap}}},
 		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 	})
 	c.ApplyIntents(intents)
@@ -236,7 +236,7 @@ func TestCappedRow_AnswerKeepsTheOtherRowsFindingOnDisk(t *testing.T) {
 	sweepSaveAfterEnrichment(t, core, c, messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
-		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Marks:        map[string]map[string][]string{rows[0].ID: {"canned": {awsclient.CheckCap}}, rows[1].ID: {"canned": {awsclient.CheckCap}}},
 		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 	})
 	if got := findingsOnDisk(t, onDemandProfile, onDemandRegion, rows[1].ID); len(got) != 1 {
@@ -401,7 +401,7 @@ func TestSweepFieldUpdate_ReachesTheOpenDetail(t *testing.T) {
 	intents, _ := core.HandleEvent(messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
-		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Marks:        map[string]map[string][]string{rows[0].ID: {"canned": {awsclient.CheckCap}}, rows[1].ID: {"canned": {awsclient.CheckCap}}},
 		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 		FieldUpdates: map[string]map[string]string{rows[1].ID: {"name": "api-server-renamed"}},
 	})

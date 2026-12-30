@@ -24,7 +24,7 @@ func TestCxr_StaleSweepKeepsSignalAnswersForHeldRowsOnly(t *testing.T) {
 		held: {Signals: []string{signal}},
 		gone: {Signals: []string{signal}},
 	}
-	capped := map[string]string{signal: awsclient.CheckCap}
+	capped := map[string][]string{signal: {awsclient.CheckCap}}
 
 	var intents []runtime.UIIntent
 	func() {
@@ -35,7 +35,7 @@ func TestCxr_StaleSweepKeepsSignalAnswersForHeldRowsOnly(t *testing.T) {
 		}()
 		intents, _ = core.HandleEvent(messages.EnrichmentChecked{
 			ResourceType: "s3",
-			Marks:        map[string]map[string]string{held: capped, gone: capped},
+			Marks:        map[string]map[string][]string{held: capped, gone: capped},
 			TruncatedIDs: map[string]string{held: awsclient.CheckCap, gone: awsclient.CheckCap},
 			Gen:          s.EnrichmentGen,
 			TypeGen:      core.EnrichmentTypeGen("s3"),

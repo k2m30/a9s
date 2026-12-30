@@ -36,11 +36,10 @@ type logsTrailGroups struct {
 }
 
 func logsDelivered(p SignalPass) logsTrailGroups {
-	groups, _ := passOnce(context.Background(), p, "logs/trail-groups", func(context.Context) (logsTrailGroups, error) {
+	return passFact(p, "logs/trail-groups", func() logsTrailGroups {
 		delivered, check := trailLogGroups(p.Clients, p.Cache)
-		return logsTrailGroups{delivered: delivered, check: check}, nil
+		return logsTrailGroups{delivered: delivered, check: check}
 	})
-	return groups
 }
 
 var logsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal

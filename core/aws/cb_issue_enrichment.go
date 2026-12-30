@@ -35,30 +35,28 @@ type cbBuild struct {
 }
 
 // cbNewestBuildID is the id of the project's newest build, "" for a project
-// with none, read once per pass for both signals.
+// with none.
 func cbNewestBuildID(ctx context.Context, p SignalPass, r resource.Resource) (string, error) {
-	return passOnce(ctx, p, "cb/newest/"+r.ID, func(ctx context.Context) (string, error) {
-		if p.Clients.CodeBuild == nil {
-			return "", nil
-		}
-		// Descending is already the default, and setting the sort order at
-		// all is an error once a project has more than 100 builds — exactly
-		// the busy projects whose latest build matters most.
-		list, err := firstPage(func() (*codebuild.ListBuildsForProjectOutput, error) {
-			return p.Clients.CodeBuild.ListBuildsForProject(ctx, &codebuild.ListBuildsForProjectInput{
-				ProjectName: aws.String(r.ID),
-			})
+	if p.Clients.CodeBuild == nil {
+		return "", nil
+	}
+	// Descending is already the default, and setting the sort order at
+	// all is an error once a project has more than 100 builds — exactly
+	// the busy projects whose latest build matters most.
+	list, err := firstPage(func() (*codebuild.ListBuildsForProjectOutput, error) {
+		return p.Clients.CodeBuild.ListBuildsForProject(ctx, &codebuild.ListBuildsForProjectInput{
+			ProjectName: aws.String(r.ID),
 		})
-		if err != nil {
-			return "", err
-		}
-		// no finding: a project with no build yet has no newest build to
-		// judge, and nothing failed.
-		if len(list.Ids) == 0 {
-			return "", nil
-		}
-		return list.Ids[0], nil
 	})
+	if err != nil {
+		return "", err
+	}
+	// no finding: a project with no build yet has no newest build to
+	// judge, and nothing failed.
+	if len(list.Ids) == 0 {
+		return "", nil
+	}
+	return list.Ids[0], nil
 }
 
 var cbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
@@ -76,8 +74,8 @@ var cbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 		Fields:  []string{"last_build"},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return r.ID != "" },
 		// BatchGetBuilds names up to 100 builds per call.
-		Batch:     100,
-		AfterRows: true,
+		Batch: 100,
+		Needs: []string{"ListBuildsForProject"},
 		Account: func(ctx context.Context, p SignalPass) (map[string]cbBuild, error) {
 			if p.Clients.CodeBuild == nil {
 				return nil, nil
@@ -86,7 +84,7 @@ var cbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			projectOf := map[string]string{}
 			var ids []string
 			for _, r := range p.Rows {
-				id, err := cbNewestBuildID(ctx, p, r)
+				id, err := needed[string](p, "ListBuildsForProject", r.ID)
 				switch {
 				case err != nil:
 					answers[r.ID] = cbBuild{err: err}

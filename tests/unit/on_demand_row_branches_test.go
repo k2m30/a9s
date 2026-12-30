@@ -280,7 +280,7 @@ func TestOnDemandAnswer_KeepsItsAttentionDetailsThroughAStaleSweep(t *testing.T)
 	intents, _ := core.HandleEvent(messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
-		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Marks:        map[string]map[string][]string{rows[0].ID: {"canned": {awsclient.CheckCap}}, rows[1].ID: {"canned": {awsclient.CheckCap}}},
 		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 	})
 	c.ApplyIntents(intents)
@@ -310,7 +310,7 @@ func TestOnDemandAnswer_CleanAnswerSurvivesAStaleSweep(t *testing.T) {
 	intents, _ := core.HandleEvent(messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
-		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Marks:        map[string]map[string][]string{rows[0].ID: {"canned": {awsclient.CheckCap}}, rows[1].ID: {"canned": {awsclient.CheckCap}}},
 		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 	})
 	c.ApplyIntents(intents)
@@ -353,7 +353,7 @@ func TestOnDemandAnswer_AnsweredRowGoneBeforeTheStaleSweepLands(t *testing.T) {
 	intents, _ := core.HandleEvent(messages.EnrichmentChecked{
 		ResourceType: "ec2",
 		TruncatedIDs: map[string]string{rows[0].ID: awsclient.CheckCap, rows[1].ID: awsclient.CheckCap},
-		Marks:        map[string]map[string]string{rows[0].ID: {"canned": awsclient.CheckCap}, rows[1].ID: {"canned": awsclient.CheckCap}},
+		Marks:        map[string]map[string][]string{rows[0].ID: {"canned": {awsclient.CheckCap}}, rows[1].ID: {"canned": {awsclient.CheckCap}}},
 		Answered:     map[string][]domain.FindingCode{rows[0].ID: {}, rows[1].ID: {}},
 	})
 	c.ApplyIntents(intents)

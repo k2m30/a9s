@@ -37,34 +37,32 @@ func EnrichSQSAttributes(ctx context.Context, clients *ServiceClients, resources
 
 func sqsReadable(_ SignalPass, r resource.Resource) bool { return describedRow(r) }
 
-// sqsAttributes is the queue's GetQueueAttributes answer, read once for both
-// signals; nil without an SQS client or a queue URL.
+// sqsAttributes is the queue's GetQueueAttributes answer; nil without an SQS
+// client or a queue URL.
 func sqsAttributes(ctx context.Context, p SignalPass, r resource.Resource) (map[string]string, error) {
-	return passOnce(ctx, p, "sqs/attributes/"+r.ID, func(ctx context.Context) (map[string]string, error) {
-		if p.Clients.SQS == nil || r.Fields["queue_url"] == "" {
-			return nil, nil
-		}
-		out, err := p.Clients.SQS.GetQueueAttributes(ctx, &sqssvc.GetQueueAttributesInput{
-			QueueUrl: aws.String(r.Fields["queue_url"]),
-			AttributeNames: []sqstypes.QueueAttributeName{
-				sqstypes.QueueAttributeNameRedrivePolicy,
-				sqstypes.QueueAttributeNameRedriveAllowPolicy,
-				sqstypes.QueueAttributeNameQueueArn,
-				sqstypes.QueueAttributeNameVisibilityTimeout,
-				sqstypes.QueueAttributeNameKmsMasterKeyId,
-				sqstypes.QueueAttributeNameSqsManagedSseEnabled,
-				sqstypes.QueueAttributeNamePolicy,
-			},
-		})
-		if err != nil {
-			return nil, err
-		}
-		// no finding: an answer with no attributes has every named one unset.
-		if out.Attributes == nil {
-			return map[string]string{}, nil
-		}
-		return out.Attributes, nil
+	if p.Clients.SQS == nil || r.Fields["queue_url"] == "" {
+		return nil, nil
+	}
+	out, err := p.Clients.SQS.GetQueueAttributes(ctx, &sqssvc.GetQueueAttributesInput{
+		QueueUrl: aws.String(r.Fields["queue_url"]),
+		AttributeNames: []sqstypes.QueueAttributeName{
+			sqstypes.QueueAttributeNameRedrivePolicy,
+			sqstypes.QueueAttributeNameRedriveAllowPolicy,
+			sqstypes.QueueAttributeNameQueueArn,
+			sqstypes.QueueAttributeNameVisibilityTimeout,
+			sqstypes.QueueAttributeNameKmsMasterKeyId,
+			sqstypes.QueueAttributeNameSqsManagedSseEnabled,
+			sqstypes.QueueAttributeNamePolicy,
+		},
 	})
+	if err != nil {
+		return nil, err
+	}
+	// no finding: an answer with no attributes has every named one unset.
+	if out.Attributes == nil {
+		return map[string]string{}, nil
+	}
+	return out.Attributes, nil
 }
 
 // sqsQueue is a queue's attributes and the account its policy is judged
@@ -125,17 +123,18 @@ var sqsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 	// sources, made after every queue's attributes are in and only when a
 	// queue is still undecided.
 	&Signal[sqsDLQ]{
-		Name:      "dead-letter sources",
-		Codes:     []domain.FindingCode{sqsCodeMissingDLQ},
-		Applies:   sqsReadable,
-		Batch:     EnrichmentCap,
-		AfterRows: true,
+		Name:    "dead-letter sources",
+		Codes:   []domain.FindingCode{sqsCodeMissingDLQ},
+		Applies: sqsReadable,
+		Batch:   EnrichmentCap,
+		Needs:   []string{"GetQueueAttributes"},
 		Account: func(ctx context.Context, p SignalPass) (map[string]sqsDLQ, error) {
 			queues, queuesCheck := completeList(p.Cache, "sqs")
 			answers := make(map[string]sqsDLQ, len(p.Rows))
-			var undecided []resource.Resource
+			undecided := map[string]string{} // the queue's ARN by row ID
 			for _, r := range p.Rows {
-				attrs, err := sqsAttributes(ctx, p, r)
+				q, err := needed[sqsQueue](p, "GetQueueAttributes", r.ID)
+				attrs := q.attrs
 				_, hasDLQ := attrs["RedrivePolicy"]
 				arn := cmp.Or(attrs["QueueArn"], r.Fields["arn"])
 				switch {
@@ -148,22 +147,21 @@ var sqsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				case queuesCheck != "":
 					answers[r.ID] = sqsDLQ{unread: notInspected(queuesCheck)}
 				default:
-					undecided = append(undecided, r)
+					undecided[r.ID] = arn
 				}
 			}
 			if len(undecided) == 0 {
 				return answers, nil
 			}
 			named, check, err := sqsDeadLetterTargets(ctx, p.Clients, p.Cache)
-			for _, r := range undecided {
-				attrs, _ := sqsAttributes(ctx, p, r)
+			for id, arn := range undecided {
 				switch {
-				case named[cmp.Or(attrs["QueueArn"], r.Fields["arn"])]:
-					answers[r.ID] = sqsDLQ{}
+				case named[arn]:
+					answers[id] = sqsDLQ{}
 				case check != "":
-					answers[r.ID] = sqsDLQ{unread: notInspected(check)}
+					answers[id] = sqsDLQ{unread: notInspected(check)}
 				default:
-					answers[r.ID] = sqsDLQ{missing: true}
+					answers[id] = sqsDLQ{missing: true}
 				}
 			}
 			return answers, err

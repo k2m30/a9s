@@ -45,13 +45,13 @@ type imdsVerdict struct {
 //
 // The account defaults are one read for the session (imdsAccountOf), made
 // only when a spec leaves a setting they could decide; a failed read leaves
-// every such row not inspected. images is asked once, for the AMIs of the
-// launches the spec and the defaults leave undecided (imdsImagesNeeded). A
-// row whose AMI it does not return, or whose image is chosen at launch (a
+// every such row not inspected. The AMIs are read once, for the launches the
+// spec and the defaults leave undecided (imdsImagesNeeded). A row whose AMI
+// AWS does not return, or whose image is chosen at launch (a
 // resolve:ssm: reference, or none), is not inspected. With no EC2 client every
 // such row is not inspected; a client without GetInstanceMetadataDefaults
 // reads the account as stating no preference.
-func imdsVerdicts(ctx context.Context, clients *ServiceClients, launches []imdsLaunch, images func(ids []string) imageFacts) map[string]imdsVerdict {
+func imdsVerdicts(ctx context.Context, clients *ServiceClients, launches []imdsLaunch) map[string]imdsVerdict {
 	open := imdsOpen(launches)
 	verdicts := make(map[string]imdsVerdict, len(open))
 	if len(open) == 0 {
@@ -64,7 +64,7 @@ func imdsVerdicts(ctx context.Context, clients *ServiceClients, launches []imdsL
 		return verdicts
 	}
 	account := imdsAccountOf(ctx, clients)
-	facts := images(imdsImagesNeeded(account, open))
+	facts := imagesByID(ctx, clients.EC2, imdsImagesNeeded(account, open))
 	for _, l := range open {
 		if v, decided := imdsByAccount(account, l); decided {
 			if v != (imdsVerdict{}) {

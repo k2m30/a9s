@@ -45,7 +45,7 @@ func TestT7aDev_PanickingJudgeMarksItsRow(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "a9s fault in broken") {
 		t.Errorf("error = %v, want the fault recorded as a failure", err)
 	}
-	if cause := res.Marks["i-1"]["broken"]; !strings.Contains(cause, "a9s fault in broken") {
+	if cause := strings.Join(res.Marks["i-1"]["broken"], causeSep); !strings.Contains(cause, "a9s fault in broken") {
 		t.Errorf("broken mark = %q, want the fault", cause)
 	}
 	if _, marked := res.Marks["i-1"]["fine"]; marked {
@@ -65,7 +65,7 @@ func TestT7aDev_PanickingAccountReadMarksEveryRow(t *testing.T) {
 	}
 	res, _ := runSignals(context.Background(), &ServiceClients{}, t7aDevRows("i-1", "i-2"), nil, s)
 	for _, id := range []string{"i-1", "i-2"} {
-		if !strings.Contains(res.Marks[id]["walk"], "a9s fault in walk") {
+		if !strings.Contains(strings.Join(res.Marks[id]["walk"], causeSep), "a9s fault in walk") {
 			t.Errorf("%s marks = %v, want the fault", id, res.Marks[id])
 		}
 	}
@@ -82,7 +82,7 @@ func TestT7aDev_NestedJoinKeepsEveryCause(t *testing.T) {
 		},
 	}
 	res, err := runSignals(context.Background(), &ServiceClients{}, t7aDevRows("i-1"), nil, s)
-	cause := res.Marks["i-1"]["two"]
+	cause := strings.Join(res.Marks["i-1"]["two"], causeSep)
 	for _, want := range []string{"GetA", "GetB", "sg list incomplete"} {
 		if !strings.Contains(cause, want) {
 			t.Errorf("mark %q lacks %s", cause, want)

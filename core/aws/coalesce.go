@@ -129,18 +129,6 @@ func detailPassFromContext(ctx context.Context) uint64 {
 	return pass
 }
 
-// coalescingGroup is a singleflight.Group whose callers also learn that the
-// flight they joined is waiting for the request quota.
-type coalescingGroup struct {
-	singleflight.Group
-	works sync.Map // the flight's *sharedWork by key
-}
-
-func (g *coalescingGroup) work(key string) *sharedWork {
-	work, _ := g.works.LoadOrStore(key, newSharedWork())
-	return work.(*sharedWork)
-}
-
 // maxCompletedResultMemoEntries bounds each decorator's completedResultMemo.
 // 128 comfortably covers every key a realistic session touches concurrently
 // (a handful of open/refreshed detail operations, one key each); an
@@ -264,7 +252,7 @@ func (m *completedResultMemo) set(key string, value any) {
 // bounded, per-operation memoization, not a general-purpose cache.
 type coalescingSFN struct {
 	SFNAPI
-	g      coalescingGroup
+	g      singleflight.Group
 	memo   *completedResultMemo
 	ledger *CallLedger
 }
@@ -321,7 +309,7 @@ type SNSFullAPI interface {
 // coalescingSFN's doc comment; the same reasoning applies verbatim.
 type coalescingSNS struct {
 	SNSFullAPI
-	g      coalescingGroup
+	g      singleflight.Group
 	memo   *completedResultMemo
 	ledger *CallLedger
 }
@@ -382,7 +370,7 @@ type S3FullAPI interface {
 // coalescingSFN's doc comment; the same reasoning applies verbatim.
 type coalescingS3 struct {
 	S3FullAPI
-	g      coalescingGroup
+	g      singleflight.Group
 	memo   *completedResultMemo
 	ledger *CallLedger
 }
@@ -427,7 +415,7 @@ func (c *coalescingS3) GetBucketPolicy(ctx context.Context, params *s3.GetBucket
 // coalescingSFN's doc comment; the same reasoning applies verbatim.
 type coalescingECS struct {
 	ECSAPI
-	g    coalescingGroup
+	g    singleflight.Group
 	memo *completedResultMemo
 }
 
@@ -511,7 +499,7 @@ type LambdaFullAPI interface {
 // policy is (contrast coalescingS3).
 type coalescingLambda struct {
 	LambdaFullAPI
-	g      coalescingGroup
+	g      singleflight.Group
 	memo   *completedResultMemo
 	ledger *CallLedger
 }
@@ -613,12 +601,9 @@ func recordCoalesceCall(ledger *CallLedger, opID domain.Gen, pass uint64, api, a
 // would achieve the same serialization but requires its own lifecycle
 // (creating, sharing, and eventually discarding one mutex per key) for a
 // guarantee Do already provides for free.
-//
-// A caller that joins a flight waiting for its turn in the request quota
-// waits for that turn too, and gives way like the flight's own caller.
 func coalesceCall[T any](
 	ctx context.Context,
-	g *coalescingGroup,
+	g *singleflight.Group,
 	memo *completedResultMemo,
 	ledger *CallLedger,
 	api string,
@@ -646,9 +631,7 @@ func coalesceCall[T any](
 	}
 
 	var executed bool
-	work := g.work(key)
 	flight := g.DoChan(key, func() (any, error) {
-		defer g.works.CompareAndDelete(key, work)
 		// See coalesceCall's doc comment: this recheck, not the one above,
 		// is what closes the race — it runs only once Do has granted this
 		// goroutine sole leadership for key.
@@ -659,7 +642,7 @@ func coalesceCall[T any](
 		executed = true
 		// The flight answers every caller that joins it, so it runs on a
 		// context none of them can cancel, bounded on its own.
-		flightCtx, cancel := context.WithTimeout(work.lead(context.WithoutCancel(ctx)), coalescedFlightTimeout)
+		flightCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), coalescedFlightTimeout)
 		defer cancel()
 		out, callErr := call(flightCtx)
 		recordCoalesceCall(ledger, opID, pass, api, argKey, true)
@@ -670,18 +653,11 @@ func coalesceCall[T any](
 		return r, callErr
 	})
 	var res singleflight.Result
-	waiting := work.waiting
-	for answered := false; !answered; {
-		select {
-		case res = <-flight:
-			answered = true
-		case <-waiting:
-			giveWay(ctx)
-			waiting = nil
-		case <-ctx.Done():
-			var zero T
-			return zero, ctx.Err()
-		}
+	select {
+	case res = <-flight:
+	case <-ctx.Done():
+		var zero T
+		return zero, ctx.Err()
 	}
 	if res.Shared && !executed {
 		// Joined another goroutine's already-in-flight identical call: no

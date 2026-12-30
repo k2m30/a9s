@@ -79,23 +79,26 @@ const lambdaReportPattern = `?"REPORT RequestId" ?"platform.report"`
 // the read comes with an error saying so, so the list is never taken for the
 // whole window; the pages before it already offer Load More.
 func FetchLambdaInvocations(ctx context.Context, api CWLogsFilterLogEventsAPI, functionName, logGroup string, continuationToken string) (resource.FetchResult, error) {
-	cur, err := parseLogCursor(continuationToken, invocationLookbackHours*time.Hour)
+	listed, position := parseListedStreams(continuationToken)
+	cur, err := parseLogCursor(position, invocationLookbackHours*time.Hour)
 	if err != nil {
 		return resource.FetchResult{}, err
 	}
 
-	streamSets := [][]string{nil}
-	streamsPartial := false
-	if lister, ok := api.(CWLogsDescribeLogStreamsAPI); ok && logGroup != "/aws/lambda/"+functionName {
-		streams, partial, listErr := lambdaFunctionStreams(ctx, lister, logGroup, functionName, cur.start, cur.end)
-		if listErr != nil {
-			if ErrCodeIs(listErr, "ResourceNotFoundException") {
+	lister, ok := api.(CWLogsDescribeLogStreamsAPI)
+	if ok && continuationToken == "" && logGroup != "/aws/lambda/"+functionName {
+		listed = &listedStreams{}
+		listed.names, listed.partial, err = lambdaFunctionStreams(ctx, lister, logGroup, functionName, cur.start, cur.end)
+		if err != nil {
+			if ErrCodeIs(err, "ResourceNotFoundException") {
 				return resource.FetchResult{}, nil
 			}
-			return resource.FetchResult{}, fmt.Errorf("listing log streams of %s for %s: %w", logGroup, functionName, listErr)
+			return resource.FetchResult{}, fmt.Errorf("listing log streams of %s for %s: %w", logGroup, functionName, err)
 		}
-		streamSets = slices.Collect(slices.Chunk(streams, maxLogStreamNamesPerFilter))
-		streamsPartial = partial
+	}
+	streamSets := [][]string{nil}
+	if listed != nil {
+		streamSets = slices.Collect(slices.Chunk(listed.names, maxLogStreamNamesPerFilter))
 	}
 	var sources []logSource
 	for _, streams := range streamSets {
@@ -105,7 +108,8 @@ func FetchLambdaInvocations(ctx context.Context, api CWLogsFilterLogEventsAPI, f
 	events, next, err := newestLogEvents(ctx, sources, cur, maxInvocations)
 	if err != nil {
 		// ResourceNotFoundException means the log group doesn't exist → 0
-		if ErrCodeIs(err, "ResourceNotFoundException") {
+		// invocations; for Load More it is gone since the list opened.
+		if continuationToken == "" && ErrCodeIs(err, "ResourceNotFoundException") {
 			return resource.FetchResult{}, nil
 		}
 		return resource.FetchResult{}, fmt.Errorf("fetching invocations for %s: %w", functionName, err)
@@ -117,11 +121,40 @@ func FetchLambdaInvocations(ctx context.Context, api CWLogsFilterLogEventsAPI, f
 			resources = append(resources, r)
 		}
 	}
+	if next != "" && listed != nil {
+		next = listed.String() + next
+	}
 	result := resource.FetchResult{Resources: resources, Pagination: logReadPagination(len(resources), next)}
-	if streamsPartial && next == "" {
+	if next == "" && listed != nil && listed.partial {
 		return result, fmt.Errorf("the log streams of %s in %s run past the listing's page cap: invocations in the streams not listed are not shown", functionName, logGroup)
 	}
 	return result, nil
+}
+
+// listedStreams is the streams a shared group's list reads, as lambdaFunctionStreams
+// answered when the list opened. Load More carries them before the log
+// position, since a position is inside one batch of them: listed again, the
+// streams come in another order once one has a newer event, and with others
+// once a new environment starts. A stream name holds no ":" and no "*".
+type listedStreams struct {
+	names   []string
+	partial bool
+}
+
+func (l *listedStreams) String() string {
+	return strings.Join(l.names, ":") + "*" + strconv.FormatBool(l.partial) + "*"
+}
+
+// parseListedStreams splits a Load More token into the streams it carries, nil
+// for none, and the log position. A position starts with the window's lower
+// edge and a comma, which no stream name of a function holds, and a NextToken
+// in it may hold any character.
+func parseListedStreams(token string) (*listedStreams, string) {
+	parts := strings.SplitN(token, "*", 3)
+	if len(parts) < 3 || strings.Contains(parts[0], ",") {
+		return nil, token
+	}
+	return &listedStreams{names: strings.Split(parts[0], ":"), partial: parts[1] == "true"}, parts[2]
 }
 
 // maxLogStreamNamesPerFilter is the most stream names one FilterLogEvents

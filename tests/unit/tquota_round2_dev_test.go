@@ -168,9 +168,9 @@ func tqR2HasCode(fs []domain.Finding, code domain.FindingCode) bool {
 	return slices.ContainsFunc(fs, func(f domain.Finding) bool { return f.Code == code })
 }
 
-// A role without wafv2:ListResourcesForWebACL is refused every type for every
-// ACL. The pass asks once per type and tells the operator the denial on every
-// row, well inside its time.
+// A role without wafv2:ListResourcesForWebACL is refused for every ACL. The
+// first refusal leaves an ACL's answer unknown, so the pass asks once for each
+// and tells the operator the denial on every row, well inside its time.
 func TestTquotaDev_DeniedWAFAssociationsNameTheDenialOnEveryRow(t *testing.T) {
 	t.Setenv("A9S_CONFIG_FOLDER", t.TempDir())
 	stub := &tqStub{latency: 50 * time.Millisecond, answer: func(s tqSend) tqAnswer {
@@ -193,8 +193,8 @@ func TestTquotaDev_DeniedWAFAssociationsNameTheDenialOnEveryRow(t *testing.T) {
 				t.Errorf("%s is marked %q, want the denied action", row.ID, mark)
 			}
 		}
-		if n := len(stub.sent(tqOps("ListResourcesForWebACL"))); n > 7+awsclient.EnrichmentParallelism {
-			t.Errorf("%d calls, want one for each of the 7 types and those already in flight", n)
+		if n := len(stub.sent(tqOps("ListResourcesForWebACL"))); n != len(rows) {
+			t.Errorf("%d calls, want one for each of the %d ACLs", n, len(rows))
 		}
 	})
 }
@@ -271,7 +271,7 @@ func TestTquotaDev_ARefusedRowCheckCanBeAskedAgain(t *testing.T) {
 					Op:      runtime.DetailOperation{ResourceType: "ses", Resource: row, Clients: c},
 					Gen:     core.Session().EnrichmentGen,
 					TypeGen: core.EnrichmentTypeGen("ses"),
-					Marks:   map[string]string{"GetEmailIdentity": awsclient.CheckCap},
+					Marks:   map[string][]string{"GetEmailIdentity": {awsclient.CheckCap}},
 				},
 			})
 			msg, ok := ev.(messages.RowEnriched)
@@ -287,7 +287,7 @@ func TestTquotaDev_ARefusedRowCheckCanBeAskedAgain(t *testing.T) {
 		}
 		synctest.Wait()
 		refused := check()
-		if refused.Check != awsclient.CheckCap || refused.Marks["GetEmailIdentity"] != awsclient.CheckCap {
+		if refused.Check != awsclient.CheckCap || !slices.Equal(refused.Marks["GetEmailIdentity"], []string{awsclient.CheckCap}) {
 			t.Errorf("the refused check left the row at %q, marks %v, want %q", refused.Check, refused.Marks, awsclient.CheckCap)
 		}
 		if refused.Err == nil {
@@ -667,7 +667,7 @@ func TestTquotaDev_ASlowWAFCheckLeavesTheOthersAnsweredOnEveryRow(t *testing.T) 
 	stub := &tqStub{latency: 50 * time.Millisecond, answer: func(s tqSend) tqAnswer {
 		switch s.op {
 		case "GetLoggingConfiguration":
-			return tqAnswer{status: http.StatusOK, body: `{"LoggingConfiguration":{"ResourceArn":"arn:aws:wafv2:us-east-1:123456789012:regional/webacl/web/a1b2c3d4","LogDestinationConfigs":["arn:aws:s3:::aws-waf-logs-example"]}}`}
+			return tqAnswer{status: http.StatusBadRequest, errType: "WAFNonexistentItemException", body: `{"message":"AWS WAF couldn't perform the operation because your resource doesn't exist."}`}
 		case "GetWebACL":
 			return tqAnswer{status: http.StatusOK, body: `{"WebACL":{"Name":"web","Id":"a1b2c3d4","ARN":"arn:aws:wafv2:us-east-1:123456789012:regional/webacl/web/a1b2c3d4","DefaultAction":{"Allow":{}},"Rules":[]}}`}
 		}
@@ -693,11 +693,13 @@ func TestTquotaDev_ASlowWAFCheckLeavesTheOthersAnsweredOnEveryRow(t *testing.T) 
 			if tqR2HasCode(res.Findings[r.ID], "waf.orphan") {
 				orphans++
 			}
-			if !tqR2HasCode(res.Findings[r.ID], "waf.no-rules") {
-				unread["no rules finding"]++
+			for _, code := range []domain.FindingCode{"waf.no-rules", "waf.no-logging"} {
+				if !tqR2HasCode(res.Findings[r.ID], code) {
+					unread[string(code)]++
+				}
 			}
 		}
-		if unread["GetLoggingConfiguration"]+unread["GetWebACL"]+unread["no rules finding"] > 0 {
+		if unread["GetLoggingConfiguration"]+unread["GetWebACL"]+unread["waf.no-rules"]+unread["waf.no-logging"] > 0 {
 			t.Errorf("rows without an answer, by check: %v; want the logging and rules checks on all", unread)
 		}
 		if orphans < 7 {

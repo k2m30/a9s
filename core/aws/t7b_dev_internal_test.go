@@ -45,7 +45,7 @@ func TestT7bDev_SharedReadIsOneCallAndOneFailure(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Errorf("calls = %d, want 1", calls.Load())
 	}
-	if res.Marks["r-000"]["a"] != "GetShared" || res.Marks["r-000"]["b"] != "GetShared" {
+	if !slices.Equal(res.Marks["r-000"]["a"], []string{"GetShared"}) || !slices.Equal(res.Marks["r-000"]["b"], []string{"GetShared"}) {
 		t.Errorf("marks = %v, want both signals marked GetShared", res.Marks["r-000"])
 	}
 	if err == nil || strings.Count(err.Error(), "failed for") != 1 {
@@ -86,10 +86,10 @@ func TestT7bDev_BatchIsOneCallPerBatchOfAKey(t *testing.T) {
 	if calls.Load() != 6 {
 		t.Errorf("calls = %d, want 6 (50 capped rows, 25 per key, 10 per call)", calls.Load())
 	}
-	if got := res.Marks["r-001"]["batch"]; got != "DescribeBatch" {
+	if got := res.Marks["r-001"]["batch"]; !slices.Equal(got, []string{"DescribeBatch"}) {
 		t.Errorf("r-001 mark = %q, want DescribeBatch", got)
 	}
-	if got := res.Marks["r-055"]["batch"]; got != CheckCap {
+	if got := res.Marks["r-055"]["batch"]; !slices.Equal(got, []string{CheckCap}) {
 		t.Errorf("r-055 mark = %q, want the cap", got)
 	}
 	if _, marked := res.Marks["r-002"]; marked {
@@ -235,41 +235,83 @@ func TestT7bDev_FreeRowsSpendNoCap(t *testing.T) {
 	}
 	res, _ := runSignals(context.Background(), &ServiceClients{}, rows, nil, s)
 	last := fmt.Sprintf("r-%03d", EnrichmentCap+30)
-	if len(res.Marks) != 1 || res.Marks[last]["free"] != CheckCap {
+	if len(res.Marks) != 1 || !slices.Equal(res.Marks[last]["free"], []string{CheckCap}) {
 		t.Errorf("marks = %v, want only %s at the cap", res.Marks, last)
 	}
 }
 
-func TestT7bDev_BatchRunsWhereDeclaredUnlessAfterRows(t *testing.T) {
-	var mu sync.Mutex
-	var order []string
-	note := func(name string) {
-		mu.Lock()
-		defer mu.Unlock()
-		order = append(order, name)
-	}
-	batch := func(name string, after bool) *Signal[int] {
-		return &Signal[int]{
-			Name: name, Batch: 10, AfterRows: after,
-			Account: func(context.Context, SignalPass) (map[string]int, error) {
-				note(name)
-				return nil, nil
-			},
-			Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil },
-		}
-	}
+// A signal's read starts when the reads it needs have ended, takes their
+// answers, and is marked with their cause for a row they could not answer;
+// the call that failed is reported by the signal that made it alone.
+func TestT7bDev_AReadTakesTheAnswersItNeeds(t *testing.T) {
 	row := &Signal[int]{
 		Name: "row",
-		Read: func(context.Context, SignalPass, resource.Resource) (int, error) {
-			note("row")
-			return 0, nil
+		Read: func(_ context.Context, _ SignalPass, r resource.Resource) (int, error) {
+			if r.ID == "r-001" {
+				return 0, t7aDevOpErr("GetRow")
+			}
+			return 7, nil
 		},
 		Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil },
 	}
-	_, _ = runSignals(context.Background(), &ServiceClients{}, t7bDevRows(1), nil, batch("first", false), row, batch("after", true))
-	if strings.Join(order, " ") != "first row after" {
-		t.Errorf("order = %v, want first row after", order)
+	got := map[string]int{}
+	batch := &Signal[error]{
+		Name: "batch", Codes: []domain.FindingCode{"x.batch"}, Batch: 10, Needs: []string{"row"},
+		Account: func(_ context.Context, p SignalPass) (map[string]error, error) {
+			answers := map[string]error{}
+			for _, r := range p.Rows {
+				got[r.ID], answers[r.ID] = needed[int](p, "row", r.ID)
+			}
+			return answers, nil
+		},
+		Judge: func(_ *IssueEnricherResult, _ resource.Resource, err error) error { return err },
 	}
+	res, err := runSignals(context.Background(), &ServiceClients{}, t7bDevRows(3), nil, row, batch)
+	if fmt.Sprint(got) != "map[r-000:7 r-001:0 r-002:7]" {
+		t.Errorf("answers taken = %v", got)
+	}
+	if fmt.Sprint(res.Marks) != "map[r-001:map[batch:[GetRow]]]" {
+		t.Errorf("marks = %v, want r-001 marked with the read it needs", res.Marks)
+	}
+	if err == nil || strings.Count(err.Error(), "GetRow") != 1 {
+		t.Errorf("error = %v, want GetRow once", err)
+	}
+}
+
+// A row check runs the signal at the cap, and with it the one whose answer
+// that takes, though its own mark is no cap.
+func TestT7bDev_ARowCheckRunsWhatTheCappedSignalNeeds(t *testing.T) {
+	judge := func(*IssueEnricherResult, resource.Resource, int) error { return nil }
+	row := &Signal[int]{
+		Name: "row", Codes: []domain.FindingCode{"x.row"}, Judge: judge,
+		Read: func(context.Context, SignalPass, resource.Resource) (int, error) { return 7, nil },
+	}
+	taker := &Signal[int]{
+		Name: "taker", Codes: []domain.FindingCode{"x.taker"}, Needs: []string{"row"}, Judge: judge,
+		Read: func(_ context.Context, p SignalPass, r resource.Resource) (int, error) {
+			return needed[int](p, "row", r.ID)
+		},
+	}
+	res, err := runSignalsOnDemand(context.Background(), &ServiceClients{}, []signal{row, taker}, t7bDevRows(1)[0], nil, map[string][]string{"taker": {CheckCap}})
+	if err != nil || len(res.Marks) != 0 {
+		t.Errorf("marks = %v, error %v, want the check answered", res.Marks, err)
+	}
+}
+
+func TestT7bDev_AnAnswerTakenWithoutTheDeclarationPanics(t *testing.T) {
+	taker := &Signal[int]{
+		Name: "taker",
+		Read: func(_ context.Context, p SignalPass, r resource.Resource) (int, error) {
+			return needed[int](p, "row", r.ID)
+		},
+		Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil },
+	}
+	defer func() {
+		if recover() == nil {
+			t.Error("an undeclared need did not panic")
+		}
+	}()
+	_, _ = runSignals(context.Background(), &ServiceClients{}, t7bDevRows(1), nil, taker)
 }
 
 func TestT7bDev_AccountErrorJoinedWithASharedOneRecordsBoth(t *testing.T) {
@@ -283,8 +325,8 @@ func TestT7bDev_AccountErrorJoinedWithASharedOneRecordsBoth(t *testing.T) {
 		Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil },
 	}
 	account := &Signal[int]{
-		Name:      "account",
-		AfterRows: true,
+		Name:  "account",
+		Needs: []string{"row"},
 		Account: func(_ context.Context, p SignalPass) (map[string]int, error) {
 			return nil, errors.Join(shared(p, p.Rows[0]), t7aDevOpErr("ListOther"))
 		},
@@ -451,7 +493,7 @@ func TestT7bDev_UnreachableRowMakesNoFurtherRead(t *testing.T) {
 	if later.Load() != 1 {
 		t.Errorf("later reads = %d, want only the reachable row's", later.Load())
 	}
-	if _, first := res.Marks["r-000"]["first"]; !first || res.Marks["r-000"]["next"] != res.Marks["r-000"]["first"] {
+	if _, first := res.Marks["r-000"]["first"]; !first || !slices.Equal(res.Marks["r-000"]["next"], res.Marks["r-000"]["first"]) {
 		t.Errorf("marks = %v, want both signals marked with one cause", res.Marks["r-000"])
 	}
 	if _, marked := res.Marks["r-001"]; marked {

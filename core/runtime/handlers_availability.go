@@ -658,7 +658,7 @@ func (c *Core) foldSessionMarks(msg messages.EnrichmentChecked) {
 		c.session.EnrichmentTruncatedIDs = make(map[string]map[string]string)
 	}
 	if c.session.EnrichmentMarks == nil {
-		c.session.EnrichmentMarks = make(map[string]map[string]map[string]string)
+		c.session.EnrichmentMarks = make(map[string]map[string]map[string][]string)
 	}
 	if c.session.EnrichmentWarnOnlyMarks == nil {
 		c.session.EnrichmentWarnOnlyMarks = make(map[string]map[string]bool)
@@ -1072,7 +1072,7 @@ func uncountedMarks(shortName string, rows []resource.Resource, marks map[string
 
 // warnOnlyMarks is the rows of truncated whose mark cannot make the badge
 // short (warnOnlyMark), read from their per-signal marks.
-func warnOnlyMarks(shortName string, truncated map[string]string, marks map[string]map[string]string) map[string]bool {
+func warnOnlyMarks(shortName string, truncated map[string]string, marks map[string]map[string][]string) map[string]bool {
 	var out map[string]bool
 	for id := range truncated {
 		if !warnOnlyMark(shortName, marks[id]) {
@@ -1091,7 +1091,7 @@ func warnOnlyMarks(shortName string, truncated map[string]string, marks map[stri
 // with no per-signal marks (a cap, a recorder with no signal) may hide
 // anything. The sweep and the on-demand row check both decide it here, from
 // the row's marks as they stand.
-func warnOnlyMark(shortName string, rowMarks map[string]string) bool {
+func warnOnlyMark(shortName string, rowMarks map[string][]string) bool {
 	e, ok := awsclient.Wave2EnricherFor(shortName)
 	td := resource.FindResourceType(shortName)
 	if !ok || td == nil || len(rowMarks) == 0 {

@@ -4,7 +4,6 @@
 package aws
 
 import (
-	"cmp"
 	"context"
 	"strings"
 
@@ -40,14 +39,6 @@ var ecsTaskDefinitionCodes = []domain.FindingCode{ //nolint:gochecknoglobals // 
 	ecsTaskCodePrivileged, ecsTaskCodeHostNamespace, ecsTaskCodeWritableRoot, ecsTaskCodeNoLogging, ecsTaskCodeEnvSecret,
 }
 
-// ecsTaskDescribe is the pass's DescribeTasks answer for one task, kept under
-// ecsTaskDescribedKey for the definition signal: the task's live status and
-// its definition ARN, or the error the call failed with.
-type ecsTaskDescribe struct {
-	answer ecsAnswer[ecstypes.Task]
-	err    error
-}
-
 // ecsTaskLive is the pass's DescribeTasks answer for one task and its
 // termination verdict (ecsTaskVerdict).
 type ecsTaskLive struct {
@@ -73,7 +64,6 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 			answers, err := ecsDescribeTasks(ctx, p)
 			live := make(map[string]ecsTaskLive, len(answers))
 			for _, r := range p.Rows {
-				_, _ = passOnce(ctx, p, ecsTaskDescribedKey(r.ID), func(context.Context) (ecsTaskDescribe, error) { return ecsTaskDescribe{answers[r.ID], err}, nil })
 				a, ok := answers[r.ID]
 				if !ok {
 					continue
@@ -111,27 +101,24 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 	&Signal[*ecstypes.TaskDefinition]{
 		Name:    "DescribeTaskDefinition",
 		Codes:   ecsTaskDefinitionCodes,
+		Needs:   []string{"DescribeTasks"},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return ecsTaskDescribable(r) },
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*ecstypes.TaskDefinition, error) {
 			if p.Clients.ECS == nil {
 				return nil, nil
 			}
-			// A task no describe call was made for was left at the deadline.
-			got, _ := passOnce(ctx, p, ecsTaskDescribedKey(r.ID), func(context.Context) (ecsTaskDescribe, error) {
-				return ecsTaskDescribe{err: notInspected(CheckDeadline)}, nil
-			})
-			switch task := got.answer.item; {
-			case got.err != nil:
-				cause, _, _ := skipCause(r.ID, got.err)
-				return nil, notInspected(cmp.Or(cause, "DescribeTasks"))
-			case !got.answer.read:
+			live, err := needed[ecsTaskLive](p, "DescribeTasks", r.ID)
+			switch task := live.item; {
+			case err != nil:
+				return nil, err
+			case !live.read:
 				return nil, nil
 			case task == nil:
 				return nil, notInspected("DescribeTasks")
 			case aws.ToString(task.TaskDefinitionArn) == "" || !appliesAny("ecs-task", aws.ToString(task.LastStatus), ecsTaskDefinitionCodes...):
 				return nil, nil
 			}
-			return ecsTaskPassDefinition(ctx, p, aws.ToString(got.answer.item.TaskDefinitionArn))
+			return ecsTaskPassDefinition(ctx, p, aws.ToString(live.item.TaskDefinitionArn))
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, td *ecstypes.TaskDefinition) error {
 			if td != nil {
@@ -149,8 +136,6 @@ func ecsTaskPassDefinition(ctx context.Context, p SignalPass, arn string) (*ecst
 		return ecsTaskDefinitionOf(ctx, p.Clients, arn)
 	})
 }
-
-func ecsTaskDescribedKey(id string) string { return "ecs-task/described/" + id }
 
 func ecsTaskDescribable(r resource.Resource) bool {
 	return r.Fields["cluster"] != "" && r.Fields["task_id"] != "" && describedRow(r)

@@ -524,10 +524,10 @@ func TestT12_LambdaDeadLetterVerdictFollowsTheStateRead(t *testing.T) {
 	clients := &awsclient.ServiceClients{Lambda: fake}
 	sweep, _ := enricher.Run(context.Background(), clients, page.Resources, nil, false, nil) //nolint:errcheck // the capped rows are the scenario
 	marks := sweep.Marks[id]
-	if marks["GetFunction"] != awsclient.CheckCap {
+	if !slices.Equal(marks["GetFunction"], []string{awsclient.CheckCap}) {
 		t.Fatalf("precondition: %s marks %v, want GetFunction at the cap", id, marks)
 	}
-	if got := marks["ListFunctionEventInvokeConfigs"]; got != awsclient.CheckCap {
+	if got := marks["ListFunctionEventInvokeConfigs"]; !slices.Equal(got, []string{awsclient.CheckCap}) {
 		t.Errorf("the sweep marks the dead-letter verdict %q, want GetFunction's cause %q", got, awsclient.CheckCap)
 	}
 

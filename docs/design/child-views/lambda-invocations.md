@@ -73,7 +73,7 @@ A function on the JSON log format (`LoggingConfig.LogFormat = JSON`) writes a `p
 - **Latency warning:** Can take 1-3 seconds depending on log group size. The filter pattern is server-side, so only matching events are returned.
 - **Status:** read from the report itself; there is no second call. `timeout` reads `TIMEOUT` and `error` or `failure` reads `ERROR`, each with a broken finding (`timed out`, `failed`); the error type is its own field. A report with no status, or `success`, reads `OK`.
 - **Cold start:** `true` (shown `Yes`) when the report carries an init duration or, for SnapStart, a restore duration; each is shown in its own field.
-- **Pagination:** Load More continues with the next older 50 in the window. A window that does not fit one read (100 calls, 30 s) leaves the page marked partial, and Load More retries it narrowed, or continues a single busy millisecond from its `nextToken`.
+- **Pagination:** Load More continues with the next older 50 in the window. A window that does not fit one read (100 calls, 30 s) leaves the page marked partial, and Load More retries it narrowed, or continues a single busy millisecond from its `nextToken`. In a shared log group the function's streams are listed once, when the list opens, and Load More reads the same ones.
 
 ### ASCII Wireframe
 

@@ -53,10 +53,10 @@ type ExposureSettingsStore struct {
 	reads map[string]*settingRead
 }
 
-// settingRead is one setting: running is the read that is out, answer the
-// kept outcome once done.
+// settingRead is one setting: running is closed when the read that is out
+// ends, answer is the kept outcome once done.
 type settingRead struct {
-	running *sharedWork
+	running chan struct{}
 	done    bool
 	answer  any
 }
@@ -71,8 +71,8 @@ func NewExposureSettingsStore() *ExposureSettingsStore {
 }
 
 // readSetting returns key's value, calling read once per store; concurrent
-// callers of one key wait for the first.
-func readSetting[T any](ctx context.Context, c *ServiceClients, key string, read func(context.Context) (T, error)) (T, error) {
+// callers of one key wait for the first, each until its own deadline.
+func readSetting[T any](ctx context.Context, c *ServiceClients, key string, read func(context.Context) (T, error)) (v T, err error) {
 	s := c.ExposureSettings()
 	s.mu.Lock()
 	r, ok := s.reads[key]
@@ -83,7 +83,9 @@ func readSetting[T any](ctx context.Context, c *ServiceClients, key string, read
 	for !r.done && r.running != nil {
 		running := r.running
 		s.mu.Unlock()
-		running.follow(ctx)
+		if waitErr := await(ctx, running); waitErr != nil {
+			return v, waitErr
+		}
 		s.mu.Lock()
 	}
 	if r.done {
@@ -91,23 +93,21 @@ func readSetting[T any](ctx context.Context, c *ServiceClients, key string, read
 		s.mu.Unlock()
 		return a.val, a.err
 	}
-	running := newSharedWork()
+	running := make(chan struct{})
 	r.running = running
 	s.mu.Unlock()
 
-	var v T
-	var err error
 	kept := false
 	defer func() {
 		s.mu.Lock()
-		r.running = nil
+		defer s.mu.Unlock()
 		if kept {
 			r.done, r.answer = true, settingAnswer[T]{v, err}
 		}
-		s.mu.Unlock()
-		running.finish()
+		r.running = nil
+		close(running)
 	}()
-	v, err = read(running.lead(ctx))
+	v, err = read(ctx)
 	kept = settingKept(err)
 	return v, err
 }

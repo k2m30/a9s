@@ -21,33 +21,52 @@ import (
 // reads that answer in different shapes.
 type signal interface {
 	declared() (name string, codes []domain.FindingCode, fields []string)
-	// start returns a per-row or keyed signal's read, or run, which makes an
-	// Account read or its Batch calls; runAll calls run in declaration order,
-	// or after the per-row reads when afterRows.
-	start(ctx context.Context, p *signalPass) (read signalRead, rows map[string]bool, run func())
-	afterRows() bool
-	proves() bool
+	needs() []string
 	declarationErr() error
+	// start returns the signal's reads for the rows of p it applies to, nil
+	// when there are none.
+	start(p *signalPass) *startedSignal
 }
 
-// signalRead is one pass's read of one per-row or keyed signal: read makes
-// one row's read and returns what settles it, and the error when the read
-// found the row's resource unreachable; left settles a row whose resource an
-// earlier read found unreachable, with that error and no call; finish
-// records the failures once the rows are done.
-type signalRead interface {
-	read(ctx context.Context, r resource.Resource) (settle func(), gone error)
-	left(r resource.Resource, gone error) func()
-	finish()
+// startedSignal is one signal of a pass and its reads. perRow says its reads
+// wait for the proofs of their rows; finish records what failed once every row
+// is judged.
+type startedSignal struct {
+	name     string
+	writes   bool
+	codeless bool
+	proves   bool
+	perRow   bool
+	needs    []string
+	reads    []*signalRead
+	finish   func()
+}
+
+// signalRead is one read of a signal and the rows it answers: a row's, a
+// key's, a batch's or the pass's. It is the unit EnrichmentParallelism counts.
+// It starts when every read in after has ended, and done is closed when it has
+// ended itself. made is false for a read ctx stopped before it started; gone
+// is the error of a proving read that found the row's resource unreachable.
+type signalRead struct {
+	of     *startedSignal
+	rows   []resource.Resource
+	after  []*signalRead
+	done   chan struct{}
+	made   bool
+	gone   error
+	read   func(ctx context.Context, rows []resource.Resource)
+	answer func(id string) (any, error)
+	// settle judges a row on the read's answer, leave on the error of the
+	// proof that found the row's resource unreachable.
+	settle func(r resource.Resource)
+	leave  func(r resource.Resource, gone error)
 }
 
 func (s *Signal[T]) declared() (string, []domain.FindingCode, []string) {
 	return s.Name, s.Codes, s.Fields
 }
 
-func (s *Signal[T]) afterRows() bool { return s.AfterRows }
-
-func (s *Signal[T]) proves() bool { return s.Proves }
+func (s *Signal[T]) needs() []string { return s.Needs }
 
 func (s *Signal[T]) declarationErr() error {
 	switch {
@@ -55,10 +74,10 @@ func (s *Signal[T]) declarationErr() error {
 		return fmt.Errorf("signal %q sets both or neither of Read and Account", s.Name)
 	case s.Batch > 0 && s.Account == nil:
 		return fmt.Errorf("signal %q batches without an Account read", s.Name)
-	case s.AfterRows && s.Account == nil:
-		return fmt.Errorf("signal %q runs after the rows without an Account read", s.Name)
 	case s.Proves && (s.Read == nil || s.Key != nil):
 		return fmt.Errorf("signal %q proves a row's resource without a read of its own per row", s.Name)
+	case s.Proves && len(s.Needs) > 0:
+		return fmt.Errorf("signal %q proves a row's resource and waits for another signal", s.Name)
 	}
 	return nil
 }
@@ -66,7 +85,7 @@ func (s *Signal[T]) declarationErr() error {
 // Run is the one way the runtime runs an enricher. onDemand is the detail
 // open's check of rows[0], which runs only the signals rowMarks holds at the
 // cap (every signal when rowMarks is nil); a sweep passes false and nil.
-func (e IssueEnricher) Run(ctx context.Context, clients *ServiceClients, rows []resource.Resource, cache resource.ResourceCache, onDemand bool, rowMarks map[string]string) (IssueEnricherResult, error) {
+func (e IssueEnricher) Run(ctx context.Context, clients *ServiceClients, rows []resource.Resource, cache resource.ResourceCache, onDemand bool, rowMarks map[string][]string) (IssueEnricherResult, error) {
 	switch {
 	case len(e.Signals) == 0:
 		return IssueEnricherResult{}, errNoSignals
@@ -97,13 +116,13 @@ func (e IssueEnricher) OrderFindings(fs []domain.Finding) {
 // ProjectMarks is the one mark TruncatedIDs holds for a row with these
 // per-signal marks (projectMarks), for a caller that changes the marks after
 // the run.
-func (e IssueEnricher) ProjectMarks(marks map[string]string) string {
+func (e IssueEnricher) ProjectMarks(marks map[string][]string) string {
 	return projectMarks(e.Signals, marks)
 }
 
 // MarkedCodes is the codes the marked signals of marks own: what a row with
 // these per-signal marks was not answered for.
-func (e IssueEnricher) MarkedCodes(marks map[string]string) []domain.FindingCode {
+func (e IssueEnricher) MarkedCodes(marks map[string][]string) []domain.FindingCode {
 	var codes []domain.FindingCode
 	for _, s := range e.Signals {
 		name, own, _ := s.declared()
@@ -134,13 +153,13 @@ type signalPass struct {
 	SignalPass
 	mu       sync.Mutex
 	result   IssueEnricherResult
-	marks    map[string]map[string]string
+	marks    map[string]map[string][]string
 	errs     []error
 	fieldsOf map[string][]string
-	carried  map[string]string
+	carried  map[string][]string
 	recorded map[*sharedErr]bool
 	declined map[string]map[string]int
-	left     map[string]map[string]string
+	left     map[string]map[string][]string
 }
 
 // A row listed without an ID is answered under its name, the one other
@@ -164,10 +183,10 @@ func newSignalPass(clients *ServiceClients, cache resource.ResourceCache, rows [
 			TruncatedIDs:     make(map[string]string),
 			FieldUpdates:     make(map[string]map[string]string),
 		},
-		marks:    make(map[string]map[string]string),
+		marks:    make(map[string]map[string][]string),
 		recorded: make(map[*sharedErr]bool),
 		declined: make(map[string]map[string]int),
-		left:     make(map[string]map[string]string),
+		left:     make(map[string]map[string][]string),
 	}
 }
 
@@ -192,220 +211,207 @@ func runSignals(ctx context.Context, clients *ServiceClients, rows []resource.Re
 }
 
 // runSignalsOnDemand runs, for row alone, the signals marks holds at the cap,
-// and with them every signal that declares no codes: such a signal never
-// marks a row, and the cap that reached the row's checks reached its reads
-// too. Every other signal keeps the mark and the codes it had: the row's
-// marks come back merged, and Answered names only what this run answered, so
-// the fold leaves the rest of the row as the sweep left it.
-func runSignalsOnDemand(ctx context.Context, clients *ServiceClients, signals []signal, row resource.Resource, cache resource.ResourceCache, marks map[string]string) (IssueEnricherResult, error) {
-	atCap := func(s signal) bool {
+// and with them those whose answers they need, and every signal that declares
+// no codes: such a signal never marks a row, and the cap that reached the
+// row's checks reached its reads too. Every other signal keeps the mark and
+// the codes it had: the row's marks come back merged, and Answered names only
+// what this run answered, so the fold leaves the rest of the row as the sweep
+// left it.
+func runSignalsOnDemand(ctx context.Context, clients *ServiceClients, signals []signal, row resource.Resource, cache resource.ResourceCache, marks map[string][]string) (IssueEnricherResult, error) {
+	owed := map[string]bool{}
+	var codeless []string
+	for _, s := range slices.Backward(signals) {
 		name, codes, _ := s.declared()
-		cause, ok := marks[name]
-		return len(codes) > 0 && (marks == nil || ok && cause == CheckCap)
-	}
-	var capped []signal
-	if slices.ContainsFunc(signals, atCap) {
-		for _, s := range signals {
-			if _, codes, _ := s.declared(); atCap(s) || len(codes) == 0 {
-				capped = append(capped, s)
+		switch {
+		case len(codes) == 0:
+			codeless = append(codeless, name)
+		case marks == nil || slices.Contains(marks[name], CheckCap):
+			owed[name] = true
+		}
+		if owed[name] {
+			for _, n := range s.needs() {
+				owed[n] = true
 			}
+		}
+	}
+	if len(owed) > 0 {
+		for _, name := range codeless {
+			owed[name] = true
 		}
 	}
 	p := newSignalPass(clients, cache, []resource.Resource{row}, true, signals)
 	merged := maps.Clone(marks)
 	if merged == nil {
-		merged = make(map[string]string)
+		merged = make(map[string][]string)
 	}
-	for _, s := range capped {
-		name, _, _ := s.declared()
-		delete(merged, name)
+	var run []signal
+	for _, s := range signals {
+		if name, _, _ := s.declared(); owed[name] {
+			run = append(run, s)
+			delete(merged, name)
+		}
 	}
 	p.carried = maps.Clone(merged)
-	p.runAll(ctx, capped)
+	p.runAll(ctx, run)
 	inDeclarationOrder(&p.result, signals)
 
 	// A check a9s itself cut short is still owed: at the cap, the next open
 	// runs it again, and no sweep reaches the row.
 	id := p.Rows[0].ID
-	for name, cause := range p.marks[id] {
-		if cause == CheckDeadline {
-			p.marks[id][name] = CheckCap
+	for _, causes := range p.marks[id] {
+		if i := slices.Index(causes, CheckDeadline); i >= 0 {
+			causes[i] = CheckCap
 		}
 	}
 	maps.Copy(merged, p.marks[id])
 	markUnreached(&p.result, id)
-	p.result.Answered = setAnswered(p.result.Answered, id, answeredCodes(capped, p.marks[id]))
+	p.result.Answered = setAnswered(p.result.Answered, id, answeredCodes(run, p.marks[id]))
 	if len(merged) > 0 {
 		markUninspected(&p.result, id, projectMarks(signals, merged))
-		p.result.Marks = map[string]map[string]string{id: merged}
+		p.result.Marks = map[string]map[string][]string{id: merged}
 	}
 	return p.result, errors.Join(p.errs...)
 }
 
-// startedRead is one per-row or keyed signal of the pass and the rows it is to
-// read. rank is its place among the pass's proving reads, or their number for
-// a read that proves nothing.
-type startedRead struct {
-	name     string
-	read     signalRead
-	rows     map[string]bool
-	writes   bool
-	codeless bool
-	proves   bool
-	rank     int
-}
-
-// rowSignalRead is one signal's read of one row: the unit EnrichmentParallelism
-// counts. proof is the row's proving reads by rank, for the reads that go
-// after them; gone is the error of this one when it found the row's resource
-// unreachable.
-type rowSignalRead struct {
-	signal  *startedRead
-	row     resource.Resource
-	proof   []*sharedWork
-	started bool
-	settle  func()
-	gone    error
-}
-
-// runAll runs every Account and Batch signal in declaration order, then the
-// per-row and keyed ones, then the AfterRows ones.
+// runAll makes every read of signals in one loop, then judges every row.
 func (p *signalPass) runAll(ctx context.Context, signals []signal) {
-	var reads []*startedRead
-	var after []func()
-	proving := 0
+	var started []*startedSignal
 	for _, s := range signals {
-		read, rows, run := s.start(ctx, p)
-		switch {
-		case run == nil:
-		case s.afterRows():
-			after = append(after, run)
-		default:
-			run()
-		}
-		if read != nil {
-			name, codes, fields := s.declared()
-			st := &startedRead{name: name, read: read, rows: rows, writes: len(fields) > 0, codeless: len(codes) == 0, proves: s.proves()}
-			if st.proves {
-				st.rank = proving
-				proving++
-			}
-			reads = append(reads, st)
+		if st := s.start(p); st != nil {
+			started = append(started, st)
 		}
 	}
-	for _, st := range reads {
-		if !st.proves {
-			st.rank = proving
-		}
-	}
-	if len(reads) > 0 {
-		p.settleRows(reads, p.readRows(ctx, reads, proving))
-		for _, st := range reads {
-			st.read.finish()
-		}
-	}
-	for _, run := range after {
-		run()
+	reads, byRow := p.inOrder(started)
+	p.errs = append(p.errs, ForEachParallel(ctx, len(reads), EnrichmentParallelism, func(ctx context.Context, i int) { reads[i].run(ctx) }))
+	p.settleRows(byRow)
+	for _, st := range started {
+		st.finish()
 	}
 }
 
-// readRows makes the reads of every row, each on its own, and returns them by
-// row. A row's read waits for no other but the row's proving ones: those go
-// first, in declaration order, and a read that comes after one starts when
-// that has answered, or when it is only waiting for the request quota. A row a
-// proving read has reported gone has no more reads made.
-func (p *signalPass) readRows(ctx context.Context, reads []*startedRead, proving int) map[string][]*rowSignalRead {
-	byRow := make(map[string][]*rowSignalRead, len(p.Rows))
-	proofs := make(map[string][]*sharedWork, len(p.Rows))
-	var units []*rowSignalRead
-	add := func(st *startedRead, r resource.Resource) {
-		if !st.rows[r.ID] {
-			return
+// inOrder is the reads of started in the order they start, and by row in
+// declaration order, with what each waits for (after). The reads go by their
+// first row, so that the calls of a row's checks reach their quotas together:
+// were every proof to go first, the other quotas would lie unused meanwhile.
+func (p *signalPass) inOrder(started []*startedSignal) (reads []*signalRead, byRow map[string][]*signalRead) {
+	byRow = make(map[string][]*signalRead, len(p.Rows))
+	proofs := make(map[string][]*signalRead)
+	for _, st := range started {
+		for _, u := range st.reads {
+			if st.proves {
+				u.after = slices.Clone(proofs[u.rows[0].ID])
+				proofs[u.rows[0].ID] = append(proofs[u.rows[0].ID], u)
+			}
+			for _, r := range u.rows {
+				byRow[r.ID] = append(byRow[r.ID], u)
+			}
+			reads = append(reads, u)
 		}
-		u := &rowSignalRead{signal: st, row: r, proof: proofs[r.ID]}
-		if st.proves {
-			proofs[r.ID] = append(slices.Clone(u.proof), newSharedWork())
-		}
-		units = append(units, u)
-		byRow[r.ID] = append(byRow[r.ID], u)
 	}
-	for _, st := range reads {
-		if st.proves {
-			for _, r := range p.Rows {
-				add(st, r)
+	for _, u := range reads {
+		if u.of.proves {
+			continue
+		}
+		for _, r := range u.rows {
+			if u.of.perRow {
+				u.after = append(u.after, proofs[r.ID]...)
+			}
+			for _, v := range byRow[r.ID] {
+				if slices.Contains(u.of.needs, v.of.name) && !slices.Contains(u.after, v) {
+					u.after = append(u.after, v)
+				}
 			}
 		}
 	}
-	for _, r := range p.Rows {
-		for _, st := range reads {
-			if !st.proves {
-				add(st, r)
-			}
-		}
+	place := make(map[string]int, len(p.Rows))
+	for i, r := range slices.Backward(p.Rows) {
+		place[r.ID] = 2 * i
 	}
-	isGone := func(id string) bool {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		return slices.ContainsFunc(byRow[id], func(u *rowSignalRead) bool { return u.gone != nil })
+	at := func(u *signalRead) int {
+		if u.of.proves {
+			return place[u.rows[0].ID]
+		}
+		return place[u.rows[0].ID] + 1
 	}
-	loopErr := ForEachParallel(ctx, len(units), EnrichmentParallelism, func(ctx context.Context, i int) {
-		u := units[i]
-		if u.signal.proves {
-			own := proofs[u.row.ID][len(u.proof)]
-			ctx = own.lead(ctx)
-			defer own.finish()
-		}
-		for _, w := range u.proof {
-			w.reached()
-		}
-		u.started = true
-		if isGone(u.row.ID) {
+	slices.SortStableFunc(reads, func(a, b *signalRead) int { return cmp.Compare(at(a), at(b)) })
+	return reads, byRow
+}
+
+// run makes u's read once what it waits for has ended, for the rows whose
+// resource no proof found unreachable.
+func (u *signalRead) run(ctx context.Context) {
+	defer close(u.done)
+	for _, w := range u.after {
+		if await(ctx, w.done) != nil {
 			return
 		}
-		settle, gone := u.signal.read.read(ctx, u.row)
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		u.settle, u.gone = settle, gone
-	})
-	p.errs = append(p.errs, loopErr)
-	return byRow
+	}
+	u.made = true
+	rows := u.rows
+	if u.of.perRow {
+		rows = slices.DeleteFunc(slices.Clone(rows), func(r resource.Resource) bool { return u.unreachable(r.ID) != nil })
+		if len(rows) == 0 {
+			return
+		}
+	}
+	u.read(ctx, rows)
+}
+
+// unreachable is the error of the proof u waited for that found row id's
+// resource unreachable, nil when none did.
+func (u *signalRead) unreachable(id string) error {
+	for _, w := range u.after {
+		if w.gone != nil && w.rows[0].ID == id {
+			return w.gone
+		}
+	}
+	return nil
+}
+
+// needed is the answer for row id of a signal u's signal Needs. One it does
+// not declare is a declaration error and panics.
+func (u *signalRead) needed(name, id string) (any, error) {
+	if !slices.Contains(u.of.needs, name) {
+		panic(fmt.Sprintf("signal %q takes an answer of signal %q, which it does not declare", u.of.name, name))
+	}
+	for _, w := range u.after {
+		if w.of.name == name && slices.ContainsFunc(w.rows, func(r resource.Resource) bool { return r.ID == id }) {
+			return w.answer(id)
+		}
+	}
+	return nil, notInspected(CheckCap)
 }
 
 // settleRows judges every row once all reads are in, the signals that write
 // fields first: a field is a fact the other verdicts read (a function's
 // lifecycle state, read once, gates the verdicts on its policy and its
 // dead-letter queue), and every judge reads the row through judgedRow. A row
-// whose resource is gone keeps only the answers of the proving reads before
-// the one that said so; every other signal is marked with that cause.
-func (p *signalPass) settleRows(reads []*startedRead, byRow map[string][]*rowSignalRead) {
-	order := make(map[*startedRead]int, len(reads))
-	for i, st := range reads {
-		order[st] = i
-		if !st.writes {
-			order[st] += len(reads)
-		}
-	}
+// whose resource is gone keeps the answers of the reads that waited for no
+// proof that says so; every other signal is marked with that cause.
+func (p *signalPass) settleRows(byRow map[string][]*signalRead) {
 	for _, r := range p.Rows {
-		units := byRow[r.ID]
+		reads := byRow[r.ID]
 		delete(byRow, r.ID)
-		var goneAt *rowSignalRead
-		for _, u := range units {
-			if u.gone != nil && goneAt == nil {
-				goneAt = u
-			}
-			if u.gone == nil && !u.started {
-				p.mu.Lock()
-				p.leaveLocked(u.signal.name, u.signal.codeless, r.ID, CheckDeadline)
-				p.mu.Unlock()
-			}
-		}
-		slices.SortStableFunc(units, func(a, b *rowSignalRead) int { return cmp.Compare(order[a.signal], order[b.signal]) })
-		for _, u := range units {
+		slices.SortStableFunc(reads, func(a, b *signalRead) int {
 			switch {
-			case goneAt != nil && u.signal.rank > goneAt.signal.rank:
-				u.signal.read.left(r, goneAt.gone)()
-			case u.settle != nil:
-				u.settle()
+			case a.of.writes == b.of.writes:
+				return 0
+			case a.of.writes:
+				return -1
+			}
+			return 1
+		})
+		for _, u := range reads {
+			gone := u.unreachable(r.ID)
+			switch {
+			case gone != nil:
+				u.leave(r, gone)
+			case !u.made:
+				p.mu.Lock()
+				p.leaveLocked(u.of.name, u.of.codeless, r.ID, CheckDeadline)
+				p.mu.Unlock()
+			default:
+				u.settle(r)
 			}
 		}
 	}
@@ -424,7 +430,7 @@ func setAnswered(answered map[string][]domain.FindingCode, id string, codes []do
 	return answered
 }
 
-func answeredCodes(signals []signal, marks map[string]string) []domain.FindingCode {
+func answeredCodes(signals []signal, marks map[string][]string) []domain.FindingCode {
 	var codes []domain.FindingCode
 	for _, s := range signals {
 		name, own, _ := s.declared()
@@ -439,11 +445,11 @@ func answeredCodes(signals []signal, marks map[string]string) []domain.FindingCo
 // its marked signals, in declaration order, the way markUninspected ranks
 // them: an incomplete sibling list names no call, so it is named only when no
 // other cause is.
-func projectMarks(signals []signal, marks map[string]string) string {
+func projectMarks(signals []signal, marks map[string][]string) string {
 	var all []string
 	for _, s := range signals {
 		name, _, _ := s.declared()
-		all = addCauses(all, marks[name])
+		all = addCauses(all, marks[name]...)
 	}
 	var causes, lists []string
 	for _, cause := range all {
@@ -456,7 +462,7 @@ func projectMarks(signals []signal, marks map[string]string) string {
 	if len(causes) == 0 {
 		causes = lists
 	}
-	return joinCauses(causes)
+	return strings.Join(causes, causeSep)
 }
 
 // judgedRow is r as a judge of this pass reads it: the fields this pass
@@ -471,7 +477,7 @@ func (p *signalPass) judgedRow(r resource.Resource) resource.Resource {
 		fields = make(map[string]string)
 	}
 	maps.Copy(fields, p.result.FieldUpdates[r.ID])
-	for _, marks := range []map[string]string{p.marks[r.ID], p.carried} {
+	for _, marks := range []map[string][]string{p.marks[r.ID], p.carried} {
 		for name := range marks {
 			for _, k := range p.fieldsOf[name] {
 				delete(fields, k)
@@ -558,7 +564,7 @@ func (p *signalPass) unread(sig, id string, err error) []rowFailure {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.markLocked(sig, id, joinCauses(causes))
+	p.markLocked(sig, id, causes...)
 	return failuresOf(id, err)
 }
 
@@ -591,22 +597,24 @@ func (p *signalPass) writerCause(sig, id string, err error) error {
 			out = append(out, e)
 			continue
 		}
-		cause := ""
-		for _, marks := range []map[string]string{p.marks[id], p.carried, p.left[id]} {
+		var causes []string
+		for _, marks := range []map[string][]string{p.marks[id], p.carried, p.left[id]} {
 			for name, c := range marks {
-				if cause == "" && slices.Contains(p.fieldsOf[name], string(field)) {
-					cause = c
+				if causes == nil && slices.Contains(p.fieldsOf[name], string(field)) {
+					causes = c
 				}
 			}
 		}
-		if cause == "" {
+		if causes == nil {
 			if faultsPanic {
 				panic(fmt.Sprintf("signal %q judged field %s of %s unknown, and no signal left it unanswered", sig, field, id))
 			}
 			out = append(out, signalFault{signal: sig, value: e.Error()})
 			continue
 		}
-		out = append(out, notInspected(cause))
+		for _, cause := range causes {
+			out = append(out, notInspected(cause))
+		}
 	}
 	return errors.Join(out...)
 }
@@ -643,9 +651,9 @@ func (p *signalPass) leaveLocked(sig string, codeless bool, id, cause string) {
 	if codeless {
 		markUnreached(&p.result, id)
 		if p.left[id] == nil {
-			p.left[id] = make(map[string]string, 1)
+			p.left[id] = make(map[string][]string, 1)
 		}
-		p.left[id][sig] = cause
+		p.left[id][sig] = []string{cause}
 		return
 	}
 	p.markLocked(sig, id, cause)
@@ -661,11 +669,11 @@ func refused(err error) bool {
 	return false
 }
 
-func (p *signalPass) markLocked(sig, id, cause string) {
+func (p *signalPass) markLocked(sig, id string, causes ...string) {
 	if p.marks[id] == nil {
-		p.marks[id] = make(map[string]string, 1)
+		p.marks[id] = make(map[string][]string, 1)
 	}
-	p.marks[id][sig] = cause
+	p.marks[id][sig] = causes
 }
 
 // settle lands one row's answer for s: the judge's verdict on the row as
@@ -793,7 +801,7 @@ func (s *Signal[T]) check(out IssueEnricherResult) {
 	}
 }
 
-func (s *Signal[T]) start(ctx context.Context, p *signalPass) (signalRead, map[string]bool, func()) {
+func (s *Signal[T]) start(p *signalPass) *startedSignal {
 	var eligible []resource.Resource
 	for _, r := range p.Rows {
 		switch {
@@ -805,32 +813,125 @@ func (s *Signal[T]) start(ctx context.Context, p *signalPass) (signalRead, map[s
 		}
 	}
 	if len(eligible) == 0 {
-		return nil, nil, nil
+		return nil
 	}
-	if s.Account != nil && s.Batch == 0 {
-		return nil, nil, func() { s.runAccount(ctx, p, eligible) }
-	}
-	if !p.OnDemand {
+	if !p.OnDemand && (s.Account == nil || s.Batch > 0) {
 		eligible = s.capped(p, eligible)
 	}
-	if s.Batch > 0 {
-		return nil, nil, func() { s.runBatches(ctx, p, eligible) }
+	st := &startedSignal{name: s.Name, writes: len(s.Fields) > 0, codeless: len(s.Codes) == 0, proves: s.Proves, perRow: s.Read != nil, needs: s.Needs}
+	var failures []Failure
+	var records []func()
+	calls := s.calls(eligible)
+	for _, rows := range calls {
+		u, record := s.startRead(p, st, rows, &failures)
+		st.reads = append(st.reads, u)
+		records = append(records, record)
 	}
-	run := &signalRun[T]{s: s, p: p, attempted: len(eligible)}
-	rows := make(map[string]bool, len(eligible))
-	for _, r := range eligible {
-		rows[r.ID] = true
+	attempted := len(eligible)
+	if s.Read != nil {
+		attempted = len(calls)
 	}
-	if s.Key != nil {
-		run.keys = make(map[string]*sharedRead[T])
-		for _, r := range eligible {
-			if run.keys[s.Key(r)] == nil {
-				run.keys[s.Key(r)] = &sharedRead[T]{sharedWork: newSharedWork()}
-			}
+	st.finish = func() {
+		for _, record := range records {
+			record()
 		}
-		run.attempted = len(run.keys)
+		p.errs = append(p.errs, AggregateFailures(s.Name, failures, attempted))
 	}
-	return run, rows, nil
+	return st
+}
+
+// calls splits eligible into the rows of each read: all of them for an
+// Account read, otherwise by Key, a row without one alone, and at most Batch.
+func (s *Signal[T]) calls(eligible []resource.Resource) [][]resource.Resource {
+	if s.Account != nil && s.Batch == 0 {
+		return [][]resource.Resource{eligible}
+	}
+	size := cmp.Or(s.Batch, len(eligible))
+	if s.Read != nil && s.Key == nil {
+		size = 1
+	}
+	byKey := map[string][]resource.Resource{}
+	var keys []string
+	for _, r := range eligible {
+		k := ""
+		if s.Key != nil {
+			k = s.Key(r)
+		}
+		if _, seen := byKey[k]; !seen {
+			keys = append(keys, k)
+		}
+		byKey[k] = append(byKey[k], r)
+	}
+	var calls [][]resource.Resource
+	for _, k := range keys {
+		calls = slices.AppendSeq(calls, slices.Chunk(byKey[k], size))
+	}
+	return calls
+}
+
+// startRead is the read that answers rows. A failing per-row read is recorded
+// by its row, a keyed one by the first row it was made for, a batch's by every
+// row it named, and an account's once, as the read returned it (record); so is
+// an error beside an answer for every row of a batch, which the answers
+// already account for.
+func (s *Signal[T]) startRead(p *signalPass, st *startedSignal, rows []resource.Resource, failures *[]Failure) (u *signalRead, record func()) {
+	var answers map[string]T
+	var err error
+	var madeFor string
+	u = &signalRead{of: st, rows: rows, done: make(chan struct{})}
+	pass := p.SignalPass
+	pass.needed = u.needed
+	u.read = func(ctx context.Context, rows []resource.Resource) {
+		madeFor = rows[0].ID
+		answers, err = guarded(s.Name, func() (map[string]T, error) {
+			if s.Account != nil {
+				pass.Rows = rows
+				return s.Account(ctx, pass)
+			}
+			a, readErr := s.Read(ctx, pass, rows[0])
+			if _, gone := errors.AsType[unreachableErr](readErr); gone {
+				if !s.Proves {
+					panic(fmt.Sprintf("signal %q reported %s gone, which it does not declare", s.Name, rows[0].ID))
+				}
+				u.gone = readErr
+			}
+			if readErr != nil {
+				return nil, readErr
+			}
+			all := make(map[string]T, len(rows))
+			for _, r := range rows {
+				all[r.ID] = a
+			}
+			return all, nil
+		})
+	}
+	u.answer = func(id string) (any, error) {
+		a, ok := answers[id]
+		if !ok && err != nil {
+			return nil, err
+		}
+		return a, nil
+	}
+	u.settle = func(r resource.Resource) {
+		a, ok := answers[r.ID]
+		readErr := err
+		if ok {
+			readErr = nil
+		}
+		s.settle(p, r, a, readErr, s.Batch > 0 || s.Read != nil && r.ID == madeFor, failures)
+	}
+	u.leave = func(r resource.Resource, gone error) {
+		var zero T
+		s.settle(p, r, zero, gone, false, failures)
+	}
+	return u, func() {
+		unanswered := slices.ContainsFunc(rows, func(r resource.Resource) bool { _, ok := answers[r.ID]; return !ok })
+		if err != nil && s.Account != nil && (s.Batch == 0 || !unanswered) {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.recordLocked(err)
+		}
+	}
 }
 
 // capped counts only the rows that cost a call: a Free row is answered from
@@ -862,142 +963,4 @@ func (s *Signal[T]) capped(p *signalPass, eligible []resource.Resource) []resour
 		kept = append(kept, r)
 	}
 	return kept
-}
-
-// runBatches makes one Account call per Batch rows of each Key, in parallel.
-// A row a call failed for is marked and recorded on its own, as the request
-// named it; a call the deadline never started marks its rows.
-func (s *Signal[T]) runBatches(ctx context.Context, p *signalPass, eligible []resource.Resource) {
-	var chunks [][]resource.Resource
-	byKey := map[string][]resource.Resource{}
-	var keys []string
-	for _, r := range eligible {
-		k := ""
-		if s.Key != nil {
-			k = s.Key(r)
-		}
-		if _, seen := byKey[k]; !seen {
-			keys = append(keys, k)
-		}
-		byKey[k] = append(byKey[k], r)
-	}
-	for _, k := range keys {
-		chunks = append(chunks, slices.Collect(slices.Chunk(byKey[k], s.Batch))...)
-	}
-	var failures []Failure
-	loopErr := forEachLeaving(ctx, len(chunks), EnrichmentParallelism, func(ctx context.Context, i int) {
-		var zero T
-		pass := p.SignalPass
-		pass.Rows = chunks[i]
-		answers, err := guarded(s.Name, func() (map[string]T, error) { return s.Account(ctx, pass) })
-		unanswered := false
-		for _, r := range chunks[i] {
-			if a, ok := answers[r.ID]; ok {
-				s.settle(p, r, a, nil, true, &failures)
-				continue
-			}
-			unanswered = true
-			s.settle(p, r, zero, err, true, &failures)
-		}
-		// An error beside an answer for every row is a read the answers
-		// already account for; it is reported once.
-		if err != nil && !unanswered {
-			p.mu.Lock()
-			p.recordLocked(err)
-			p.mu.Unlock()
-		}
-	}, func(i int) {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		for _, r := range chunks[i] {
-			p.leaveLocked(s.Name, len(s.Codes) == 0, r.ID, CheckDeadline)
-		}
-	})
-	p.errs = append(p.errs, loopErr, AggregateFailures(s.Name, failures, len(eligible)))
-}
-
-// runAccount makes the one read and settles every eligible row from it. The
-// read's error is returned once, as the read returned it; a judge's failures
-// are each row's own.
-func (s *Signal[T]) runAccount(ctx context.Context, p *signalPass, eligible []resource.Resource) {
-	var zero T
-	var failures, none []Failure
-	pass := p.SignalPass
-	pass.Rows = eligible
-	answers, err := guarded(s.Name, func() (map[string]T, error) { return s.Account(ctx, pass) })
-	for _, r := range eligible {
-		if a, ok := answers[r.ID]; ok {
-			s.settle(p, r, a, nil, true, &failures)
-			continue
-		}
-		s.settle(p, r, zero, err, false, &none)
-	}
-	if err != nil {
-		p.mu.Lock()
-		p.recordLocked(err)
-		p.mu.Unlock()
-	}
-	p.errs = append(p.errs, AggregateFailures(s.Name, failures, len(eligible)))
-}
-
-// sharedRead is one key's read, made once for every row that names the key;
-// the first of them makes it and records its failure.
-type sharedRead[T any] struct {
-	*sharedWork
-	begun  bool
-	answer T
-	err    error
-}
-
-type signalRun[T any] struct {
-	s         *Signal[T]
-	p         *signalPass
-	keys      map[string]*sharedRead[T]
-	attempted int
-	failures  []Failure
-}
-
-// read reports the row's resource unreachable only for a per-row read: a
-// keyed read answers for every row of its key, not for one resource.
-func (run *signalRun[T]) read(ctx context.Context, r resource.Resource) (func(), error) {
-	s, p := run.s, run.p
-	read := func(ctx context.Context) (T, error) {
-		return guarded(s.Name, func() (T, error) {
-			a, err := s.Read(ctx, p.SignalPass, r)
-			if _, gone := errors.AsType[unreachableErr](err); gone && !s.Proves {
-				panic(fmt.Sprintf("signal %q reported %s gone, which it does not declare", s.Name, r.ID))
-			}
-			return a, err
-		})
-	}
-	if run.keys == nil {
-		a, err := read(ctx)
-		var gone error
-		if _, ok := errors.AsType[unreachableErr](err); ok {
-			gone = err
-		}
-		return func() { s.settle(p, r, a, err, true, &run.failures) }, gone
-	}
-	k := run.keys[s.Key(r)]
-	p.mu.Lock()
-	first := !k.begun
-	k.begun = true
-	p.mu.Unlock()
-	if first {
-		func() {
-			defer k.finish()
-			k.answer, k.err = read(k.lead(ctx))
-		}()
-	}
-	k.follow(ctx)
-	return func() { s.settle(p, r, k.answer, k.err, first, &run.failures) }, nil
-}
-
-func (run *signalRun[T]) left(r resource.Resource, gone error) func() {
-	var zero T
-	return func() { run.s.settle(run.p, r, zero, gone, false, &run.failures) }
-}
-
-func (run *signalRun[T]) finish() {
-	run.p.errs = append(run.p.errs, AggregateFailures(run.s.Name, run.failures, run.attempted))
 }

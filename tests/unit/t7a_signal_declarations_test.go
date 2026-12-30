@@ -12,6 +12,7 @@ type t7aSignalDecl struct {
 	name   string
 	codes  []string
 	fields []string
+	needs  []string
 }
 
 func t7aStrings(t *testing.T, owner string, v reflect.Value) []string {
@@ -61,6 +62,7 @@ func t7aSignalsOf(t *testing.T, short string) []t7aSignalDecl {
 		d := t7aSignalDecl{name: name.String()}
 		d.codes = t7aStrings(t, short+"."+d.name+".Codes", codes)
 		d.fields = t7aStrings(t, short+"."+d.name+".Fields", fields)
+		d.needs = t7aStrings(t, short+"."+d.name+".Needs", s.FieldByName("Needs"))
 		out = append(out, d)
 	}
 	return out

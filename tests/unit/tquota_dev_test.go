@@ -145,8 +145,8 @@ func tqDevACL(i int) resource.Resource {
 }
 
 // ListResourcesForWebACL answers one resource type per call, once a second.
-// One resource of any type is an association, so the reads stop at it, and a
-// type that failed matters only when no other type names a resource.
+// One resource of any type is an association, so the reads stop at it. A type
+// that failed leaves the answer unknown, and the reads stop there too.
 func TestTquotaDev_WAFOrphanCheckStopsAtTheFirstAssociation(t *testing.T) {
 	alb, api, cognito := wafv2types.ResourceTypeApplicationLoadBalancer, wafv2types.ResourceTypeApiGateway, wafv2types.ResourceTypeCognitioUserPool
 	for _, tc := range []struct {
@@ -157,8 +157,8 @@ func TestTquotaDev_WAFOrphanCheckStopsAtTheFirstAssociation(t *testing.T) {
 	}{
 		{"an ALB", alb, "", 1, false, false},
 		{"an ALB, a later type fails", alb, cognito, 1, false, false},
-		{"a user pool, an earlier type fails", cognito, api, 4, false, false},
-		{"no association, one type fails", "", api, 7, false, true},
+		{"a user pool, an earlier type fails", cognito, api, 2, false, true},
+		{"no association, one type fails", "", api, 2, false, true},
 		{"no association", "", "", 7, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

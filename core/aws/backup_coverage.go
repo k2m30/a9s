@@ -144,11 +144,10 @@ func backupCoverageSignal(code domain.FindingCode, targetOf func(resource.Resour
 // backupPlansOf is the held backup plans, read once per pass: every row's
 // coverage joins the same list.
 func backupPlansOf(p SignalPass) []resource.Resource {
-	plans, _ := passOnce(context.Background(), p, "backup/plans", func(context.Context) ([]resource.Resource, error) {
+	return passFact(p, "backup/plans", func() []resource.Resource {
 		rows, _ := completeList(p.Cache, "backup")
-		return rows, nil
+		return rows
 	})
-	return plans
 }
 
 func judgeScratchVerdict(out *IssueEnricherResult, r resource.Resource, v scratchVerdict) error {

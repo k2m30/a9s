@@ -78,8 +78,11 @@ var trailSignals = []signal{ //nolint:gochecknoglobals // static declaration, re
 		Key:     trailBucket,
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (trailBucketPublicAnswer, error) {
 			bucket := r.Fields["s3_bucket"]
-			api, ok := trailBucketAPI[s3PublicAPI](ctx, p, bucket)
-			if !ok {
+			api, err := trailBucketAPI[s3PublicAPI](ctx, p, bucket)
+			if err != nil {
+				return trailBucketPublicAnswer{}, err
+			}
+			if api == nil {
 				return trailBucketPublicAnswer{}, nil
 			}
 			a := trailBucketPublicAnswer{read: true, pub: s3PublicVerdict(ctx, p.Clients, api, bucket)}
@@ -134,8 +137,11 @@ var trailSignals = []signal{ //nolint:gochecknoglobals // static declaration, re
 		Key:     trailBucket,
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*s3.GetBucketLoggingOutput, error) {
 			bucket := r.Fields["s3_bucket"]
-			api, ok := trailBucketAPI[S3GetBucketLoggingAPI](ctx, p, bucket)
-			if !ok {
+			api, err := trailBucketAPI[S3GetBucketLoggingAPI](ctx, p, bucket)
+			if err != nil {
+				return nil, err
+			}
+			if api == nil {
 				return nil, nil
 			}
 			logging, err := api.GetBucketLogging(ctx, &s3.GetBucketLoggingInput{Bucket: aws.String(bucket)})
@@ -160,14 +166,14 @@ func trailBucket(r resource.Resource) string { return r.Fields["s3_bucket"] }
 
 // trailBucketAPI is the S3 client of the region a trail's bucket lives in,
 // which is commonly not the one the session is browsing, resolved once per
-// bucket for the pass; ok is false when it cannot serve the read A.
-func trailBucketAPI[A any](ctx context.Context, p SignalPass, bucket string) (A, bool) {
-	var none A
+// bucket for the pass; nil when it cannot serve the read A.
+func trailBucketAPI[A comparable](ctx context.Context, p SignalPass, bucket string) (api A, err error) {
 	if p.Clients.S3 == nil {
-		return none, false
+		return api, nil
 	}
-	api, ok := bucketFor(ctx, p, bucket).(A)
-	return api, ok
+	client, err := bucketFor(ctx, p, bucket)
+	api, _ = client.(A)
+	return api, err
 }
 
 // trailBucketOwned reports whether the session's account owns bucket, read

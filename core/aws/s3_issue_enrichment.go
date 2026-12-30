@@ -99,11 +99,10 @@ func s3Reachable(err error) error {
 
 // bucketFor is the client of the Region bucket lives in, looked up once per
 // pass for every signal that reads the bucket.
-func bucketFor(ctx context.Context, p SignalPass, bucket string) S3API {
-	api, _ := passOnce(ctx, p, "s3/bucket/"+bucket, func(ctx context.Context) (S3API, error) {
+func bucketFor(ctx context.Context, p SignalPass, bucket string) (S3API, error) {
+	return passOnce(ctx, p, "s3/bucket/"+bucket, func(ctx context.Context) (S3API, error) {
 		return p.Clients.s3For(ctx, bucket), nil
 	})
-	return api
 }
 
 // s3Signal declares the signal of one per-bucket call. read is the call, for
@@ -118,7 +117,11 @@ func s3Signal[A, T any](name string, codes []domain.FindingCode, read func(ctx c
 			if p.Clients.S3 == nil {
 				return s3Answer[T]{}, nil
 			}
-			api, ok := bucketFor(ctx, p, r.ID).(A)
+			client, err := bucketFor(ctx, p, r.ID)
+			if err != nil {
+				return s3Answer[T]{}, err
+			}
+			api, ok := client.(A)
 			if !ok {
 				return s3Answer[T]{}, nil
 			}
@@ -151,7 +154,11 @@ var s3Signals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			if p.Clients.S3 == nil {
 				return s3PublicRead{}, nil
 			}
-			v := s3PublicVerdict(ctx, p.Clients, bucketFor(ctx, p, r.ID), r.ID)
+			api, err := bucketFor(ctx, p, r.ID)
+			if err != nil {
+				return s3PublicRead{}, err
+			}
+			v := s3PublicVerdict(ctx, p.Clients, api, r.ID)
 			if v.unreachable != nil {
 				return v, s3Reachable(v.unreachable)
 			}

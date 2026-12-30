@@ -6,22 +6,22 @@ import (
 	"cmp"
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
-// ForEachParallel runs fn(ctx, i) for i in [0, n) with at most limit calls out
-// at once. It blocks until all scheduled fn calls return. When ctx is
+// ForEachParallel runs fn(ctx, i) for i in [0, n) with at most limit items at
+// work at once. It blocks until all scheduled fn calls return. When ctx is
 // cancelled, no NEW fn calls are started (in-flight ones finish); it returns
 // ctx.Err() in that case, nil otherwise. limit <= 1 or n <= 1 degrade to a
 // plain sequential loop (in ascending order). fn is responsible for its own
 // result collection and locking.
 //
-// The context fn gets carries its item's place under the limit. fn passes it
-// to its calls: one that has to wait for its turn in the request quota gives
-// the place back at once (giveWay), and the next item starts, so waiting items
-// hold nobody up. The item takes no place again; the quota bounds its rate. An
-// item whose calls never wait keeps its place to the end. In a quota's queue
-// the items go in order, so the first ones are finished first.
+// The context fn gets carries its item's place under the limit, and fn passes
+// it to its calls. An item holds the place while it has a call out or
+// computes; while it waits, for other work (await) or for its turn in a
+// request quota (quotaLimiter.admit), another item has it. A loop inside an
+// item takes its places from the loop the item is in, which waits for it.
 func ForEachParallel(ctx context.Context, n, limit int, fn func(ctx context.Context, i int)) error {
 	if n <= 0 {
 		return nil
@@ -38,62 +38,94 @@ func ForEachParallel(ctx context.Context, n, limit int, fn func(ctx context.Cont
 		return nil
 	}
 
-	sem := make(chan struct{}, limit)
-	var wg sync.WaitGroup
+	places := make(chan struct{}, limit)
+	outer := placeOf(ctx)
+	if outer != nil {
+		places = outer.places
+		outer.give()
+		defer func() { _ = outer.take(ctx) }() //nolint:errcheck // the loop returns ctx's error itself
+	}
 	began := time.Now()
+	var wg sync.WaitGroup
 
 	for i := range n {
-		select {
-		case <-ctx.Done():
-			wg.Wait()
-			return ctx.Err()
-		case sem <- struct{}{}:
+		itemCtx := ctx
+		if outer == nil {
+			itemCtx = context.WithValue(ctx, callTurnKey{}, callTurn{began, i})
 		}
-		// select picks at random when the context is done and a slot is free.
-		if ctx.Err() != nil {
-			<-sem
-			wg.Wait()
-			return ctx.Err()
+		own := &place{places: places}
+		if own.take(ctx) != nil {
+			break
 		}
-
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			leave := sync.OnceFunc(func() { <-sem })
-			defer leave()
-			itemCtx := whenWaiting(ctx, leave)
-			if _, nested := ctx.Value(callTurnKey{}).(callTurn); !nested {
-				itemCtx = context.WithValue(itemCtx, callTurnKey{}, callTurn{began, i})
-			}
-			fn(itemCtx, i)
-		}(i)
+		wg.Go(func() {
+			defer own.give()
+			fn(context.WithValue(itemCtx, placeKey{}, own), i)
+		})
 	}
 
 	wg.Wait()
+	return ctx.Err()
+}
 
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	default:
-		return nil
+// place is one item's place under the limit of its loop, which places counts.
+type place struct {
+	places chan struct{}
+	held   atomic.Bool
+}
+
+type placeKey struct{}
+
+// placeOf is the place of the item ctx belongs to, nil outside a loop.
+func placeOf(ctx context.Context) *place {
+	p, _ := ctx.Value(placeKey{}).(*place)
+	return p
+}
+
+func (p *place) give() {
+	if p != nil && p.held.CompareAndSwap(true, false) {
+		<-p.places
 	}
 }
 
-// forEachLeaving is ForEachParallel that calls leave(i) for every i the
-// deadline stopped before its fn started: an item with no answer, which must
-// not render as inspected-and-healthy.
-func forEachLeaving(ctx context.Context, n, limit int, fn func(ctx context.Context, i int), leave func(i int)) error {
-	started := make([]bool, n)
-	err := ForEachParallel(ctx, n, limit, func(ctx context.Context, i int) {
-		started[i] = true
-		fn(ctx, i)
-	})
-	for i := range n {
-		if !started[i] {
-			leave(i)
-		}
+// take returns once p is held, or with ctx's error when ctx ended first.
+func (p *place) take(ctx context.Context) error {
+	if p == nil {
+		return ctx.Err()
 	}
-	return err
+	select {
+	case p.places <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if !p.held.CompareAndSwap(false, true) {
+		<-p.places
+	}
+	// select picks at random when the context is done and a place is free.
+	if err := ctx.Err(); err != nil {
+		p.give()
+		return err
+	}
+	return nil
+}
+
+// await is the one wait for work another item or another caller does: it
+// returns once done is closed, or with ctx's error when ctx ended first, and
+// then the work has no answer to read. The place under the limit is another
+// item's meanwhile.
+func await(ctx context.Context, done <-chan struct{}) error {
+	select {
+	case <-done:
+		return nil
+	default:
+	}
+	p := placeOf(ctx)
+	p.give()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return p.take(ctx)
 }
 
 // callTurn orders the calls waiting for one quota: by when the loop they
@@ -116,61 +148,4 @@ func callTurnOf(ctx context.Context) callTurn {
 
 func (t callTurn) compare(u callTurn) int {
 	return cmp.Or(t.began.Compare(u.began), cmp.Compare(t.item, u.item))
-}
-
-type whenWaitingKey struct{}
-
-// whenWaiting returns a context whose calls run fn when they have to wait for
-// their turn in the request quota, after what ctx already runs then. fn can
-// run more than once.
-func whenWaiting(ctx context.Context, fn func()) context.Context {
-	return context.WithValue(ctx, whenWaitingKey{}, func() {
-		giveWay(ctx)
-		fn()
-	})
-}
-
-// giveWay tells whoever holds something for the work under ctx that the work
-// is only waiting for its turn in the request quota.
-func giveWay(ctx context.Context) {
-	if fn, ok := ctx.Value(whenWaitingKey{}).(func()); ok {
-		fn()
-	}
-}
-
-// sharedWork is one piece of work others wait for. Its leader runs it under
-// lead's context and calls finish; the others follow.
-type sharedWork struct {
-	done, waiting chan struct{}
-	finish, wait  func()
-}
-
-func newSharedWork() *sharedWork {
-	w := &sharedWork{done: make(chan struct{}), waiting: make(chan struct{})}
-	w.finish = sync.OnceFunc(func() { close(w.done) })
-	w.wait = sync.OnceFunc(func() { close(w.waiting) })
-	return w
-}
-
-func (w *sharedWork) lead(ctx context.Context) context.Context { return whenWaiting(ctx, w.wait) }
-
-// reached returns once the work is done, or waits for its turn in the request
-// quota.
-func (w *sharedWork) reached() {
-	select {
-	case <-w.done:
-	case <-w.waiting:
-	}
-}
-
-// follow returns once the work is done. While that waits for the quota, so
-// does the caller, and gives way as its own call would.
-func (w *sharedWork) follow(ctx context.Context) {
-	w.reached()
-	select {
-	case <-w.done:
-	default:
-		giveWay(ctx)
-		<-w.done
-	}
 }

@@ -84,7 +84,7 @@ func TestT7bDev_ELBRefusedListenersKeepDeletionProtection(t *testing.T) {
 	if len(detail) != 1 || detail[0].Label != "Deletion Protection" {
 		t.Errorf("rows = %v, want the deletion protection row alone", detail)
 	}
-	if got := res.Marks["web"]["deletion protection and access logs"]; got != "DescribeListeners denied" {
+	if got := res.Marks["web"]["deletion protection and access logs"]; !slices.Equal(got, []string{"DescribeListeners denied"}) {
 		t.Errorf("mark = %q, want DescribeListeners denied: the access-log half is unread", got)
 	}
 }
@@ -115,7 +115,7 @@ func TestT7bDev_LogsGroupsNoTrailNamesSpendNoCap(t *testing.T) {
 		t.Errorf("DescribeMetricFilters calls = %d, want none for groups no trail names", logs.filters.Load())
 	}
 	for _, r := range rows {
-		if got := res.Marks[r.ID]["DescribeMetricFilters"]; got == awsclient.CheckCap || !strings.HasSuffix(got, "list incomplete") {
+		if got := res.Marks[r.ID]["DescribeMetricFilters"]; len(got) != 1 || !strings.HasSuffix(got[0], "list incomplete") {
 			t.Fatalf("%s mark = %q, want the trail list's check", r.ID, got)
 		}
 	}
@@ -151,7 +151,7 @@ func TestT7bDev_DDBTablesWithoutAnARNSpendNoPolicyCap(t *testing.T) {
 	if got, marked := res.Marks["orders"]["GetResourcePolicy"]; marked {
 		t.Errorf("orders marked %q, want its policy read", got)
 	}
-	if got := res.Marks["bare-00"]["GetResourcePolicy"]; got != "DescribeTable" {
+	if got := res.Marks["bare-00"]["GetResourcePolicy"]; !slices.Equal(got, []string{"DescribeTable"}) {
 		t.Errorf("bare-00 mark = %q, want DescribeTable", got)
 	}
 }
@@ -395,7 +395,7 @@ func TestT7bDev_LambdaGoneFunctionMakesNoPolicyRead(t *testing.T) {
 	if fn.policies.Load() != 0 {
 		t.Errorf("GetPolicy calls = %d, want none for a function found gone", fn.policies.Load())
 	}
-	if got := res.Marks["orders-api"]["GetPolicy and ListFunctionUrlConfigs"]; got != "GetFunction" {
+	if got := res.Marks["orders-api"]["GetPolicy and ListFunctionUrlConfigs"]; !slices.Equal(got, []string{"GetFunction"}) {
 		t.Errorf("exposure mark = %q, want GetFunction", got)
 	}
 }

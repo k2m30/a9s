@@ -132,9 +132,10 @@ func (s *logScan) spent() bool {
 
 // outOfTime reports whether err is a call a9s itself had no more time for: it
 // has no place in the request quota before ctx's deadline, or the deadline cut
-// it. A paged log read ends there with the pages it holds.
+// it. A paged log read ends there with the pages it holds. Any other error is
+// the call's own, whether ctx has ended since or not.
 func outOfTime(ctx context.Context, err error) bool {
-	return isQuotaRefusal(err) || err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
+	return isQuotaRefusal(err) || errors.Is(err, context.DeadlineExceeded) && errors.Is(ctx.Err(), context.DeadlineExceeded)
 }
 
 // newestLogEvents returns the newest n events of sources with a timestamp in

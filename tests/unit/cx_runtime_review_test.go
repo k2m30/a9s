@@ -136,7 +136,7 @@ func TestCxr_RowCheckWarnOnlyFollowsTheRowsMarks(t *testing.T) {
 	core.HandleEvent(messages.EnrichmentChecked{
 		ResourceType: "lambda",
 		TruncatedIDs: map[string]string{id: refused},
-		Marks:        map[string]map[string]string{id: {capped: awsclient.CheckCap, refused: refused}},
+		Marks:        map[string]map[string][]string{id: {capped: {awsclient.CheckCap}, refused: {refused}}},
 		Answered:     map[string][]domain.FindingCode{id: otherCodes},
 		Handed:       []string{id},
 		Gen:          gen, TypeGen: typeGen,
@@ -145,7 +145,7 @@ func TestCxr_RowCheckWarnOnlyFollowsTheRowsMarks(t *testing.T) {
 	intents, _ := core.HandleEvent(messages.RowEnriched{
 		ResourceType: "lambda", ResourceID: id,
 		Uninspected: true, Check: refused,
-		Marks:    map[string]string{refused: refused},
+		Marks:    map[string][]string{refused: {refused}},
 		Answered: cappedCodes,
 		Gen:      gen, TypeGen: typeGen,
 	})

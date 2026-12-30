@@ -56,7 +56,7 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			for _, r := range p.Rows {
 				launches = append(launches, ltLaunch(r))
 			}
-			return imdsVerdicts(ctx, p.Clients, launches, func(ids []string) imageFacts { return ltImages(ctx, p, ids) }), nil
+			return imdsVerdicts(ctx, p.Clients, launches), nil
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, v imdsVerdict) error {
 			if v.raise {
@@ -145,6 +145,18 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 		Account: func(ctx context.Context, p SignalPass) (map[string]ltAMIVerdict, error) {
 			owned, amiCheck := ltOwnedImages(p.Cache)
 			answers := make(map[string]ltAMIVerdict, len(p.Rows))
+			var absent []string
+			for _, r := range p.Rows {
+				id := aws.ToString(ltData(r).ImageId)
+				if _, ok := owned[id]; !ok && amiCheck == "" {
+					absent = append(absent, id)
+				}
+			}
+			slices.Sort(absent)
+			var facts imageFacts
+			if p.Clients.EC2 != nil {
+				facts = imagesByID(ctx, p.Clients.EC2, slices.Compact(absent))
+			}
 			for _, r := range p.Rows {
 				imageID := aws.ToString(ltData(r).ImageId)
 				img, ok := owned[imageID]
@@ -154,7 +166,6 @@ var ltSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 					answers[r.ID] = ltAMIVerdict{unread: notInspected(amiCheck)}
 					continue
 				default:
-					facts := ltImages(ctx, p, nil)
 					if img, ok = facts.images[imageID]; !ok {
 						answers[r.ID] = ltAMIVerdict{unread: cmp.Or(facts.unread[imageID], notInspected(imdsCheckAMINotFound))}
 						continue
@@ -196,34 +207,6 @@ func ltOwnedImages(cache resource.ResourceCache) (map[string]ec2types.Image, str
 		owned[r.ID] = img
 	}
 	return owned, check
-}
-
-// ltImages is the pass's one DescribeImages, by ID, of every image only a
-// read can judge: one a template names that the complete ami list does not
-// hold, for the deprecated-AMI verdict, and imdsIDs, the images the IMDS
-// verdict needs (imdsVerdicts). The IMDS signal is declared before the ami
-// list signal, so its images are in the one read.
-func ltImages(ctx context.Context, p SignalPass, imdsIDs []string) imageFacts {
-	facts, _ := passOnce(ctx, p, "lt/images", func(ctx context.Context) (imageFacts, error) {
-		if p.Clients == nil || p.Clients.EC2 == nil {
-			return imageFacts{}, nil
-		}
-		owned, amiCheck := ltOwnedImages(p.Cache)
-		ids := slices.Clone(imdsIDs)
-		for _, r := range p.all {
-			data := ltData(r)
-			if data == nil {
-				continue
-			}
-			id := aws.ToString(data.ImageId)
-			if _, ok := owned[id]; !ok && amiCheck == "" && strings.HasPrefix(id, "ami-") {
-				ids = append(ids, id)
-			}
-		}
-		slices.Sort(ids)
-		return imagesByID(ctx, p.Clients.EC2, slices.Compact(ids)), nil
-	})
-	return facts
 }
 
 // imageDeprecated reports whether AWS's deprecation time for img has passed.

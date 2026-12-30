@@ -60,7 +60,7 @@ type ProbeEnrichmentResult struct {
 	TruncatedIDs     map[string]string
 	// Marks and Answered are IssueEnricherResult's per-signal record, set
 	// only for a type that declares signals.
-	Marks    map[string]map[string]string
+	Marks    map[string]map[string][]string
 	Answered map[string][]domain.FindingCode
 	// Handed is the IDs of the rows the sweep was given, and Judged each
 	// one as it was judged (messages.EnrichmentChecked.Handed, .Judged).
@@ -1055,7 +1055,7 @@ const EnrichmentPassTimeout = awsclient.EnrichmentCap*time.Second + rowCheckTime
 // probeEnrichmentRows runs shortName's Wave-2 enricher over exactly the rows
 // given: the type's retained rows for a sweep, one row for KindEnrichRow,
 // which passes onDemand and the row's per-signal marks.
-func (c *Core) probeEnrichmentRows(ctx context.Context, clients *awsclient.ServiceClients, shortName string, resources []resource.Resource, onDemand bool, rowMarks map[string]string) ProbeEnrichmentResult {
+func (c *Core) probeEnrichmentRows(ctx context.Context, clients *awsclient.ServiceClients, shortName string, resources []resource.Resource, onDemand bool, rowMarks map[string][]string) ProbeEnrichmentResult {
 	if clients == nil {
 		return ProbeEnrichmentResult{
 			ResourceType: shortName,

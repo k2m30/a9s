@@ -17,127 +17,170 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// tqDevSignal stands for a catalog signal with the declaration it has, and a
-// read of the test's own.
-type tqDevSignal struct {
-	signal
-	reads *tqDevReads
-	block bool
+// tqDevShape is the shape of a catalog signal's reads, by its declaration.
+type tqDevShape struct {
+	name                  string
+	needs                 []string
+	proves, perRow, keyed bool
+	batch                 int
 }
 
-type tqDevReads struct {
-	mu   sync.Mutex
-	made map[string]int
-}
-
-func (s tqDevSignal) start(_ context.Context, p *signalPass) (signalRead, map[string]bool, func()) {
-	rows := map[string]bool{}
-	for _, r := range p.Rows {
-		rows[r.ID] = true
-	}
-	return s, rows, nil
-}
-
-func (s tqDevSignal) read(ctx context.Context, r resource.Resource) (func(), error) {
+func tqDevShapeOf(s signal) tqDevShape {
+	v := reflect.ValueOf(s).Elem()
 	name, _, _ := s.declared()
-	if s.block {
-		giveWay(ctx)
-		<-ctx.Done()
-		return func() {}, nil
-	}
-	s.reads.mu.Lock()
-	defer s.reads.mu.Unlock()
-	s.reads.made[name+" "+r.ID]++
-	return func() {}, nil
+	return tqDevShape{name, s.needs(), v.FieldByName("Proves").Bool(), !v.FieldByName("Read").IsNil(), !v.FieldByName("Key").IsNil(), int(v.FieldByName("Batch").Int())}
 }
 
-func (s tqDevSignal) left(resource.Resource, error) func() { return func() {} }
-func (s tqDevSignal) finish()                              {}
+// waitsFor reports whether a read of this shape may wait for one of signal b,
+// by the declarations of the type alone.
+func (s tqDevShape) waitsFor(b tqDevShape, all []tqDevShape) bool {
+	if slices.Contains(s.needs, b.name) || b.proves && s.perRow {
+		return true
+	}
+	return slices.ContainsFunc(all, func(m tqDevShape) bool { return slices.Contains(s.needs, m.name) && m.waitsFor(b, all) })
+}
+
+// tqDevSignal is a signal of that shape whose reads are the test's own.
+func tqDevSignal(s tqDevShape, read func(ctx context.Context, rows []resource.Resource)) signal {
+	sig := &Signal[int]{Name: s.name, Needs: s.needs, Proves: s.proves, Batch: s.batch, Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil }}
+	if s.keyed {
+		sig.Key = func(r resource.Resource) string { return r.ID }
+	}
+	if s.perRow {
+		sig.Read = func(ctx context.Context, _ SignalPass, r resource.Resource) (int, error) {
+			read(ctx, []resource.Resource{r})
+			return 0, nil
+		}
+		return sig
+	}
+	sig.Account = func(ctx context.Context, p SignalPass) (map[string]int, error) {
+		read(ctx, p.Rows)
+		return nil, nil
+	}
+	return sig
+}
 
 // Whichever check of a type waits for its quota until the pass ends, for every
-// row, each other check of every row is made.
+// row, each other check of every row is made, but for those that declare they
+// take its answer or its proof.
 func TestTquotaDev_ACheckWaitingForItsQuotaHoldsNoOtherUp(t *testing.T) {
-	types := 0
+	types, account := 0, 0
 	for _, e := range AllWave2() {
-		var perRow []signal
-		for _, s := range e.Enricher.Signals {
-			if s.declarationErr() != nil {
-				t.Fatalf("%s: %v", e.ShortName, s.declarationErr())
+		var shapes []tqDevShape
+		for i, s := range e.Enricher.Signals {
+			if err := s.declarationErr(); err != nil {
+				t.Fatalf("%s: %v", e.ShortName, err)
 			}
-			if v := reflect.ValueOf(s); v.Kind() == reflect.Pointer && !v.Elem().FieldByName("Read").IsNil() {
-				perRow = append(perRow, s)
+			for _, n := range s.needs() {
+				if !slices.ContainsFunc(shapes, func(d tqDevShape) bool { return d.name == n }) {
+					t.Fatalf("%s: signal %d needs %q, which is not declared before it", e.ShortName, i, n)
+				}
 			}
+			shapes = append(shapes, tqDevShapeOf(s))
 		}
-		if len(perRow) < 2 {
+		if len(shapes) < 2 {
 			continue
 		}
 		types++
-		for blocked := range perRow {
-			name, _, _ := perRow[blocked].declared()
-			t.Run(e.ShortName+"/"+name, func(t *testing.T) {
+		for _, blocked := range shapes {
+			if !blocked.perRow {
+				account++
+			}
+			t.Run(e.ShortName+"/"+blocked.name, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
-					reads := &tqDevReads{made: map[string]int{}}
+					var mu sync.Mutex
+					made := map[string]int{}
 					var signals []signal
-					for i, s := range perRow {
-						signals = append(signals, tqDevSignal{s, reads, i == blocked})
+					for _, s := range shapes {
+						signals = append(signals, tqDevSignal(s, func(ctx context.Context, rows []resource.Resource) {
+							if s.name == blocked.name {
+								placeOf(ctx).give()
+								<-ctx.Done()
+								return
+							}
+							mu.Lock()
+							defer mu.Unlock()
+							made[s.name] += len(rows)
+						}))
 					}
 					ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 					defer cancel()
 					rows := t7bDevRows(EnrichmentCap)
 					_, _ = runSignals(ctx, &ServiceClients{}, rows, nil, signals...) //nolint:errcheck // the deadline is the scenario
-					if want := len(rows) * (len(perRow) - 1); len(reads.made) != want {
-						t.Errorf("%d other reads made, want %d", len(reads.made), want)
+					for _, s := range shapes {
+						if s.name != blocked.name && !s.waitsFor(blocked, shapes) && made[s.name] != len(rows) {
+							t.Errorf("%q was read for %d rows, want %d", s.name, made[s.name], len(rows))
+						}
 					}
 				})
 			})
 		}
 	}
-	if types < 10 {
-		t.Errorf("%d types with two or more checks per row: the test does not see the catalog", types)
+	if types < 10 || account < 10 {
+		t.Errorf("%d types with two or more checks, %d account or batch reads: the test does not see the catalog", types, account)
 	}
 }
 
-// A place under the limit is held by a call that is out, not by one waiting
-// for a quota, however the item waits: its own call, a loop of its own, or a
-// read it shares with other items.
+// tqDevRaise raises most to n, whatever other goroutines do meanwhile.
+func tqDevRaise(most *atomic.Int32, n int32) {
+	for old := most.Load(); n > old && !most.CompareAndSwap(old, n); old = most.Load() {
+	}
+}
+
+// A place under the limit is held by an item with a call out, not by one that
+// waits, however it waits: for a quota, in a loop of its own, or for work
+// another item does. One that waited for another item's work is under the
+// limit again when it goes on.
 func TestTquotaDev_TheParallelLimitCountsCallsThatAreOut(t *testing.T) {
 	const limit = 4
-	for name, wait := range map[string]func(ctx context.Context, work *sharedWork, i int){
-		"its own call": func(ctx context.Context, _ *sharedWork, _ int) { giveWay(ctx); <-ctx.Done() },
-		"a nested loop": func(ctx context.Context, _ *sharedWork, _ int) {
-			_ = ForEachParallel(ctx, 3, 3, func(ctx context.Context, _ int) { giveWay(ctx); <-ctx.Done() }) //nolint:errcheck // the deadline is the scenario
-		},
-		"a shared read": func(ctx context.Context, work *sharedWork, i int) {
+	var out, most, done atomic.Int32
+	call := func() {
+		tqDevRaise(&most, out.Add(1))
+		time.Sleep(time.Second)
+		out.Add(-1)
+		done.Add(1)
+	}
+	forQuota := func(ctx context.Context) { placeOf(ctx).give(); <-ctx.Done() }
+	for name, tc := range map[string]struct {
+		wait  func(ctx context.Context, work chan struct{}, i int)
+		calls int32
+	}{
+		"for a quota": {func(ctx context.Context, _ chan struct{}, _ int) { forQuota(ctx) }, 40},
+		"in a loop of its own": {func(ctx context.Context, _ chan struct{}, _ int) {
+			_ = ForEachParallel(ctx, 3, 3, func(ctx context.Context, _ int) { forQuota(ctx) }) //nolint:errcheck // the deadline is the scenario
+		}, 40},
+		"calls in a loop of its own": {func(ctx context.Context, _ chan struct{}, _ int) {
+			_ = ForEachParallel(ctx, 3, 3, func(context.Context, int) { call() }) //nolint:errcheck // no deadline cuts it
+		}, 100},
+		"for work that does not end": {func(ctx context.Context, work chan struct{}, _ int) { _ = await(ctx, work) }, 40}, //nolint:errcheck // the deadline is the scenario
+		"for work that ends": {func(ctx context.Context, work chan struct{}, i int) {
 			if i == 0 {
-				defer work.finish()
-				giveWay(work.lead(ctx))
-				<-ctx.Done()
+				time.Sleep(5 * time.Second)
+				close(work)
 				return
 			}
-			work.follow(ctx)
-		},
+			if await(ctx, work) == nil {
+				call()
+			}
+		}, 59},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
+				out.Store(0)
+				most.Store(0)
+				done.Store(0)
 				ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 				defer cancel()
-				work := newSharedWork()
-				var out, most, done atomic.Int32
-				err := ForEachParallel(ctx, 60, limit, func(ctx context.Context, i int) {
+				work := make(chan struct{})
+				_ = ForEachParallel(ctx, 60, limit, func(ctx context.Context, i int) { //nolint:errcheck // the deadline ends some of the scenarios
 					if i < 20 {
-						wait(ctx, work, i)
+						tc.wait(ctx, work, i)
 						return
 					}
-					most.Store(max(most.Load(), out.Add(1)))
-					time.Sleep(time.Second)
-					out.Add(-1)
-					done.Add(1)
+					call()
 				})
-				if err == nil {
-					t.Error("no error, want the deadline's")
-				}
-				if done.Load() != 40 {
-					t.Errorf("%d of 40 items that need no quota ran", done.Load())
+				if done.Load() != tc.calls {
+					t.Errorf("%d calls made, want %d", done.Load(), tc.calls)
 				}
 				if most.Load() != limit {
 					t.Errorf("%d calls out at once, want %d", most.Load(), limit)
@@ -184,7 +227,7 @@ func TestTquotaDev_ProvingReadsGoFirst(t *testing.T) {
 			t.Errorf("%s: %d reads, want %d", id, len(got), want)
 		}
 	}
-	if got, want := fmt.Sprint(res.Marks), "map[r-001:map[a:GetThing b:GetThing proof 2:GetThing]]"; got != want {
+	if got, want := fmt.Sprint(res.Marks), "map[r-001:map[a:[GetThing] b:[GetThing] proof 2:[GetThing]]]"; got != want {
 		t.Errorf("marks %s, want %s", got, want)
 	}
 }
@@ -200,7 +243,7 @@ func TestTquotaDev_GoneWithoutTheDeclarationIsAFault(t *testing.T) {
 		Judge: func(*IssueEnricherResult, resource.Resource, int) error { return nil },
 	}
 	res, err := runSignals(context.Background(), &ServiceClients{}, t7bDevRows(1), nil, s)
-	if err == nil || !isSignalFault(res.Marks["r-000"]["slip"]) {
+	if err == nil || !slices.ContainsFunc(res.Marks["r-000"]["slip"], isSignalFault) {
 		t.Errorf("marks %v, error %v, want a declaration fault", res.Marks, err)
 	}
 }

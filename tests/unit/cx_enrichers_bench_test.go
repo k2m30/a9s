@@ -173,7 +173,7 @@ func TestCX_BackupCoverageFromHeldPlansOfAnIncompleteList(t *testing.T) {
 			if hasCode(res.Findings[tc.row.ID], tc.code) {
 				t.Errorf("%s raised %s while a held plan selects it", tc.row.ID, tc.code)
 			}
-			if mark := res.Marks[tc.row.ID]["backup coverage"]; mark != "" {
+			if mark := res.Marks[tc.row.ID]["backup coverage"]; mark != nil {
 				t.Errorf("%s coverage is marked %q while a held plan selects it", tc.row.ID, mark)
 			}
 			if codes, partial := res.Answered[tc.row.ID]; partial && !slices.Contains(codes, tc.code) {

@@ -88,15 +88,15 @@ type Signal[T any] struct {
 	// names its items in the request: the rows are capped like a per-row
 	// read, and each failing call marks and records every row it named.
 	Batch int
-	// AfterRows runs an Account or Batch signal after the per-row and keyed
-	// reads, for a read that takes their answers through passOnce. Without it
-	// the signal runs where it is declared, so the signals declared after it
-	// can take its answers.
-	AfterRows bool
+	// Needs names the signals, declared before this one, whose answers this
+	// one's read takes through needed: a read starts when theirs of its rows
+	// have ended, and no read waits for another without the declaration.
+	Needs []string
 	// Proves says Read can report the row's resource gone or out of reach
-	// (unreachable). Proving reads go first, in declaration order, and a row
-	// one of them reports gone has none of its other reads made or judged.
-	// Read must not report it undeclared.
+	// (unreachable). A row's proving reads go first, in declaration order, its
+	// other per-row and keyed reads wait for them, and a row one of them
+	// reports gone has none of those made or judged. Read must not report it
+	// undeclared.
 	Proves bool
 	Read   func(ctx context.Context, p SignalPass, r resource.Resource) (T, error)
 	// Judge states the row's verdict into out under r.ID, through
@@ -118,6 +118,7 @@ type SignalPass struct {
 	OnDemand bool
 	all      []resource.Resource
 	reads    *passReads
+	needed   func(signal, id string) (answer any, err error)
 }
 
 // passReads is the reads of one pass that more than one signal or row asks
@@ -128,13 +129,13 @@ type passReads struct {
 }
 
 type passRead struct {
-	*sharedWork
+	done   chan struct{}
 	answer any
 	err    error
 }
 
 // passOnce is the pass's one read under key: the first caller makes it and
-// every other waits for its answer. A failing read's error reaches every
+// every other waits for its answer, or for its own ctx to end. A failing read's error reaches every
 // caller as the same *sharedErr, which the runner records once however many
 // rows and signals it marks. Whichever caller comes first, the answer must be
 // the same: a read for one row names the row in key, and a read for the pass
@@ -148,29 +149,56 @@ func passOnce[T any](ctx context.Context, p SignalPass, key string, read func(ct
 	r := p.reads.reads[key]
 	first := r == nil
 	if first {
-		r = &passRead{sharedWork: newSharedWork()}
+		r = &passRead{done: make(chan struct{})}
 		p.reads.reads[key] = r
 	}
 	p.reads.mu.Unlock()
 	if first {
 		func() {
-			defer r.finish()
-			answer, err := guarded(key, func() (any, error) {
-				a, readErr := read(r.lead(ctx))
-				return a, readErr
-			})
+			defer close(r.done)
+			answer, err := guarded(key, func() (any, error) { return read(ctx) })
 			r.answer = answer
 			if err != nil {
 				r.err = &sharedErr{err}
 			}
 		}()
 	}
-	r.follow(ctx)
+	if err := await(ctx, r.done); err != nil {
+		var none T
+		return none, err
+	}
 	answer, ok := r.answer.(T)
 	if !ok && r.answer != nil {
 		panic(fmt.Sprintf("pass read %q answers %T, asked for %T", key, r.answer, answer))
 	}
 	return answer, r.err
+}
+
+// passFact is passOnce for a fact computed from what the pass already holds:
+// no call, so neither a wait worth a deadline nor an error.
+func passFact[T any](p SignalPass, key string, compute func() T) T {
+	fact, _ := passOnce(context.Background(), p, key, func(context.Context) (T, error) { return compute(), nil }) //nolint:errcheck // compute returns none and the context does not end
+	return fact
+}
+
+// needed is the answer signal, one the reading signal Needs, has for row id.
+// When it has none, the error carries its causes and no failure of its own:
+// signal records those.
+func needed[T any](p SignalPass, signal, id string) (answer T, err error) {
+	got, err := p.needed(signal, id)
+	if err != nil {
+		var causes []error
+		for _, e := range leafErrors(err) {
+			cause, _, _ := skipCause(id, e)
+			causes = append(causes, notInspected(cmp.Or(cause, signal)))
+		}
+		return answer, errors.Join(causes...)
+	}
+	answer, ok := got.(T)
+	if !ok {
+		panic(fmt.Sprintf("signal %q answers %T, asked for %T", signal, got, answer))
+	}
+	return answer, nil
 }
 
 // sharedErr is a passOnce read's error, one value for every caller.
@@ -389,16 +417,17 @@ const deniedSuffix = " denied"
 
 func isDenied(cause string) bool { return strings.HasSuffix(cause, deniedSuffix) }
 
-// causeSep joins a row's causes into its one mark. joinCauses is its one
-// writer and addCauses its one reader, so a cause carried by several signals
-// or reads of a row is named once.
+// causeSep joins the causes of a row into the text the operator reads. Every
+// decision on a cause is made on the list (IssueEnricherResult.Marks).
 const causeSep = ", "
 
-func joinCauses(causes []string) string { return strings.Join(causes, causeSep) }
+// CausesOf is the causes of a row's mark (TruncatedIDs), the one form of them
+// the type file keeps across a restart.
+func CausesOf(mark string) []string { return strings.Split(mark, causeSep) }
 
-// addCauses appends each cause of mark that causes does not hold yet.
-func addCauses(causes []string, mark string) []string {
-	for cause := range strings.SplitSeq(mark, causeSep) {
+// addCauses appends each of more that causes does not hold yet.
+func addCauses(causes []string, more ...string) []string {
+	for _, cause := range more {
 		if cause != "" && !slices.Contains(causes, cause) {
 			causes = append(causes, cause)
 		}
@@ -597,7 +626,7 @@ func NotInspectedSentence(check string) string {
 			sentences = append(sentences, s)
 		}
 	}
-	for _, cause := range addCauses(nil, check) {
+	for _, cause := range addCauses(nil, CausesOf(check)...) {
 		if s, declared := causeSentences[cause]; declared {
 			add(s)
 			continue
@@ -806,7 +835,7 @@ type IssueEnricherResult struct {
 	// Marks is the per-(row, signal) record TruncatedIDs projects: row ID to
 	// signal name to the cause that signal could not answer through. Only a
 	// type that declares Signals has it.
-	Marks map[string]map[string]string
+	Marks map[string]map[string][]string
 	// Answered names, for a row the result speaks for only in part, the codes
 	// of every signal that did answer it. The fold replaces those codes and
 	// keeps the row's others. A row with no entry is folded whole, or, when

@@ -18,10 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A background check has 60 s instead of 10 s, the time 50 rows take at the
   slowest quota, 1 request a second.
 - The web ACL check stops at the first resource type that has an association,
-  so an ACL on a load balancer takes one call instead of seven, and a failed
-  read of another resource type no longer leaves that ACL unchecked. A role
-  that may not list a resource type is asked once per type, and every row
-  names the denied action.
+  so an ACL on a load balancer takes one call instead of seven.
 - A CloudFront web ACL is no longer reported as not associated with any
   resource when its list of distributions was not read to the end.
 - A service log or invocation log that takes longer to search than a read has
@@ -31,10 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ctrl+R on a list stops the background check it replaces, so the new check
   gets the whole request quota.
 - A row check that ran out of time when you opened the row runs again the next
-  time you open it.
-- A check with a slow quota no longer keeps the other checks of its type from
-  running: with 50 web ACLs, the logging and rules checks now answer on every
-  row while the association check waits.
+  time you open it, also when AWS denied another of its calls.
+- A check that is slow or gets no answer no longer keeps the other checks of
+  its type from running: with 50 web ACLs, the logging and rules checks answer
+  on every row while the association check waits, and S3 buckets whose endpoint
+  does not answer leave the other buckets checked.
+- A row check you opened ends after 10 s even when it needs a setting that a
+  background check is still reading.
+- Load More on the invocations of a Lambda function in a shared log group no
+  longer skips or repeats invocations when new log streams start.
 - In the web UI, a type whose background check takes a minute no longer holds
   up the badges of the types after it.
 - In the web UI, a detail read that gets no answer ends after 10 s, as in the

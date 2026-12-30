@@ -34,18 +34,24 @@ import (
 	"github.com/k2m30/a9s/v3/core/runtime"
 )
 
-// cxOnly is the type's enricher reduced to the one signal named name, so a
-// test of that signal is not decided by another signal's reads.
+// cxOnly is the type's enricher reduced to the signal named name and those it
+// needs, so a test of that signal is not decided by another signal's reads.
 func cxOnly(t *testing.T, short, name string) awsclient.IssueEnricher {
 	t.Helper()
 	e, ok := awsclient.Wave2EnricherFor(short)
 	if !ok {
 		t.Fatalf("%s has no Wave 2 enricher", short)
 	}
-	for i, s := range t7aSignalsOf(t, short) {
-		if s.name == name {
-			return awsclient.IssueEnricher{Signals: e.Signals[i : i+1], Reads: e.Reads}
+	decls := t7aSignalsOf(t, short)
+	i := slices.IndexFunc(decls, func(s t7aSignalDecl) bool { return s.name == name })
+	if i >= 0 {
+		only := awsclient.IssueEnricher{Reads: e.Reads}
+		for j, s := range decls {
+			if j == i || slices.Contains(decls[i].needs, s.name) {
+				only.Signals = append(only.Signals, e.Signals[j])
+			}
 		}
+		return only
 	}
 	t.Fatalf("%s declares no signal %q", short, name)
 	return awsclient.IssueEnricher{}
@@ -851,7 +857,7 @@ func TestCX_FanOutLimitKeepsItsCauseAndIsNotRetried(t *testing.T) {
 				}
 				return
 			}
-			if !marked || mark == "" || mark == awsclient.CheckCap {
+			if !marked || len(mark) == 0 || slices.Contains(mark, awsclient.CheckCap) {
 				t.Errorf("usage mark = %q (marked %v), want the limit's own cause, not %q", mark, marked, awsclient.CheckCap)
 			}
 			before := fake.callCount()
@@ -923,7 +929,7 @@ func TestCX_SQSDeadLetterFanOutLimitIsNotRetried(t *testing.T) {
 	sig := cxOnly(t, "sqs", "dead-letter sources")
 	res, _ := cxRun(t, sig, clients, []resource.Resource{queue}, cache) //nolint:errcheck // judged by its row
 	mark := res.Marks[cxQueueURL]["dead-letter sources"]
-	if mark == "" || mark == awsclient.CheckCap {
+	if len(mark) == 0 || slices.Contains(mark, awsclient.CheckCap) {
 		t.Errorf("dead-letter mark = %q, want the fan-out cap's own cause, not %q", mark, awsclient.CheckCap)
 	}
 	if t7aHas(res.Findings[cxQueueURL], "sqs.missing-dlq") {
