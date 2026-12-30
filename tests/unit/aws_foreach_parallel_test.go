@@ -6,7 +6,7 @@ package unit
 //
 // Contract under test (core/aws/parallel.go):
 //
-//	func ForEachParallel(ctx context.Context, n, limit int, fn func(i int)) error
+//	func ForEachParallel(ctx context.Context, n, limit int, fn func(ctx context.Context, i int)) error
 //
 //	- Runs fn(i) for i in [0, n) with at most `limit` concurrent invocations.
 //	- Blocks until all scheduled fn calls return.
@@ -35,7 +35,7 @@ func TestForEachParallel_AllIndicesVisitedExactlyOnce(t *testing.T) {
 	var mu sync.Mutex
 	seen := make(map[int]int, n)
 
-	err := awsclient.ForEachParallel(context.Background(), n, limit, func(i int) {
+	err := awsclient.ForEachParallel(context.Background(), n, limit, func(_ context.Context, i int) {
 		mu.Lock()
 		seen[i]++
 		mu.Unlock()
@@ -70,7 +70,7 @@ func TestForEachParallel_ConcurrencyBounded(t *testing.T) {
 	var current int64
 	var max int64
 
-	err := awsclient.ForEachParallel(context.Background(), n, limit, func(_ int) {
+	err := awsclient.ForEachParallel(context.Background(), n, limit, func(context.Context, int) {
 		cur := atomic.AddInt64(&current, 1)
 		for {
 			m := atomic.LoadInt64(&max)
@@ -110,7 +110,7 @@ func TestForEachParallel_ContextCancellation(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- awsclient.ForEachParallel(ctx, n, limit, func(_ int) {
+		done <- awsclient.ForEachParallel(ctx, n, limit, func(context.Context, int) {
 			mu.Lock()
 			callCount++
 			c := callCount
@@ -159,7 +159,7 @@ func TestForEachParallel_CancelledContextStartsNothing(t *testing.T) {
 	cancel()
 
 	var calls atomic.Int32
-	err := awsclient.ForEachParallel(ctx, 200, 4, func(_ int) { calls.Add(1) })
+	err := awsclient.ForEachParallel(ctx, 200, 4, func(context.Context, int) { calls.Add(1) })
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("err = %v, want context.Canceled", err)
@@ -173,7 +173,7 @@ func TestForEachParallel_CancelledContextStartsNothing(t *testing.T) {
 // the error is nil.
 func TestForEachParallel_ZeroN(t *testing.T) {
 	called := false
-	err := awsclient.ForEachParallel(context.Background(), 0, 8, func(_ int) {
+	err := awsclient.ForEachParallel(context.Background(), 0, 8, func(context.Context, int) {
 		called = true
 	})
 	if err != nil {
@@ -191,7 +191,7 @@ func TestForEachParallel_LimitZero_SequentialInOrder(t *testing.T) {
 	const n = 20
 	var order []int
 
-	err := awsclient.ForEachParallel(context.Background(), n, 0, func(i int) {
+	err := awsclient.ForEachParallel(context.Background(), n, 0, func(_ context.Context, i int) {
 		order = append(order, i)
 	})
 	if err != nil {
@@ -215,7 +215,7 @@ func TestForEachParallel_LimitOne_SequentialInOrder(t *testing.T) {
 	const n = 20
 	var order []int
 
-	err := awsclient.ForEachParallel(context.Background(), n, 1, func(i int) {
+	err := awsclient.ForEachParallel(context.Background(), n, 1, func(_ context.Context, i int) {
 		order = append(order, i)
 	})
 	if err != nil {
@@ -238,7 +238,7 @@ func TestForEachParallel_NOne(t *testing.T) {
 	var mu sync.Mutex
 	var calls []int
 
-	err := awsclient.ForEachParallel(context.Background(), 1, 8, func(i int) {
+	err := awsclient.ForEachParallel(context.Background(), 1, 8, func(_ context.Context, i int) {
 		mu.Lock()
 		calls = append(calls, i)
 		mu.Unlock()
@@ -263,7 +263,7 @@ func TestForEachParallel_RaceGuardedCollector(t *testing.T) {
 	var mu sync.Mutex
 	results := make(map[int]bool, n)
 
-	err := awsclient.ForEachParallel(context.Background(), n, limit, func(i int) {
+	err := awsclient.ForEachParallel(context.Background(), n, limit, func(_ context.Context, i int) {
 		mu.Lock()
 		results[i] = true
 		mu.Unlock()

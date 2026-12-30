@@ -73,7 +73,7 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 			answers, err := ecsDescribeTasks(ctx, p)
 			live := make(map[string]ecsTaskLive, len(answers))
 			for _, r := range p.Rows {
-				_, _ = passOnce(p, ecsTaskDescribedKey(r.ID), func() (ecsTaskDescribe, error) { return ecsTaskDescribe{answers[r.ID], err}, nil })
+				_, _ = passOnce(ctx, p, ecsTaskDescribedKey(r.ID), func(context.Context) (ecsTaskDescribe, error) { return ecsTaskDescribe{answers[r.ID], err}, nil })
 				a, ok := answers[r.ID]
 				if !ok {
 					continue
@@ -117,7 +117,7 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 				return nil, nil
 			}
 			// A task no describe call was made for was left at the deadline.
-			got, _ := passOnce(p, ecsTaskDescribedKey(r.ID), func() (ecsTaskDescribe, error) {
+			got, _ := passOnce(ctx, p, ecsTaskDescribedKey(r.ID), func(context.Context) (ecsTaskDescribe, error) {
 				return ecsTaskDescribe{err: notInspected(CheckDeadline)}, nil
 			})
 			switch task := got.answer.item; {
@@ -145,7 +145,7 @@ var ecsTaskSignals = []signal{ //nolint:gochecknoglobals // static declaration, 
 // ecsTaskPassDefinition is the pass's one read of a revision, shared by the
 // verdict and the posture, so a failed read is reported once.
 func ecsTaskPassDefinition(ctx context.Context, p SignalPass, arn string) (*ecstypes.TaskDefinition, error) {
-	return passOnce(p, "ecs-task/definition/"+arn, func() (*ecstypes.TaskDefinition, error) {
+	return passOnce(ctx, p, "ecs-task/definition/"+arn, func(ctx context.Context) (*ecstypes.TaskDefinition, error) {
 		return ecsTaskDefinitionOf(ctx, p.Clients, arn)
 	})
 }

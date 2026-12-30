@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/k2m30/a9s/v3/core/runtime"
@@ -189,6 +190,14 @@ func DrainSyncPerTaskTimeout(
 // reads are out: onAnswered (nil allowed) is called with each executed task
 // once its call returned and before its result is applied, so a request made
 // because of that result is never taken for a duplicate of it.
+//
+// Tasks run one after another in queue order, except a background Wave 2 pass
+// (TaskKindProbeEnrich): it can wait a minute for its place in a request
+// quota, so it runs beside the queue, its result is applied when it lands, and
+// its follow-ups join the queue. How many passes are out is what the runtime
+// dispatched (startEnrichment's window), as in the TUI. The drain ends when
+// the queue is empty and every pass has answered. onAnswered and onEvent are
+// called from both, so they must be safe for concurrent use.
 func DrainSyncPerTask(
 	parent context.Context,
 	c *Controller,
@@ -197,20 +206,33 @@ func DrainSyncPerTask(
 	onAnswered func(runtime.TaskRequest),
 	onEvent func(),
 ) {
-	timedOut := 0
+	var mu sync.Mutex // guards pending, passes and timedOut
+	changed := sync.NewCond(&mu)
+	passes, timedOut := 0, 0
 
-	iterations := 0
-	for len(pending) > 0 {
-		if parent.Err() != nil {
+	// run executes req, applies its result and queues what follows from it.
+	run := func(req runtime.TaskRequest, snap runtime.DispatchSnapshot) {
+		followUp, expired := c.runTaskWithin(parent, req, snap, perTaskTimeout, onAnswered, onEvent)
+		mu.Lock()
+		defer mu.Unlock()
+		pending = append(pending, followUp...)
+		if expired {
+			timedOut++
+		}
+	}
+
+	for range maxDrainIterations {
+		mu.Lock()
+		for len(pending) == 0 && passes > 0 {
+			changed.Wait()
+		}
+		if len(pending) == 0 || parent.Err() != nil {
+			mu.Unlock()
 			break
 		}
-		if iterations >= maxDrainIterations {
-			break
-		}
-		iterations++
-
 		req := pending[0]
 		pending = pending[1:]
+		mu.Unlock()
 
 		if req.Key.Kind == runtime.TaskKindEmitNavigate {
 			// See DrainSyncContextProgress — adapter-only from
@@ -218,7 +240,9 @@ func DrainSyncPerTask(
 			// Controller.ApplyEmitNavigate instead of dropping it.
 			if p, ok := req.Payload.(runtime.EmitNavigatePayload); ok {
 				followUp := c.ApplyEmitNavigate(p)
+				mu.Lock()
 				pending = append(pending, followUp...)
+				mu.Unlock()
 				if onEvent != nil {
 					onEvent()
 				}
@@ -226,56 +250,82 @@ func DrainSyncPerTask(
 			continue
 		}
 
-		taskCtx, cancel := context.WithTimeout(parent, perTaskTimeout)
-		if req.Key.Kind == runtime.TaskKindDemoPrefetchCounts {
-			// One task that reads every resource type in turn, each under its
-			// own deadline: a budget for one read would end it after a few.
-			cancel()
-			taskCtx, cancel = context.WithCancel(parent)
-		}
 		snap := req.Snap
 		if snap == nil {
 			s := c.captureDispatch()
 			snap = &s
 		}
-		ev, err := c.core.ExecuteTaskAt(taskCtx, req, *snap)
-		budgetExpired := taskCtx.Err() == context.DeadlineExceeded
-		cancel()
-		if onAnswered != nil {
-			onAnswered(req)
-		}
-		if err != nil {
-			if errors.Is(err, runtime.ErrAdapterOnlyTask) {
-				// Renderer-only kind — irrelevant in a headless sync context.
-				continue
-			}
-			if budgetExpired {
-				timedOut++
-			}
-			// Execution error: no event to dispatch, no follow-up tasks.
+		if req.Key.Kind != runtime.TaskKindProbeEnrich {
+			run(req, *snap)
 			continue
 		}
-		if ev == nil {
-			// Task completed with no result to dispatch (e.g. save-cache no-op).
-			continue
-		}
-
-		_, followUp := c.Handle(ev)
-		pending = append(pending, followUp...)
-		if onEvent != nil {
-			onEvent()
-		}
+		mu.Lock()
+		passes++
+		mu.Unlock()
+		go func() {
+			run(req, *snap)
+			mu.Lock()
+			defer mu.Unlock()
+			passes--
+			changed.Signal()
+		}()
 	}
 
-	if timedOut > 0 {
+	mu.Lock()
+	for passes > 0 {
+		changed.Wait()
+	}
+	expired := timedOut
+	mu.Unlock()
+	if expired > 0 {
 		c.ApplyIntents([]runtime.UIIntent{runtime.FlashIntent{
-			Text:    fmt.Sprintf("%d background tasks timed out", timedOut),
+			Text:    fmt.Sprintf("%d background tasks timed out", expired),
 			IsError: true,
 		}})
 		if onEvent != nil {
 			onEvent()
 		}
 	}
+}
+
+// runTaskWithin executes one task under its own budget and applies its result,
+// returning what follows from it, and whether the budget ran out before the
+// task answered.
+func (c *Controller) runTaskWithin(
+	parent context.Context,
+	req runtime.TaskRequest,
+	snap runtime.DispatchSnapshot,
+	budget time.Duration,
+	onAnswered func(runtime.TaskRequest),
+	onEvent func(),
+) (followUp []runtime.TaskRequest, expired bool) {
+	taskCtx, cancel := context.WithTimeout(parent, budget)
+	if req.Key.Kind == runtime.TaskKindDemoPrefetchCounts {
+		// One task that reads every resource type in turn, each under its
+		// own deadline: a budget for one read would end it after a few.
+		cancel()
+		taskCtx, cancel = context.WithCancel(parent)
+	}
+	ev, err := c.core.ExecuteTaskAt(taskCtx, req, snap)
+	budgetExpired := taskCtx.Err() == context.DeadlineExceeded
+	cancel()
+	if onAnswered != nil {
+		onAnswered(req)
+	}
+	if err != nil {
+		// ErrAdapterOnlyTask is a renderer-only kind, irrelevant in a headless
+		// drain. Any other error has no event to dispatch.
+		return nil, budgetExpired && !errors.Is(err, runtime.ErrAdapterOnlyTask)
+	}
+	if ev == nil {
+		// Task completed with no result to dispatch (e.g. save-cache no-op).
+		return nil, false
+	}
+	_, followUp = c.Handle(ev)
+	if onEvent != nil {
+		onEvent()
+	}
+	return followUp, false
 }
 
 // DrainSyncPartition behaves like DrainSyncContextProgress but partitions the

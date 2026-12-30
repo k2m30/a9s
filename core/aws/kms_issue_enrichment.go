@@ -49,8 +49,9 @@ type kmsRotationAnswer struct {
 
 var kmsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
 	&Signal[kmsPolicyAnswer]{
-		Name:  "GetKeyPolicy",
-		Codes: []domain.FindingCode{kmsCodePublicPolicy, kmsCodeCrossAccountPolicy},
+		Name:   "GetKeyPolicy",
+		Proves: true,
+		Codes:  []domain.FindingCode{kmsCodePublicPolicy, kmsCodeCrossAccountPolicy},
 		Applies: func(_ SignalPass, r resource.Resource) bool {
 			return rowAppliesAny("kms", r, kmsCodePublicPolicy, kmsCodeCrossAccountPolicy)
 		},

@@ -155,7 +155,7 @@ type asgIMDSAnswer struct {
 // asgLaunchConfigurations is the configuration of every group of the pass,
 // from one read shared by both launch configuration signals.
 func asgLaunchConfigurations(ctx context.Context, p SignalPass) (map[string]asgtypes.LaunchConfiguration, error) {
-	return passOnce(p, "asg/launch-configurations", func() (map[string]asgtypes.LaunchConfiguration, error) {
+	return passOnce(ctx, p, "asg/launch-configurations", func(ctx context.Context) (map[string]asgtypes.LaunchConfiguration, error) {
 		return readASGLaunchConfigurations(ctx, p)
 	})
 }

@@ -44,7 +44,7 @@ func roleHasFindings(r resource.Resource) bool {
 // roleGet is the role's GetRole answer, read once for every signal of the
 // role; nil without a client that serves it.
 func roleGet(ctx context.Context, p SignalPass, r resource.Resource) (*iamtypes.Role, error) {
-	return passOnce(p, "role/get/"+r.ID, func() (*iamtypes.Role, error) {
+	return passOnce(ctx, p, "role/get/"+r.ID, func(ctx context.Context) (*iamtypes.Role, error) {
 		api, ok := p.Clients.IAM.(IAMGetRoleAPI)
 		if !ok {
 			return nil, nil

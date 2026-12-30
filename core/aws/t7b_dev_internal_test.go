@@ -34,7 +34,7 @@ func t7bDevRows(n int) []resource.Resource {
 func TestT7bDev_SharedReadIsOneCallAndOneFailure(t *testing.T) {
 	var calls atomic.Int32
 	shared := func(ctx context.Context, p SignalPass, r resource.Resource) (int, error) {
-		return passOnce(p, "shared/"+r.ID, func() (int, error) {
+		return passOnce(ctx, p, "shared/"+r.ID, func(context.Context) (int, error) {
 			calls.Add(1)
 			return 0, t7aDevOpErr("GetShared")
 		})
@@ -274,7 +274,7 @@ func TestT7bDev_BatchRunsWhereDeclaredUnlessAfterRows(t *testing.T) {
 
 func TestT7bDev_AccountErrorJoinedWithASharedOneRecordsBoth(t *testing.T) {
 	shared := func(p SignalPass, r resource.Resource) error {
-		_, err := passOnce(p, "shared/"+r.ID, func() (int, error) { return 0, t7aDevOpErr("GetShared") })
+		_, err := passOnce(context.Background(), p, "shared/"+r.ID, func(context.Context) (int, error) { return 0, t7aDevOpErr("GetShared") })
 		return err
 	}
 	perRow := &Signal[int]{
@@ -298,13 +298,13 @@ func TestT7bDev_AccountErrorJoinedWithASharedOneRecordsBoth(t *testing.T) {
 
 func TestT7bDev_PassReadOfTwoTypesPanics(t *testing.T) {
 	p := newSignalPass(&ServiceClients{}, nil, nil, false, nil).SignalPass
-	_, _ = passOnce(p, "k", func() (int, error) { return 1, nil })
+	_, _ = passOnce(context.Background(), p, "k", func(context.Context) (int, error) { return 1, nil })
 	defer func() {
 		if recover() == nil {
 			t.Error("a key read as two types did not panic")
 		}
 	}()
-	_, _ = passOnce(p, "k", func() (string, error) { return "", nil })
+	_, _ = passOnce(context.Background(), p, "k", func(context.Context) (string, error) { return "", nil })
 }
 
 func TestT7bDev_SharedFieldBlankedOnlyWhenEveryOwnerDeclines(t *testing.T) {
@@ -427,8 +427,9 @@ func TestT7bDev_OnDemandVolumeStatusAsksForTheVolume(t *testing.T) {
 func TestT7bDev_UnreachableRowMakesNoFurtherRead(t *testing.T) {
 	var later atomic.Int32
 	gone := &Signal[int]{
-		Name:  "first",
-		Codes: []domain.FindingCode{"x.first"},
+		Name:   "first",
+		Proves: true,
+		Codes:  []domain.FindingCode{"x.first"},
 		Read: func(_ context.Context, _ SignalPass, r resource.Resource) (int, error) {
 			if r.ID == "r-000" {
 				return 0, unreachable(&smithy.GenericAPIError{Code: "NotFound", Message: "gone"})

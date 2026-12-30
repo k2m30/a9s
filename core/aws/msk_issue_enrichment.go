@@ -100,7 +100,7 @@ var mskSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			if !ok {
 				return versionSupported, notInspected("ListKafkaVersions")
 			}
-			listed, err := passOnce(p, "msk/kafka-versions", func() (map[string]kafkatypes.KafkaVersionStatus, error) {
+			listed, err := passOnce(ctx, p, "msk/kafka-versions", func(ctx context.Context) (map[string]kafkatypes.KafkaVersionStatus, error) {
 				return mskKafkaVersions(ctx, api)
 			})
 			if err != nil {
@@ -126,7 +126,7 @@ var mskSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 // once per cluster for every signal that judges it; a serverless cluster
 // answers nil.
 func mskDescribeCluster(ctx context.Context, p SignalPass, r resource.Resource) (*kafkatypes.Provisioned, error) {
-	return passOnce(p, "msk/describe/"+r.ID, func() (*kafkatypes.Provisioned, error) {
+	return passOnce(ctx, p, "msk/describe/"+r.ID, func(ctx context.Context) (*kafkatypes.Provisioned, error) {
 		if p.Clients.MSK == nil {
 			return nil, nil
 		}

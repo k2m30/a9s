@@ -125,7 +125,7 @@ func redshiftRequireSSL(ctx context.Context, p SignalPass, r resource.Resource) 
 	a := redshiftRequireSSLAnswer{}
 	var firstErr error
 	for _, name := range redshiftParamGroupNames(r) {
-		v, err := passOnce(p, "redshift/group/"+name, func() (string, error) {
+		v, err := passOnce(ctx, p, "redshift/group/"+name, func(ctx context.Context) (string, error) {
 			return redshiftGroupRequireSSL(ctx, p.Clients, name)
 		})
 		if err != nil {

@@ -222,7 +222,7 @@ func wafPassResourcesOfType(ctx context.Context, p SignalPass, arn string, rt wa
 		arns []string
 		err  error
 	}
-	first, denied := passOnce(p, "waf/associations/"+string(rt), func() (ownAnswer, error) {
+	first, denied := passOnce(ctx, p, "waf/associations/"+string(rt), func(ctx context.Context) (ownAnswer, error) {
 		arns, err := wafResourcesOfType(ctx, p.Clients.WAFv2, arn, rt)
 		if IsAccessDenied(err) {
 			return ownAnswer{}, err

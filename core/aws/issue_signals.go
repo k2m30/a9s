@@ -26,6 +26,7 @@ type signal interface {
 	// or after the per-row reads when afterRows.
 	start(ctx context.Context, p *signalPass) (read signalRead, rows map[string]bool, run func())
 	afterRows() bool
+	proves() bool
 	declarationErr() error
 }
 
@@ -46,6 +47,8 @@ func (s *Signal[T]) declared() (string, []domain.FindingCode, []string) {
 
 func (s *Signal[T]) afterRows() bool { return s.AfterRows }
 
+func (s *Signal[T]) proves() bool { return s.Proves }
+
 func (s *Signal[T]) declarationErr() error {
 	switch {
 	case (s.Read == nil) == (s.Account == nil):
@@ -54,6 +57,8 @@ func (s *Signal[T]) declarationErr() error {
 		return fmt.Errorf("signal %q batches without an Account read", s.Name)
 	case s.AfterRows && s.Account == nil:
 		return fmt.Errorf("signal %q runs after the rows without an Account read", s.Name)
+	case s.Proves && (s.Read == nil || s.Key != nil):
+		return fmt.Errorf("signal %q proves a row's resource without a read of its own per row", s.Name)
 	}
 	return nil
 }
@@ -237,23 +242,38 @@ func runSignalsOnDemand(ctx context.Context, clients *ServiceClients, signals []
 	return p.result, errors.Join(p.errs...)
 }
 
+// startedRead is one per-row or keyed signal of the pass and the rows it is to
+// read. rank is its place among the pass's proving reads, or their number for
+// a read that proves nothing.
+type startedRead struct {
+	name     string
+	read     signalRead
+	rows     map[string]bool
+	writes   bool
+	codeless bool
+	proves   bool
+	rank     int
+}
+
+// rowSignalRead is one signal's read of one row: the unit EnrichmentParallelism
+// counts. proof is the row's proving reads by rank, for the reads that go
+// after them; gone is the error of this one when it found the row's resource
+// unreachable.
+type rowSignalRead struct {
+	signal  *startedRead
+	row     resource.Resource
+	proof   []*sharedWork
+	started bool
+	settle  func()
+	gone    error
+}
+
 // runAll runs every Account and Batch signal in declaration order, then the
-// per-row and keyed ones in one loop over the rows, then the AfterRows ones:
-// a row's reads all run, in declaration order, on that row's own goroutine,
-// so no row waits on another's round trip. Its verdicts are judged after them, the signals that write fields
-// first: a field is a fact the other verdicts read (a function's lifecycle
-// state, read once, gates the verdicts on its policy and its dead-letter
-// queue), and every judge reads the row through judgedRow.
+// per-row and keyed ones, then the AfterRows ones.
 func (p *signalPass) runAll(ctx context.Context, signals []signal) {
-	type started struct {
-		name     string
-		read     signalRead
-		rows     map[string]bool
-		writes   bool
-		codeless bool
-	}
-	var reads []started
+	var reads []*startedRead
 	var after []func()
+	proving := 0
 	for _, s := range signals {
 		read, rows, run := s.start(ctx, p)
 		switch {
@@ -265,63 +285,129 @@ func (p *signalPass) runAll(ctx context.Context, signals []signal) {
 		}
 		if read != nil {
 			name, codes, fields := s.declared()
-			reads = append(reads, started{name, read, rows, len(fields) > 0, len(codes) == 0})
+			st := &startedRead{name: name, read: read, rows: rows, writes: len(fields) > 0, codeless: len(codes) == 0, proves: s.proves()}
+			if st.proves {
+				st.rank = proving
+				proving++
+			}
+			reads = append(reads, st)
 		}
 	}
-	defer func() {
-		for _, run := range after {
-			run()
-		}
-	}()
-	judgeOrder := slices.Clone(reads)
-	slices.SortStableFunc(judgeOrder, func(a, b started) int {
-		switch {
-		case a.writes == b.writes:
-			return 0
-		case a.writes:
-			return -1
-		}
-		return 1
-	})
-	if len(reads) == 0 {
-		return
-	}
-	var rows []resource.Resource
-	for _, r := range p.Rows {
-		if slices.ContainsFunc(reads, func(st started) bool { return st.rows[r.ID] }) {
-			rows = append(rows, r)
+	for _, st := range reads {
+		if !st.proves {
+			st.rank = proving
 		}
 	}
-	loopErr := forEachLeaving(ctx, len(rows), EnrichmentParallelism, func(i int) {
-		r := rows[i]
-		settles := make(map[string]func(), len(reads))
-		var gone error
+	if len(reads) > 0 {
+		p.settleRows(reads, p.readRows(ctx, reads, proving))
 		for _, st := range reads {
-			switch {
-			case !st.rows[r.ID]:
-			case gone != nil:
-				settles[st.name] = st.read.left(r, gone)
-			default:
-				settles[st.name], gone = st.read.read(ctx, r)
+			st.read.finish()
+		}
+	}
+	for _, run := range after {
+		run()
+	}
+}
+
+// readRows makes the reads of every row, each on its own, and returns them by
+// row. A row's read waits for no other but the row's proving ones: those go
+// first, in declaration order, and a read that comes after one starts when
+// that has answered, or when it is only waiting for the request quota. A row a
+// proving read has reported gone has no more reads made.
+func (p *signalPass) readRows(ctx context.Context, reads []*startedRead, proving int) map[string][]*rowSignalRead {
+	byRow := make(map[string][]*rowSignalRead, len(p.Rows))
+	proofs := make(map[string][]*sharedWork, len(p.Rows))
+	var units []*rowSignalRead
+	add := func(st *startedRead, r resource.Resource) {
+		if !st.rows[r.ID] {
+			return
+		}
+		u := &rowSignalRead{signal: st, row: r, proof: proofs[r.ID]}
+		if st.proves {
+			proofs[r.ID] = append(slices.Clone(u.proof), newSharedWork())
+		}
+		units = append(units, u)
+		byRow[r.ID] = append(byRow[r.ID], u)
+	}
+	for _, st := range reads {
+		if st.proves {
+			for _, r := range p.Rows {
+				add(st, r)
 			}
 		}
-		for _, st := range judgeOrder {
-			if settle, ok := settles[st.name]; ok {
-				settle()
+	}
+	for _, r := range p.Rows {
+		for _, st := range reads {
+			if !st.proves {
+				add(st, r)
 			}
 		}
-	}, func(i int) {
+	}
+	isGone := func(id string) bool {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		for _, st := range reads {
-			if st.rows[rows[i].ID] {
-				p.leaveLocked(st.name, st.codeless, rows[i].ID, CheckDeadline)
-			}
+		return slices.ContainsFunc(byRow[id], func(u *rowSignalRead) bool { return u.gone != nil })
+	}
+	loopErr := ForEachParallel(ctx, len(units), EnrichmentParallelism, func(ctx context.Context, i int) {
+		u := units[i]
+		if u.signal.proves {
+			own := proofs[u.row.ID][len(u.proof)]
+			ctx = own.lead(ctx)
+			defer own.finish()
 		}
+		for _, w := range u.proof {
+			w.reached()
+		}
+		u.started = true
+		if isGone(u.row.ID) {
+			return
+		}
+		settle, gone := u.signal.read.read(ctx, u.row)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		u.settle, u.gone = settle, gone
 	})
 	p.errs = append(p.errs, loopErr)
-	for _, st := range reads {
-		st.read.finish()
+	return byRow
+}
+
+// settleRows judges every row once all reads are in, the signals that write
+// fields first: a field is a fact the other verdicts read (a function's
+// lifecycle state, read once, gates the verdicts on its policy and its
+// dead-letter queue), and every judge reads the row through judgedRow. A row
+// whose resource is gone keeps only the answers of the proving reads before
+// the one that said so; every other signal is marked with that cause.
+func (p *signalPass) settleRows(reads []*startedRead, byRow map[string][]*rowSignalRead) {
+	order := make(map[*startedRead]int, len(reads))
+	for i, st := range reads {
+		order[st] = i
+		if !st.writes {
+			order[st] += len(reads)
+		}
+	}
+	for _, r := range p.Rows {
+		units := byRow[r.ID]
+		delete(byRow, r.ID)
+		var goneAt *rowSignalRead
+		for _, u := range units {
+			if u.gone != nil && goneAt == nil {
+				goneAt = u
+			}
+			if u.gone == nil && !u.started {
+				p.mu.Lock()
+				p.leaveLocked(u.signal.name, u.signal.codeless, r.ID, CheckDeadline)
+				p.mu.Unlock()
+			}
+		}
+		slices.SortStableFunc(units, func(a, b *rowSignalRead) int { return cmp.Compare(order[a.signal], order[b.signal]) })
+		for _, u := range units {
+			switch {
+			case goneAt != nil && u.signal.rank > goneAt.signal.rank:
+				u.signal.read.left(r, goneAt.gone)()
+			case u.settle != nil:
+				u.settle()
+			}
+		}
 	}
 }
 
@@ -739,7 +825,7 @@ func (s *Signal[T]) start(ctx context.Context, p *signalPass) (signalRead, map[s
 		run.keys = make(map[string]*sharedRead[T])
 		for _, r := range eligible {
 			if run.keys[s.Key(r)] == nil {
-				run.keys[s.Key(r)] = &sharedRead[T]{}
+				run.keys[s.Key(r)] = &sharedRead[T]{sharedWork: newSharedWork()}
 			}
 		}
 		run.attempted = len(run.keys)
@@ -799,7 +885,7 @@ func (s *Signal[T]) runBatches(ctx context.Context, p *signalPass, eligible []re
 		chunks = append(chunks, slices.Collect(slices.Chunk(byKey[k], s.Batch))...)
 	}
 	var failures []Failure
-	loopErr := forEachLeaving(ctx, len(chunks), EnrichmentParallelism, func(i int) {
+	loopErr := forEachLeaving(ctx, len(chunks), EnrichmentParallelism, func(ctx context.Context, i int) {
 		var zero T
 		pass := p.SignalPass
 		pass.Rows = chunks[i]
@@ -855,12 +941,12 @@ func (s *Signal[T]) runAccount(ctx context.Context, p *signalPass, eligible []re
 }
 
 // sharedRead is one key's read, made once for every row that names the key;
-// reported is set once the first of them has recorded its failure.
+// the first of them makes it and records its failure.
 type sharedRead[T any] struct {
-	once     sync.Once
-	answer   T
-	err      error
-	reported bool
+	*sharedWork
+	begun  bool
+	answer T
+	err    error
 }
 
 type signalRun[T any] struct {
@@ -875,9 +961,17 @@ type signalRun[T any] struct {
 // keyed read answers for every row of its key, not for one resource.
 func (run *signalRun[T]) read(ctx context.Context, r resource.Resource) (func(), error) {
 	s, p := run.s, run.p
-	read := func() (T, error) { return s.Read(ctx, p.SignalPass, r) }
+	read := func(ctx context.Context) (T, error) {
+		return guarded(s.Name, func() (T, error) {
+			a, err := s.Read(ctx, p.SignalPass, r)
+			if _, gone := errors.AsType[unreachableErr](err); gone && !s.Proves {
+				panic(fmt.Sprintf("signal %q reported %s gone, which it does not declare", s.Name, r.ID))
+			}
+			return a, err
+		})
+	}
 	if run.keys == nil {
-		a, err := guarded(s.Name, read)
+		a, err := read(ctx)
 		var gone error
 		if _, ok := errors.AsType[unreachableErr](err); ok {
 			gone = err
@@ -885,11 +979,17 @@ func (run *signalRun[T]) read(ctx context.Context, r resource.Resource) (func(),
 		return func() { s.settle(p, r, a, err, true, &run.failures) }, gone
 	}
 	k := run.keys[s.Key(r)]
-	k.once.Do(func() { k.answer, k.err = guarded(s.Name, read) })
 	p.mu.Lock()
-	first := !k.reported
-	k.reported = true
+	first := !k.begun
+	k.begun = true
 	p.mu.Unlock()
+	if first {
+		func() {
+			defer k.finish()
+			k.answer, k.err = read(k.lead(ctx))
+		}()
+	}
+	k.follow(ctx)
 	return func() { s.settle(p, r, k.answer, k.err, first, &run.failures) }, nil
 }
 

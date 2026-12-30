@@ -248,7 +248,7 @@ var r53Signals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			if p.Clients.Route53 == nil {
 				return r53DanglingAnswer{}, nil
 			}
-			held, _ := passOnce(p, "r53/held-addresses", func() (map[string]string, error) { return heldPublicAddresses(p.Cache), nil })
+			held, _ := passOnce(ctx, p, "r53/held-addresses", func(context.Context) (map[string]string, error) { return heldPublicAddresses(p.Cache), nil })
 			if held == nil {
 				return r53DanglingAnswer{read: true, unread: true}, nil
 			}

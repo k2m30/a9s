@@ -117,9 +117,10 @@ func backupCoverageSignal(code domain.FindingCode, targetOf func(resource.Resour
 		return tagReader(p.Clients)
 	}
 	return &Signal[scratchVerdict]{
-		Name:  "backup coverage",
-		Codes: []domain.FindingCode{code},
-		Free:  func(p SignalPass, r resource.Resource) bool { return readTags(p, r) == nil },
+		Name:   "backup coverage",
+		Proves: true,
+		Codes:  []domain.FindingCode{code},
+		Free:   func(p SignalPass, r resource.Resource) bool { return readTags(p, r) == nil },
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (scratchVerdict, error) {
 			t := untagged(r)
 			if read := readTags(p, r); read != nil {
@@ -143,7 +144,7 @@ func backupCoverageSignal(code domain.FindingCode, targetOf func(resource.Resour
 // backupPlansOf is the held backup plans, read once per pass: every row's
 // coverage joins the same list.
 func backupPlansOf(p SignalPass) []resource.Resource {
-	plans, _ := passOnce(p, "backup/plans", func() ([]resource.Resource, error) {
+	plans, _ := passOnce(context.Background(), p, "backup/plans", func(context.Context) ([]resource.Resource, error) {
 		rows, _ := completeList(p.Cache, "backup")
 		return rows, nil
 	})

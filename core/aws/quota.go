@@ -312,14 +312,24 @@ type quotaLimiter struct {
 	buckets map[string][]*rate.Limiter // by operation; never written after construction
 
 	mu      sync.Mutex
-	waiting []*quotaWaiter // the order of sending: background checks last
+	waiting []*quotaWaiter // in the order of sending (before)
 	wake    *time.Timer
 }
 
 type quotaWaiter struct {
 	buckets    []*rate.Limiter
 	background bool
+	turn       callTurn
 	admitted   chan struct{}
+}
+
+// before reports whether w is sent before v: an operator's read before a
+// background check, and by turn among either.
+func (w *quotaWaiter) before(v *quotaWaiter) bool {
+	if w.background != v.background {
+		return v.background
+	}
+	return w.turn.compare(v.turn) < 0
 }
 
 func newQuotaLimiter(region string) *quotaLimiter {
@@ -357,10 +367,16 @@ func (l *quotaLimiter) admit(ctx context.Context, buckets []*rate.Limiter) error
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	w := &quotaWaiter{buckets: buckets, admitted: make(chan struct{})}
+	w := &quotaWaiter{buckets: buckets, turn: callTurnOf(ctx), admitted: make(chan struct{})}
 	w.background, _ = ctx.Value(backgroundCheckKey{}).(bool)
 	if !l.enqueue(ctx, w) {
 		return quotaRefusal{}
+	}
+	select {
+	case <-w.admitted:
+		return nil
+	default:
+		giveWay(ctx)
 	}
 	select {
 	case <-w.admitted:
@@ -386,10 +402,8 @@ func (l *quotaLimiter) enqueue(ctx context.Context, w *quotaWaiter) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	at := len(l.waiting)
-	if !w.background {
-		if i := slices.IndexFunc(l.waiting, func(v *quotaWaiter) bool { return v.background }); i >= 0 {
-			at = i
-		}
+	if i := slices.IndexFunc(l.waiting, w.before); i >= 0 {
+		at = i
 	}
 	now := time.Now()
 	if deadline, ok := ctx.Deadline(); ok && !now.Add(w.wait(now, l.waiting[:at])).Before(deadline) {

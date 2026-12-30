@@ -208,7 +208,7 @@ func iamUserRaise(out *IssueEnricherResult, r resource.Resource, verdicts []iamU
 // readIAMUserLogin is the pass's one GetLoginProfile of the user.
 func readIAMUserLogin(ctx context.Context, p SignalPass, r resource.Resource) (iamUserLogin, error) {
 	userName := iamUserNameOf(r)
-	return passOnce(p, "iam-user/login/"+userName, func() (iamUserLogin, error) {
+	return passOnce(ctx, p, "iam-user/login/"+userName, func(ctx context.Context) (iamUserLogin, error) {
 		_, err := p.Clients.IAM.(IAMGetLoginProfileAPI).GetLoginProfile(ctx, &iam.GetLoginProfileInput{UserName: aws.String(userName)})
 		switch {
 		case err == nil:
@@ -223,7 +223,7 @@ func readIAMUserLogin(ctx context.Context, p SignalPass, r resource.Resource) (i
 
 func readIAMUserMFA(ctx context.Context, p SignalPass, r resource.Resource) iamUserMFA {
 	userName := iamUserNameOf(r)
-	a, _ := passOnce(p, "iam-user/mfa/"+userName, func() (iamUserMFA, error) {
+	a, _ := passOnce(ctx, p, "iam-user/mfa/"+userName, func(ctx context.Context) (iamUserMFA, error) {
 		login, err := readIAMUserLogin(ctx, p, r)
 		a := iamUserMFA{login: login}
 		if err != nil {
@@ -255,7 +255,7 @@ func readIAMUserMFA(ctx context.Context, p SignalPass, r resource.Resource) iamU
 
 func readIAMUserKeys(ctx context.Context, p SignalPass, r resource.Resource) iamUserKeys {
 	userName := iamUserNameOf(r)
-	a, _ := passOnce(p, "iam-user/keys/"+userName, func() (iamUserKeys, error) {
+	a, _ := passOnce(ctx, p, "iam-user/keys/"+userName, func(ctx context.Context) (iamUserKeys, error) {
 		// ListAccessKeys pages by IsTruncated and Marker
 		// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListAccessKeys.html).
 		keys, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]iamtypes.AccessKeyMetadata, *string, error) {
@@ -285,7 +285,7 @@ func readIAMUserKeys(ctx context.Context, p SignalPass, r resource.Resource) iam
 
 func readIAMUserPolicies(ctx context.Context, p SignalPass, r resource.Resource) iamUserPolicies {
 	userName := iamUserNameOf(r)
-	a, _ := passOnce(p, "iam-user/policies/"+userName, func() (iamUserPolicies, error) {
+	a, _ := passOnce(ctx, p, "iam-user/policies/"+userName, func(ctx context.Context) (iamUserPolicies, error) {
 		if p.Clients.IAM == nil {
 			return iamUserPolicies{}, nil
 		}

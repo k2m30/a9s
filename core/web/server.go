@@ -293,9 +293,10 @@ func (s *Server) getOrCreateSession(sessionID string) *sessionEntry {
 // per enrichable type — on the order of 100+ tasks. A single timeout shared
 // across that entire batch would expire mid-sweep and drop every remaining
 // task (stale disk counts, no issue badges). Per-task budgets let the queue
-// always finish; see backgroundTaskTimeout's doc comment for the per-task
-// bound. The parent is the server's lifetime, not any request's: the drain
-// ends at shutdown, or after backgroundTaskTimeout × len(tasks) at worst.
+// always finish, and a slow Wave-2 pass runs beside it; see
+// backgroundTaskTimeout's doc comment for the per-task bound. The parent is
+// the server's lifetime, not any request's: the drain ends at shutdown, or
+// after backgroundTaskTimeout × len(tasks) at worst.
 func (s *Server) bootstrapLiveSession(entry *sessionEntry) {
 	tasks := s.startFlashTimers(entry, entry.ctrl.BootstrapLive(s.profile, s.region))
 

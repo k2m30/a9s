@@ -88,7 +88,7 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 
 	scanAPI, _ := api.(ECRDescribeImageScanFindingsAPI)
 	unread := make([]bool, len(pageImages))
-	if err := ForEachParallel(ctx, len(pageImages), EnrichmentParallelism, func(i int) {
+	if err := ForEachParallel(ctx, len(pageImages), EnrichmentParallelism, func(ctx context.Context, i int) {
 		complete, err := ecrReadScanResults(ctx, scanAPI, repositoryName, &pageImages[i])
 		unread[i] = err != nil || !complete
 	}); err != nil {

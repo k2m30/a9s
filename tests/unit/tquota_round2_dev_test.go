@@ -29,6 +29,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 
+	"github.com/k2m30/a9s/v3/core/app"
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -656,4 +657,125 @@ func TestTquotaDev_InvocationLogPastTheQuotaLoadsInParts(t *testing.T) {
 			})
 		})
 	}
+}
+
+// 50 web ACLs with no association: the association check needs 7 calls each at
+// one a second and cannot finish. The logging check (4 scopes at 5 a second)
+// and the rules check (5 a second) have quotas of their own, and are answered
+// on every row.
+func TestTquotaDev_ASlowWAFCheckLeavesTheOthersAnsweredOnEveryRow(t *testing.T) {
+	stub := &tqStub{latency: 50 * time.Millisecond, answer: func(s tqSend) tqAnswer {
+		switch s.op {
+		case "GetLoggingConfiguration":
+			return tqAnswer{status: http.StatusOK, body: `{"LoggingConfiguration":{"ResourceArn":"arn:aws:wafv2:us-east-1:123456789012:regional/webacl/web/a1b2c3d4","LogDestinationConfigs":["arn:aws:s3:::aws-waf-logs-example"]}}`}
+		case "GetWebACL":
+			return tqAnswer{status: http.StatusOK, body: `{"WebACL":{"Name":"web","Id":"a1b2c3d4","ARN":"arn:aws:wafv2:us-east-1:123456789012:regional/webacl/web/a1b2c3d4","DefaultAction":{"Allow":{}},"Rules":[]}}`}
+		}
+		return tqAnswer{status: http.StatusOK, body: `{"ResourceArns":[]}`}
+	}}
+	synctest.Test(t, func(t *testing.T) {
+		c := tqClients(stub)
+		var rows []resource.Resource
+		for i := range awsclient.EnrichmentCap {
+			r := tqDevACL(i)
+			r.Fields["name"], r.Fields["id"] = "web", "a1b2c3d4"
+			rows = append(rows, r)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), runtime.EnrichmentPassTimeout)
+		defer cancel()
+		res, _ := awsclient.EnrichWAFLogging(ctx, c, rows, nil) //nolint:errcheck // the association check runs out of time
+		unread := map[string]int{}
+		orphans := 0
+		for _, r := range rows {
+			for check := range res.Marks[r.ID] {
+				unread[check]++
+			}
+			if tqR2HasCode(res.Findings[r.ID], "waf.orphan") {
+				orphans++
+			}
+			if !tqR2HasCode(res.Findings[r.ID], "waf.no-rules") {
+				unread["no rules finding"]++
+			}
+		}
+		if unread["GetLoggingConfiguration"]+unread["GetWebACL"]+unread["no rules finding"] > 0 {
+			t.Errorf("rows without an answer, by check: %v; want the logging and rules checks on all", unread)
+		}
+		if orphans < 7 {
+			t.Errorf("%d rows have their association answer; 70 calls are enough for 10, one row after another", orphans)
+		}
+	})
+}
+
+// A read that says a row's resource is gone does so only for a signal declared
+// to prove it: run over every enricher with each of its calls answered "not
+// found", since the runner fails the test binary on an undeclared one.
+func TestTquotaDev_OnlyDeclaredReadsReportAResourceGone(t *testing.T) {
+	byType, cache := buildVisibilityTypeCache(t)
+	for _, w := range awsclient.AllWave2() {
+		rows := byType[w.ShortName]
+		if len(rows) == 0 {
+			continue
+		}
+		reads := t576ReadsOf(cache, w.Enricher.Reads)
+		ops := map[string]bool{}
+		for _, c := range t576Enrich(t, wave2Sweep(w.Enricher), rows, reads, nil).calls {
+			ops[c.Op] = true
+		}
+		for op := range ops {
+			for _, code := range []string{"NotFound", "ResourceNotFoundException", "PermanentRedirect"} {
+				t576Enrich(t, wave2Sweep(w.Enricher), rows, reads, func(service, name string, _ any) error {
+					if name != op {
+						return nil
+					}
+					return t576APIError(service, name, code, "gone")
+				})
+			}
+		}
+	}
+}
+
+// The web lane drains one queue. A type whose background pass takes a minute
+// does not hold up the badges of the types after it, or any other task.
+func TestTquotaDev_ASlowPassDoesNotHoldTheWebQueue(t *testing.T) {
+	core, _, rows := tqSESPass(t)
+	var acls []resource.Resource
+	for i := range 3 {
+		acls = append(acls, tqDevACL(i))
+	}
+	core.ObserveRows("waf", acls, &resource.PaginationMeta{}, session.OriginFetch, false)
+	core.Session().NoCache = true
+	synctest.Test(t, func(t *testing.T) {
+		tqDrain(t, core.Session().Clients)
+		c := newBlessedController(t, core)
+		probe := func(rt string) runtime.TaskRequest {
+			return runtime.TaskRequest{Key: runtime.TaskKey{Kind: runtime.TaskKindProbeEnrich, Scope: rt}, Payload: runtime.ProbeEnrichPayload{}}
+		}
+		var mu sync.Mutex
+		answered := map[string]time.Duration{}
+		start := time.Now()
+		app.DrainSyncPerTask(t.Context(), c, []runtime.TaskRequest{probe("ses"), probe("waf"), {Key: runtime.TaskKey{Kind: runtime.TaskKindSaveCache}}}, 80*time.Second,
+			func(req runtime.TaskRequest) {
+				mu.Lock()
+				defer mu.Unlock()
+				if name := string(req.Key.Kind) + " " + req.Key.Scope; answered[name] == 0 {
+					answered[name] = max(time.Since(start), 1)
+				}
+			}, nil)
+		end := time.Since(start)
+		mu.Lock()
+		defer mu.Unlock()
+		ses := answered[string(runtime.TaskKindProbeEnrich)+" ses"]
+		if len(answered) != 3 || ses < 40*time.Second || end != ses {
+			t.Fatalf("answered %v, drain ended after %v; want 3 answers, ses after 50s, and the end with it", answered, end)
+		}
+		for name, at := range answered {
+			if name != string(runtime.TaskKindProbeEnrich)+" ses" && at > 25*time.Second {
+				t.Errorf("%s was answered after %v, behind the ses pass", name, at)
+			}
+		}
+		judged, _ := core.ProbeResources("ses")
+		if len(judged) != len(rows) || slices.ContainsFunc(judged, func(r resource.Resource) bool { return !tqR2HasCode(r.Findings, "ses.dkim-off") }) {
+			t.Errorf("%d ses rows, not all with their finding: the pass's answer was not applied", len(judged))
+		}
+	})
 }

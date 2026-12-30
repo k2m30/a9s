@@ -36,7 +36,7 @@ type logsTrailGroups struct {
 }
 
 func logsDelivered(p SignalPass) logsTrailGroups {
-	groups, _ := passOnce(p, "logs/trail-groups", func() (logsTrailGroups, error) {
+	groups, _ := passOnce(context.Background(), p, "logs/trail-groups", func(context.Context) (logsTrailGroups, error) {
 		delivered, check := trailLogGroups(p.Clients, p.Cache)
 		return logsTrailGroups{delivered: delivered, check: check}, nil
 	})

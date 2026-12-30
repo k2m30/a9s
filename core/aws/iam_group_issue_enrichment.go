@@ -102,7 +102,7 @@ var groupSignals = []signal{ //nolint:gochecknoglobals // static declaration, re
 // with their failure as one error however many signals judge it.
 func iamGroupPolicyLists(ctx context.Context, p SignalPass, r resource.Resource) (groupPolicyLists, error) {
 	name := iamGroupNameOf(r)
-	return passOnce(p, "iam-group/lists/"+name, func() (groupPolicyLists, error) {
+	return passOnce(ctx, p, "iam-group/lists/"+name, func(ctx context.Context) (groupPolicyLists, error) {
 		if p.Clients.IAM == nil {
 			return groupPolicyLists{}, nil
 		}

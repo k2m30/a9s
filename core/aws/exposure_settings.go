@@ -53,10 +53,12 @@ type ExposureSettingsStore struct {
 	reads map[string]*settingRead
 }
 
+// settingRead is one setting: running is the read that is out, answer the
+// kept outcome once done.
 type settingRead struct {
-	mu     sync.Mutex
-	done   bool
-	answer any
+	running *sharedWork
+	done    bool
+	answer  any
 }
 
 type settingAnswer[T any] struct {
@@ -78,19 +80,35 @@ func readSetting[T any](ctx context.Context, c *ServiceClients, key string, read
 		r = &settingRead{}
 		s.reads[key] = r
 	}
-	s.mu.Unlock()
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	for !r.done && r.running != nil {
+		running := r.running
+		s.mu.Unlock()
+		running.follow(ctx)
+		s.mu.Lock()
+	}
 	if r.done {
 		a := r.answer.(settingAnswer[T])
+		s.mu.Unlock()
 		return a.val, a.err
 	}
-	v, err := read(ctx)
-	if !settingKept(err) {
-		return v, err
-	}
-	r.done, r.answer = true, settingAnswer[T]{v, err}
+	running := newSharedWork()
+	r.running = running
+	s.mu.Unlock()
+
+	var v T
+	var err error
+	kept := false
+	defer func() {
+		s.mu.Lock()
+		r.running = nil
+		if kept {
+			r.done, r.answer = true, settingAnswer[T]{v, err}
+		}
+		s.mu.Unlock()
+		running.finish()
+	}()
+	v, err = read(running.lead(ctx))
+	kept = settingKept(err)
 	return v, err
 }
 

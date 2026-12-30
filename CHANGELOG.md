@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gets the whole request quota.
 - A row check that ran out of time when you opened the row runs again the next
   time you open it.
+- A check with a slow quota no longer keeps the other checks of its type from
+  running: with 50 web ACLs, the logging and rules checks now answer on every
+  row while the association check waits.
+- In the web UI, a type whose background check takes a minute no longer holds
+  up the badges of the types after it.
 - In the web UI, a detail read that gets no answer ends after 10 s, as in the
   terminal. It held the row check and the related panel behind it.
 

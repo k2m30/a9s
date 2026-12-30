@@ -193,6 +193,7 @@ var ecrSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 		Codes:   []domain.FindingCode{ecrCodeVulnerabilities, ecrCodeHighVulnerabilities},
 		Fields:  []string{"critical_vulns", "high_vulns", "images_scanned"},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return ecrRepoName(r) != "" },
+		Proves:  true,
 		Read:    ecrNewestImage,
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a ecrImages) error {
 			if !a.read {

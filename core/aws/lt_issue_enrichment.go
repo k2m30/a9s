@@ -204,7 +204,7 @@ func ltOwnedImages(cache resource.ResourceCache) (map[string]ec2types.Image, str
 // verdict needs (imdsVerdicts). The IMDS signal is declared before the ami
 // list signal, so its images are in the one read.
 func ltImages(ctx context.Context, p SignalPass, imdsIDs []string) imageFacts {
-	facts, _ := passOnce(p, "lt/images", func() (imageFacts, error) {
+	facts, _ := passOnce(ctx, p, "lt/images", func(ctx context.Context) (imageFacts, error) {
 		if p.Clients == nil || p.Clients.EC2 == nil {
 			return imageFacts{}, nil
 		}

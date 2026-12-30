@@ -40,7 +40,7 @@ func sqsReadable(_ SignalPass, r resource.Resource) bool { return describedRow(r
 // sqsAttributes is the queue's GetQueueAttributes answer, read once for both
 // signals; nil without an SQS client or a queue URL.
 func sqsAttributes(ctx context.Context, p SignalPass, r resource.Resource) (map[string]string, error) {
-	return passOnce(p, "sqs/attributes/"+r.ID, func() (map[string]string, error) {
+	return passOnce(ctx, p, "sqs/attributes/"+r.ID, func(ctx context.Context) (map[string]string, error) {
 		if p.Clients.SQS == nil || r.Fields["queue_url"] == "" {
 			return nil, nil
 		}

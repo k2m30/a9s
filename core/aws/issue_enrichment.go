@@ -93,7 +93,12 @@ type Signal[T any] struct {
 	// the signal runs where it is declared, so the signals declared after it
 	// can take its answers.
 	AfterRows bool
-	Read      func(ctx context.Context, p SignalPass, r resource.Resource) (T, error)
+	// Proves says Read can report the row's resource gone or out of reach
+	// (unreachable). Proving reads go first, in declaration order, and a row
+	// one of them reports gone has none of its other reads made or judged.
+	// Read must not report it undeclared.
+	Proves bool
+	Read   func(ctx context.Context, p SignalPass, r resource.Resource) (T, error)
 	// Judge states the row's verdict into out under r.ID, through
 	// setWave2Finding and out.FieldUpdates. A non-nil return marks the row
 	// not inspected for this signal with the error's cause (notInspected for
@@ -123,7 +128,7 @@ type passReads struct {
 }
 
 type passRead struct {
-	done   chan struct{} // closed once answer and err are set
+	*sharedWork
 	answer any
 	err    error
 }
@@ -135,23 +140,23 @@ type passRead struct {
 // the same: a read for one row names the row in key, and a read for the pass
 // ranges over p.all, never over the caller's p.Rows. A key read with two
 // answer types is a declaration error and panics.
-func passOnce[T any](p SignalPass, key string, read func() (T, error)) (T, error) {
+func passOnce[T any](ctx context.Context, p SignalPass, key string, read func(ctx context.Context) (T, error)) (T, error) {
 	if p.reads == nil {
-		return read()
+		return read(ctx)
 	}
 	p.reads.mu.Lock()
 	r := p.reads.reads[key]
 	first := r == nil
 	if first {
-		r = &passRead{done: make(chan struct{})}
+		r = &passRead{sharedWork: newSharedWork()}
 		p.reads.reads[key] = r
 	}
 	p.reads.mu.Unlock()
 	if first {
 		func() {
-			defer close(r.done)
+			defer r.finish()
 			answer, err := guarded(key, func() (any, error) {
-				a, readErr := read()
+				a, readErr := read(r.lead(ctx))
 				return a, readErr
 			})
 			r.answer = answer
@@ -160,7 +165,7 @@ func passOnce[T any](p SignalPass, key string, read func() (T, error)) (T, error
 			}
 		}()
 	}
-	<-r.done
+	r.follow(ctx)
 	answer, ok := r.answer.(T)
 	if !ok && r.answer != nil {
 		panic(fmt.Sprintf("pass read %q answers %T, asked for %T", key, r.answer, answer))
@@ -174,7 +179,7 @@ type sharedErr struct{ err error }
 func (e *sharedErr) Error() string { return e.err.Error() }
 func (e *sharedErr) Unwrap() error { return e.err }
 
-// unreachable is what a per-row read returns when its error says the row's
+// unreachable is what a Proves read returns when its error says the row's
 // resource cannot be read at all in this pass (gone since the list call, or
 // in a Region the client does not serve): err is the cause the row records,
 // and the row's later reads are not made, each marked with the same cause and
@@ -668,7 +673,7 @@ func fanOutRefs[T any](ctx context.Context, items []T, op string, connected bool
 	}
 	var mu sync.Mutex
 	var failures []Failure
-	loopErr := ForEachParallel(ctx, len(items), EnrichmentParallelism, func(i int) {
+	loopErr := ForEachParallel(ctx, len(items), EnrichmentParallelism, func(ctx context.Context, i int) {
 		found, err := read(ctx, items[i])
 		mu.Lock()
 		defer mu.Unlock()

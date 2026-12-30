@@ -166,6 +166,7 @@ func (s cannedSignal) declared() (string, []domain.FindingCode, []string) {
 	return "canned", s.codes, nil
 }
 func (cannedSignal) afterRows() bool       { return false }
+func (cannedSignal) proves() bool          { return false }
 func (cannedSignal) declarationErr() error { return nil }
 
 func (s cannedSignal) start(ctx context.Context, p *signalPass) (signalRead, map[string]bool, func()) {

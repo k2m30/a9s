@@ -100,7 +100,7 @@ func s3Reachable(err error) error {
 // bucketFor is the client of the Region bucket lives in, looked up once per
 // pass for every signal that reads the bucket.
 func bucketFor(ctx context.Context, p SignalPass, bucket string) S3API {
-	api, _ := passOnce(p, "s3/bucket/"+bucket, func() (S3API, error) {
+	api, _ := passOnce(ctx, p, "s3/bucket/"+bucket, func(ctx context.Context) (S3API, error) {
 		return p.Clients.s3For(ctx, bucket), nil
 	})
 	return api
@@ -111,8 +111,9 @@ func bucketFor(ctx context.Context, p SignalPass, bucket string) S3API {
 // through A.
 func s3Signal[A, T any](name string, codes []domain.FindingCode, read func(ctx context.Context, api A, bucket string) (*T, error), judge func(out *IssueEnricherResult, r resource.Resource, a s3Answer[T])) signal {
 	return &Signal[s3Answer[T]]{
-		Name:  name,
-		Codes: codes,
+		Name:   name,
+		Codes:  codes,
+		Proves: true,
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (s3Answer[T], error) {
 			if p.Clients.S3 == nil {
 				return s3Answer[T]{}, nil
@@ -143,6 +144,7 @@ var s3Signals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 	// that did answer support still land.
 	&Signal[s3PublicRead]{
 		Name:   "GetPublicAccessBlock",
+		Proves: true,
 		Codes:  []domain.FindingCode{s3CodePublicAccessBlockIncomplete, s3CodePublic},
 		Fields: []string{"status"},
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (s3PublicRead, error) {

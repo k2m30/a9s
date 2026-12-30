@@ -64,6 +64,7 @@ var ddbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 	}),
 	&Signal[*ddbtypes.PointInTimeRecoveryDescription]{
 		Name:    "DescribeContinuousBackups",
+		Proves:  true,
 		Codes:   []domain.FindingCode{ddbCodePITROff},
 		Applies: func(_ SignalPass, r resource.Resource) bool { return ddbTableName(r) != "" },
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (*ddbtypes.PointInTimeRecoveryDescription, error) {

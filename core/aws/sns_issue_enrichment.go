@@ -51,6 +51,7 @@ type snsTopicAttributes struct {
 var snsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
 	&Signal[snsSubscriptions]{
 		Name:   "ListSubscriptionsByTopic",
+		Proves: true,
 		Codes:  []domain.FindingCode{snsCodeNoSubscribers, snsCodeAllPending},
 		Fields: []string{"subs_count"},
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (snsSubscriptions, error) {

@@ -297,7 +297,7 @@ func EnrichCloudFrontDistribution(ctx context.Context, clients *ServiceClients, 
 // cfConfig is the distribution's config, read once for the signals that
 // judge it; nil without a CloudFront client.
 func cfConfig(ctx context.Context, p SignalPass, r resource.Resource) (*cftypes.DistributionConfig, error) {
-	return passOnce(p, "cf/config/"+r.ID, func() (*cftypes.DistributionConfig, error) {
+	return passOnce(ctx, p, "cf/config/"+r.ID, func(ctx context.Context) (*cftypes.DistributionConfig, error) {
 		if p.Clients.CloudFront == nil {
 			return nil, nil
 		}
@@ -329,7 +329,7 @@ var cfSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			cfg, _ := cfConfig(ctx, p, r)
 			origins := cfOrigins(r, cfg)
 			headAPI, _ := p.Clients.S3.(S3HeadBucketAPI)
-			buckets, _ := passOnce(p, "cf/s3-buckets", func() (map[string]bool, error) { return cachedBucketNames(p.Cache), nil })
+			buckets, _ := passOnce(ctx, p, "cf/s3-buckets", func(context.Context) (map[string]bool, error) { return cachedBucketNames(p.Cache), nil })
 			gone, err := cfOriginBucketsGone(ctx, headAPI, origins, buckets)
 			v := cfGone{origins: origins, gone: gone}
 			switch {
@@ -373,7 +373,7 @@ var cfSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 				return false, nil
 			}
 			api, _ := p.Clients.InRegion("us-east-1").CloudWatchLogs.(CWLogsDeliveriesAPI)
-			logged, err := passOnce(p, "cf/standard-logging", func() (map[string]bool, error) {
+			logged, err := passOnce(ctx, p, "cf/standard-logging", func(ctx context.Context) (map[string]bool, error) {
 				return cfStandardLoggingARNs(ctx, api)
 			})
 			if err != nil {

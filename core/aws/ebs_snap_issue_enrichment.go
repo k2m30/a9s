@@ -136,7 +136,7 @@ func ebsSnapImageBacked(p SignalPass) (map[string]bool, string) {
 		backed map[string]bool
 		check  string
 	}
-	got, _ := passOnce(p, "ebs-snap/image-backed", func() (imageBacked, error) {
+	got, _ := passOnce(context.Background(), p, "ebs-snap/image-backed", func(context.Context) (imageBacked, error) {
 		images, check := completeList(p.Cache, "ami")
 		backed := make(map[string]bool)
 		for _, r := range images {

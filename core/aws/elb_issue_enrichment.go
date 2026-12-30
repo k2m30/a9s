@@ -179,7 +179,7 @@ func elbReadable(_ SignalPass, r resource.Resource) bool { return r.Fields["load
 // elbAttributes is the balancer's attributes, read once for the signals
 // that judge them; nil without an ELB client.
 func elbAttributes(ctx context.Context, p SignalPass, r resource.Resource) (map[string]string, error) {
-	return passOnce(p, "elb/attributes/"+r.ID, func() (map[string]string, error) {
+	return passOnce(ctx, p, "elb/attributes/"+r.ID, func(ctx context.Context) (map[string]string, error) {
 		if p.Clients.ELBv2 == nil {
 			return nil, nil
 		}
@@ -187,7 +187,7 @@ func elbAttributes(ctx context.Context, p SignalPass, r resource.Resource) (map[
 			LoadBalancerArn: aws.String(r.Fields["load_balancer_arn"]),
 		})
 		if err != nil {
-			return nil, goneIfNotFound(err)
+			return nil, err
 		}
 		attrs := make(map[string]string, len(out.Attributes))
 		for _, a := range out.Attributes {
@@ -202,7 +202,7 @@ func elbAttributes(ctx context.Context, p SignalPass, r resource.Resource) (map[
 // elbListeners is the balancer's listeners, read once for the signals that
 // judge them; nil without an ELB client.
 func elbListeners(ctx context.Context, p SignalPass, r resource.Resource) ([]elbtypes.Listener, error) {
-	return passOnce(p, "elb/listeners/"+r.ID, func() ([]elbtypes.Listener, error) {
+	return passOnce(ctx, p, "elb/listeners/"+r.ID, func(ctx context.Context) ([]elbtypes.Listener, error) {
 		if p.Clients.ELBv2 == nil {
 			return nil, nil
 		}
@@ -230,7 +230,11 @@ var elbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 		Name:    "DescribeLoadBalancerAttributes",
 		Codes:   []domain.FindingCode{elbCodeDesyncMitigationOff, elbCodeInvalidHeadersKept},
 		Applies: elbReadable,
-		Read:    elbAttributes,
+		Proves:  true,
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (map[string]string, error) {
+			attrs, err := elbAttributes(ctx, p, r)
+			return attrs, goneIfNotFound(err)
+		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, attrs map[string]string) error {
 			if v, ok := attrs["routing.http.desync_mitigation_mode"]; ok && v == elbDesyncMonitorMode {
 				setWave2Finding(out, r.ID, elbCodeDesyncMitigationOff, []domain.DetailRow{{Label: "Desync mitigation", Value: elbDesyncMonitorMode, Tier: tierOf(elbCodeDesyncMitigationOff)}})
@@ -315,7 +319,7 @@ var elbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			if api == nil || !slices.ContainsFunc(listeners, func(l elbtypes.Listener) bool { return elbListenerSecurityPolicy(l) != "" }) {
 				return elbWeakTLS{}, nil
 			}
-			protocols, err := passOnce(p, "elb/ssl-policies", func() (map[string][]string, error) {
+			protocols, err := passOnce(ctx, p, "elb/ssl-policies", func(ctx context.Context) (map[string][]string, error) {
 				return elbPolicyProtocols(ctx, api)
 			})
 			if err != nil {

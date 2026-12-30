@@ -375,7 +375,7 @@ func fetchInlineGroupPolicies(ctx context.Context, api IAMAPI) ([]resource.Resou
 	// error whenever the deadline expires before any single group's call
 	// has failed on its own.
 	capped := false
-	sweepErr := ForEachParallel(ctx, n, iamInlineGroupSweepParallelism, func(i int) {
+	sweepErr := ForEachParallel(ctx, n, iamInlineGroupSweepParallelism, func(ctx context.Context, i int) {
 		group := groups[i]
 		if group.GroupName == nil {
 			return

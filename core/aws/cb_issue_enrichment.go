@@ -37,7 +37,7 @@ type cbBuild struct {
 // cbNewestBuildID is the id of the project's newest build, "" for a project
 // with none, read once per pass for both signals.
 func cbNewestBuildID(ctx context.Context, p SignalPass, r resource.Resource) (string, error) {
-	return passOnce(p, "cb/newest/"+r.ID, func() (string, error) {
+	return passOnce(ctx, p, "cb/newest/"+r.ID, func(ctx context.Context) (string, error) {
 		if p.Clients.CodeBuild == nil {
 			return "", nil
 		}
