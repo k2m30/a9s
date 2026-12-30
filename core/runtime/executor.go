@@ -49,6 +49,10 @@ var ErrAdapterOnlyTask = errors.New("task kind is adapter-only and cannot be exe
 // a Core.Fetch* wrapper.
 const costsFetchTimeout = 90 * time.Second
 
+// detailReadTimeout bounds the on-demand read of one open detail
+// (KindEnrichDetail) for every host.
+const detailReadTimeout = 10 * time.Second
+
 // DispatchSnapshot captures the session state ExecuteTask reads, taken at
 // DISPATCH time (synchronously, before the async command goroutine runs).
 type DispatchSnapshot struct {
@@ -197,11 +201,12 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 		}
 		rows := c.handedRows(shortName, ids)
 		work := newSweepWork(snap, shortName, ids == nil, rows)
-		if !c.sweeps.admit(work) {
+		sweepCtx, done, admitted := c.sweeps.admit(ctx, work)
+		if !admitted {
 			return nil, nil
 		}
-		defer c.sweeps.done(work)
-		r := c.probeEnrichmentOver(ctx, snap.Clients, shortName, rows)
+		defer done()
+		r := c.probeEnrichmentOver(sweepCtx, snap.Clients, shortName, rows)
 		return messages.EnrichmentChecked{
 			ResourceType:     shortName,
 			Findings:         r.Findings,
@@ -353,7 +358,9 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 		if p.DetailCtx == nil {
 			return nil, fmt.Errorf("ExecuteTask %s: nil DetailCtx", req.Key.Kind)
 		}
-		enriched, err := enricher(ctx, p.DetailCtx, p.Op.Resource)
+		readCtx, cancel := context.WithTimeout(ctx, detailReadTimeout)
+		defer cancel()
+		enriched, err := enricher(readCtx, p.DetailCtx, p.Op.Resource)
 		return messages.EnrichDetailResult{
 			ResourceType: p.Op.ResourceType,
 			ResourceID:   p.Op.Resource.ID,

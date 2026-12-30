@@ -5,8 +5,8 @@ package aws
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,12 +53,14 @@ type sourcedLogEvent struct {
 // logCursor is where a newestLogEvents read starts: the newest millisecond it
 // reads and the width of its first window (0 for newestLogFirstSpan), and the
 // oldest millisecond of the list's window (start, 0 for none), fixed when the
-// list opens so Load More pressed later reaches the same oldest events. When
-// one source's single millisecond did not fit a read's call budget, resume is
-// that source's FilterLogEvents NextToken inside it and source its index, so
-// the next read continues the millisecond instead of starting it over. Load
-// More carries it as "<end>", "<end>/<span>" or
-// "<end>/<span>/<source>/<resume>", after "<start>," when start is set.
+// list opens so Load More pressed later reaches the same oldest events.
+//
+// The sources share the millisecond end in turn: the ones before source have
+// none of it left, and source is inside it when resume, its FilterLogEvents
+// NextToken there, is set. So a millisecond too large for one read is
+// continued, not started over. Load More carries the cursor as "<end>",
+// "<end>/<span>" or "<end>/<span>/<source>/<resume>", after "<start>," when
+// start is set.
 type logCursor struct {
 	start, end, span int64
 	source           int
@@ -71,7 +73,7 @@ func (c logCursor) String() string {
 		lower = strconv.FormatInt(c.start, 10) + ","
 	}
 	switch {
-	case c.resume != "":
+	case c.resume != "" || c.source != 0:
 		return fmt.Sprintf("%s%d/%d/%d/%s", lower, c.end, c.span, c.source, c.resume)
 	case c.span != 0:
 		return fmt.Sprintf("%s%d/%d", lower, c.end, c.span)
@@ -108,58 +110,90 @@ func parseLogCursor(continuationToken string, lookback time.Duration) (logCursor
 		c.source, err = strconv.Atoi(parts[2])
 		c.resume = parts[3]
 	}
-	if err != nil || c.start < 0 || c.span < 0 || c.source < 0 || len(parts) == 3 || len(parts) == 4 && c.resume == "" {
+	if err != nil || c.start < 0 || c.span < 0 || c.source < 0 || len(parts) == 3 {
 		return logCursor{}, fmt.Errorf("continuation token %q is not a log read position", continuationToken)
 	}
 	return c, nil
 }
 
+// logScan is what one newestLogEvents read may still spend and has spent.
+type logScan struct {
+	calls    int       // of the source being read
+	until    time.Time // the end of its share of the read's time; zero for none
+	answered bool      // a call of any source was answered
+	ended    error     // what stopped the scan when a9s had no more time for it
+}
+
+// spent reports whether the source being read has used its calls or its time.
+// It always gets one call.
+func (s *logScan) spent() bool {
+	return s.calls >= maxLogScanCalls || s.calls > 0 && !s.until.IsZero() && !time.Now().Before(s.until)
+}
+
+// outOfTime reports whether err is a call a9s itself had no more time for: it
+// has no place in the request quota before ctx's deadline, or the deadline cut
+// it. A paged log read ends there with the pages it holds.
+func outOfTime(ctx context.Context, err error) bool {
+	return isQuotaRefusal(err) || err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded)
+}
+
 // newestLogEvents returns the newest n events of sources with a timestamp in
-// [cur.start, cur.end] (epoch milliseconds), newest first.
+// [cur.start, cur.end] (epoch milliseconds), newest first, and by source
+// within a millisecond.
 //
 // FilterLogEvents answers oldest-first, so the first pages of a window hold
 // its oldest events. Each source is read back from cur.end in windows of
 // doubling width, each window whole, until it holds n events: every event in
 // a window not yet read is older than every event already held. Across
-// sources, a source's events are kept only when newer than every millisecond
-// another source left unread. Events sharing the millisecond at the cut are
-// all dropped, or all kept when they are the only ones left, so the next read
+// sources, an event is kept only when it comes before every event another
+// source left unread. Events sharing the millisecond at the cut are all
+// dropped, or all kept when they are the only ones left, so the next read
 // never splits them.
 //
 // next is the Load More token for the read that continues where this one
 // stopped, or "" when nothing in [cur.start, cur.end] is left unread. It always
 // moves: past the cut, past what was read, to a narrower first window when a
-// window did not fit the call budget, or further into a millisecond that did
-// not fit it.
+// window did not fit the read, or further into a millisecond that did not fit
+// it. A read that ctx leaves no time for ends the same way; it is an error
+// only when it could not move. Each source gets a share of the time, so one
+// large, quiet source does not leave the newest events of the others unread.
 func newestLogEvents(ctx context.Context, sources []logSource, cur logCursor, n int) (events []sourcedLogEvent, next string, err error) {
 	start := cur.start
 	eventTime := func(e sourcedLogEvent) int64 { return aws.ToInt64(e.Timestamp) }
 	read := make([][]sourcedLogEvent, len(sources))
-	frontiers := make([]logCursor, len(sources))
 	unread := logCursor{end: start - 1}
+	var scan logScan
 	for i, src := range sources {
 		from := cur
-		if cur.source != i {
-			from.resume = ""
+		switch {
+		case i < cur.source:
+			from.end--
+			fallthrough
+		case i > cur.source:
+			if from.resume != "" {
+				from.resume, from.span = "", 0
+			}
 		}
-		read[i], frontiers[i], err = readNewest(ctx, src, start, from, n)
+		scan.calls, scan.until = 0, time.Time{}
+		if deadline, ok := ctx.Deadline(); ok {
+			scan.until = time.Now().Add(time.Until(deadline) / time.Duration(len(sources)-i))
+		}
+		var frontier logCursor
+		read[i], frontier, err = readNewest(ctx, src, start, from, n, &scan)
 		if err != nil {
 			return nil, "", err
 		}
-		frontiers[i].source = i
-		if f := frontiers[i]; f.end > unread.end || f.end == unread.end && tighter(f, unread) {
-			unread = f
+		frontier.source = i
+		switch {
+		case frontier.end > unread.end:
+			unread = frontier
+		case frontier.end == unread.end && unread.resume == "" && frontier.span != 0:
+			unread.span = min(cmp.Or(unread.span, frontier.span), frontier.span)
 		}
 	}
 	for i := range sources {
-		others := int64(math.MinInt64)
-		for j, f := range frontiers {
-			if j != i {
-				others = max(others, f.end)
-			}
-		}
 		for _, e := range read[i] {
-			if eventTime(e) > others {
+			if at := eventTime(e); i == unread.source || at > unread.end || at == unread.end && i < unread.source {
 				events = append(events, e)
 			}
 		}
@@ -176,38 +210,28 @@ func newestLogEvents(ctx context.Context, sources []logSource, cur logCursor, n 
 				}
 			}
 		}
-		events = events[:cut]
-		// Kept at the cut are the events of a millisecond a source is still
-		// inside: the next read continues it rather than stepping past it.
-		if oldest := eventTime(events[cut-1]); unread.resume == "" || oldest != unread.end {
-			unread = logCursor{end: oldest - 1}
+		if cut < len(events) {
+			events = events[:cut]
+			unread = logCursor{end: eventTime(events[cut-1]) - 1}
 		}
 	}
 	if unread.end >= start {
 		unread.start = start
 		next = unread.String()
 	}
+	if scan.ended != nil && (!scan.answered || len(events) == 0 && next == cur.String()) {
+		return nil, "", scan.ended
+	}
 	return events, next, nil
 }
 
-// tighter reports whether frontier f, ending at the same millisecond as g,
-// is the one to continue from: a millisecond still being read before a
-// narrowed window, a narrowed window before a default one.
-func tighter(f, g logCursor) bool {
-	if f.resume != "" || g.resume != "" {
-		return f.resume != "" && g.resume == ""
-	}
-	return f.span != 0 && (g.span == 0 || f.span < g.span)
-}
-
 // readNewest reads one source back from cur until it holds n events, reaches
-// start, or runs out of calls. frontier is where its unread range ends.
-// A window that does not fit the budget is left unread, and the frontier
-// names it with a quarter of its width, so the next read tries a window that
-// fits. A single millisecond that alone does not fit keeps what was read of
-// it, and the frontier carries the NextToken to continue it with.
-func readNewest(ctx context.Context, src logSource, start int64, cur logCursor, n int) (events []sourcedLogEvent, frontier logCursor, err error) {
-	calls := 0
+// start, or has spent its scan. frontier is where its unread range ends. A
+// window that does not fit is left unread, and the frontier names it with a
+// quarter of its width, so the next read tries a window that fits. A single
+// millisecond that alone does not fit keeps what was read of it, and the
+// frontier carries the NextToken to continue it with.
+func readNewest(ctx context.Context, src logSource, start int64, cur logCursor, n int, scan *logScan) (events []sourcedLogEvent, frontier logCursor, err error) {
 	span := cur.span
 	if span == 0 {
 		span = newestLogFirstSpan.Milliseconds()
@@ -218,20 +242,23 @@ func readNewest(ctx context.Context, src logSource, start int64, cur logCursor, 
 	}
 	for hi >= start && len(events) < n {
 		lo := max(start, hi-span+1)
-		window, cursor, err := readLogWindow(ctx, src, lo, hi, resume, &calls)
-		if err != nil {
+		before := scan.calls
+		window, cursor, whole, err := readLogWindow(ctx, src, lo, hi, resume, scan)
+		switch {
+		case err != nil:
 			return nil, logCursor{}, err
-		}
-		resume = ""
-		if cursor != "" && hi > lo {
+		case !whole && scan.calls == before:
+			return events, logCursor{end: hi, span: span, resume: resume}, nil
+		case !whole && hi > lo:
 			return events, logCursor{end: hi, span: max(1, (hi-lo+1)/4)}, nil
 		}
 		for _, e := range window {
 			events = append(events, sourcedLogEvent{FilteredLogEvent: e, region: src.region, group: src.group})
 		}
-		if cursor != "" {
+		if !whole {
 			return events, logCursor{end: hi, span: 1, resume: cursor}, nil
 		}
+		resume = ""
 		hi = lo - 1
 		span *= 2
 	}
@@ -239,10 +266,10 @@ func readNewest(ctx context.Context, src logSource, start int64, cur logCursor, 
 }
 
 // readLogWindow reads the events of src in [lo, hi], from the FilterLogEvents
-// NextToken resume when set. cursor is the NextToken to continue with when the
-// call budget ran out first, and "" when the window was read to its end;
-// events holds what was read either way.
-func readLogWindow(ctx context.Context, src logSource, lo, hi int64, resume string, calls *int) (events []cwlogstypes.FilteredLogEvent, cursor string, err error) {
+// NextToken resume when set. whole is false when the scan was spent or out of
+// time first, and cursor is then the NextToken to continue with; events holds
+// what was read either way.
+func readLogWindow(ctx context.Context, src logSource, lo, hi int64, resume string, scan *logScan) (events []cwlogstypes.FilteredLogEvent, cursor string, whole bool, err error) {
 	input := &cloudwatchlogs.FilterLogEventsInput{
 		LogGroupName: aws.String(src.group),
 		StartTime:    aws.Int64(lo),
@@ -260,19 +287,24 @@ func readLogWindow(ctx context.Context, src logSource, lo, hi int64, resume stri
 	if resume != "" {
 		input.NextToken = aws.String(resume)
 	}
-	for *calls < maxLogScanCalls {
+	for !scan.spent() {
 		out, err := src.api.FilterLogEvents(ctx, input)
-		*calls++
-		if err != nil {
-			return nil, "", err
+		if outOfTime(ctx, err) {
+			scan.ended = err
+			break
 		}
+		if err != nil {
+			return nil, "", false, err
+		}
+		scan.calls++
+		scan.answered = true
 		events = append(events, out.Events...)
 		if aws.ToString(out.NextToken) == "" {
-			return events, "", nil
+			return events, "", true, nil
 		}
 		input.NextToken = out.NextToken
 	}
-	return events, aws.ToString(input.NextToken), nil
+	return events, aws.ToString(input.NextToken), false, nil
 }
 
 // logReadPagination describes a page of rows built from a read that stopped

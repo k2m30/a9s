@@ -466,6 +466,7 @@ func tqInput(in reflect.Type, text string, depth int) reflect.Value {
 // table entry the middleware cannot match to its SDK call paces nothing.
 func TestTquota_EveryBucketPacesAllItsOperationsTogether(t *testing.T) {
 	for _, q := range awsclient.RequestQuotas() {
+		q = q.In("us-east-1") // tqClients' Region
 		t.Run(q.Name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				stub := &tqStub{answer: func(tqSend) tqAnswer {

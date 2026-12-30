@@ -73,7 +73,7 @@ A function on the JSON log format (`LoggingConfig.LogFormat = JSON`) writes a `p
 - **Latency warning:** Can take 1-3 seconds depending on log group size. The filter pattern is server-side, so only matching events are returned.
 - **Status:** read from the report itself; there is no second call. `timeout` reads `TIMEOUT` and `error` or `failure` reads `ERROR`, each with a broken finding (`timed out`, `failed`); the error type is its own field. A report with no status, or `success`, reads `OK`.
 - **Cold start:** `true` (shown `Yes`) when the report carries an init duration or, for SnapStart, a restore duration; each is shown in its own field.
-- **Pagination:** Load More continues with the next older 50 in the window. A window that does not fit one read's call budget (100 calls) leaves the page marked partial, and Load More retries it narrowed, or continues a single busy millisecond from its `nextToken`.
+- **Pagination:** Load More continues with the next older 50 in the window. A window that does not fit one read (100 calls, 30 s) leaves the page marked partial, and Load More retries it narrowed, or continues a single busy millisecond from its `nextToken`.
 
 ### ASCII Wireframe
 
@@ -449,7 +449,7 @@ Note: Same structure as log_events, but scoped to a single invocation's RequestI
 
 - The invocation's own stream (the row's `log_stream`), up to its REPORT (the row's timestamp): an execution environment runs one invocation at a time and writes one stream, so its lines lie between its START and its REPORT, including those the runtime writes without the request ID (a `print`, an uncaught stack trace)
 - `logs:FilterLogEvents` with `logStreamNames=[stream]` and the quoted request ID finds the START (text `START RequestId:` or JSON `platform.start`) within 15 minutes and one before the REPORT — a function's timeout goes up to 900 seconds ([timeout](https://docs.aws.amazon.com/lambda/latest/dg/configuration-timeout.html)); a second `FilterLogEvents` on that stream reads `[START, REPORT]`, trimmed to the START line and the REPORT line of this request where the edges share a millisecond with its neighbours
-- Up to 500 lines per page; Load More continues the stream read
+- Up to 500 lines per page; Load More continues the stream read, or the search for the START when the read ran out of time there
 - An invocation row with no stream name falls back to the group's lines carrying the quoted request ID over the last 24 hours
 
 ### ASCII Wireframe

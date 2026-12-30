@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,7 +41,48 @@ func FetchLambdaInvocationLogs(ctx context.Context, api CWLogsFilterLogEventsAPI
 		FilterPattern: aws.String(fmt.Sprintf("%q", requestID)),
 		StartTime:     aws.Int64(time.Now().Add(-24 * time.Hour).UnixMilli()),
 	}
-	return readInvocationLog(ctx, api, input, logGroup, "", continuationToken)
+	if continuationToken != "" {
+		input.NextToken = aws.String(continuationToken)
+	}
+	started := true
+	rows, next, err := readInvocationLog(ctx, api, input, logGroup, "", &started)
+	if err != nil {
+		return resource.FetchResult{}, fmt.Errorf("fetching lambda invocation logs: %w", err)
+	}
+	return resource.FetchResult{Resources: rows, Pagination: logReadPagination(len(rows), next)}, nil
+}
+
+// invocationLogCursor is where fetchInvocationStreamLog goes on: token is the
+// NextToken of the step it stopped in, "" when the step had not begun. Load
+// More carries it as "<step>/<startMs>/<token>".
+type invocationLogCursor struct {
+	step    string
+	startMs int64
+	token   string
+}
+
+// The steps of fetchInvocationStreamLog: looking for the START line, reading
+// the lines from startMs with the START not seen among them, and reading on
+// after it.
+const (
+	invocationLogFind = "find"
+	invocationLogSeek = "seek"
+	invocationLogRead = "read"
+)
+
+func (c invocationLogCursor) result(rows []resource.Resource) resource.FetchResult {
+	next := fmt.Sprintf("%s/%d/%s", c.step, c.startMs, c.token)
+	return resource.FetchResult{Resources: rows, Pagination: logReadPagination(len(rows), next)}
+}
+
+func parseInvocationLogCursor(continuationToken string) (invocationLogCursor, error) {
+	step, rest, _ := strings.Cut(continuationToken, "/")
+	at, token, ok := strings.Cut(rest, "/")
+	startMs, err := strconv.ParseInt(at, 10, 64)
+	if err != nil || !ok || step != invocationLogFind && step != invocationLogSeek && step != invocationLogRead {
+		return invocationLogCursor{}, fmt.Errorf("continuation token %q is not a log read position", continuationToken)
+	}
+	return invocationLogCursor{step: step, startMs: startMs, token: token}, nil
 }
 
 // fetchInvocationStreamLog reads an invocation's log from its own stream:
@@ -49,19 +91,34 @@ func FetchLambdaInvocationLogs(ctx context.Context, api CWLogsFilterLogEventsAPI
 // environment runs one invocation at a time and writes one stream, so what
 // lies between the two lines is this invocation's. The START is found by the
 // request ID in the stream within the longest an invocation can run before
-// the REPORT; the lines are then the stream's in [START, REPORT].
+// the REPORT; the lines are then the stream's in [START, REPORT]. A fetch that
+// ctx leaves no time for ends with what it read, and Load More goes on in the
+// step it stopped in.
 func fetchInvocationStreamLog(ctx context.Context, api CWLogsFilterLogEventsAPI, logGroup, logStream, requestID string, reportMs int64, continuationToken string) (resource.FetchResult, error) {
+	cur := invocationLogCursor{step: invocationLogFind, startMs: reportMs - lambdaMaxInvocation.Milliseconds() - time.Minute.Milliseconds()}
+	if continuationToken != "" {
+		var err error
+		if cur, err = parseInvocationLogCursor(continuationToken); err != nil {
+			return resource.FetchResult{}, err
+		}
+	}
 	find := &cloudwatchlogs.FilterLogEventsInput{
 		LogGroupName:   aws.String(logGroup),
 		LogStreamNames: []string{logStream},
 		FilterPattern:  aws.String(fmt.Sprintf("%q", requestID)),
-		StartTime:      aws.Int64(reportMs - lambdaMaxInvocation.Milliseconds() - time.Minute.Milliseconds()),
+		StartTime:      aws.Int64(cur.startMs),
 		EndTime:        aws.Int64(reportMs),
 	}
-	startMs := aws.ToInt64(find.StartTime)
+	if cur.token != "" {
+		find.NextToken = aws.String(cur.token)
+	}
 	calls := 0
-	for calls < maxInvocationLogScanPages {
+	for cur.step == invocationLogFind && calls < maxInvocationLogScanPages {
 		out, err := api.FilterLogEvents(ctx, find)
+		if calls > 0 && outOfTime(ctx, err) {
+			cur.token = aws.ToString(find.NextToken)
+			return cur.result(nil), nil
+		}
 		calls++
 		if err != nil {
 			return resource.FetchResult{}, fmt.Errorf("fetching lambda invocation logs: %w", err)
@@ -69,7 +126,7 @@ func fetchInvocationStreamLog(ctx context.Context, api CWLogsFilterLogEventsAPI,
 		if i := slices.IndexFunc(out.Events, func(e cwlogstypes.FilteredLogEvent) bool {
 			return invocationMarker(aws.ToString(e.Message), requestID) == "start"
 		}); i >= 0 {
-			startMs = aws.ToInt64(out.Events[i].Timestamp)
+			cur.startMs = aws.ToInt64(out.Events[i].Timestamp)
 			break
 		}
 		if aws.ToString(out.NextToken) == "" {
@@ -81,10 +138,30 @@ func fetchInvocationStreamLog(ctx context.Context, api CWLogsFilterLogEventsAPI,
 	input := &cloudwatchlogs.FilterLogEventsInput{
 		LogGroupName:   aws.String(logGroup),
 		LogStreamNames: []string{logStream},
-		StartTime:      aws.Int64(startMs),
+		StartTime:      aws.Int64(cur.startMs),
 		EndTime:        aws.Int64(reportMs),
 	}
-	return readInvocationLog(ctx, api, input, logGroup, requestID, continuationToken)
+	if cur.step == invocationLogFind {
+		cur.step, cur.token = invocationLogSeek, ""
+	}
+	if cur.token != "" {
+		input.NextToken = aws.String(cur.token)
+	}
+	started := cur.step == invocationLogRead
+	rows, next, err := readInvocationLog(ctx, api, input, logGroup, requestID, &started)
+	switch {
+	case calls > 0 && outOfTime(ctx, err):
+		return cur.result(nil), nil
+	case err != nil:
+		return resource.FetchResult{}, fmt.Errorf("fetching lambda invocation logs: %w", err)
+	case next == "":
+		return resource.FetchResult{Resources: rows, Pagination: logReadPagination(len(rows), "")}, nil
+	}
+	cur.token = next
+	if started {
+		cur.step = invocationLogRead
+	}
+	return cur.result(rows), nil
 }
 
 // invocationMarker reports whether message is the "start" or "report" line of
@@ -109,22 +186,21 @@ func invocationMarker(message, requestID string) string {
 	return ""
 }
 
-// readInvocationLog pages through input from continuationToken into log rows.
-// With bounded set, rows begin at that invocation's START line and end at
-// its REPORT line: the edges of [START, REPORT] can share a millisecond with
-// the invocations before and after it.
-func readInvocationLog(ctx context.Context, api CWLogsFilterLogEventsAPI, input *cloudwatchlogs.FilterLogEventsInput, logGroup, bounded, continuationToken string) (resource.FetchResult, error) {
-	if continuationToken != "" {
-		input.NextToken = aws.String(continuationToken)
-	}
-	started := bounded == "" || continuationToken != ""
-	var resources []resource.Resource
+// readInvocationLog pages through input into log rows. next is the NextToken
+// to go on with when it stopped before the end. With bounded set, rows begin
+// at that invocation's START line, unless started says an earlier read passed
+// it, and end at its REPORT line: the edges of [START, REPORT] can share a
+// millisecond with the invocations before and after it.
+func readInvocationLog(ctx context.Context, api CWLogsFilterLogEventsAPI, input *cloudwatchlogs.FilterLogEventsInput, logGroup, bounded string, started *bool) (resources []resource.Resource, next string, err error) {
 
 	pages := 0
 	for {
 		output, err := api.FilterLogEvents(ctx, input)
+		if pages > 0 && outOfTime(ctx, err) {
+			return resources, aws.ToString(input.NextToken), nil
+		}
 		if err != nil {
-			return resource.FetchResult{}, fmt.Errorf("fetching lambda invocation logs: %w", err)
+			return nil, "", err
 		}
 		pages++
 
@@ -137,11 +213,11 @@ func readInvocationLog(ctx context.Context, api CWLogsFilterLogEventsAPI, input 
 			if bounded != "" {
 				marker = invocationMarker(message, bounded)
 			}
-			if !started {
+			if !*started {
 				if marker != "start" {
 					continue
 				}
-				started = true
+				*started = true
 			}
 
 			ts := ""
@@ -171,7 +247,7 @@ func readInvocationLog(ctx context.Context, api CWLogsFilterLogEventsAPI, input 
 				RawStruct: event,
 			}, logEventFindings(status)...))
 			if marker == "report" {
-				return resource.FetchResult{Resources: resources, Pagination: logReadPagination(len(resources), "")}, nil
+				return resources, "", nil
 			}
 		}
 
@@ -180,7 +256,7 @@ func readInvocationLog(ctx context.Context, api CWLogsFilterLogEventsAPI, input 
 			// IsTruncated only ever claims what apiNextToken can resume: a
 			// dead cursor (IsTruncated=true, NextToken="") would make Load
 			// More restart from page 1 forever.
-			return resource.FetchResult{Resources: resources, Pagination: logReadPagination(len(resources), apiNextToken)}, nil
+			return resources, apiNextToken, nil
 		}
 		input.NextToken = output.NextToken
 	}

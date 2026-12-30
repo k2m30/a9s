@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,7 +18,6 @@ import (
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime"
 	"github.com/k2m30/a9s/v3/core/session"
@@ -173,7 +171,7 @@ func TestTquotaDev_WAFOrphanCheckStopsAtTheFirstAssociation(t *testing.T) {
 			if fake.asked != tc.asked {
 				t.Errorf("%d types asked, want %d", fake.asked, tc.asked)
 			}
-			if got := len(res.Findings[acl.ID]) == 1 && res.Findings[acl.ID][0].Code == "waf.orphan"; got != tc.orphan {
+			if got := tqR2HasCode(res.Findings[acl.ID], "waf.orphan"); got != tc.orphan {
 				t.Errorf("findings %+v, want waf.orphan: %v", res.Findings[acl.ID], tc.orphan)
 			}
 			if mark, got := res.TruncatedIDs[acl.ID]; got != tc.marked {
@@ -210,7 +208,7 @@ func TestTquotaDev_WAFRowsPastTheDeadlineSayTimeLimit(t *testing.T) {
 		orphans := 0
 		for _, row := range rows {
 			mark, marked := r.TruncatedIDs[row.ID]
-			orphan := slices.ContainsFunc(r.Findings[row.ID], func(f domain.Finding) bool { return f.Code == "waf.orphan" })
+			orphan := tqR2HasCode(r.Findings[row.ID], "waf.orphan")
 			switch {
 			case marked && mark != awsclient.CheckDeadline:
 				t.Errorf("%s is marked %q, want %q", row.ID, mark, awsclient.CheckDeadline)
@@ -254,4 +252,25 @@ func TestTquotaDev_ARegionReachedTwiceKeepsOneQuotaAndUsesItInFull(t *testing.T)
 			t.Errorf("the last of 40 calls left after %v, want 2s", last)
 		}
 	})
+}
+
+// A session with no Region could be in the smallest one.
+func TestTquotaDev_AQuotaOfNoRegionIsTheSmallest(t *testing.T) {
+	want := map[string]awsclient.RegionQuota{
+		"CloudWatch Logs FilterLogEvents": {PerSecond: 5, Burst: tqBurst},
+		"CloudWatch Logs GetLogEvents":    {PerSecond: 10, Burst: tqBurst},
+		"Step Functions ListExecutions":   {PerSecond: 2, Burst: 100},
+		"SNS attribute reads":             {PerSecond: 30, Burst: tqBurst},
+	}
+	for _, q := range awsclient.RequestQuotas() {
+		if w, ok := want[q.Name]; ok {
+			delete(want, q.Name)
+			if got := q.In(""); got.PerSecond != w.PerSecond || got.Burst != w.Burst {
+				t.Errorf("%s: %v/s, burst %d, want %+v", q.Name, got.PerSecond, got.Burst, w)
+			}
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("no such quotas: %v", want)
+	}
 }

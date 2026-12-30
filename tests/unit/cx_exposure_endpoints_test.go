@@ -380,8 +380,8 @@ func TestCx_APIGW_CancelledCallGivesItsQuotaPlaceBack(t *testing.T) {
 		if len(transport.sent) != 2 {
 			t.Fatalf("GetResources sent %d times, want 2: the first call and the panel's", len(transport.sent))
 		}
-		if wait := transport.sent[1].Sub(transport.sent[0]); wait > 400*time.Millisecond+time.Millisecond {
-			t.Errorf("panel GetResources sent %v after the first, want 400ms: cancelled calls still held quota places", wait)
+		if wait := transport.sent[1].Sub(transport.sent[0]); wait < 399*time.Millisecond || wait > 401*time.Millisecond {
+			t.Errorf("panel GetResources sent %v after the first, want 400ms: a cancelled call gives back its own place and no other", wait)
 		}
 	})
 }

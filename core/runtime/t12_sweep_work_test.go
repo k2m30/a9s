@@ -27,3 +27,32 @@ func TestT12SweepWorkIsTheRowsAsJudged(t *testing.T) {
 		t.Error("a reload that changed a row's state is the running sweep's work, so its answer would land on rows it never judged")
 	}
 }
+
+// Only a newer enrichment of the whole type, in the same pair, takes over from
+// a running sweep.
+func TestTquotaDevSweepSupersedesOnlyOlderWorkOfItsType(t *testing.T) {
+	old := sweepWork{profile: "example-readonly", region: "us-east-1", shortName: "ses", gen: 2, typeGen: 4, whole: true}
+	with := func(change func(*sweepWork)) sweepWork {
+		w := old
+		w.typeGen++
+		change(&w)
+		return w
+	}
+	for name, tc := range map[string]struct {
+		w    sweepWork
+		want bool
+	}{
+		"the list refreshed":     {with(func(*sweepWork) {}), true},
+		"every type refreshed":   {with(func(w *sweepWork) { w.gen, w.typeGen = 3, 0 }), true},
+		"the rows changed":       {with(func(w *sweepWork) { w.typeGen, w.rows = 4, "x" }), false},
+		"an older sweep, queued": {with(func(w *sweepWork) { w.typeGen = 3 }), false},
+		"an appended page":       {with(func(w *sweepWork) { w.whole = false }), false},
+		"another type":           {with(func(w *sweepWork) { w.shortName = "waf" }), false},
+		"another Region":         {with(func(w *sweepWork) { w.region = "eu-west-1" }), false},
+		"another profile":        {with(func(w *sweepWork) { w.profile = "example-other" }), false},
+	} {
+		if got := tc.w.supersedes(old); got != tc.want {
+			t.Errorf("%s: supersedes %v, want %v", name, got, tc.want)
+		}
+	}
+}

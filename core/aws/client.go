@@ -192,7 +192,7 @@ func CreateServiceClients(cfg aws.Config) *ServiceClients {
 	// in: a limiter belongs to one Region.
 	session := cfg
 	cfg.Retryer = newRetryer
-	cfg.APIOptions = append(slices.Clone(cfg.APIOptions), newQuotaLimiter().install)
+	cfg.APIOptions = append(slices.Clone(cfg.APIOptions), newQuotaLimiter(cfg.Region).install)
 	return &ServiceClients{
 		cfg:    session,
 		Region: cfg.Region,

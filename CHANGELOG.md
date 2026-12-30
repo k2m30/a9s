@@ -19,7 +19,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   slowest quota, 1 request a second.
 - The web ACL check stops at the first resource type that has an association,
   so an ACL on a load balancer takes one call instead of seven, and a failed
-  read of another resource type no longer leaves that ACL unchecked.
+  read of another resource type no longer leaves that ACL unchecked. A role
+  that may not list a resource type is asked once per type, and every row
+  names the denied action.
+- A CloudFront web ACL is no longer reported as not associated with any
+  resource when its list of distributions was not read to the end.
+- A service log or invocation log that takes longer to search than a read has
+  time for shows the lines it read, with Load More, instead of an error. Load
+  More no longer skips lines when several log groups are busy in the same
+  millisecond.
+- Ctrl+R on a list stops the background check it replaces, so the new check
+  gets the whole request quota.
+- A row check that ran out of time when you opened the row runs again the next
+  time you open it.
+- In the web UI, a detail read that gets no answer ends after 10 s, as in the
+  terminal. It held the row check and the related panel behind it.
 
 ## [3.61.0] - 2026-12-28
 

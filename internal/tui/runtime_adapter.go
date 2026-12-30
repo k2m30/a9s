@@ -16,16 +16,13 @@
 //  2. the adapter-local tea.Cmd builders the one task translator
 //     (dispatchTaskRequests, app_dispatch.go) calls for the kinds
 //     Core.ExecuteTask rejects as adapter-only: flashTickCmd,
-//     emitNavigateCmd, emitAPIErrorCmd and enrichDetailCmd. Each recovers
+//     emitNavigateCmd and emitAPIErrorCmd. Each recovers
 //     its fields from the task's typed Payload (a runtime.TaskPayload
 //     variant) rather than parsing TaskKey.Scope or taking side-channel
-//     arguments. enrichDetailCmd stays in the adapter because it returns
-//     tea.Cmd and wraps a 10 s per-call timeout Core.ExecuteTask's
-//     KindEnrichDetail path does not apply.
+//     arguments.
 package tui
 
 import (
-	"context"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -159,33 +156,6 @@ func (m *Model) applyIntent(intent runtime.UIIntent) tea.Cmd {
 		return m.applyTheme(v)
 	}
 	return nil
-}
-
-// enrichDetailCmd builds the Bubble Tea command that runs the on-demand
-// detail enricher and emits an EnrichDetailResultMsg. It reads every
-// runtime-side input (DetailCtx, the operation) from the typed payload —
-// DetailEnrichmentCtx construction lives on Core; the only adapter-owned
-// input here is m.appCtx (the app-wide cancellation context), wrapped in a
-// 10 s per-call timeout the runtime cannot express because tea.Cmd
-// composition happens here.
-func (m Model) enrichDetailCmd(p runtime.EnrichDetailPayload) tea.Cmd {
-	enricher := resource.GetDetailEnricher(p.Op.ResourceType)
-	appCtx := m.appCtx
-	dctx := p.DetailCtx
-	op := p.Op
-	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(appCtx, 10*time.Second)
-		defer cancel()
-		enriched, err := enricher(ctx, dctx, op.Resource)
-		return messages.EnrichDetailResult{
-			ResourceType: op.ResourceType,
-			ResourceID:   op.Resource.ID,
-			Region:       op.Region,
-			EnrichedRes:  enriched,
-			Err:          err,
-			OperationID:  op.ID,
-		}
-	}
 }
 
 // flashTickCmd schedules the auto-clear ClearFlashMsg dispatch using the

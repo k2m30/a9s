@@ -219,7 +219,14 @@ func runSignalsOnDemand(ctx context.Context, clients *ServiceClients, signals []
 	p.runAll(ctx, capped)
 	inDeclarationOrder(&p.result, signals)
 
+	// A check a9s itself cut short is still owed: at the cap, the next open
+	// runs it again, and no sweep reaches the row.
 	id := p.Rows[0].ID
+	for name, cause := range p.marks[id] {
+		if cause == CheckDeadline {
+			p.marks[id][name] = CheckCap
+		}
+	}
 	maps.Copy(merged, p.marks[id])
 	markUnreached(&p.result, id)
 	p.result.Answered = setAnswered(p.result.Answered, id, answeredCodes(capped, p.marks[id]))

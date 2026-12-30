@@ -261,7 +261,7 @@ func (m Model) executeTaskCmd(req runtime.TaskRequest) tea.Cmd {
 //
 // A case exists only for a kind with an adapter-only side effect ExecuteTask
 // cannot perform (a renderer timer, a navigation directive, a file the TUI
-// owns, a per-call timeout, a fan-out of progressive messages). Every other
+// owns, a fan-out of progressive messages). Every other
 // kind reaches Core.ExecuteTask through default — membership in a list of
 // kinds is never what makes a task dispatchable, so a kind whose payload the
 // adapter does not recognise still runs.
@@ -276,14 +276,6 @@ func (m Model) dispatchTaskRequests(tasks []runtime.TaskRequest) tea.Cmd {
 	var cmds []tea.Cmd
 	for _, t := range tasks {
 		switch t.Key.Kind {
-		case runtime.KindEnrichDetail:
-			// Keep adapter-local: enrichDetailCmd wraps a 10 s per-call
-			// timeout that Core.ExecuteTask's KindEnrichDetail path does not
-			// apply.
-			if p, ok := t.Payload.(runtime.EnrichDetailPayload); ok {
-				cmds = append(cmds, m.enrichDetailCmd(p))
-			}
-
 		case runtime.KindRelatedCheck:
 			// Keep adapter-local: relatedCheckCmd's per-def tea.Cmd fan-out
 			// delivers progressive messages.RelatedCheckResult messages as

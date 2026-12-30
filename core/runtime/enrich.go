@@ -8,6 +8,7 @@
 package runtime
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"strings"
@@ -112,27 +113,44 @@ func judgedAs(r resource.Resource) string {
 
 // sweepAdmission is the one admission of Wave 2 sweeps for every host: a
 // sweep whose work is already running is not started again, since its
-// answer is the running one's.
+// answer is the running one's, and a sweep of a whole type cancels the ones
+// it supersedes, whose answers are discarded as stale: their calls would take
+// its places in the request quota.
 type sweepAdmission struct {
 	mu      sync.Mutex
-	running map[sweepWork]bool
+	running map[sweepWork]context.CancelFunc
 }
 
-func (a *sweepAdmission) admit(w sweepWork) bool {
+// admit returns the context w runs under and what ends it, or false when w is
+// already running.
+func (a *sweepAdmission) admit(ctx context.Context, w sweepWork) (context.Context, func(), bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.running[w] {
-		return false
+	if a.running[w] != nil {
+		return nil, nil, false
+	}
+	for old, cancel := range a.running {
+		if w.supersedes(old) {
+			cancel()
+		}
 	}
 	if a.running == nil {
-		a.running = make(map[sweepWork]bool)
+		a.running = make(map[sweepWork]context.CancelFunc)
 	}
-	a.running[w] = true
-	return true
+	ctx, cancel := context.WithCancel(ctx)
+	a.running[w] = cancel
+	return ctx, func() {
+		cancel()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		delete(a.running, w)
+	}, true
 }
 
-func (a *sweepAdmission) done(w sweepWork) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	delete(a.running, w)
+// supersedes reports whether w is a newer enrichment of the type old is
+// sweeping, in the same pair. A sweep of a page's rows is work beside the
+// type's, never a newer version of it.
+func (w sweepWork) supersedes(old sweepWork) bool {
+	return w.whole && w.profile == old.profile && w.region == old.region && w.shortName == old.shortName &&
+		(old.gen < w.gen || old.gen == w.gen && old.typeGen < w.typeGen)
 }

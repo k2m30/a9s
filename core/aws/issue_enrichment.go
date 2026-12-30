@@ -123,7 +123,7 @@ type passReads struct {
 }
 
 type passRead struct {
-	once   sync.Once
+	done   chan struct{} // closed once answer and err are set
 	answer any
 	err    error
 }
@@ -141,21 +141,26 @@ func passOnce[T any](p SignalPass, key string, read func() (T, error)) (T, error
 	}
 	p.reads.mu.Lock()
 	r := p.reads.reads[key]
-	if r == nil {
-		r = &passRead{}
+	first := r == nil
+	if first {
+		r = &passRead{done: make(chan struct{})}
 		p.reads.reads[key] = r
 	}
 	p.reads.mu.Unlock()
-	r.once.Do(func() {
-		answer, err := guarded(key, func() (any, error) {
-			a, readErr := read()
-			return a, readErr
-		})
-		r.answer = answer
-		if err != nil {
-			r.err = &sharedErr{err}
-		}
-	})
+	if first {
+		func() {
+			defer close(r.done)
+			answer, err := guarded(key, func() (any, error) {
+				a, readErr := read()
+				return a, readErr
+			})
+			r.answer = answer
+			if err != nil {
+				r.err = &sharedErr{err}
+			}
+		}()
+	}
+	<-r.done
 	answer, ok := r.answer.(T)
 	if !ok && r.answer != nil {
 		panic(fmt.Sprintf("pass read %q answers %T, asked for %T", key, r.answer, answer))

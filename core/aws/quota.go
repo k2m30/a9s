@@ -24,6 +24,30 @@ type RequestQuota struct {
 	Burst      int
 	Operations []string // "<sdk package>.<Operation>"
 	Source     string   // the AWS page that documents it
+
+	// Regions holds the value of each Region AWS documents one for; PerSecond
+	// and Burst are every other Region's.
+	Regions map[string]RegionQuota
+}
+
+// RegionQuota is a quota's value in one Region.
+type RegionQuota struct {
+	PerSecond float64
+	Burst     int
+}
+
+// In is q with region's value, or with the smallest documented one when the
+// Region is not known ("").
+func (q RequestQuota) In(region string) RequestQuota {
+	if own, ok := q.Regions[region]; ok {
+		q.PerSecond, q.Burst = own.PerSecond, own.Burst
+	}
+	if region == "" {
+		for _, r := range q.Regions {
+			q.PerSecond, q.Burst = min(q.PerSecond, r.PerSecond), min(q.Burst, r.Burst)
+		}
+	}
+	return q
 }
 
 // undocumentedBurst is the burst of a quota whose page gives none. A live
@@ -33,8 +57,7 @@ const undocumentedBurst = 10
 
 const docsURL = "https://docs.aws.amazon.com/"
 
-// requestQuotas holds AWS's default quotas, and the smallest documented value
-// of one that differs by Region.
+// requestQuotas holds AWS's default quotas.
 var requestQuotas = slices.Concat( //nolint:gochecknoglobals // static table of AWS quotas
 	bucketEach("ACM", 10, undocumentedBurst, docsURL+"acm/latest/userguide/acm-limits.html", "acm.DescribeCertificate"),
 	bucketEach("ACM", 8, undocumentedBurst, docsURL+"acm/latest/userguide/acm-limits.html", "acm.ListCertificates"),
@@ -53,14 +76,23 @@ var requestQuotas = slices.Concat( //nolint:gochecknoglobals // static table of 
 	bucketEach("CloudTrail", 2, undocumentedBurst, docsURL+"general/latest/gr/ct.html", "cloudtrail.LookupEvents"),
 	bucketEach("CloudWatch", 9, undocumentedBurst, docsURL+"AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html", "cloudwatch.DescribeAlarms"),
 	bucketEach("CloudWatch", 20, undocumentedBurst, docsURL+"AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html", "cloudwatch.DescribeAlarmHistory"),
-	// FilterLogEvents and GetLogEvents differ by Region.
 	bucketEach("CloudWatch Logs", 10, undocumentedBurst, docsURL+"AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html",
-		"cloudwatchlogs.DescribeLogGroups", "cloudwatchlogs.GetLogEvents"),
+		"cloudwatchlogs.DescribeLogGroups"),
+	byRegion(bucketEach("CloudWatch Logs", 10, undocumentedBurst, docsURL+"AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html",
+		"cloudwatchlogs.FilterLogEvents"), map[RegionQuota][]string{
+		{25, undocumentedBurst}: {"us-east-1"},
+		{5, undocumentedBurst}:  {"ap-northeast-3", "ap-southeast-3", "ca-west-1", "eu-central-1", "il-central-1"},
+	}),
+	byRegion(bucketEach("CloudWatch Logs", 25, undocumentedBurst, docsURL+"AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html",
+		"cloudwatchlogs.GetLogEvents"), map[RegionQuota][]string{
+		{10, undocumentedBurst}: {"us-west-2", "ap-northeast-3", "ap-southeast-3", "ca-west-1", "eu-central-1", "eu-west-1", "il-central-1"},
+		{30, undocumentedBurst}: {"eu-west-3"},
+	}),
 	bucketEach("CloudWatch Logs", 25, undocumentedBurst, docsURL+"AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html",
 		"cloudwatchlogs.DescribeLogStreams"),
 	bucketEach("CloudWatch Logs", 5, undocumentedBurst, docsURL+"AmazonCloudWatch/latest/logs/cloudwatch_limits_cwl.html",
 		"cloudwatchlogs.DescribeExportTasks", "cloudwatchlogs.DescribeMetricFilters",
-		"cloudwatchlogs.DescribeSubscriptionFilters", "cloudwatchlogs.FilterLogEvents"),
+		"cloudwatchlogs.DescribeSubscriptionFilters"),
 	oneBucket("CodeArtifact read requests", 800, undocumentedBurst, docsURL+"codeartifact/latest/ug/service-limits.html",
 		"codeartifact.DescribeDomain", "codeartifact.DescribeRepository", "codeartifact.GetDomainPermissionsPolicy",
 		"codeartifact.GetRepositoryPermissionsPolicy", "codeartifact.ListPackages", "codeartifact.ListRepositories"),
@@ -102,6 +134,8 @@ var requestQuotas = slices.Concat( //nolint:gochecknoglobals // static table of 
 		"eventbridge.ListTargetsByRule"),
 	bucketEach("Kinesis", 20, undocumentedBurst, docsURL+"streams/latest/dev/service-sizes-and-limits.html", "kinesis.DescribeStreamSummary"),
 	bucketEach("Kinesis", 5, undocumentedBurst, docsURL+"streams/latest/dev/service-sizes-and-limits.html", "kinesis.ListStreams"),
+	// The developer guide's table says per stream; the API reference, "per second per account".
+	bucketEach("Kinesis", 5, undocumentedBurst, docsURL+"kinesis/latest/APIReference/API_ListTagsForStream.html", "kinesis.ListTagsForStream"),
 	bucketEach("KMS", 2000, undocumentedBurst, docsURL+"general/latest/gr/kms.html", "kms.DescribeKey"),
 	bucketEach("KMS", 1000, undocumentedBurst, docsURL+"general/latest/gr/kms.html", "kms.GetKeyPolicy", "kms.GetKeyRotationStatus"),
 	bucketEach("KMS", 500, undocumentedBurst, docsURL+"general/latest/gr/kms.html", "kms.ListAliases", "kms.ListKeys"),
@@ -134,13 +168,19 @@ var requestQuotas = slices.Concat( //nolint:gochecknoglobals // static table of 
 		"sesv2.GetEmailIdentity", "sesv2.ListEmailIdentities"),
 	bucketEach("SNS", 30, undocumentedBurst, docsURL+"general/latest/gr/sns.html", "sns.ListSubscriptions", "sns.ListSubscriptionsByTopic", "sns.ListTopics"),
 	bucketEach("SNS", 10, undocumentedBurst, docsURL+"general/latest/gr/sns.html", "sns.ListTagsForResource"),
-	oneBucket("SNS attribute reads", 30, undocumentedBurst, docsURL+"general/latest/gr/sns.html",
-		"sns.GetSubscriptionAttributes", "sns.GetTopicAttributes"),
+	byRegion(oneBucket("SNS attribute reads", 30, undocumentedBurst, docsURL+"general/latest/gr/sns.html",
+		"sns.GetSubscriptionAttributes", "sns.GetTopicAttributes"), map[RegionQuota][]string{
+		{3000, undocumentedBurst}: {"us-east-1"},
+		{900, undocumentedBurst}:  {"us-west-2", "eu-west-1"},
+		{150, undocumentedBurst}: {"us-east-2", "us-west-1", "ap-south-1", "ap-northeast-2", "ap-southeast-1", "ap-southeast-2",
+			"ap-northeast-1", "eu-central-1"},
+	}),
 	bucketEach("SSM", 10, undocumentedBurst, docsURL+"systems-manager/latest/userguide/parameter-store-throughput.html", "ssm.DescribeParameters"),
 	oneBucket("SSM parameter reads", 40, undocumentedBurst, docsURL+"systems-manager/latest/userguide/parameter-store-throughput.html", "ssm.GetParameter"),
 	bucketEach("Step Functions", 20, 200, docsURL+"general/latest/gr/step-functions.html", "sfn.DescribeStateMachine"),
 	bucketEach("Step Functions", 20, 400, docsURL+"general/latest/gr/step-functions.html", "sfn.GetExecutionHistory"),
-	bucketEach("Step Functions", 2, 100, docsURL+"general/latest/gr/step-functions.html", "sfn.ListExecutions"),
+	byRegion(bucketEach("Step Functions", 2, 100, docsURL+"general/latest/gr/step-functions.html", "sfn.ListExecutions"),
+		map[RegionQuota][]string{{5, 200}: {"us-east-1", "us-west-2", "eu-west-1"}}),
 	bucketEach("Step Functions", 5, 100, docsURL+"general/latest/gr/step-functions.html", "sfn.ListStateMachines"),
 	bucketEach("Step Functions", 1, 100, docsURL+"general/latest/gr/step-functions.html", "sfn.ListTagsForResource"),
 	oneBucket("STS requests", 600, undocumentedBurst, docsURL+"IAM/latest/UserGuide/reference_iam-quotas.html", "sts.GetCallerIdentity"),
@@ -162,6 +202,20 @@ func bucketEach(service string, perSecond float64, burst int, source string, ope
 		out = append(out, oneBucket(service+" "+name, perSecond, burst, source, op)...)
 	}
 	return out
+}
+
+// byRegion gives quotas the values of the Regions AWS documents their own for.
+func byRegion(quotas []RequestQuota, regions map[RegionQuota][]string) []RequestQuota {
+	own := map[string]RegionQuota{}
+	for value, names := range regions {
+		for _, name := range names {
+			own[name] = value
+		}
+	}
+	for i := range quotas {
+		quotas[i].Regions = own
+	}
+	return quotas
 }
 
 // operationsWithoutQuota are the operations a9s calls for which AWS publishes
@@ -203,7 +257,7 @@ var operationsWithoutQuota = []string{ //nolint:gochecknoglobals // static list 
 	"iam.ListRolePolicies", "iam.ListRoles", "iam.ListUserPolicies", "iam.ListUsers",
 	"kafka.DescribeClusterV2", "kafka.ListClustersV2", "kafka.ListKafkaVersions", "kafka.ListScramSecrets",
 	// AWS documents 5 per second for each stream; a bucket is per account.
-	"kinesis.ListStreamConsumers", "kinesis.ListTagsForStream",
+	"kinesis.ListStreamConsumers",
 	"mwaa.GetEnvironment", "mwaa.ListEnvironments",
 	"opensearch.DescribeDomains", "opensearch.ListDomainNames", "opensearch.ListTags",
 	"redshift.DescribeClusterParameters", "redshift.DescribeClusterSubnetGroups", "redshift.DescribeClusters",
@@ -268,9 +322,10 @@ type quotaWaiter struct {
 	admitted   chan struct{}
 }
 
-func newQuotaLimiter() *quotaLimiter {
+func newQuotaLimiter(region string) *quotaLimiter {
 	l := &quotaLimiter{buckets: map[string][]*rate.Limiter{}}
 	for _, q := range requestQuotas {
+		q = q.In(region)
 		bucket := rate.NewLimiter(rate.Limit(q.PerSecond), q.Burst)
 		for _, op := range q.Operations {
 			l.buckets[op] = append(l.buckets[op], bucket)

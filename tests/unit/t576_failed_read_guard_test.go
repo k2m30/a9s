@@ -73,6 +73,13 @@ var t576FieldOnlyReads = map[string]string{
 	"logs/CloudWatchLogs.DescribeLogStreams": "last_event_at is a column; no finding reads it",
 }
 
+// t576PassWideDenials are per-row reads whose denial for one row decides every
+// row's, so the pass does not ask again: each row is marked though only the
+// first one's request was refused.
+var t576PassWideDenials = map[string]string{
+	"waf/WAFv2.ListResourcesForWebACL": "AWS authorizes each resource type through the type's own service, not per web ACL",
+}
+
 // t576DocumentVerdicts are findings decided by reading a principal's policy
 // documents. The document read is their evidence, reached through the list
 // reads that name each document and the principal read that names its
@@ -219,7 +226,7 @@ func TestT576_FailedEnricherReadIsMarkedAndHidesNoOtherSignal(t *testing.T) {
 				return ok
 			}
 			namedRows := map[string]bool{}
-			accountWide := false
+			_, accountWide := t576PassWideDenials[w.ShortName+"/"+o.service+"."+o.name]
 			for _, c := range failed {
 				leaves := t576Leaves(c.In)
 				named := false
