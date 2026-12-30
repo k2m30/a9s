@@ -149,11 +149,15 @@ func bk551SelectionID(i int) string {
 // bk551Fetch runs the real fetcher over the given selections and returns the
 // one plan row it produces. failGetAt names a selection whose read fails, so
 // the plan's selection set is incomplete; -1 reads every selection.
+// bk551Fetch is the plan's row. A selection read that fails, the one at
+// failGetAt, is reported beside it.
+// bk551Fetch is the plan's row. A selection read that fails, the one at
+// failGetAt, is reported beside it.
 func bk551Fetch(t *testing.T, failGetAt int, sels ...backuptypes.BackupSelection) resource.Resource {
 	t.Helper()
 	res, err := awsclient.FetchBackupPlansPage(context.Background(), bk551NewFake(failGetAt, sels), "")
-	if err != nil {
-		t.Fatalf("FetchBackupPlansPage: %v", err)
+	if (err != nil) != (failGetAt >= 0) {
+		t.Fatalf("FetchBackupPlansPage: %v, with the read of selection %d failing", err, failGetAt)
 	}
 	if len(res.Resources) != 1 {
 		t.Fatalf("FetchBackupPlansPage returned %d plans, want 1", len(res.Resources))

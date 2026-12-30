@@ -101,30 +101,35 @@ func checkAMIASG(ctx context.Context, clients any, res resource.Resource, cache 
 	truncated = truncated || capped
 	var ids []string
 	var reads rowReads
-	for _, asgRes := range asgList {
+	type launched struct{ names, partial bool }
+	for _, got := range readEach(ctx, asgList, func(ctx context.Context, asgRes resource.Resource) (launched, error) {
 		asg, ok := assertStruct[asgtypes.AutoScalingGroup](asgRes.RawStruct)
 		if !ok {
-			reads.missed()
-			continue
+			return launched{}, errRawStructMissing
 		}
 		if slices.ContainsFunc(asgMembers(asg), func(id string) bool { return ec2Image[id] == amiID }) {
-			reads.read++
-			ids = append(ids, asgRes.ID)
-			continue
+			return launched{names: true}, nil
 		}
 		launch, read := readASGLaunch(ctx, clients, asg)
 		switch {
 		case slices.Contains(launch.images, amiID):
-			reads.read++
-			ids = append(ids, asgRes.ID)
+			return launched{names: true, partial: read.partial}, nil
 		case read.failed:
-			reads.fail(asgRes.ID, read.failure)
+			return launched{}, read.failure
 		case read.unread:
-			reads.missed()
-		default:
-			reads.read++
+			return launched{}, errRawStructMissing
 		}
-		truncated = truncated || read.partial
+		return launched{partial: read.partial}, nil
+	}) {
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
+			continue
+		}
+		reads.read++
+		if got.answer.names {
+			ids = append(ids, got.item.ID)
+		}
+		truncated = truncated || got.answer.partial
 	}
 	return alsoRead(reads.answer("asg", "ami-related: launch source", ids, truncated), instances)
 }

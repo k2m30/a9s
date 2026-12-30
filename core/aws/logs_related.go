@@ -219,13 +219,14 @@ func checkLogsECSTask(ctx context.Context, clients any, res resource.Resource, c
 	}
 	unjoined, capped := fanOut(unjoined)
 	truncated = truncated || capped
-	for _, taskRes := range unjoined {
-		groups, read, err := ecsTaskLogGroups(ctx, clients, taskRes)
-		if err != nil {
-			reads.fail(taskRes.ID, err)
+	for _, got := range readEach(ctx, unjoined, func(ctx context.Context, taskRes resource.Resource) (pagedItems[string], error) {
+		return paged(ecsTaskLogGroups(ctx, clients, taskRes))
+	}) {
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
 			continue
 		}
-		tally(taskRes.ID, groups, read)
+		tally(got.item.ID, got.answer.items, got.answer.complete)
 	}
 	return reads.answer("ecs-task", "logs-related: DescribeTaskDefinition", ids, truncated)
 }

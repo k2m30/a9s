@@ -37,6 +37,38 @@ func (c *ServiceClients) wafIn(scope string) WAFv2API {
 	return c.InRegion(wafRegionOf(scope)).WAFv2
 }
 
+// wafCloudFrontReads are the places CloudFront records a web ACL's association,
+// each answering with distribution IDs: the distribution's own WebACLId, and
+// the web ACL one of its tenants sets instead ("You can specify override to
+// specify a separate AWS WAF web ACL for the distribution tenant",
+// https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_WebAclCustomization.html).
+// They are all: AssociateDistributionWebACL and
+// AssociateDistributionTenantWebACL are the API's only association calls.
+var wafCloudFrontReads = []func(ctx context.Context, c *ServiceClients, webACLArn string) (ids []string, complete bool, err error){ //nolint:gochecknoglobals // static table of reads
+	wafDistributionIDs, wafTenantDistributionIDs,
+}
+
+// wafTenantDistributionIDs returns the multi-tenant distributions one of whose
+// tenants the web ACL at webACLArn protects. A client that predates the call
+// knows no tenants.
+func wafTenantDistributionIDs(ctx context.Context, c *ServiceClients, webACLArn string) (ids []string, complete bool, err error) {
+	api, ok := c.CloudFront.(CloudFrontListDistributionTenantsByCustomizationAPI)
+	if !ok {
+		return nil, true, nil
+	}
+	return PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]string, *string, error) {
+		out, err := api.ListDistributionTenantsByCustomization(ctx, &cloudfront.ListDistributionTenantsByCustomizationInput{WebACLArn: &webACLArn, Marker: marker})
+		if err != nil {
+			return nil, nil, err
+		}
+		var ids []string
+		for _, t := range out.DistributionTenantList {
+			ids = append(ids, aws.ToString(t.DistributionId))
+		}
+		return ids, out.NextMarker, nil
+	})
+}
+
 // wafDistributionIDs returns the CloudFront distributions the web ACL at
 // webACLArn is associated with. AWS answers this through CloudFront alone:
 // wafv2:ListResourcesForWebACL has no resource type for a distribution, and

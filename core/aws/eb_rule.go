@@ -148,15 +148,15 @@ func ebRuleBuses(ctx context.Context, api any) ([]string, bool, error) {
 // bus name asks for the rules ListRules answers with when no bus is named.
 // ListRules answers for the bus it was asked about, so a rule the answer
 // leaves without an EventBusName is given that bus here, once, for the row
-// and every targets read after it. A
-// bus whose rules could not be listed costs its own rules, recorded as a
-// failure, and leaves the list a lower bound; a bus reported gone has none.
+// and every targets read after it. A bus whose rules could not be listed costs
+// its own rules, recorded as a failure, and leaves the list a lower bound; a
+// bus reported gone has none.
 func ebRulesOnBuses(ctx context.Context, api EventBridgeListRulesAPI, buses []string) (rules []eventbridgetypes.Rule, complete bool, err error) {
 	complete = true
 	var failures []Failure
 	var firstErr error
-	for _, bus := range buses {
-		onBus, busComplete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]eventbridgetypes.Rule, *string, error) {
+	for _, got := range readEach(ctx, buses, func(ctx context.Context, bus string) (pagedItems[eventbridgetypes.Rule], error) {
+		return paged(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]eventbridgetypes.Rule, *string, error) {
 			input := &eventbridge.ListRulesInput{
 				Limit:     aws.Int32(DefaultPageSize),
 				NextToken: token,
@@ -175,12 +175,13 @@ func ebRulesOnBuses(ctx context.Context, api EventBridgeListRulesAPI, buses []st
 				}
 			}
 			return page, out.NextToken, nil
-		})
-		rules = append(rules, onBus...)
-		complete = complete && busComplete
-		if err != nil && !IsNotFoundErr(err) {
-			failures = append(failures, FailedCall(cmp.Or(bus, "default"), err))
-			firstErr = cmp.Or(firstErr, err)
+		}))
+	}) {
+		rules = append(rules, got.answer.items...)
+		complete = complete && got.answer.complete
+		if got.err != nil && !IsNotFoundErr(got.err) {
+			failures = append(failures, FailedCall(cmp.Or(got.item, "default"), got.err))
+			firstErr = cmp.Or(firstErr, got.err)
 			complete = false
 		}
 	}

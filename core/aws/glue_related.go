@@ -215,14 +215,15 @@ func glueConnectionSecrets(ctx context.Context, clients any, job gluetypes.Job) 
 	}
 	var refs []string
 	var failures []Failure
-	for _, name := range job.Connections.Connections {
-		out, err := api.GetConnection(ctx, &glue.GetConnectionInput{Name: aws.String(name), HidePassword: true})
-		if err != nil {
-			failures = append(failures, FailedCall(name, err))
+	for _, got := range readEach(ctx, job.Connections.Connections, func(ctx context.Context, name string) (*glue.GetConnectionOutput, error) {
+		return api.GetConnection(ctx, &glue.GetConnectionInput{Name: aws.String(name), HidePassword: true})
+	}) {
+		if got.err != nil {
+			failures = append(failures, FailedCall(got.item, got.err))
 			continue
 		}
-		if out.Connection != nil {
-			refs = append(refs, out.Connection.ConnectionProperties["SECRET_ID"])
+		if got.answer.Connection != nil {
+			refs = append(refs, got.answer.Connection.ConnectionProperties["SECRET_ID"])
 		}
 	}
 	n := len(job.Connections.Connections)

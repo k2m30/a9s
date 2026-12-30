@@ -32,11 +32,13 @@ func EnrichEventBridgeRuleTargets(ctx context.Context, clients *ServiceClients, 
 }
 
 // ebRuleTargetWalk is a rule's target walk: read is false when there is no
-// client to ask, complete when the walk reached the last page.
+// client to ask, complete when the walk reached the last page, and err is the
+// page that failed.
 type ebRuleTargetWalk struct {
 	targets  []eventbridgetypes.Target
 	read     bool
 	complete bool
+	err      error
 }
 
 var ebRuleSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
@@ -63,7 +65,7 @@ var ebRuleSignals = []signal{ //nolint:gochecknoglobals // static declaration, r
 				}
 				return out.Targets, out.NextToken, nil
 			})
-			return ebRuleTargetWalk{targets: targets, read: true, complete: complete}, err
+			return ebRuleTargetWalk{targets: targets, read: true, complete: complete, err: err}, nil
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a ebRuleTargetWalk) error {
 			if !a.read {
@@ -80,7 +82,9 @@ var ebRuleSignals = []signal{ //nolint:gochecknoglobals // static declaration, r
 			if !a.complete {
 				count = resource.FormatTruncated(len(a.targets))
 			}
-			out.FieldUpdates[r.ID] = map[string]string{"target_count": count}
+			if a.err == nil || len(a.targets) > 0 {
+				out.FieldUpdates[r.ID] = map[string]string{"target_count": count}
+			}
 
 			var rows []domain.DetailRow
 			if disabled && len(a.targets) > 0 {
@@ -107,7 +111,7 @@ var ebRuleSignals = []signal{ //nolint:gochecknoglobals // static declaration, r
 			if len(rows) > 0 {
 				setWave2Finding(out, r.ID, ebRuleCodeTargetIssue, rows)
 			}
-			return nil
+			return a.err
 		},
 	},
 }

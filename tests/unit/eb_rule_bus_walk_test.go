@@ -10,6 +10,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -29,6 +30,7 @@ type ebBusFake struct {
 	// noBusesNamed makes ListEventBuses answer without naming a bus.
 	noBusesNamed bool
 	busesAsked   int
+	mu           sync.Mutex
 	rulesAsked   []string
 }
 
@@ -49,7 +51,9 @@ func (f *ebBusFake) ListRules(_ context.Context, in *eventbridge.ListRulesInput,
 	if in != nil && in.EventBusName != nil {
 		bus = *in.EventBusName
 	}
+	f.mu.Lock()
 	f.rulesAsked = append(f.rulesAsked, bus)
+	f.mu.Unlock()
 	rules := f.rulesByBus[bus]
 	if in != nil && in.NextToken != nil {
 		return &eventbridge.ListRulesOutput{Rules: rules[1:]}, nil

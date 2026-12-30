@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -242,11 +243,14 @@ type tqR3Streams struct {
 	perCall int
 	events  map[string][]cwlogstypes.FilteredLogEvent // by stream
 	started func(n int) string                        // the stream that starts before listing n
+	mu      sync.Mutex
 	listed  int
 	tokens  map[string]string // the query of each token
 }
 
 func (l *tqR3Streams) DescribeLogStreams(_ context.Context, in *cloudwatchlogs.DescribeLogStreamsInput, _ ...func(*cloudwatchlogs.Options)) (*cloudwatchlogs.DescribeLogStreamsOutput, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.listed++
 	if name := l.started(l.listed); name != "" {
 		l.events[name] = append(l.events[name], cwlogstypes.FilteredLogEvent{Timestamp: aws.Int64(time.Now().UnixMilli())})

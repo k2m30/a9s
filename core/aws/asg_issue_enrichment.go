@@ -167,8 +167,7 @@ func asgLaunchConfigurations(ctx context.Context, p SignalPass) (map[string]asgt
 // dropped at the cap, or left behind a pending token — leave the groups that
 // referenced it unanswered, so none of them reads "nothing to report" for a
 // posture nobody looked at; a group whose configuration did arrive was
-// inspected. A page failing leaves the whole batch unread: pages read before
-// it are dropped, so no group reports a clean posture on a partial read.
+// inspected, whether or not a later page failed.
 func readASGLaunchConfigurations(ctx context.Context, p SignalPass) (map[string]asgtypes.LaunchConfiguration, error) {
 	if p.Clients.AutoScaling == nil {
 		return nil, nil
@@ -195,11 +194,8 @@ func readASGLaunchConfigurations(ctx context.Context, p SignalPass) (map[string]
 		}
 		return out.LaunchConfigurations, out.NextToken, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	if !complete {
-		capErr = errPageCap
+	if open := walkErr(complete, err); open != nil {
+		capErr = open
 	}
 	answers := make(map[string]asgtypes.LaunchConfiguration)
 	// A configuration a complete read did not return is gone, not unread: its

@@ -38,14 +38,11 @@ func FetchSQSQueuesPage(ctx context.Context, listAPI SQSListQueuesAPI, attrAPI S
 		return resource.FetchResult{}, fmt.Errorf("listing SQS queues: %w", err)
 	}
 
-	var resources []resource.Resource
 	var tally describeTally
-	for _, queueURL := range listOutput.QueueUrls {
-		queueName := queueURL
-		if parts := strings.Split(queueURL, "/"); len(parts) > 0 {
-			queueName = parts[len(parts)-1]
-		}
-		rows := tally.one("GetQueueAttributes", queueURL, queueName, func() (*resource.Resource, error) {
+	nameOf := func(queueURL string) string { return queueURL[strings.LastIndex(queueURL, "/")+1:] }
+	resources := describeEach(ctx, &tally, "GetQueueAttributes", listOutput.QueueUrls, nameOf,
+		func(ctx context.Context, queueURL string) (*resource.Resource, error) {
+			queueName := nameOf(queueURL)
 			attrOutput, err := attrAPI.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
 				QueueUrl: &queueURL,
 				AttributeNames: []sqstypes.QueueAttributeName{
@@ -78,14 +75,12 @@ func FetchSQSQueuesPage(ctx context.Context, listAPI SQSListQueuesAPI, attrAPI S
 				},
 			}
 			return &r, nil
-		}, func(err error) resource.Resource {
-			r := degradedRow(queueName, err)
-			r.Fields["queue_name"] = queueName
+		}, func(queueURL string, err error) resource.Resource {
+			r := degradedRow(nameOf(queueURL), err)
+			r.Fields["queue_name"] = nameOf(queueURL)
 			r.Fields["queue_url"] = queueURL
 			return r
 		})
-		resources = append(resources, rows...)
-	}
 
 	nextToken := ""
 	isTruncated := false

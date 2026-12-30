@@ -85,7 +85,7 @@ func TestT577Dev_OpenSearchKeepsListOrderAndDropsGone(t *testing.T) {
 }
 
 // t577InOwner reports whether the path to n hands a function literal, or a
-// function by name, to keepListed or describeTally.one: the owner that
+// function by name, to keepListed or describeEach: the owner that
 // decides which listed names keep a row.
 func t577InOwner(n ast.Node, stack []ast.Node) bool {
 	path := append(slices.Clone(stack), n)
@@ -101,11 +101,7 @@ func t577InOwner(n ast.Node, stack []ast.Node) bool {
 		}
 		switch f := call.Fun.(type) {
 		case *ast.Ident:
-			if f.Name == "keepListed" {
-				return true
-			}
-		case *ast.SelectorExpr:
-			if f.Sel.Name == "one" {
+			if f.Name == "keepListed" || f.Name == "describeEach" {
 				return true
 			}
 		}
@@ -157,7 +153,7 @@ func t577ReachedFromOwner(decl string, refs map[string][]t577Ref, visiting map[s
 
 // A degraded row is built only where the shared owner decides which listed
 // names keep a row: every DegradedDetails or degradedDetailsFinding call in
-// core/aws sits in a literal handed to keepListed or describeTally.one, or in
+// core/aws sits in a literal handed to keepListed or describeEach, or in
 // a function reached only from there.
 func TestT577Dev_DegradedRowsAreBuiltOnlyThroughTheOwner(t *testing.T) {
 	fset := token.NewFileSet()
@@ -216,7 +212,7 @@ func TestT577Dev_DegradedRowsAreBuiltOnlyThroughTheOwner(t *testing.T) {
 		}
 		for _, r := range refs[builder] {
 			if !r.inOwner && (r.decl == "" || !t577ReachedFromOwner(r.decl, refs, map[string]bool{})) {
-				t.Errorf("%s: %s builds a degraded row outside keepListed / describeTally.one", fset.Position(r.pos), r.decl)
+				t.Errorf("%s: %s builds a degraded row outside keepListed / describeEach", fset.Position(r.pos), r.decl)
 			}
 		}
 	}

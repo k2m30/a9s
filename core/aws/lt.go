@@ -82,31 +82,24 @@ func FetchLaunchTemplatesPage(ctx context.Context, api EC2FetchLaunchTemplatesAP
 		return resource.FetchResult{}, fmt.Errorf("listing launch templates: %w", err)
 	}
 
-	var resources []resource.Resource
 	var tally describeTally
-	for i := range listOutput.LaunchTemplates {
-		tpl := listOutput.LaunchTemplates[i]
-		id := aws.ToString(tpl.LaunchTemplateId)
-
-		rows := tally.one("DescribeLaunchTemplateVersions", id, id, func() (*resource.Resource, error) {
-			out, err := api.DescribeLaunchTemplateVersions(ctx, &ec2.DescribeLaunchTemplateVersionsInput{
-				LaunchTemplateId: aws.String(id),
-				Versions:         []string{"$Default"},
-			})
-			if err != nil {
-				return nil, err
-			}
-			if len(out.LaunchTemplateVersions) == 0 {
-				return nil, UnusableAnswerErr{Call: "DescribeLaunchTemplateVersions", Field: "default version"}
-			}
-			ver := out.LaunchTemplateVersions[0]
-			r := ltResource(tpl, ver)
-			return &r, nil
-		}, func(err error) resource.Resource {
-			return markDegraded(ltResource(tpl, ec2types.LaunchTemplateVersion{}), err)
+	idOf := func(tpl ec2types.LaunchTemplate) string { return aws.ToString(tpl.LaunchTemplateId) }
+	resources := describeEach(ctx, &tally, "DescribeLaunchTemplateVersions", listOutput.LaunchTemplates, idOf, func(ctx context.Context, tpl ec2types.LaunchTemplate) (*resource.Resource, error) {
+		out, err := api.DescribeLaunchTemplateVersions(ctx, &ec2.DescribeLaunchTemplateVersionsInput{
+			LaunchTemplateId: tpl.LaunchTemplateId,
+			Versions:         []string{"$Default"},
 		})
-		resources = append(resources, rows...)
-	}
+		if err != nil {
+			return nil, err
+		}
+		if len(out.LaunchTemplateVersions) == 0 {
+			return nil, UnusableAnswerErr{Call: "DescribeLaunchTemplateVersions", Field: "default version"}
+		}
+		r := ltResource(tpl, out.LaunchTemplateVersions[0])
+		return &r, nil
+	}, func(tpl ec2types.LaunchTemplate, err error) resource.Resource {
+		return markDegraded(ltResource(tpl, ec2types.LaunchTemplateVersion{}), err)
+	})
 
 	return resource.FetchResult{
 		Resources: resources,

@@ -90,16 +90,11 @@ func imdsv1Config(name string) asgtypes.LaunchConfiguration {
 	return asgtypes.LaunchConfiguration{LaunchConfigurationName: aws.String(name), ImageId: aws.String("ami-0aaaa1111bbbb2222")}
 }
 
-// TestASGLaunchConfigPosture_PageErrorLeavesEveryGroupUninspected pins that a
-// page failing part-way through the walk reports every group in the batch as
-// uninspected rather than reporting what the earlier pages happened to say.
-//
-// The call is one batch for all the groups on screen, so a partial read
-// cannot distinguish "this configuration is fine" from "this configuration
-// was on the page that never arrived". Applying page one's findings and
-// staying silent about the rest would render every remaining group as
-// inspected-and-clean, which is the one thing a failed check must never claim.
-func TestASGLaunchConfigPosture_PageErrorLeavesEveryGroupUninspected(t *testing.T) {
+// A page that fails part-way through the walk decides nothing about the pages
+// before it: a group whose configuration was read keeps its verdict, and a group
+// whose configuration was on a page that never arrived is reported uninspected,
+// because a failed check never claims a group is clean.
+func TestASGLaunchConfigPosture_PageErrorLeavesTheUnreadGroupUninspected(t *testing.T) {
 	fake := &asgLaunchConfigPagesFake{
 		pages: []*autoscaling.DescribeLaunchConfigurationsOutput{
 			{
@@ -122,18 +117,19 @@ func TestASGLaunchConfigPosture_PageErrorLeavesEveryGroupUninspected(t *testing.
 	if fake.callCount() != 2 {
 		t.Fatalf("DescribeLaunchConfigurations called %d times, want 2 (the walk must follow NextToken)", fake.callCount())
 	}
-	// Page one's configuration is deliberately dropped: it was read, but the
-	// batch it belongs to was not.
-	for _, id := range []string{"asg-first", "asg-second"} {
-		if fs := result.Findings[id]; len(fs) != 0 {
-			t.Errorf("%s carries %d finding(s) from a partial read, want none: %+v", id, len(fs), fs)
-		}
-		if _, marked := result.TruncatedIDs[id]; !marked {
-			t.Errorf("%s is not marked uninspected, so its row renders as inspected-and-clean", id)
-		}
+	// Page one's configuration was read, so its group has its verdict; the group
+	// whose configuration never arrived is the one left open.
+	if fs := result.Findings["asg-first"]; len(fs) != 1 || fs[0].Code != "asg.launch-config.imdsv1" {
+		t.Errorf("asg-first findings = %+v, want the IMDSv1 finding of the configuration on page one", fs)
 	}
-	if len(result.TruncatedIDs) == 0 {
-		t.Error("the cut marked no row not inspected")
+	if _, marked := result.TruncatedIDs["asg-first"]; marked {
+		t.Error("asg-first is marked uninspected, but its configuration was read")
+	}
+	if fs := result.Findings["asg-second"]; len(fs) != 0 {
+		t.Errorf("asg-second carries findings from a configuration nobody read: %+v", fs)
+	}
+	if _, marked := result.TruncatedIDs["asg-second"]; !marked {
+		t.Error("asg-second is not marked uninspected, so its row renders as inspected-and-clean")
 	}
 }
 

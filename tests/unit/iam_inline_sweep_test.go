@@ -422,7 +422,7 @@ func TestFetchInlineGroupPolicies_SequentialSweepMissesDeadline(t *testing.T) {
 func TestFetchInlineGroupPolicies_ConcurrencyStaysBounded(t *testing.T) {
 	const numGroups = 49
 	const perCallSleep = 10 * time.Millisecond
-	const maxAllowedInFlight = 5
+	const maxAllowedInFlight = awsclient.EnrichmentParallelism
 	// Deadline generous enough that even a sequential sweep (49 * 10ms ~=
 	// 490ms) finishes — this test isolates the concurrency bound from the
 	// deadline.
@@ -611,10 +611,8 @@ func TestPolicyAvailabilityFetcher_InlineOnlyAccount_NeverConfirmedEmpty(t *test
 
 // ---------------------------------------------------------------------------
 // A deadline expiring mid-sweep yields a composite error naming the unswept
-// remainder, never a nil error with partial rows. A group whose turn never
-// comes before the deadline makes no ListGroupPolicies call of its own to
-// fail, and AggregateFailures returns nil for an empty failure list, so the
-// sweep accounts for unscheduled groups itself.
+// remainder, never a nil error with partial rows: a group whose turn never
+// comes before the deadline is a failure like one whose call was cut off.
 // ---------------------------------------------------------------------------
 
 func TestFetchInlineGroupPolicies_CtxCancelledMidSweep_NamesUnsweptRemainder(t *testing.T) {
@@ -643,13 +641,9 @@ func TestFetchInlineGroupPolicies_CtxCancelledMidSweep_NamesUnsweptRemainder(t *
 	if err == nil {
 		t.Fatalf("fetchInlineGroupPolicies with a ctx that expired mid-sweep returned a nil error — got %d resources silently, want a composite error naming the unswept remainder (never nil-error-with-partial-rows)", len(result.Resources))
 	}
-	msg := err.Error()
-	sweptOrFailed := stub.callCount()
-	unswept := numGroups - sweptOrFailed
-	if unswept <= 0 {
-		t.Skip("precondition not met: every group's call started before the deadline fired in this run (timing-sensitive) — cannot exercise the unswept-remainder path")
-	}
-	if !strings.Contains(msg, fmt.Sprintf("%d", unswept)) {
-		t.Errorf("composite error %q does not name the unswept remainder (%d of %d groups never visited)", msg, unswept, numGroups)
+	// Each group holds one policy, so a group with no row had no answer: its
+	// call was cut off or never sent.
+	if unread := fmt.Sprintf("failed for %d of %d IDs", numGroups-len(result.Resources), numGroups); !strings.Contains(err.Error(), unread) {
+		t.Errorf("composite error %q does not say %q", err, unread)
 	}
 }

@@ -109,18 +109,23 @@ func clusterTaggedNodes(ctx context.Context, clients any, clusterName string) (n
 		return nil, true, nil
 	}
 	seen := make(map[string]struct{})
-	tags := map[string]string{
-		"kubernetes.io/cluster/" + clusterName: "owned",
-		"eks:eks-cluster-name":                 clusterName,
-		"eks:cluster-name":                     clusterName,
+	tags := [][2]string{
+		{"kubernetes.io/cluster/" + clusterName, "owned"},
+		{"eks:eks-cluster-name", clusterName},
+		{"eks:cluster-name", clusterName},
+	}
+	type tagged struct {
+		nodes   []ec2types.Instance
+		partial bool
 	}
 	var refused []error
-	for key, value := range tags {
-		insts, complete, qErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.Instance, *string, error) {
+	for _, got := range readEach(ctx, tags, func(ctx context.Context, tag [2]string) (tagged, error) {
+		unread := false
+		insts, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.Instance, *string, error) {
 			out, managedUnread, err := withManagedResources(func(include *bool) (*ec2.DescribeInstancesOutput, error) {
 				return c.EC2.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
 					Filters: []ec2types.Filter{
-						{Name: aws.String("tag:" + key), Values: []string{value}},
+						{Name: aws.String("tag:" + tag[0]), Values: []string{tag[1]}},
 						{Name: aws.String("instance-state-name"), Values: liveInstanceStates()},
 					},
 					IncludeManagedResources: include,
@@ -130,18 +135,20 @@ func clusterTaggedNodes(ctx context.Context, clients any, clusterName string) (n
 			if err != nil {
 				return nil, nil, err
 			}
-			partial = partial || managedUnread
+			unread = unread || managedUnread
 			var page []ec2types.Instance
 			for _, r := range out.Reservations {
 				page = append(page, r.Instances...)
 			}
 			return page, out.NextToken, nil
 		})
-		if qErr != nil {
-			refused = append(refused, qErr)
+		return tagged{insts, unread || !complete}, err
+	}) {
+		if got.err != nil {
+			refused = append(refused, got.err)
 		}
-		partial = partial || !complete || qErr != nil
-		for _, inst := range insts {
+		partial = partial || got.answer.partial || got.err != nil
+		for _, inst := range got.answer.nodes {
 			id := aws.ToString(inst.InstanceId)
 			if _, dup := seen[id]; id == "" || dup {
 				continue
@@ -228,17 +235,18 @@ func clusterNodegroups(ctx context.Context, c *ServiceClients, clusterName strin
 		return nil, false, err
 	}
 	var failures []Failure
-	for _, ngName := range ngNames {
-		descOut, descErr := c.EKS.DescribeNodegroup(ctx, &eks.DescribeNodegroupInput{
+	for _, got := range readEach(ctx, ngNames, func(ctx context.Context, ngName string) (*eks.DescribeNodegroupOutput, error) {
+		return c.EKS.DescribeNodegroup(ctx, &eks.DescribeNodegroupInput{
 			ClusterName:   aws.String(clusterName),
 			NodegroupName: aws.String(ngName),
 		})
-		if descErr != nil {
-			failures = append(failures, FailedCall(ngName, descErr))
+	}) {
+		if got.err != nil {
+			failures = append(failures, FailedCall(got.item, got.err))
 			continue
 		}
-		if descOut.Nodegroup != nil {
-			ngs = append(ngs, *descOut.Nodegroup)
+		if got.answer.Nodegroup != nil {
+			ngs = append(ngs, *got.answer.Nodegroup)
 		}
 	}
 	aggErr := AggregateFailures("eks-related: DescribeNodegroup", failures, len(ngNames))
@@ -269,28 +277,25 @@ func nodegroupASGNames(ngs []ekstypes.Nodegroup) []string {
 // read; err when every one read was refused.
 func nodegroupLaunchTemplateAMIs(ctx context.Context, c *ServiceClients, ngs []ekstypes.Nodegroup, amiSet map[string]struct{}) (partial bool, err error) {
 	var failures []Failure
-	read := 0
 	ec2API, ec2OK := serviceClient(c, func(c *ServiceClients) EC2API { return c.EC2 })
-	for _, ng := range ngs {
-		if !ngNamesLaunchTemplate(ng.LaunchTemplate) {
+	templated := slices.DeleteFunc(slices.Clone(ngs), func(ng ekstypes.Nodegroup) bool { return !ngNamesLaunchTemplate(ng.LaunchTemplate) })
+	if !ec2OK {
+		return len(templated) > 0, nil
+	}
+	for _, got := range readEach(ctx, templated, func(ctx context.Context, ng ekstypes.Nodegroup) (*ec2types.ResponseLaunchTemplateData, error) {
+		data, _, err := launchTemplateData(ctx, ec2API, ng.LaunchTemplate.Id, ng.LaunchTemplate.Name, ng.LaunchTemplate.Version)
+		return data, err
+	}) {
+		if got.err != nil {
+			failures = append(failures, FailedCall(aws.ToString(got.item.NodegroupName)+"/lt", got.err))
 			continue
 		}
-		if !ec2OK {
-			partial = true
-			continue
-		}
-		read++
-		data, _, ltErr := launchTemplateData(ctx, ec2API, ng.LaunchTemplate.Id, ng.LaunchTemplate.Name, ng.LaunchTemplate.Version)
-		if ltErr != nil {
-			failures = append(failures, FailedCall(aws.ToString(ng.NodegroupName)+"/lt", ltErr))
-			continue
-		}
-		if data != nil && aws.ToString(data.ImageId) != "" {
-			amiSet[*data.ImageId] = struct{}{}
+		if got.answer != nil && aws.ToString(got.answer.ImageId) != "" {
+			amiSet[*got.answer.ImageId] = struct{}{}
 		}
 	}
-	aggErr := AggregateFailures("eks-related: DescribeLaunchTemplateVersions", failures, read)
-	if aggErr != nil && len(failures) == read {
+	aggErr := AggregateFailures("eks-related: DescribeLaunchTemplateVersions", failures, len(templated))
+	if aggErr != nil && len(failures) == len(templated) {
 		return partial, aggErr
 	}
 	return partial || aggErr != nil, nil
@@ -342,8 +347,9 @@ func asgInstances(ctx context.Context, c *ServiceClients, asgNames []string, see
 		return true, nil
 	}
 
-	for batch := range slices.Chunk(asgNames, asgNamesPerDescribe) {
-		asgs, batchComplete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]asgtypes.AutoScalingGroup, *string, error) {
+	var errs []error
+	for _, got := range readEach(ctx, slices.Collect(slices.Chunk(asgNames, asgNamesPerDescribe)), func(ctx context.Context, batch []string) (pagedItems[asgtypes.AutoScalingGroup], error) {
+		return paged(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]asgtypes.AutoScalingGroup, *string, error) {
 			out, err := c.AutoScaling.DescribeAutoScalingGroups(ctx, &autoscalingPkg.DescribeAutoScalingGroupsInput{
 				AutoScalingGroupNames: batch,
 				NextToken:             token,
@@ -352,16 +358,17 @@ func asgInstances(ctx context.Context, c *ServiceClients, asgNames []string, see
 				return nil, nil, err
 			}
 			return out.AutoScalingGroups, out.NextToken, nil
-		})
-		partial = partial || !batchComplete
-		for _, asg := range asgs {
+		}))
+	}) {
+		partial = partial || !got.answer.complete
+		for _, asg := range got.answer.items {
 			for _, id := range asgMembers(asg) {
 				seen[id] = struct{}{}
 			}
 		}
-		if err != nil {
-			return true, err
+		if got.err != nil {
+			errs = append(errs, got.err)
 		}
 	}
-	return partial, nil
+	return partial, errors.Join(errs...)
 }

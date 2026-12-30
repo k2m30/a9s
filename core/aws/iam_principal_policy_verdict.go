@@ -5,6 +5,7 @@ package aws
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -108,34 +109,47 @@ func (v principalVerdict) withBoundary(rows []domain.DetailRow, tier string) []d
 func principalPolicyVerdict(ctx context.Context, clients *ServiceClients, sets []policySet, boundaryARN string, unread bool) principalVerdict {
 	var v principalVerdict
 	var held identityPolicies
-	add := func(h heldPolicy, call string, doc any, err error) {
-		if err != nil {
-			v.errs = append(v.errs, err)
-			return
-		}
-		parsed, ok := parsePolicyDoc(doc)
-		if !ok {
-			v.errs = append(v.errs, UnusableAnswerErr{Call: call, Field: "policy document for " + h.name})
-			return
-		}
-		held.add(h, parsed)
+	type document struct {
+		held heldPolicy
+		call string // the read that answers with the document
+		read func(ctx context.Context) (any, error)
 	}
+	var documents []document
 	for _, s := range sets {
 		for _, p := range s.attached {
 			policyARN := aws.ToString(p.PolicyArn)
-			doc, err := managedPolicyDocument(ctx, clients, policyARN)
-			add(heldPolicy{name: cmp.Or(aws.ToString(p.PolicyName), policyARN), via: s.via}, "GetPolicyVersion", doc, err)
+			documents = append(documents, document{heldPolicy{name: cmp.Or(aws.ToString(p.PolicyName), policyARN), via: s.via}, "GetPolicyVersion", func(ctx context.Context) (any, error) {
+				return managedPolicyDocument(ctx, clients, policyARN)
+			}})
 		}
 		read, call := inlinePolicyReader(clients.IAM, s.kind)
 		if read == nil {
 			continue
 		}
 		for _, name := range s.inline {
-			doc, err := clients.PolicyDocs().load(ctx, holderInlineKey(s.kind, s.holder, name), func(ctx context.Context) (any, error) {
-				return read(ctx, s.holder, name)
-			})
-			add(heldPolicy{name: name, via: s.via, inline: true}, call, doc, err)
+			documents = append(documents, document{heldPolicy{name: name, via: s.via, inline: true}, call, func(ctx context.Context) (any, error) {
+				return clients.PolicyDocs().load(ctx, holderInlineKey(s.kind, s.holder, name), func(ctx context.Context) (any, error) {
+					return read(ctx, s.holder, name)
+				})
+			}})
 		}
+	}
+	for _, got := range readEach(ctx, documents, func(ctx context.Context, d document) (iampolicy.Document, error) {
+		doc, err := d.read(ctx)
+		if err != nil {
+			return iampolicy.Document{}, err
+		}
+		parsed, ok := parsePolicyDoc(doc)
+		if !ok {
+			return iampolicy.Document{}, UnusableAnswerErr{Call: d.call, Field: "policy document for " + d.held.name}
+		}
+		return parsed, nil
+	}) {
+		if got.err != nil {
+			v.errs = append(v.errs, got.err)
+			continue
+		}
+		held.add(got.item.held, got.answer)
 	}
 	var boundary iampolicy.Document
 	hasBoundary := boundaryARN != ""
@@ -232,16 +246,6 @@ func fetchGroupInlinePolicy(ctx context.Context, api IAMGetGroupPolicyAPI, group
 	return decodePolicyDocument(*out.PolicyDocument)
 }
 
-// walkErr is the error a policy list walk leaves its holder's verdict with:
-// the call that failed, or the page cap when the walk stopped short of the
-// last page.
-func walkErr(complete bool, err error) error {
-	if err == nil && !complete {
-		return errPageCap
-	}
-	return err
-}
-
 func rolePolicySet(ctx context.Context, api IAMAPI, roleName string) (policySet, []error) {
 	attached, attachedComplete, attachedErr := listAttachedRolePolicies(ctx, api, roleName)
 	inline, inlineComplete, inlineErr := listRolePolicyNames(ctx, api, roleName)
@@ -300,11 +304,13 @@ func userPolicySets(ctx context.Context, clients *ServiceClients, userName strin
 	})
 	sets := []policySet{{kind: holderUser, holder: userName, attached: attached, inline: inline}}
 	errs := collectErrs(walkErr(attachedComplete, attachedErr), walkErr(inlineComplete, inlineErr), walkErr(groupsComplete, groupsErr))
-	for _, g := range groups {
-		name := aws.ToString(g.GroupName)
-		lists := groupPolicies(ctx, clients, name)
+	for _, got := range readEach(ctx, groups, func(ctx context.Context, g iamtypes.Group) (groupPolicyLists, error) {
+		lists := groupPolicies(ctx, clients, aws.ToString(g.GroupName))
+		return lists, errors.Join(collectErrs(walkErr(lists.attachedComplete, lists.attachedErr), walkErr(lists.inlineComplete, lists.inlineErr))...)
+	}) {
+		name, lists := aws.ToString(got.item.GroupName), got.answer
 		sets = append(sets, policySet{kind: holderGroup, holder: name, via: name, attached: lists.attached, inline: lists.inline})
-		errs = append(errs, collectErrs(walkErr(lists.attachedComplete, lists.attachedErr), walkErr(lists.inlineComplete, lists.inlineErr))...)
+		errs = append(errs, leafErrors(got.err)...)
 	}
 	return sets, errs
 }

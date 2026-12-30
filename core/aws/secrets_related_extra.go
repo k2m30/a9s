@@ -103,11 +103,17 @@ func checkSecretsEB(ctx context.Context, clients any, res resource.Resource, cac
 	}
 	ebList, capped := fanOut(live)
 	truncated = truncated || capped
-	for _, ebRes := range ebList {
+	namesSecret := func(opt ebtypes.ConfigurationOptionSetting) bool {
+		if opt.Value == nil {
+			return false
+		}
+		injected := aws.ToString(opt.Namespace) == "aws:elasticbeanstalk:application:environmentsecrets" && secretRefNames(*opt.Value, res, refContext(clients, nil, ""))
+		return injected || textNames(*opt.Value, resolveRef)
+	}
+	for _, got := range readEach(ctx, ebList, func(ctx context.Context, ebRes resource.Resource) (*elasticbeanstalk.DescribeConfigurationSettingsOutput, error) {
 		eb, ok := assertStruct[ebtypes.EnvironmentDescription](ebRes.RawStruct)
 		if !ok {
-			reads.missed()
-			continue
+			return nil, errRawStructMissing
 		}
 		appName := ""
 		if eb.ApplicationName != nil {
@@ -118,31 +124,23 @@ func checkSecretsEB(ctx context.Context, clients any, res resource.Resource, cac
 			envName = *eb.EnvironmentName
 		}
 		if appName == "" || envName == "" {
-			reads.missed()
-			continue
+			return nil, errRawStructMissing
 		}
-		cfgOut, err := ebAPI.DescribeConfigurationSettings(ctx, &elasticbeanstalk.DescribeConfigurationSettingsInput{
+		return ebAPI.DescribeConfigurationSettings(ctx, &elasticbeanstalk.DescribeConfigurationSettingsInput{
 			ApplicationName: &appName,
 			EnvironmentName: &envName,
 		})
-		if err != nil {
-			reads.fail(ebRes.ID, err)
+	}) {
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
-		for _, cfg := range cfgOut.ConfigurationSettings {
-			for _, opt := range cfg.OptionSettings {
-				if opt.Value == nil {
-					continue
-				}
-				injected := aws.ToString(opt.Namespace) == "aws:elasticbeanstalk:application:environmentsecrets" && secretRefNames(*opt.Value, res, refContext(clients, nil, ""))
-				if injected || textNames(*opt.Value, resolveRef) {
-					ids = append(ids, ebRes.ID)
-					goto nextEB
-				}
-			}
+		if slices.ContainsFunc(got.answer.ConfigurationSettings, func(cfg ebtypes.ConfigurationSettingsDescription) bool {
+			return slices.ContainsFunc(cfg.OptionSettings, namesSecret)
+		}) {
+			ids = append(ids, got.item.ID)
 		}
-	nextEB:
 	}
 
 	return reads.answer("eb", "secrets-related: DescribeConfigurationSettings", ids, truncated)
@@ -202,12 +200,11 @@ func checkSecretsECSTask(ctx context.Context, clients any, res resource.Resource
 	}
 	unjoined, capped := fanOut(unjoined)
 	truncated = truncated || capped
-	for _, taskRes := range unjoined {
+	for _, got := range readEach(ctx, unjoined, func(ctx context.Context, taskRes resource.Resource) (*ecstypes.TaskDefinition, error) {
 		// Cache stores ecstypes.Task — extract TaskDefinitionArn
 		task, isTask := assertStruct[ecstypes.Task](taskRes.RawStruct)
 		if !isTask {
-			reads.missed()
-			continue
+			return nil, errRawStructMissing
 		}
 		taskDefARN := ""
 		if task.TaskDefinitionArn != nil {
@@ -217,29 +214,29 @@ func checkSecretsECSTask(ctx context.Context, clients any, res resource.Resource
 			taskDefARN = taskRes.Fields["task_definition"]
 		}
 		if taskDefARN == "" {
-			reads.missed()
-			continue
+			return nil, errRawStructMissing
 		}
 		tdOut, err := ecsAPI.DescribeTaskDefinition(ctx, &ecspkg.DescribeTaskDefinitionInput{
 			TaskDefinition: &taskDefARN,
 		})
+		// "Task definition does not exist" (ClientException) is definitive
+		// absence, not a real failure — skip without aggregating. Every
+		// other error (AccessDenied, Throttling, transient) aggregates.
+		if ErrCodeIs(err, "ClientException") {
+			return nil, nil
+		}
 		if err != nil {
-			// "Task definition does not exist" (ClientException) is definitive
-			// absence, not a real failure — skip without aggregating. Every
-			// other error (AccessDenied, Throttling, transient) aggregates.
-			if ErrCodeIs(err, "ClientException") {
-				reads.read++
-				continue
-			}
-			reads.fail(taskRes.ID, err)
+			return nil, err
+		}
+		return tdOut.TaskDefinition, nil
+	}) {
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
-		if tdOut == nil || tdOut.TaskDefinition == nil {
-			continue
-		}
-		if secretsECSTaskRefsSecret(*tdOut.TaskDefinition, res, rc) {
-			ids = append(ids, taskRes.ID)
+		if got.answer != nil && secretsECSTaskRefsSecret(*got.answer, res, rc) {
+			ids = append(ids, got.item.ID)
 		}
 	}
 

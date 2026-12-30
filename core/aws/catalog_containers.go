@@ -210,8 +210,8 @@ func fetchNodeGroupsPage(ctx context.Context, clients any, continuationToken str
 			return out.Nodegroups, out.NextToken, nil
 		},
 		describe: func(ctx context.Context, cluster string, names []string) ([]resource.Resource, error) {
-			ngName := names[0]
-			rows := tally.one("DescribeNodegroup", ngName, ngRowID(cluster, ngName), func() (*resource.Resource, error) {
+			idOf := func(ngName string) string { return ngRowID(cluster, ngName) }
+			rows := describeEach(ctx, &tally, "DescribeNodegroup", names, idOf, func(ctx context.Context, ngName string) (*resource.Resource, error) {
 				descOutput, descErr := c.EKS.DescribeNodegroup(ctx, &eks.DescribeNodegroupInput{
 					ClusterName:   aws.String(cluster),
 					NodegroupName: aws.String(ngName),
@@ -223,22 +223,27 @@ func fetchNodeGroupsPage(ctx context.Context, clients any, continuationToken str
 					return nil, UnusableAnswerErr{Call: "DescribeNodegroup", Field: "node group"}
 				}
 				res := buildNodeGroupResource(cluster, ngName, descOutput.Nodegroup)
-				if lt := descOutput.Nodegroup.LaunchTemplate; ngNamesLaunchTemplate(lt) {
-					// A template nobody could read leaves image_id absent, which
-					// the ami → ng pivot reads as an image unread.
-					ltAttempted++
-					imageID, imgErr := resolveNGImageID(ctx, c.EC2, lt)
-					if imgErr != nil {
-						ltFailures = append(ltFailures, FailedCall(cluster+"/"+ngName, imgErr))
-					} else {
-						res.Fields["image_id"] = imageID
-					}
-				}
 				return &res, nil
-			}, func(err error) resource.Resource { return degradedNodeGroup(cluster, ngName, err) })
+			}, func(ngName string, err error) resource.Resource { return degradedNodeGroup(cluster, ngName, err) })
+			templated := slices.DeleteFunc(slices.Clone(rows), func(r resource.Resource) bool {
+				ng, ok := assertStruct[ekstypes.Nodegroup](r.RawStruct)
+				return !ok || !ngNamesLaunchTemplate(ng.LaunchTemplate)
+			})
+			ltAttempted += len(templated)
+			for _, got := range readEach(ctx, templated, func(ctx context.Context, r resource.Resource) (string, error) {
+				ng, _ := assertStruct[ekstypes.Nodegroup](r.RawStruct)
+				return resolveNGImageID(ctx, c.EC2, ng.LaunchTemplate)
+			}) {
+				// A template nobody could read leaves image_id absent, which
+				// the ami → ng pivot reads as an image unread.
+				if got.err != nil {
+					ltFailures = append(ltFailures, FailedCall(got.item.ID, got.err))
+					continue
+				}
+				got.item.Fields["image_id"] = got.answer
+			}
 			return rows, nil
 		},
-		batch: 1,
 	}
 	result, err := walk.page(ctx, continuationToken)
 	return result, JoinAggregates(

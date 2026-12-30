@@ -616,6 +616,10 @@ func rwCloudFront(req *http.Request) *http.Response {
 			`</WebACLId></DistributionSummary></Items>`
 		quantity = 1
 	}
+	if strings.HasSuffix(path, "/distribution-tenants-by-customization") {
+		return rwResponse(200, "text/xml", []byte(`<?xml version="1.0" encoding="UTF-8"?>
+<ListDistributionTenantsByCustomizationResult xmlns="http://cloudfront.amazonaws.com/doc/2020-05-31/"></ListDistributionTenantsByCustomizationResult>`), nil)
+	}
 	if !strings.Contains(path, "/distributionsByWebACLId/") {
 		return rwResponse(400, "text/xml", []byte(`<ErrorResponse><Error><Type>Sender</Type><Code>InvalidArgument</Code><Message>cloudfront `+req.URL.Path+` is not modelled by the region test world</Message></Error></ErrorResponse>`), nil)
 	}

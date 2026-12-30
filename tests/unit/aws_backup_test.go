@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -298,12 +299,13 @@ func TestBackup_EnumerateSelection_FailClosedOnGetError(t *testing.T) {
 		getSelectionErr:    fmt.Errorf("AccessDeniedException: insufficient permissions"),
 	}
 
-	resources, err := collectAllPages(func(token string) (resource.FetchResult, error) {
-		return awsclient.FetchBackupPlansPage(context.Background(), mock, token)
-	})
-	if err != nil {
-		t.Fatalf("FetchBackupPlans must not propagate GetBackupSelection errors: %v", err)
+	// A refused selection read is reported beside the plan's row, like every
+	// other per-item failure.
+	page, err := awsclient.FetchBackupPlansPage(context.Background(), mock, "")
+	if err == nil || !strings.Contains(err.Error(), "failed for 1 of 1 IDs: ") || !strings.Contains(err.Error(), "plan-fail-closed-001") {
+		t.Errorf("error = %v, want the refused selection of plan-fail-closed-001", err)
 	}
+	resources := page.Resources
 	if len(resources) != 1 {
 		t.Fatalf("one plan must still be returned: got %d", len(resources))
 	}

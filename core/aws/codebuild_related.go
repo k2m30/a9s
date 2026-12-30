@@ -10,6 +10,7 @@ import (
 	"slices"
 
 	cbtypes "github.com/aws/aws-sdk-go-v2/service/codebuild/types"
+	cptypes "github.com/aws/aws-sdk-go-v2/service/codepipeline/types"
 
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -55,20 +56,19 @@ func checkCbPipeline(ctx context.Context, clients any, res resource.Resource, ca
 	var reads rowReads
 	pipelineList, capped := fanOut(pipelineList)
 	truncated = truncated || capped
-	for _, pipelineRes := range pipelineList {
-		pipelineName := pipelineRes.ID
-		if pipelineName == "" {
-			reads.missed()
-			continue
+	for _, got := range readEach(ctx, pipelineList, func(ctx context.Context, pipelineRes resource.Resource) (*cptypes.PipelineDeclaration, error) {
+		if pipelineRes.ID == "" {
+			return nil, errRawStructMissing
 		}
-		p, err := pipelineGetDeclaration(ctx, clients, pipelineName)
-		if err != nil {
-			reads.fail(pipelineName, err)
+		return pipelineGetDeclaration(ctx, clients, pipelineRes.ID)
+	}) {
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
-		if slices.Contains(pipelineActionRefs(clients, p, "CodeBuild", "ProjectName")[""], projectName) {
-			ids = append(ids, pipelineName)
+		if slices.Contains(pipelineActionRefs(clients, got.answer, "CodeBuild", "ProjectName")[""], projectName) {
+			ids = append(ids, got.item.ID)
 		}
 	}
 	return reads.answer("pipeline", "cb-related: GetPipeline", ids, truncated)

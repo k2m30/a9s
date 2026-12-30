@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -22,7 +23,7 @@ import (
 // be read is a failure of the list, since a row has no not-inspected mark.
 func JudgeRolePolicies(ctx context.Context, clients *ServiceClients, res resource.FetchResult) (resource.FetchResult, error) {
 	var failures []Failure
-	for i, r := range res.Resources {
+	for i, got := range readEach(ctx, res.Resources, func(ctx context.Context, r resource.Resource) (principalVerdict, error) {
 		row, _ := assertStruct[RolePolicyRow](r.RawStruct)
 		set := policySet{kind: holderRole, holder: r.Fields["role_name"]}
 		if row.PolicyType == "Inline" {
@@ -31,7 +32,10 @@ func JudgeRolePolicies(ctx context.Context, clients *ServiceClients, res resourc
 			set.attached = []iamtypes.AttachedPolicy{{PolicyName: aws.String(row.PolicyName), PolicyArn: aws.String(row.PolicyArn)}}
 		}
 		v := principalPolicyVerdict(ctx, clients, []policySet{set}, "", false)
-		for _, err := range v.errs {
+		return v, errors.Join(v.errs...)
+	}) {
+		r, v := got.item, got.answer
+		for _, err := range leafErrors(got.err) {
 			failures = append(failures, FailedCall(r.ID, err))
 		}
 		switch {

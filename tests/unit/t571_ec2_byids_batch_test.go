@@ -3,6 +3,7 @@ package unit_test
 import (
 	"context"
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -17,11 +18,14 @@ import (
 // reservation per instance, and records how many ids each call carried.
 type t571EC2DescribeByID struct {
 	awsclient.EC2API
+	mu      sync.Mutex
 	batches []int
 }
 
 func (f *t571EC2DescribeByID) DescribeInstances(_ context.Context, in *ec2.DescribeInstancesInput, _ ...func(*ec2.Options)) (*ec2.DescribeInstancesOutput, error) {
+	f.mu.Lock()
 	f.batches = append(f.batches, len(in.InstanceIds))
+	f.mu.Unlock()
 	out := &ec2.DescribeInstancesOutput{}
 	for _, id := range in.InstanceIds {
 		out.Reservations = append(out.Reservations, ec2types.Reservation{

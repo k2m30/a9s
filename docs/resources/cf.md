@@ -64,8 +64,8 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `acm`, `
 ### `waf`
 
 - **Why related**: `Distribution.WebACLId` — the WAFv2 / WAF-Classic Web ACL in front of the distribution. When rate-limited / blocked traffic explains a drop, operator pivots to the ACL to inspect rules and blocked-request counts.
-- **How discovered**: read `WebACLId` on the distribution (empty string means no ACL attached).
-- **Count shown**: yes (0 or 1).
+- **How discovered**: read `WebACLId` on the distribution (empty string means no ACL attached). For a multi-tenant distribution (`ConnectionMode=tenant-only`), also read the web ACL of each tenant (`cloudfront:ListDistributionTenants(AssociationFilter.DistributionId)`, `Customizations.WebAcl`).
+- **Count shown**: yes (0 or 1; more for a multi-tenant distribution).
 
 ### `ct-events`
 

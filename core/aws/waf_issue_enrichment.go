@@ -42,17 +42,18 @@ type wafScopeErr struct {
 func wafLoggingConfigurations(ctx context.Context, api WAFv2API, arn string) ([]wafv2types.LoggingConfiguration, []wafScopeErr) {
 	var configs []wafv2types.LoggingConfiguration
 	var errs []wafScopeErr
-	for _, scope := range wafv2types.LogScope("").Values() {
-		out, err := api.GetLoggingConfiguration(ctx, &wafv2svc.GetLoggingConfigurationInput{ResourceArn: aws.String(arn), LogScope: scope})
-		if _, none := errors.AsType[*wafv2types.WAFNonexistentItemException](err); none {
+	for _, got := range readEach(ctx, wafv2types.LogScope("").Values(), func(ctx context.Context, scope wafv2types.LogScope) (*wafv2svc.GetLoggingConfigurationOutput, error) {
+		return api.GetLoggingConfiguration(ctx, &wafv2svc.GetLoggingConfigurationInput{ResourceArn: aws.String(arn), LogScope: scope})
+	}) {
+		if _, none := errors.AsType[*wafv2types.WAFNonexistentItemException](got.err); none {
 			continue
 		}
-		if err != nil {
-			errs = append(errs, wafScopeErr{scope, err})
+		if got.err != nil {
+			errs = append(errs, wafScopeErr{got.item, got.err})
 			continue
 		}
-		if out.LoggingConfiguration != nil {
-			configs = append(configs, *out.LoggingConfiguration)
+		if got.answer.LoggingConfiguration != nil {
+			configs = append(configs, *got.answer.LoggingConfiguration)
 		}
 	}
 	return configs, errs
@@ -101,7 +102,11 @@ var wafSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			case len(configs) > 0:
 				return false, nil
 			case len(scopeErrs) > 0:
-				return false, scopeErrs[0].err
+				var errs []error
+				for _, se := range scopeErrs {
+					errs = append(errs, se.err)
+				}
+				return false, errors.Join(errs...)
 			}
 			return true, nil
 		},
@@ -180,7 +185,8 @@ var wafSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 
 // wafOrphaned reports whether the web ACL protects nothing; a session with no
 // WAF client reads nothing. A CLOUDFRONT ACL's distributions are asked for
-// first. ListResourcesForWebACL then answers one resource type per call, so
+// first, everywhere CloudFront records them (wafCloudFrontReads).
+// ListResourcesForWebACL then answers one resource type per call, so
 // the ACL is asked for each type of its scope until one names a resource,
 // which decides the verdict, or fails, which leaves it unknown; so does a
 // distribution list that stopped at its page cap.
@@ -191,12 +197,14 @@ func wafOrphaned(ctx context.Context, p SignalPass, r resource.Resource) (bool, 
 		return false, nil
 	}
 	if scope == wafScopeCloudFront {
-		ids, complete, err := wafDistributionIDs(ctx, p.Clients, arn)
-		if err == nil && len(ids) == 0 && !complete {
-			err = errPageCap
-		}
-		if err != nil || len(ids) > 0 {
-			return false, err
+		for _, read := range wafCloudFrontReads {
+			ids, complete, err := read(ctx, p.Clients, arn)
+			if len(ids) > 0 {
+				return false, nil
+			}
+			if open := walkErr(complete, err); open != nil {
+				return false, open
+			}
 		}
 	}
 	for _, rt := range wafResourceTypes(scope) {

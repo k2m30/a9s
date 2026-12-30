@@ -238,7 +238,8 @@ func t7aEC2App(t *testing.T, fake *t7aEC2) (*t6App, []resource.Resource) {
 	t.Helper()
 	clients := &awsclient.ServiceClients{EC2: fake}
 	page, err := unit.BindPage("ec2")(awsclient.FetchEC2InstancesPage(context.Background(), fake, ""))
-	if err != nil || len(page.Resources) != len(fake.instances) {
+	// A refused status read leaves the rows and is the page's error.
+	if (err != nil) != fake.statusDenied || len(page.Resources) != len(fake.instances) {
 		t.Fatalf("ec2 fetch: %d rows, err %v; want %d", len(page.Resources), err, len(fake.instances))
 	}
 	fake.resetCalls()

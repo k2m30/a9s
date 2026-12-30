@@ -217,19 +217,16 @@ func vpcIngressAllowed(ctx context.Context, c *ServiceClients, vpc, subnet strin
 			}
 			return out.VpcBlockPublicAccessExclusions, out.NextToken, nil
 		})
-		if exclErr == nil && !complete {
-			exclErr = errPageCap
-		}
 		b.exclusions = excl
-		return b, exclErr
+		return b, walkErr(complete, exclErr)
 	})
-	if err != nil {
+	if err != nil && b.mode == "" {
 		return false, err
 	}
 	if b.mode == ec2types.InternetGatewayBlockModeOff || b.mode == "" {
 		return true, nil
 	}
-	return slices.ContainsFunc(b.exclusions, func(e ec2types.VpcBlockPublicAccessExclusion) bool {
+	excluded := slices.ContainsFunc(b.exclusions, func(e ec2types.VpcBlockPublicAccessExclusion) bool {
 		if e.InternetGatewayExclusionMode != ec2types.InternetGatewayExclusionModeAllowBidirectional {
 			return false
 		}
@@ -241,7 +238,11 @@ func vpcIngressAllowed(ctx context.Context, c *ServiceClients, vpc, subnet strin
 		}
 		a, ok := ARNForService(aws.ToString(e.ResourceArn), "ec2")
 		return ok && (a.Resource == "vpc/"+vpc || a.Resource == "subnet/"+subnet)
-	}), nil
+	})
+	if excluded {
+		return true, nil
+	}
+	return false, err
 }
 
 // ebsEncryptionByDefault reports whether the Region encrypts every new EBS

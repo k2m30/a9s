@@ -32,11 +32,11 @@ func EnrichTGWAttachments(ctx context.Context, clients *ServiceClients, resource
 	return runSignals(ctx, clients, resources, cache, tgwSignals...)
 }
 
-// tgwAttachments is the attachments one gateway's read returned; read is
-// false when the session has no EC2 client.
+// tgwAttachments is the attachments one gateway's walk read; read is false
+// when the session has no EC2 client.
 type tgwAttachments struct {
 	read bool
-	list []ec2types.TransitGatewayAttachment
+	walked[ec2types.TransitGatewayAttachment]
 }
 
 var tgwSignals = []signal{ //nolint:gochecknoglobals // static declaration, read by the catalog literal
@@ -48,7 +48,7 @@ var tgwSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			if p.Clients.EC2 == nil {
 				return tgwAttachments{}, nil
 			}
-			list, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.TransitGatewayAttachment, *string, error) {
+			return tgwAttachments{true, walkOf(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.TransitGatewayAttachment, *string, error) {
 				out, err := p.Clients.EC2.DescribeTransitGatewayAttachments(ctx, &ec2svc.DescribeTransitGatewayAttachmentsInput{
 					Filters: []ec2types.Filter{
 						{Name: aws.String("transit-gateway-id"), Values: []string{r.ID}},
@@ -59,11 +59,7 @@ var tgwSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 					return nil, nil, err
 				}
 				return out.TransitGatewayAttachments, out.NextToken, nil
-			})
-			if err == nil && !complete {
-				err = errPageCap
-			}
-			return tgwAttachments{read: true, list: list}, err
+			}))}, nil
 		},
 		Judge: judgeTGWAttachments,
 	},
@@ -79,7 +75,7 @@ func judgeTGWAttachments(result *IssueEnricherResult, r resource.Resource, a tgw
 	// only the worst of them leaves the other two unsayable.
 	attRows := map[domain.FindingCode][]domain.DetailRow{}
 	issueCount := 0
-	for _, att := range a.list {
+	for _, att := range a.items {
 		attID := ""
 		if att.TransitGatewayAttachmentId != nil {
 			attID = *att.TransitGatewayAttachmentId
@@ -109,17 +105,18 @@ func judgeTGWAttachments(result *IssueEnricherResult, r resource.Resource, a tgw
 			domain.DetailRow{Label: "Attachment", Value: attID, Tier: tier},
 			domain.DetailRow{Label: "State", Value: humanState, Tier: tier})
 	}
-	attStatusVal := ""
-	if issueCount > 0 {
-		attStatusVal = fmt.Sprintf("%d issues", issueCount)
-	}
-	result.FieldUpdates[tgwID] = map[string]string{
-		"att_status": attStatusVal,
+	switch {
+	case issueCount > 0 && a.open != nil:
+		result.FieldUpdates[tgwID] = map[string]string{"att_status": resource.FormatTruncated(issueCount) + " issues"}
+	case issueCount > 0:
+		result.FieldUpdates[tgwID] = map[string]string{"att_status": fmt.Sprintf("%d issues", issueCount)}
+	case a.open == nil:
+		result.FieldUpdates[tgwID] = map[string]string{"att_status": ""}
 	}
 	for _, c := range []domain.FindingCode{tgwCodeAttachmentFailed, tgwCodeAttachmentTransitional} {
 		if rows := attRows[c]; len(rows) > 0 {
 			setWave2Finding(result, tgwID, c, rows)
 		}
 	}
-	return nil
+	return a.open
 }

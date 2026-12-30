@@ -77,17 +77,23 @@ func readASGLaunch(ctx context.Context, clients any, asg asgtypes.AutoScalingGro
 			out.profiles = append(out.profiles, aws.ToString(lc.IamInstanceProfile))
 		}
 	}
-	for _, spec := range templates {
-		if !ltOK {
-			missed++
-			continue
-		}
+	if !ltOK {
+		missed += len(templates)
+		templates = nil
+	}
+	for _, got := range readEach(ctx, templates, func(ctx context.Context, spec asgtypes.LaunchTemplateSpecification) (*ec2types.ResponseLaunchTemplateData, error) {
 		data, gone, err := launchTemplateData(ctx, ltAPI, spec.LaunchTemplateId, spec.LaunchTemplateName, spec.Version)
-		if err != nil {
-			failures = append(failures, FailedCall(cmp.Or(aws.ToString(spec.LaunchTemplateId), aws.ToString(spec.LaunchTemplateName)), err))
+		if gone {
+			return nil, nil
+		}
+		return data, err
+	}) {
+		spec, data := got.item, got.answer
+		if got.err != nil {
+			failures = append(failures, FailedCall(cmp.Or(aws.ToString(spec.LaunchTemplateId), aws.ToString(spec.LaunchTemplateName)), got.err))
 			continue
 		}
-		if gone {
+		if data == nil {
 			continue
 		}
 		out.images = append(out.images, aws.ToString(data.ImageId))

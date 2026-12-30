@@ -193,17 +193,14 @@ func lambdaHasOnFailureDestination(ctx context.Context, api LambdaListFunctionEv
 		}
 		return out.FunctionEventInvokeConfigs, out.NextMarker, nil
 	})
-	if err != nil {
-		return false, err
-	}
 	found := slices.ContainsFunc(configs, func(c lambdatypes.FunctionEventInvokeConfig) bool {
 		q := lambdaQualifier(aws.ToString(c.FunctionArn))
 		return (q == "" || q == "$LATEST") && c.DestinationConfig != nil && c.DestinationConfig.OnFailure != nil && aws.ToString(c.DestinationConfig.OnFailure.Destination) != ""
 	})
-	if !found && !complete {
-		return false, errPageCap
+	if found {
+		return true, nil
 	}
-	return found, nil
+	return false, walkErr(complete, err)
 }
 
 // lambdaFunction is the function's GetFunction answer; nil without a client
@@ -253,6 +250,8 @@ func lambdaPolicy(ctx context.Context, api LambdaGetPolicyAPI, name, qualifier s
 	return aws.ToString(out.Policy), nil
 }
 
+// lambdaFunctionURLs is the function's URLs that were read, and what the walk
+// left open (walkErr).
 func lambdaFunctionURLs(ctx context.Context, api LambdaListFunctionUrlConfigsAPI, name string) ([]lambdatypes.FunctionUrlConfig, error) {
 	// ListFunctionUrlConfigs pages by Marker and NextMarker
 	// (https://docs.aws.amazon.com/lambda/latest/api/API_ListFunctionUrlConfigs.html).
@@ -266,13 +265,7 @@ func lambdaFunctionURLs(ctx context.Context, api LambdaListFunctionUrlConfigsAPI
 		}
 		return out.FunctionUrlConfigs, out.NextMarker, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	if !complete {
-		return nil, errPageCap
-	}
-	return configs, nil
+	return configs, walkErr(complete, err)
 }
 
 // lambdaURLQualifier is the alias a function URL belongs to; "" for a URL on
@@ -302,17 +295,18 @@ func lambdaQualifier(functionARN string) string {
 func lambdaURLPolicies(ctx context.Context, api LambdaGetPolicyAPI, name string, urls []lambdatypes.FunctionUrlConfig) (map[string]string, []error) {
 	policies := map[string]string{}
 	var errs []error
+	var qualifiers []string
 	for _, u := range urls {
-		q := lambdaURLQualifier(u)
-		if _, seen := policies[q]; seen || q == "" {
+		qualifiers = append(qualifiers, lambdaURLQualifier(u))
+	}
+	for _, got := range readEach(ctx, distinct(qualifiers), func(ctx context.Context, q string) (string, error) {
+		return lambdaPolicy(ctx, api, name, q)
+	}) {
+		if got.err != nil && !isLambdaNoPolicy(got.err) {
+			errs = append(errs, got.err)
 			continue
 		}
-		doc, err := lambdaPolicy(ctx, api, name, q)
-		if err != nil && !isLambdaNoPolicy(err) {
-			errs = append(errs, err)
-			continue
-		}
-		policies[q] = doc
+		policies[got.item] = got.answer
 	}
 	return policies, errs
 }

@@ -2,6 +2,7 @@ package unit_test
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -220,11 +221,11 @@ type t570Athena struct {
 	awsclient.AthenaAPI
 	workgroup string
 	config    athenatypes.WorkGroupConfiguration
-	calls     int
+	calls     atomic.Int32
 }
 
 func (f *t570Athena) GetWorkGroup(ctx context.Context, in *athena.GetWorkGroupInput, opt ...func(*athena.Options)) (*athena.GetWorkGroupOutput, error) {
-	f.calls++
+	f.calls.Add(1)
 	out, err := f.AthenaAPI.GetWorkGroup(ctx, in, opt...)
 	if err != nil || aws.ToString(in.WorkGroup) != f.workgroup || out.WorkGroup == nil {
 		return out, err

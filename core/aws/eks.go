@@ -34,22 +34,18 @@ func FetchEKSClustersPage(ctx context.Context, c *ServiceClients, continuationTo
 		return resource.FetchResult{}, fmt.Errorf("listing EKS clusters: %w", err)
 	}
 
-	var resources []resource.Resource
 	var tally describeTally
-	for _, name := range listOutput.Clusters {
-		rows := tally.one("DescribeCluster", name, name, func() (*resource.Resource, error) {
-			out, err := c.EKS.DescribeCluster(ctx, &eks.DescribeClusterInput{Name: aws.String(name)})
-			if err != nil {
-				return nil, err
-			}
-			if out.Cluster == nil {
-				return nil, UnusableAnswerErr{Call: "DescribeCluster", Field: "cluster"}
-			}
-			r := buildEKSResource(name, out.Cluster)
-			return &r, nil
-		}, func(err error) resource.Resource { return degradedRow(name, err) })
-		resources = append(resources, rows...)
-	}
+	resources := describeEach(ctx, &tally, "DescribeCluster", listOutput.Clusters, listedNameIsID, func(ctx context.Context, name string) (*resource.Resource, error) {
+		out, err := c.EKS.DescribeCluster(ctx, &eks.DescribeClusterInput{Name: aws.String(name)})
+		if err != nil {
+			return nil, err
+		}
+		if out.Cluster == nil {
+			return nil, UnusableAnswerErr{Call: "DescribeCluster", Field: "cluster"}
+		}
+		r := buildEKSResource(name, out.Cluster)
+		return &r, nil
+	}, degradedRow)
 
 	isTruncated := listOutput.NextToken != nil
 	var nextToken string
@@ -149,11 +145,11 @@ var eksControlPlaneLogTypes = []ekstypes.LogType{ //nolint:gochecknoglobals // s
 }
 
 // eksCatalogue is what AWS says about every Kubernetes minor, keyed by
-// version; complete is false when the walk stopped at its page limit, so a
-// version it does not list may be on a page nobody read.
+// version; open is what the walk left unread, where a version it does not
+// list may be.
 type eksCatalogue struct {
 	versions map[string]ekstypes.ClusterVersionInformation
-	complete bool
+	open     error
 }
 
 // eksVersionCatalogue reads the catalogue once for the pass: the support state
@@ -174,10 +170,13 @@ func eksVersionCatalogue(ctx context.Context, api EKSAPI) (eksCatalogue, error) 
 		}
 		return out.ClusterVersions, out.NextToken, nil
 	})
-	if err != nil {
+	if err != nil && len(versions) == 0 {
 		return eksCatalogue{}, err
 	}
-	catalogue := eksCatalogue{versions: make(map[string]ekstypes.ClusterVersionInformation, len(versions)), complete: complete}
+	catalogue := eksCatalogue{versions: make(map[string]ekstypes.ClusterVersionInformation, len(versions))}
+	if open := walkErr(complete, err); open != nil {
+		catalogue.open = &sharedErr{open}
+	}
 	for _, v := range versions {
 		if key := aws.ToString(v.ClusterVersion); key != "" && v.VersionStatus != "" {
 			catalogue.versions[key] = v
@@ -228,8 +227,8 @@ func judgeEKSVersion(out *IssueEnricherResult, r resource.Resource, c eksCatalog
 	case versionUnread:
 		return notInspected("DescribeClusterVersions")
 	case versionUnlisted:
-		if !c.complete {
-			return errPageCap
+		if c.open != nil {
+			return c.open
 		}
 		return notInspected(checkVersionUnlisted)
 	case versionSupported:

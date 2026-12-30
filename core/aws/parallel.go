@@ -15,7 +15,8 @@ import (
 // cancelled, no NEW fn calls are started (in-flight ones finish); it returns
 // ctx.Err() in that case, nil otherwise. limit <= 1 or n <= 1 degrade to a
 // plain sequential loop (in ascending order). fn is responsible for its own
-// result collection and locking.
+// result collection and locking. A panic in fn is raised again on the caller's
+// goroutine once every item has ended, where the caller's recover answers it.
 //
 // The context fn gets carries its item's place under the limit, and fn passes
 // it to its calls. An item holds the place while it has a call out or
@@ -47,6 +48,7 @@ func ForEachParallel(ctx context.Context, n, limit int, fn func(ctx context.Cont
 	}
 	began := time.Now()
 	var wg sync.WaitGroup
+	var fault atomic.Pointer[any]
 
 	for i := range n {
 		itemCtx := ctx
@@ -58,13 +60,52 @@ func ForEachParallel(ctx context.Context, n, limit int, fn func(ctx context.Cont
 			break
 		}
 		wg.Go(func() {
-			defer own.give()
+			defer func() {
+				if rec := recover(); rec != nil {
+					fault.CompareAndSwap(nil, &rec)
+				}
+				own.give()
+			}()
 			fn(context.WithValue(itemCtx, placeKey{}, own), i)
 		})
 	}
 
 	wg.Wait()
+	if rec := fault.Load(); rec != nil {
+		panic(*rec)
+	}
 	return ctx.Err()
+}
+
+// itemRead is what the read of one item answered.
+type itemRead[T, A any] struct {
+	item   T
+	answer A
+	err    error
+}
+
+// readEach is the one way to make one read per item: read runs once for each
+// of items, EnrichmentParallelism of them out at a time, and the answers come
+// back in the items' order. An item ctx stopped before its read has ctx's
+// error, so it is a failure of the caller's like any other. read runs beside
+// itself: it writes nothing its caller holds, and what it found is its answer.
+//
+// A loop that sends its calls one after another is right only when an answer
+// decides what is asked next; TestTlist_NoCallPerItemInALoop names those.
+func readEach[T, A any](ctx context.Context, items []T, read func(ctx context.Context, item T) (A, error)) []itemRead[T, A] {
+	reads := make([]itemRead[T, A], len(items))
+	made := make([]bool, len(items))
+	stopped := ForEachParallel(ctx, len(items), EnrichmentParallelism, func(ctx context.Context, i int) {
+		made[i] = true
+		reads[i].answer, reads[i].err = read(ctx, items[i])
+	})
+	for i, item := range items {
+		reads[i].item = item
+		if !made[i] {
+			reads[i].err = stopped
+		}
+	}
+	return reads
 }
 
 // place is one item's place under the limit of its loop, which places counts.

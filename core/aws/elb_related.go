@@ -165,32 +165,29 @@ func checkELBACM(ctx context.Context, clients any, res resource.Resource, _ reso
 	}
 	certAPI, sniReadable := c.ELBv2.(ELBv2DescribeListenerCertificatesAPI)
 	var failures []Failure
-	for _, ls := range listeners {
-		add(ls.Certificates)
-		if ls.Protocol != elbv2types.ProtocolEnumHttps && ls.Protocol != elbv2types.ProtocolEnumTls {
-			continue
-		}
-		if !sniReadable {
-			complete = false
-			continue
-		}
+	for _, got := range readEach(ctx, listeners, func(ctx context.Context, ls elbv2types.Listener) (pagedItems[elbv2types.Certificate], error) {
 		listenerARN := aws.ToString(ls.ListenerArn)
-		if listenerARN == "" {
-			continue
+		switch {
+		case ls.Protocol != elbv2types.ProtocolEnumHttps && ls.Protocol != elbv2types.ProtocolEnumTls:
+			return pagedItems[elbv2types.Certificate]{complete: true}, nil
+		case !sniReadable || listenerARN == "":
+			return pagedItems[elbv2types.Certificate]{complete: sniReadable}, nil
 		}
-		sni, sniComplete, sniErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]elbv2types.Certificate, *string, error) {
+		return paged(PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]elbv2types.Certificate, *string, error) {
 			out, err := certAPI.DescribeListenerCertificates(ctx, &elbv2.DescribeListenerCertificatesInput{ListenerArn: &listenerARN, Marker: marker})
 			if err != nil {
 				return nil, nil, err
 			}
 			return out.Certificates, out.NextMarker, nil
-		})
-		if sniErr != nil {
-			failures = append(failures, FailedCall(listenerARN, sniErr))
+		}))
+	}) {
+		add(got.item.Certificates)
+		add(got.answer.items)
+		if got.err != nil {
+			failures = append(failures, FailedCall(aws.ToString(got.item.ListenerArn), got.err))
 			continue
 		}
-		complete = complete && sniComplete
-		add(sni)
+		complete = complete && got.answer.complete
 	}
 	if aggErr := AggregateFailures("elb-related: DescribeListenerCertificates", failures, len(listeners)); aggErr != nil && len(ids) == 0 {
 		// Nothing was read at all: the failures establish nothing about how

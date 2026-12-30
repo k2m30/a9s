@@ -86,7 +86,7 @@ var errS3ListIncomplete = errors.New(checkListIncomplete("s3"))
 // not-found. A denial, or a redirect to the bucket's own region, is AWS
 // answering about a bucket it found (s3HeadBucketSaysExists). Any other error
 // — a 400 such as an expired token, a server fault past its retries, a
-// timeout — answers nothing: the first is returned beside the buckets the
+// timeout — answers nothing: they are returned beside the buckets the
 // other origins proved gone, as is errS3ListIncomplete when the cache cannot
 // confirm anything.
 // api is nil when the session has no S3 client, and the question is not asked.
@@ -95,7 +95,8 @@ func cfOriginBucketsGone(ctx context.Context, api S3HeadBucketAPI, origins []cft
 		return nil, nil
 	}
 	var gone map[string]bool
-	var unread error
+	var unread []error
+	var unlisted []string
 	for _, origin := range origins {
 		bucket, isS3 := S3OriginBucket(aws.ToString(origin.DomainName))
 		if !isS3 {
@@ -104,22 +105,24 @@ func cfOriginBucketsGone(ctx context.Context, api S3HeadBucketAPI, origins []cft
 		if knownBuckets == nil {
 			return nil, errS3ListIncomplete
 		}
-		if knownBuckets[bucket] {
-			continue
+		if !knownBuckets[bucket] {
+			unlisted = append(unlisted, bucket)
 		}
-		_, err := api.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(bucket)})
-		if S3HeadBucketSaysMissing(err) {
+	}
+	for _, got := range readEach(ctx, distinct(unlisted), func(ctx context.Context, bucket string) (*s3.HeadBucketOutput, error) {
+		return api.HeadBucket(ctx, &s3.HeadBucketInput{Bucket: aws.String(bucket)})
+	}) {
+		switch {
+		case S3HeadBucketSaysMissing(got.err):
 			if gone == nil {
 				gone = make(map[string]bool)
 			}
-			gone[bucket] = true
-			continue
-		}
-		if err != nil && !s3HeadBucketSaysExists(err) && unread == nil {
-			unread = err
+			gone[got.item] = true
+		case got.err != nil && !s3HeadBucketSaysExists(got.err):
+			unread = append(unread, got.err)
 		}
 	}
-	return gone, unread
+	return gone, errors.Join(unread...)
 }
 
 // cfOrigins is the distribution's origin list: from its config when that was
@@ -229,7 +232,8 @@ func cfLegacyLoggingOff(cfg *cftypes.DistributionConfig) bool {
 // delivery sends logs for: the sources named by a delivery, and the ARNs those
 // sources log. A source with no delivery sends nothing anywhere. CloudFront
 // keeps these in CloudWatch Logs in us-east-1 whatever the destination's
-// Region. A nil api reads as no v2 delivery.
+// Region. A nil api reads as no v2 delivery. An ARN found is logged; the error
+// says what was left unread, where any other may be.
 func cfStandardLoggingARNs(ctx context.Context, api CWLogsDeliveriesAPI) (map[string]bool, error) {
 	if api == nil {
 		return nil, nil
@@ -248,12 +252,6 @@ func cfStandardLoggingARNs(ctx context.Context, api CWLogsDeliveriesAPI) (map[st
 		}
 		return out.DeliverySources, out.NextToken, nil
 	})
-	if err := errors.Join(deliveriesErr, sourcesErr); err != nil {
-		return nil, err
-	}
-	if !deliveriesComplete || !sourcesComplete {
-		return nil, errPageCap
-	}
 	delivered := make(map[string]bool, len(deliveries))
 	for _, d := range deliveries {
 		delivered[aws.ToString(d.DeliverySourceName)] = true
@@ -266,7 +264,7 @@ func cfStandardLoggingARNs(ctx context.Context, api CWLogsDeliveriesAPI) (map[st
 			}
 		}
 	}
-	return logged, nil
+	return logged, errors.Join(walkErr(deliveriesComplete, deliveriesErr), walkErr(sourcesComplete, sourcesErr))
 }
 
 // cachedBucketNames returns the set of bucket names the s3 cache holds, or nil
@@ -376,10 +374,10 @@ var cfSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			logged, err := passOnce(ctx, p, "cf/standard-logging", func(ctx context.Context) (map[string]bool, error) {
 				return cfStandardLoggingARNs(ctx, api)
 			})
-			if err != nil {
-				return false, err
+			if logged[r.Fields["arn"]] {
+				return false, nil
 			}
-			return !logged[r.Fields["arn"]], nil
+			return true, err
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, off bool) error {
 			if off {

@@ -57,7 +57,13 @@ func FetchEFSFileSystemsPage(ctx context.Context, api EFSDescribeFileSystemsAPI,
 	asked := 0
 	apAPI, listsAccessPoints := api.(EFSDescribeAccessPointsAPI)
 
-	for _, fs := range output.FileSystems {
+	for _, got := range readEach(ctx, output.FileSystems, func(ctx context.Context, fs efstypes.FileSystemDescription) ([]string, error) {
+		if !listsAccessPoints || aws.ToString(fs.FileSystemId) == "" {
+			return nil, nil
+		}
+		return efsAccessPointIDs(ctx, apAPI, *fs.FileSystemId)
+	}) {
+		fs := got.item
 		fsID := ""
 		if fs.FileSystemId != nil {
 			fsID = *fs.FileSystemId
@@ -98,11 +104,10 @@ func FetchEFSFileSystemsPage(ctx context.Context, api EFSDescribeFileSystemsAPI,
 
 		if listsAccessPoints && fsID != "" {
 			asked++
-			ids, err := efsAccessPointIDs(ctx, apAPI, fsID)
-			if err != nil {
-				failures = append(failures, FailedCall(fsID, err))
+			if got.err != nil {
+				failures = append(failures, FailedCall(fsID, got.err))
 			}
-			r.Fields["access_point_ids"] = strings.Join(ids, ",")
+			r.Fields["access_point_ids"] = strings.Join(got.answer, ",")
 		}
 
 		resources = append(resources, r)

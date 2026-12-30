@@ -20,7 +20,7 @@ import (
 // caller's already-loaded list). The IDs go in batches of ec2MaxIDsPerCall;
 // missing IDs are handled by fetchEC2ByIDs.
 func FetchEC2InstancesByIDs(ctx context.Context, api EC2DescribeInstancesAPI, ids []string) ([]resource.Resource, error) {
-	return fetchEC2ByIDs(ctx, "ec2 FetchByIDs", "InvalidInstanceID.NotFound", "i-", ids, func(ids []string) ([]resource.Resource, error) {
+	return fetchEC2ByIDs(ctx, "ec2 FetchByIDs", "InvalidInstanceID.NotFound", "i-", ids, func(ctx context.Context, ids []string) ([]resource.Resource, error) {
 		out, err := api.DescribeInstances(ctx, &ec2.DescribeInstancesInput{InstanceIds: ids})
 		if err != nil {
 			return nil, err
@@ -44,7 +44,7 @@ func FetchEC2InstancesByIDs(ctx context.Context, api EC2DescribeInstancesAPI, id
 // again until a call succeeds; every dropped or unreturned ID is reported in
 // a composite error beside the rows that were found. An empty ID list is
 // never sent, since EC2 reads it as "every resource".
-func fetchEC2ByIDs(ctx context.Context, op, notFoundCode, idPrefix string, ids []string, describe func([]string) ([]resource.Resource, error)) ([]resource.Resource, error) {
+func fetchEC2ByIDs(ctx context.Context, op, notFoundCode, idPrefix string, ids []string, describe func(ctx context.Context, ids []string) ([]resource.Resource, error)) ([]resource.Resource, error) {
 	requested := without(ids, []string{""})
 	if len(requested) == 0 {
 		return nil, nil
@@ -52,12 +52,13 @@ func fetchEC2ByIDs(ctx context.Context, op, notFoundCode, idPrefix string, ids [
 	idPattern := regexp.MustCompile(regexp.QuoteMeta(idPrefix) + `[0-9a-zA-Z]+`)
 	var rows []resource.Resource
 	var missing []string
-	for batch := range slices.Chunk(requested, ec2MaxIDsPerCall) {
-		found, lost, err := describeEC2Batch(batch, notFoundCode, idPattern, describe)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", op, err)
+	for _, got := range readEach(ctx, slices.Collect(slices.Chunk(requested, ec2MaxIDsPerCall)), func(ctx context.Context, batch []string) (ec2Batch, error) {
+		return describeEC2Batch(ctx, batch, notFoundCode, idPattern, describe)
+	}) {
+		if got.err != nil {
+			return nil, fmt.Errorf("%s: %w", op, got.err)
 		}
-		rows, missing = append(rows, found...), append(missing, lost...)
+		rows, missing = append(rows, got.answer.rows...), append(missing, got.answer.missing...)
 	}
 	return rows, AggregateMissing(op, missing, len(requested))
 }
@@ -67,20 +68,27 @@ func fetchEC2ByIDs(ctx context.Context, op, notFoundCode, idPrefix string, ids [
 // (https://docs.aws.amazon.com/ec2/latest/devguide/ec2-api-pagination.html).
 const ec2MaxIDsPerCall = 1000
 
+// ec2Batch is one batch of IDs' answer: the rows found and the IDs that were
+// not.
+type ec2Batch struct {
+	rows    []resource.Resource
+	missing []string
+}
+
 // describeEC2Batch describes one batch of IDs, dropping the ones a
-// notFoundCode failure names until a call succeeds: the rows found and the
-// IDs that were not.
-func describeEC2Batch(batch []string, notFoundCode string, idPattern *regexp.Regexp, describe func([]string) ([]resource.Resource, error)) (rows []resource.Resource, missing []string, _ error) {
+// notFoundCode failure names until a call succeeds.
+func describeEC2Batch(ctx context.Context, batch []string, notFoundCode string, idPattern *regexp.Regexp, describe func(ctx context.Context, ids []string) ([]resource.Resource, error)) (ec2Batch, error) {
+	var missing []string
 	remaining := batch
 	for len(remaining) > 0 {
-		found, err := describe(remaining)
+		found, err := describe(ctx, remaining)
 		if err == nil {
 			for _, id := range remaining {
 				if !slices.ContainsFunc(found, func(r resource.Resource) bool { return r.ID == id }) {
 					missing = append(missing, id)
 				}
 			}
-			return found, missing, nil
+			return ec2Batch{found, missing}, nil
 		}
 		var bad []string
 		for _, id := range idPattern.FindAllString(err.Error(), -1) {
@@ -89,12 +97,23 @@ func describeEC2Batch(batch []string, notFoundCode string, idPattern *regexp.Reg
 			}
 		}
 		if !ErrCodeIs(err, notFoundCode) || len(bad) == 0 {
-			return nil, nil, err
+			return ec2Batch{}, err
 		}
 		missing = append(missing, bad...)
 		remaining = without(remaining, bad)
 	}
-	return nil, missing, nil
+	return ec2Batch{missing: missing}, nil
+}
+
+// distinct is ids without the empty ones and the repeats, in their order.
+func distinct(ids []string) []string {
+	var kept []string
+	for _, id := range ids {
+		if id != "" && !slices.Contains(kept, id) {
+			kept = append(kept, id)
+		}
+	}
+	return kept
 }
 
 // without returns the ids not in drop, in order.

@@ -6,6 +6,7 @@ package fakes
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -63,11 +64,13 @@ func (f *EKSFake) DescribeCluster(_ context.Context, input *eks.DescribeClusterI
 // under. Fixture authors may group variant-scenario nodegroups under
 // descriptive pseudo-keys like "acme-prod-issue-ngs" while keeping the
 // ClusterName set to the real cluster; filtering by ClusterName uniformly
-// across every bucket surfaces them correctly without trusting map keys.
+// across every bucket surfaces them correctly without trusting map keys. The
+// keys are walked in order: ListNodegroups answers an unchanged cluster the
+// same way twice.
 func (f *EKSFake) ngsForCluster(clusterName string) []ekstypes.Nodegroup {
 	var out []ekstypes.Nodegroup
-	for _, ngs := range f.fix.Nodegroups {
-		for _, ng := range ngs {
+	for _, key := range slices.Sorted(maps.Keys(f.fix.Nodegroups)) {
+		for _, ng := range f.fix.Nodegroups[key] {
 			if aws.ToString(ng.ClusterName) == clusterName {
 				out = append(out, ng)
 			}

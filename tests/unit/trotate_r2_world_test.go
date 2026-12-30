@@ -177,6 +177,9 @@ func (w *r2World) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	case r2IsEC2List(q):
 		r2DescribeInstances(rw, q, form)
 		return
+	case q.op == "DescribeInstanceStatus":
+		_, _ = io.WriteString(rw, `<DescribeInstanceStatusResponse xmlns="http://ec2.amazonaws.com/doc/2016-11-15/"><requestId>r</requestId><instanceStatusSet/></DescribeInstanceStatusResponse>`)
+		return
 	case q.op == "GetCallerIdentity":
 		arn := map[string]string{r2KeyA: r2ArnA, r2KeyB: r2ArnB}[q.key]
 		_, _ = fmt.Fprintf(rw, `<GetCallerIdentityResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/"><GetCallerIdentityResult><Arn>%s</Arn><UserId>AIDACKCEVSQ6C2EXAMPLE</UserId><Account>123456789012</Account></GetCallerIdentityResult><ResponseMetadata><RequestId>r</RequestId></ResponseMetadata></GetCallerIdentityResponse>`, arn)

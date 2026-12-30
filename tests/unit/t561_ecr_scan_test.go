@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -230,8 +231,8 @@ func TestT561_ECRImageWithUnreadableScanIsNotInspected(t *testing.T) {
 		"repository_name": "acme/batch-worker",
 		"repository_uri":  "123456789012.dkr.ecr.us-east-1.amazonaws.com/acme/batch-worker",
 	}, "")
-	if err != nil {
-		t.Fatalf("child fetch: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "DescribeImageScanFindings") {
+		t.Errorf("child fetch error = %v, want the refused scan read", err)
 	}
 	if len(out.Resources) != 1 {
 		t.Fatalf("%d images, want 1", len(out.Resources))

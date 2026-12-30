@@ -5,8 +5,8 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
-	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -230,58 +230,62 @@ func FetchIAMPoliciesByIDsFull(ctx context.Context, api IAMAPI, ids []string, st
 		return nil, fmt.Errorf("policy FetchByIDs: IAMPolicies store not initialized")
 	}
 
+	// A list that failed keeps what it read and is not marked built, so the
+	// next call asks again; the ids it did read still resolve.
+	var managedErr, inlineErr error
 	if !store.ManagedBuilt() {
-		if err := buildLocalPolicies(ctx, api, store); err != nil {
-			// Managed is the trunk — without it we can't resolve any policy.
-			return nil, err
+		if managedErr = buildLocalPolicies(ctx, api, store); managedErr == nil {
+			store.MarkManagedBuilt()
 		}
-		store.MarkManagedBuilt()
 	}
-	var inlineErr error
+	var inlineOpen error = UnusableAnswerErr{Call: "ListGroupPolicies", Field: "policy of this name"}
 	if !store.InlineBuilt() {
 		// Include inline group policies so checkGroupPolicy (which emits
 		// both attached and inline names) finds the inline entries in
-		// cache too. A failed walk keeps what it read and leaves InlineBuilt
-		// unset, so the next call retries it; the ids below still resolve
-		// against the store and AWS-managed names by GetPolicy.
+		// cache too.
 		var inlines []resource.Resource
-		inlines, _, inlineErr = fetchInlineGroupPolicies(ctx, api)
+		var whole bool
+		inlines, whole, inlineErr = fetchInlineGroupPolicies(ctx, api)
 		for _, r := range inlines {
 			store.Set(r.ID, r)
 		}
-		if inlineErr == nil {
+		if whole && inlineErr == nil {
 			store.MarkInlineBuilt()
+		} else {
+			inlineOpen = walkErr(whole, inlineErr)
 		}
 	}
 
 	var failures []Failure
 	resources := make([]resource.Resource, 0, len(ids))
-	seen := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		if id == "" {
-			continue
-		}
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
+	asked := distinct(ids)
+	for _, got := range readEach(ctx, asked, func(ctx context.Context, id string) (resource.Resource, error) {
 		if r, hit := store.Lookup(id); hit {
-			resources = append(resources, r)
-			continue
+			return r, nil
+		}
+		// GetPolicy reads no inline policy: one the group walk did not list
+		// is what the walk left open.
+		if strings.HasPrefix(id, inlinePolicyPathPrefix) {
+			return resource.Resource{}, inlineOpen
 		}
 		// Not customer-managed or inline — resolve as an AWS-managed policy
 		// via a single GetPolicy, rather than having listed the whole
 		// AWS-managed catalog. An id that is already an ARN names the policy
 		// outright; a bare name is tried under each path AWS-managed policies
 		// live under. Cache the hit.
-		if r, err := getAWSManagedPolicy(ctx, api, partition, id); err == nil {
+		r, err := getAWSManagedPolicy(ctx, api, partition, id)
+		if err == nil {
 			store.Set(id, r)
-			resources = append(resources, r)
-		} else {
-			failures = append(failures, FailedCall(id, err))
 		}
+		return r, err
+	}) {
+		if got.err != nil {
+			failures = append(failures, FailedCall(got.item, got.err))
+			continue
+		}
+		resources = append(resources, got.answer)
 	}
-	return resources, JoinAggregates(AggregateFailures("policy FetchByIDs", failures, len(seen)), inlineErr)
+	return resources, JoinAggregates(managedErr, JoinAggregates(AggregateFailures("policy FetchByIDs", failures, len(asked)), inlineErr))
 }
 
 // buildLocalPolicies paginates ListPolicies(Scope=Local) and populates the
@@ -307,9 +311,6 @@ func buildLocalPolicies(ctx context.Context, api IAMListPoliciesAPI, store iamPo
 		}
 		return out.Policies, iamNextMarker(out.IsTruncated, out.Marker), nil
 	})
-	if err != nil {
-		return fmt.Errorf("listing customer-managed IAM policies for lazy-add: %w", err)
-	}
 	for _, p := range policies {
 		if aws.ToString(p.PolicyName) == "" {
 			continue
@@ -323,6 +324,9 @@ func buildLocalPolicies(ctx context.Context, api IAMListPoliciesAPI, store iamPo
 			store.Set(name, r)
 		}
 	}
+	if err != nil {
+		return fmt.Errorf("listing customer-managed IAM policies for lazy-add: %w", err)
+	}
 	return nil
 }
 
@@ -330,13 +334,6 @@ func buildLocalPolicies(ctx context.Context, api IAMListPoliciesAPI, store iamPo
 // their inline policy names via ListGroupPolicies. Per-group
 // ListGroupPolicies failures are collected and returned as a composite error
 // alongside any partial results — callers must check both return values.
-// iamInlineGroupSweepParallelism bounds the per-group ListGroupPolicies
-// fan-out fetchInlineGroupPolicies runs, distinct from the general
-// EnrichmentParallelism: IAM's global per-account API rate limit is shared
-// across every IAM call the whole session makes, not just this sweep, so it
-// stays capped lower than a typical per-resource enrichment fan-out.
-const iamInlineGroupSweepParallelism = 5
-
 func fetchInlineGroupPolicies(ctx context.Context, api IAMAPI) ([]resource.Resource, bool, error) {
 	// ListGroups pages by IsTruncated and Marker
 	// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListGroups.html).
@@ -348,52 +345,27 @@ func fetchInlineGroupPolicies(ctx context.Context, api IAMAPI) ([]resource.Resou
 		return out.Groups, iamNextMarker(out.IsTruncated, out.Marker), nil
 	})
 	if err != nil {
-		return nil, false, fmt.Errorf("listing IAM groups for inline policies: %w", err)
+		err = fmt.Errorf("listing IAM groups for inline policies: %w", err)
 	}
 
-	n := len(groups)
-	// perGroup keeps each group's inline resources at its own index — the
-	// bounded fan-out below writes concurrently, so a single shared slice
-	// (mutex or not) would need its own ordering discipline; indexing by
-	// group position instead makes the final flatten below deterministic
-	// regardless of completion order.
-	perGroup := make([][]resource.Resource, n)
-	visited := make([]bool, n)
-	var mu sync.Mutex
-	var groupFailures []Failure
-
-	// Bounded fan-out (ForEachParallel, core/aws/parallel.go — the same
-	// mechanism issue-enrichment fetchers use): sequential per-group calls
-	// cannot finish a wide account (49+ groups) inside any shared deadline
-	// (the probe's 10s budget, or a real list-open's own timeout); unbounded
-	// fan-out risks IAM throttling instead. sweepErr is ForEachParallel's own
-	// return value (a ctx error when the sweep's deadline expired before
-	// every group was even scheduled) — captured, not discarded: a group
-	// whose turn never comes contributes nothing to groupFailures (only a
-	// group's OWN ListGroupPolicies call actually failing does), so without
-	// this the sweep would silently return a partial result with a nil
-	// error whenever the deadline expires before any single group's call
-	// has failed on its own.
-	capped := false
-	sweepErr := ForEachParallel(ctx, n, iamInlineGroupSweepParallelism, func(ctx context.Context, i int) {
-		group := groups[i]
-		if group.GroupName == nil {
-			return
+	named := slices.DeleteFunc(groups, func(g iamtypes.Group) bool { return g.GroupName == nil })
+	var resources []resource.Resource
+	var failures []Failure
+	type inlineNames struct {
+		names []string
+		whole bool
+	}
+	for _, got := range readEach(ctx, named, func(ctx context.Context, group iamtypes.Group) (inlineNames, error) {
+		names, whole, readErr := iamGroupInlinePolicies(ctx, api, *group.GroupName)
+		return inlineNames{names, whole}, readErr
+	}) {
+		groupName := *got.item.GroupName
+		if got.err != nil {
+			failures = append(failures, FailedCall(groupName, got.err))
 		}
-		groupName := *group.GroupName
-		mu.Lock()
-		visited[i] = true
-		mu.Unlock()
-		policyNames, whole, gpErr := iamGroupInlinePolicies(ctx, api, groupName)
-		if gpErr != nil {
-			mu.Lock()
-			groupFailures = append(groupFailures, FailedCall(groupName, gpErr))
-			mu.Unlock()
-			return
-		}
-		names := make([]resource.Resource, 0, len(policyNames))
-		for _, name := range policyNames {
-			names = append(names, resource.Resource{
+		complete = complete && got.answer.whole
+		for _, name := range got.answer.names {
+			resources = append(resources, resource.Resource{
 				ID:   inlinePolicyID(groupName, name),
 				Name: name,
 				Fields: map[string]string{
@@ -405,38 +377,8 @@ func fetchInlineGroupPolicies(ctx context.Context, api IAMAPI) ([]resource.Resou
 				},
 			})
 		}
-		mu.Lock()
-		perGroup[i] = names
-		capped = capped || !whole
-		mu.Unlock()
-	})
-
-	var resources []resource.Resource
-	for _, rs := range perGroup {
-		resources = append(resources, rs...)
 	}
-
-	if sweepErr != nil {
-		unvisited := 0
-		for _, v := range visited {
-			if !v {
-				unvisited++
-			}
-		}
-		if unvisited > 0 {
-			// Prepended, not appended: AggregateFailures enumerates only the
-			// first aggregateFailuresCap entries verbatim before summarizing
-			// the rest — appending this summary last would let a wide
-			// per-group failure set (as here) push it past the cap and
-			// silently drop the one entry that names the truly UNSWEPT
-			// remainder (never even attempted), the whole point of this
-			// check.
-			groupFailures = append([]Failure{FailedCall(
-				fmt.Sprintf("%d of %d groups never visited before the sweep's context ended", unvisited, n), sweepErr)}, groupFailures...)
-		}
-	}
-
-	return resources, complete && !capped, AggregateFailures("ListGroupPolicies", groupFailures, n)
+	return resources, complete, JoinAggregates(err, AggregateFailures("ListGroupPolicies", failures, len(named)))
 }
 
 // inlinePolicyPathPrefix marks the path of a group's inline policy row,

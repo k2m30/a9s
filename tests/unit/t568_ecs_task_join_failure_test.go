@@ -9,6 +9,7 @@ package unit_test
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -31,7 +32,7 @@ const (
 // for one of their definitions.
 type t568JoinECS struct {
 	awsclient.ECSAPI
-	defCalls int
+	defCalls atomic.Int32
 }
 
 func (f *t568JoinECS) ListClusters(context.Context, *ecs.ListClustersInput, ...func(*ecs.Options)) (*ecs.ListClustersOutput, error) {
@@ -59,7 +60,7 @@ func (f *t568JoinECS) DescribeTasks(_ context.Context, in *ecs.DescribeTasksInpu
 }
 
 func (f *t568JoinECS) DescribeTaskDefinition(_ context.Context, in *ecs.DescribeTaskDefinitionInput, _ ...func(*ecs.Options)) (*ecs.DescribeTaskDefinitionOutput, error) {
-	f.defCalls++
+	f.defCalls.Add(1)
 	if aws.ToString(in.TaskDefinition) == t568JoinDenyTD {
 		return nil, &smithy.GenericAPIError{Code: "AccessDeniedException",
 			Message: "User: arn:aws:sts::123456789012:assumed-role/example-readonly/a9s is not authorized to perform: ecs:DescribeTaskDefinition on resource: " + t568JoinDenyTD}
@@ -92,8 +93,8 @@ func TestT568_TaskDefinitionJoinFailureIsThePagesItemFailure(t *testing.T) {
 	if p := awsclient.StoredPagination(result, err); p != nil && (p.IsTruncated || p.LowerBoundOnly) {
 		t.Errorf("stored pagination %+v, want the list stored whole", *p)
 	}
-	if fake.defCalls != 2 {
-		t.Errorf("DescribeTaskDefinition calls = %d, want one per definition", fake.defCalls)
+	if fake.defCalls.Load() != 2 {
+		t.Errorf("DescribeTaskDefinition calls = %d, want one per definition", fake.defCalls.Load())
 	}
 
 	cache := resource.ResourceCache{"ecs-task": {Resources: result.Resources}}
@@ -107,7 +108,7 @@ func TestT568_TaskDefinitionJoinFailureIsThePagesItemFailure(t *testing.T) {
 			t.Errorf("logs %s → ecs-task = %v (state %v, coverage %v), want a lower bound: one task's definition was not read", group, got.ResourceIDs(), got.EffectiveState(), got.Coverage())
 		}
 	}
-	if fake.defCalls != 2 {
-		t.Errorf("DescribeTaskDefinition calls after opening two log groups = %d, want 2: the pivot reads the list's join", fake.defCalls)
+	if fake.defCalls.Load() != 2 {
+		t.Errorf("DescribeTaskDefinition calls after opening two log groups = %d, want 2: the pivot reads the list's join", fake.defCalls.Load())
 	}
 }

@@ -4,6 +4,7 @@ package aws
 
 import (
 	"context"
+	"errors"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
@@ -37,10 +38,8 @@ func apigwRESTResources(ctx context.Context, api APIGatewayV1GetResourcesAPI, ap
 // was created", path by path and verb by verb.
 func apigwDeployedMethods(ctx context.Context, api APIGatewayV1GetDeploymentAPI, apiID string, stages []apigwv1types.Stage) (map[string]map[string]map[string]apigwv1types.MethodSnapshot, error) {
 	deployed := map[string]map[string]map[string]apigwv1types.MethodSnapshot{}
-	for _, id := range apigwStageDeployments(stages) {
-		if _, seen := deployed[id]; seen {
-			continue
-		}
+	var errs []error
+	for _, got := range readEach(ctx, distinct(apigwStageDeployments(stages)), func(ctx context.Context, id string) (map[string]map[string]apigwv1types.MethodSnapshot, error) {
 		out, err := api.GetDeployment(ctx, &apigateway.GetDeploymentInput{RestApiId: aws.String(apiID), DeploymentId: aws.String(id), Embed: []string{"apisummary"}})
 		if err != nil {
 			return nil, err
@@ -48,7 +47,15 @@ func apigwDeployedMethods(ctx context.Context, api APIGatewayV1GetDeploymentAPI,
 		if out == nil || out.ApiSummary == nil {
 			return nil, UnusableAnswerErr{Call: "GetDeployment", Field: "apiSummary"}
 		}
-		deployed[id] = out.ApiSummary
+		return out.ApiSummary, nil
+	}) {
+		deployed[got.item] = got.answer
+		if got.err != nil {
+			errs = append(errs, got.err)
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
 	}
 	return deployed, nil
 }

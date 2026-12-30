@@ -41,6 +41,8 @@
         "cloudformation:ListStackResources",
         "cloudformation:ListStacks",
         "cloudfront:GetDistributionConfig",
+        "cloudfront:ListDistributionTenants",
+        "cloudfront:ListDistributionTenantsByCustomization",
         "cloudfront:ListDistributions",
         "cloudfront:ListDistributionsByWebACLId",
         "cloudtrail:DescribeTrails",

@@ -114,7 +114,8 @@ func regionalAnswer(clients any, target string, reads map[string]relatedRead) re
 		own = c.Region
 	}
 	merged := map[string]relatedRead{}
-	for region, r := range reads {
+	for _, region := range slices.Sorted(maps.Keys(reads)) {
+		r := reads[region]
 		if region == own {
 			region = ""
 		}

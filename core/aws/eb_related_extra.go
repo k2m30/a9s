@@ -94,7 +94,7 @@ func checkEbTG(ctx context.Context, clients any, res resource.Resource, cache re
 		return foundNone("tg", "resOut.EnvironmentResources.LoadBalancers")
 	}
 
-	var lbARNs []string
+	var lbNames, lbARNs []string
 	var reads rowReads
 	for _, lb := range resOut.EnvironmentResources.LoadBalancers {
 		if lb.Name == nil || *lb.Name == "" {
@@ -102,11 +102,12 @@ func checkEbTG(ctx context.Context, clients any, res resource.Resource, cache re
 			continue
 		}
 		lbName, isV2 := resource.ResolveRef("elb", *lb.Name, refContext(clients, cache, "elb"))
-		if !isV2 {
-			continue
+		if isV2 {
+			lbNames = append(lbNames, lbName)
 		}
-
-		lbs, _, lbErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]elbv2types.LoadBalancer, *string, error) {
+	}
+	for _, got := range readEach(ctx, lbNames, func(ctx context.Context, lbName string) ([]elbv2types.LoadBalancer, error) {
+		lbs, _, readErr := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]elbv2types.LoadBalancer, *string, error) {
 			out, callErr := elbAPI.DescribeLoadBalancers(ctx, &elbv2.DescribeLoadBalancersInput{
 				Names:  []string{lbName},
 				Marker: marker,
@@ -118,17 +119,18 @@ func checkEbTG(ctx context.Context, clients any, res resource.Resource, cache re
 		})
 		// A Classic Load Balancer is no ELBv2 load balancer: the call answers
 		// LoadBalancerNotFound, and a Classic one has no target groups.
-		if ErrCodeIs(lbErr, "LoadBalancerNotFound") {
-			reads.read++
-			continue
+		if ErrCodeIs(readErr, "LoadBalancerNotFound") {
+			readErr = nil
 		}
-		if lbErr != nil {
-			reads.fail(lbName, lbErr)
+		return lbs, readErr
+	}) {
+		if got.err != nil {
+			reads.fail(got.item, got.err)
 			continue
 		}
 		reads.read++
-		for _, found := range lbs {
-			if aws.ToString(found.LoadBalancerName) == lbName {
+		for _, found := range got.answer {
+			if aws.ToString(found.LoadBalancerName) == got.item {
 				lbARNs = append(lbARNs, aws.ToString(found.LoadBalancerArn))
 			}
 		}
@@ -267,9 +269,7 @@ func checkEbRole(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 
 	refs := []string{aws.ToString(eb.OperationsRole)}
-	// resolved stays true until a profile lookup does not answer; the same
-	// rule the ASG role pivot follows, because it is the same call.
-	resolved := true
+	var profiles []string
 	for _, cfg := range cfgOut.ConfigurationSettings {
 		for _, opt := range cfg.OptionSettings {
 			ns := ""
@@ -289,22 +289,16 @@ func checkEbRole(ctx context.Context, clients any, res resource.Resource, cache 
 			}
 			switch {
 			case ns == "aws:autoscaling:launchconfiguration" && name == "IamInstanceProfile":
-				roleARNs, answered := asgInstanceProfileToRoles(ctx, clients, val)
-				refs = append(refs, roleARNs...)
-				resolved = resolved && answered
+				profiles = append(profiles, val)
 			case ns == "aws:elasticbeanstalk:environment" && name == "ServiceRole":
 				refs = append(refs, val)
 			}
 		}
 	}
-	ids, dropped := resolveRefs("role", refs, refContext(clients, cache, "role"))
-	if !resolved {
-		if len(ids) > 0 {
-			return relatedResultTrunc("role", ids, true)
-		}
-		return NotRead("role")
-	}
-	return relatedResultTrunc("role", ids, dropped)
+	roles, read := instanceProfileRoles(ctx, clients, "eb-related: GetInstanceProfile", profiles)
+	ids, dropped := resolveRefs("role", append(refs, roles...), refContext(clients, cache, "role"))
+	read.unread = read.partial
+	return relatedAnswer("role", joinReads(relatedRead{ids: ids, partial: dropped}, read))
 }
 
 // checkEbS3 reports the bucket of the source bundle this environment runs:

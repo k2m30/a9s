@@ -33,11 +33,11 @@ func EnrichSNSSubscriptions(ctx context.Context, clients *ServiceClients, resour
 }
 
 // snsSubscriptions is a topic's subscription walk: read is false when there
-// is no client to ask, complete when the walk reached the last page.
+// is no client to ask, open what the walk left unread.
 type snsSubscriptions struct {
-	subs     []snstypes.Subscription
-	read     bool
-	complete bool
+	subs []snstypes.Subscription
+	read bool
+	open error
 }
 
 // snsTopicAttributes is a topic's attributes and the account that owns the
@@ -74,7 +74,10 @@ var snsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				}
 				return out.Subscriptions, out.NextToken, nil
 			})
-			return snsSubscriptions{subs: subs, read: true, complete: complete}, goneIfNotFound(err)
+			if IsNotFoundErr(err) {
+				return snsSubscriptions{}, unreachable(err)
+			}
+			return snsSubscriptions{subs: subs, read: true, open: walkErr(complete, err)}, nil
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a snsSubscriptions) error {
 			if !a.read {
@@ -83,7 +86,10 @@ var snsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			confirmed := slices.ContainsFunc(a.subs, func(sub snstypes.Subscription) bool {
 				return aws.ToString(sub.SubscriptionArn) != "PendingConfirmation"
 			})
-			if !a.complete {
+			if a.open != nil {
+				if len(a.subs) == 0 {
+					return a.open
+				}
 				// The count is a lower bound. A confirmed subscriber on a page
 				// read rules out all-pending; without one, the pages nobody
 				// read may hold it, so the verdict is open.
@@ -91,7 +97,7 @@ var snsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				if confirmed {
 					return nil
 				}
-				return errPageCap
+				return a.open
 			}
 			out.FieldUpdates[r.ID] = map[string]string{"subs_count": resource.FormatExact(len(a.subs))}
 			if len(a.subs) == 0 {

@@ -63,6 +63,18 @@ func (f *CloudFrontFake) ListDistributionsByWebACLId(_ context.Context, input *c
 	return &cloudfront.ListDistributionsByWebACLIdOutput{DistributionList: list}, nil
 }
 
+// ListDistributionTenantsByCustomization answers that no tenant of the demo
+// account customizes a web ACL: it has no multi-tenant distribution.
+func (f *CloudFrontFake) ListDistributionTenantsByCustomization(_ context.Context, _ *cloudfront.ListDistributionTenantsByCustomizationInput, _ ...func(*cloudfront.Options)) (*cloudfront.ListDistributionTenantsByCustomizationOutput, error) {
+	return &cloudfront.ListDistributionTenantsByCustomizationOutput{}, nil
+}
+
+// ListDistributionTenants answers for the demo account's distributions, none
+// of which is multi-tenant.
+func (f *CloudFrontFake) ListDistributionTenants(_ context.Context, _ *cloudfront.ListDistributionTenantsInput, _ ...func(*cloudfront.Options)) (*cloudfront.ListDistributionTenantsOutput, error) {
+	return &cloudfront.ListDistributionTenantsOutput{}, nil
+}
+
 // GetDistributionConfig returns a config carrying the Lambda@Edge
 // associations and access-log destination for known demo distributions
 // (backing checkCfLambda), and an empty config for everything

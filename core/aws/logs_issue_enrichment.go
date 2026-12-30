@@ -108,10 +108,10 @@ var logsSignals = []signal{ //nolint:gochecknoglobals // static declaration, rea
 				}
 				return out.MetricFilters, out.NextToken, nil
 			})
-			if err == nil && len(filters) == 0 && !complete {
-				err = errPageCap
+			if len(filters) > 0 {
+				return false, nil
 			}
-			return len(filters) == 0, err
+			return true, walkErr(complete, err)
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, missing bool) error {
 			if missing {

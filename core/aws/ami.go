@@ -21,7 +21,7 @@ import (
 // Missing and deregistered IDs (InvalidAMIID.NotFound) are handled by
 // fetchEC2ByIDs.
 func FetchAMIsByIDs(ctx context.Context, api EC2DescribeImagesAPI, ids []string) ([]resource.Resource, error) {
-	return fetchEC2ByIDs(ctx, "ami FetchByIDs", "InvalidAMIID.NotFound", "ami-", ids, func(ids []string) ([]resource.Resource, error) {
+	return fetchEC2ByIDs(ctx, "ami FetchByIDs", "InvalidAMIID.NotFound", "ami-", ids, func(ctx context.Context, ids []string) ([]resource.Resource, error) {
 		// IncludeDeprecated / IncludeDisabled: DescribeImages omits both by
 		// default, so without them a deprecated or disabled AMI a pivot
 		// names silently vanishes.

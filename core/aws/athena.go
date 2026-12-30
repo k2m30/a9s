@@ -35,15 +35,11 @@ func FetchAthenaWorkgroupsPage(ctx context.Context, api AthenaListWorkGroupsAPI,
 
 	getAPI, _ := api.(AthenaGetWorkGroupAPI)
 
-	var resources []resource.Resource
 	var tally describeTally
 
-	for _, wg := range output.WorkGroups {
-		wgName := ""
-		if wg.Name != nil {
-			wgName = *wg.Name
-		}
-
+	idOf := func(wg athenatypes.WorkGroupSummary) string { return aws.ToString(wg.Name) }
+	listed := func(wg athenatypes.WorkGroupSummary, row AthenaWorkGroupRow, outputLocation, costCap string) resource.Resource {
+		wgName := idOf(wg)
 		state := string(wg.State)
 
 		description := ""
@@ -61,41 +57,40 @@ func FetchAthenaWorkgroupsPage(ctx context.Context, api AthenaListWorkGroupsAPI,
 			engineVersion = *wg.EngineVersion.EffectiveEngineVersion
 		}
 
-		listed := func(row AthenaWorkGroupRow, outputLocation, costCap string) resource.Resource {
-			return withWave1(resource.Resource{
-				ID:   wgName,
-				Name: wgName,
-				Fields: map[string]string{
-					"workgroup_name":         wgName,
-					"state":                  state,
-					"description":            description,
-					"creation_time":          creationTime,
-					"engine_version":         engineVersion,
-					"result_output_location": outputLocation,
-					"cost_cap":               costCap,
-				},
-				RawStruct: row,
-			}, withState("athena", state, nil)...)
+		return withWave1(resource.Resource{
+			ID:   wgName,
+			Name: wgName,
+			Fields: map[string]string{
+				"workgroup_name":         wgName,
+				"state":                  state,
+				"description":            description,
+				"creation_time":          creationTime,
+				"engine_version":         engineVersion,
+				"result_output_location": outputLocation,
+				"cost_cap":               costCap,
+			},
+			RawStruct: row,
+		}, withState("athena", state, nil)...)
+	}
+	// The result location and the cost cap live on the workgroup's
+	// configuration, which ListWorkGroups does not carry: a row whose
+	// GetWorkGroup did not answer holds neither, and a reader that takes
+	// the empty cell for "none configured" states it about a
+	// configuration nobody read.
+	unread := func(wg athenatypes.WorkGroupSummary) resource.Resource {
+		r := listed(wg, AthenaWorkGroupRow{WorkGroupSummary: wg}, "", "")
+		r.Fields[athenaConfigUnreadField] = "true"
+		return r
+	}
+
+	var resources []resource.Resource
+	if getAPI == nil {
+		for _, wg := range output.WorkGroups {
+			resources = append(resources, unread(wg))
 		}
-		// The result location and the cost cap live on the workgroup's
-		// configuration, which ListWorkGroups does not carry: a row whose
-		// GetWorkGroup did not answer holds neither, and a reader that takes
-		// the empty cell for "none configured" states it about a
-		// configuration nobody read.
-		unread := func(err error) resource.Resource {
-			r := listed(AthenaWorkGroupRow{WorkGroupSummary: wg}, "", "")
-			r.Fields[athenaConfigUnreadField] = "true"
-			r = markDegraded(r, err)
-			return r
-		}
-		if getAPI == nil {
-			r := listed(AthenaWorkGroupRow{WorkGroupSummary: wg}, "", "")
-			r.Fields[athenaConfigUnreadField] = "true"
-			resources = append(resources, r)
-			continue
-		}
-		rows := tally.one("GetWorkGroup", wgName, wgName, func() (*resource.Resource, error) {
-			wgOut, err := getAPI.GetWorkGroup(ctx, &athena.GetWorkGroupInput{WorkGroup: aws.String(wgName)})
+	} else {
+		resources = describeEach(ctx, &tally, "GetWorkGroup", output.WorkGroups, idOf, func(ctx context.Context, wg athenatypes.WorkGroupSummary) (*resource.Resource, error) {
+			wgOut, err := getAPI.GetWorkGroup(ctx, &athena.GetWorkGroupInput{WorkGroup: wg.Name})
 			if err != nil {
 				return nil, err
 			}
@@ -115,10 +110,11 @@ func FetchAthenaWorkgroupsPage(ctx context.Context, api AthenaListWorkGroupsAPI,
 					costCap = domain.BytesValue(*cfg.BytesScannedCutoffPerQuery)
 				}
 			}
-			r := listed(row, outputLocation, costCap)
+			r := listed(wg, row, outputLocation, costCap)
 			return &r, nil
-		}, unread)
-		resources = append(resources, rows...)
+		}, func(wg athenatypes.WorkGroupSummary, err error) resource.Resource {
+			return markDegraded(unread(wg), err)
+		})
 	}
 
 	nextToken := ""

@@ -37,8 +37,10 @@ func checkKinesisLambda(ctx context.Context, clients any, res resource.Resource,
 	}
 	consumers, read := kinesisConsumerARNs(ctx, clients, streamARN)
 	reads := []relatedRead{read, readOf(stream)}
-	for _, arn := range consumers {
-		reads = append(reads, readOf(lambdaEventSourceMappingLambdaCheck(ctx, clients, arn, cache)))
+	for _, got := range readPlaces(ctx, consumers, func(ctx context.Context, arn string) relatedRead {
+		return readOf(lambdaEventSourceMappingLambdaCheck(ctx, clients, arn, cache))
+	}) {
+		reads = append(reads, got.answer)
 	}
 	return relatedAnswer("lambda", joinReads(reads...))
 }
@@ -184,23 +186,20 @@ func checkKinesisDDB(ctx context.Context, clients any, res resource.Resource, ca
 	var reads rowReads
 	ddbList, capped := fanOut(ddbList)
 	truncated = truncated || capped
-	for _, ddbRes := range ddbList {
-		tableName := ddbRes.ID
-		if tableName == "" {
-			reads.missed()
-			continue
+	for _, got := range readEach(ctx, ddbList, func(ctx context.Context, table resource.Resource) (*dynamodb.DescribeKinesisStreamingDestinationOutput, error) {
+		if table.ID == "" {
+			return nil, errRawStructMissing
 		}
-		out, err := api.DescribeKinesisStreamingDestination(ctx, &dynamodb.DescribeKinesisStreamingDestinationInput{
-			TableName: aws.String(tableName),
-		})
-		if err != nil {
-			reads.fail(tableName, err)
+		return api.DescribeKinesisStreamingDestination(ctx, &dynamodb.DescribeKinesisStreamingDestinationInput{TableName: aws.String(table.ID)})
+	}) {
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
-		for _, dest := range out.KinesisDataStreamDestinations {
+		for _, dest := range got.answer.KinesisDataStreamDestinations {
 			if aws.ToString(dest.StreamArn) == streamARN && ddbDestinationLive(dest) {
-				ids = append(ids, tableName)
+				ids = append(ids, got.item.ID)
 				break
 			}
 		}

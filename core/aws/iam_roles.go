@@ -166,32 +166,28 @@ func FetchRolesByIDs(ctx context.Context, api IAMGetRoleAPI, ids []string) ([]re
 
 	var failures []Failure
 	resources := make([]resource.Resource, 0, len(ids))
-	seen := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		if id == "" {
-			continue
-		}
-		if _, dup := seen[id]; dup {
-			continue
-		}
-		seen[id] = struct{}{}
-
+	asked := distinct(ids)
+	for _, got := range readEach(ctx, asked, func(ctx context.Context, id string) (*iamtypes.Role, error) {
 		output, err := api.GetRole(ctx, &iam.GetRoleInput{RoleName: aws.String(id)})
-		if IsNotFoundErr(err) {
-			// The role went away between the list call and this one: an
-			// operational race, not a failure to report. See IsNotFoundErr.
-			continue
+		if err != nil {
+			return nil, err
 		}
-		if err != nil || output == nil || output.Role == nil {
-			if err == nil {
-				err = UnusableAnswerErr{Call: "GetRole", Field: "role"}
-			}
-			failures = append(failures, FailedCall(id, err))
-			continue
+		if output == nil || output.Role == nil {
+			return nil, UnusableAnswerErr{Call: "GetRole", Field: "role"}
 		}
-		resources = append(resources, roleToResource(*output.Role))
+		return output.Role, nil
+	}) {
+		switch {
+		case got.err == nil:
+			resources = append(resources, roleToResource(*got.answer))
+		// The role went away between the list call and this one: an
+		// operational race, not a failure to report. See IsNotFoundErr.
+		case IsNotFoundErr(got.err):
+		default:
+			failures = append(failures, FailedCall(got.item, got.err))
+		}
 	}
-	return resources, AggregateFailures("role FetchByIDs", failures, len(seen))
+	return resources, AggregateFailures("role FetchByIDs", failures, len(asked))
 }
 
 // roleToResource converts a single iam.Role (as returned by GetRole) into the

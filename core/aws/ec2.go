@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -37,10 +38,7 @@ func FetchEC2InstancesPage(ctx context.Context, api EC2FetchInstancesAPI, contin
 		}
 	}
 
-	// Enrich with status check data (graceful degradation on error).
-	if len(resources) > 0 {
-		enrichEC2StatusChecks(ctx, api, resources)
-	}
+	statusErr := enrichEC2StatusChecks(ctx, api, resources)
 
 	nextToken := ""
 	isTruncated := false
@@ -62,7 +60,7 @@ func FetchEC2InstancesPage(ctx context.Context, api EC2FetchInstancesAPI, contin
 			PageSize:    len(resources),
 			TotalHint:   totalHint,
 		},
-	}, nil
+	}, statusErr
 }
 
 // ec2InstanceGone reads the ec2 state table, so the pivots below and the
@@ -207,9 +205,10 @@ func ec2InstanceToResource(inst ec2types.Instance) resource.Resource {
 }
 
 // enrichEC2StatusChecks calls DescribeInstanceStatus for the page's resources
-// and merges system_status/instance_status into each resource's Fields map.
-// Errors are silently ignored (graceful degradation).
-func enrichEC2StatusChecks(ctx context.Context, api EC2DescribeInstanceStatusAPI, resources []resource.Resource) {
+// and merges system_status/instance_status into each resource's Fields map. An
+// instance whose status was not read keeps its row, and is a failure of the
+// page's.
+func enrichEC2StatusChecks(ctx context.Context, api EC2DescribeInstanceStatusAPI, resources []resource.Resource) error {
 	ids := make([]string, 0, len(resources))
 	for _, r := range resources {
 		if r.ID != "" {
@@ -217,26 +216,28 @@ func enrichEC2StatusChecks(ctx context.Context, api EC2DescribeInstanceStatusAPI
 		}
 	}
 	if len(ids) == 0 {
-		return
+		return nil
 	}
 
 	statusMap := make(map[string][2]string, len(ids))
+	var failures []Failure
 
 	// DescribeInstanceStatus accepts max 100 IDs per call.
 	const batchSize = 100
-	for start := 0; start < len(ids); start += batchSize {
-		end := min(start+batchSize, len(ids))
-		batch := ids[start:end]
-
-		out, err := api.DescribeInstanceStatus(ctx, &ec2.DescribeInstanceStatusInput{
+	for _, got := range readEach(ctx, slices.Collect(slices.Chunk(ids, batchSize)), func(ctx context.Context, batch []string) (*ec2.DescribeInstanceStatusOutput, error) {
+		return api.DescribeInstanceStatus(ctx, &ec2.DescribeInstanceStatusInput{
 			InstanceIds:         batch,
 			IncludeAllInstances: aws.Bool(true),
 		})
-		if err != nil {
+	}) {
+		if got.err != nil {
+			for _, id := range got.item {
+				failures = append(failures, FailedCall(id, got.err))
+			}
 			continue
 		}
 
-		for _, s := range out.InstanceStatuses {
+		for _, s := range got.answer.InstanceStatuses {
 			if s.InstanceId == nil {
 				continue
 			}
@@ -267,4 +268,5 @@ func enrichEC2StatusChecks(ctx context.Context, api EC2DescribeInstanceStatusAPI
 			}
 		}
 	}
+	return AggregateFailures("ec2: DescribeInstanceStatus", failures, len(ids))
 }

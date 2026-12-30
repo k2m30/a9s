@@ -80,7 +80,7 @@ func FetchNetworkInterfacesPage(ctx context.Context, api EC2DescribeNetworkInter
 // an exact-ID drill to an interface past the list's first page. Missing IDs
 // are handled by fetchEC2ByIDs.
 func FetchNetworkInterfacesByIDs(ctx context.Context, api EC2DescribeNetworkInterfacesAPI, ids []string) ([]resource.Resource, error) {
-	return fetchEC2ByIDs(ctx, "eni FetchByIDs", "InvalidNetworkInterfaceID.NotFound", "eni-", ids, func(ids []string) ([]resource.Resource, error) {
+	return fetchEC2ByIDs(ctx, "eni FetchByIDs", "InvalidNetworkInterfaceID.NotFound", "eni-", ids, func(ctx context.Context, ids []string) ([]resource.Resource, error) {
 		out, _, err := withManagedResources(func(include *bool) (*ec2.DescribeNetworkInterfacesOutput, error) {
 			return api.DescribeNetworkInterfaces(ctx, &ec2.DescribeNetworkInterfacesInput{NetworkInterfaceIds: ids, IncludeManagedResources: include})
 		})

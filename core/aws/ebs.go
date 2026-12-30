@@ -186,7 +186,7 @@ func FetchEBSSnapshotsPage(ctx context.Context, api EC2DescribeSnapshotsAPI, con
 // into a real entry, and by an exact-ID drill. Missing IDs are handled by
 // fetchEC2ByIDs.
 func FetchEBSSnapshotsByIDs(ctx context.Context, api EC2DescribeSnapshotsAPI, ids []string) ([]resource.Resource, error) {
-	return fetchEC2ByIDs(ctx, "ebs-snap FetchByIDs", "InvalidSnapshot.NotFound", "snap-", ids, func(ids []string) ([]resource.Resource, error) {
+	return fetchEC2ByIDs(ctx, "ebs-snap FetchByIDs", "InvalidSnapshot.NotFound", "snap-", ids, func(ctx context.Context, ids []string) ([]resource.Resource, error) {
 		out, err := api.DescribeSnapshots(ctx, &ec2.DescribeSnapshotsInput{SnapshotIds: ids})
 		if err != nil {
 			return nil, err

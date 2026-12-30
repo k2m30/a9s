@@ -143,14 +143,13 @@ func ecsTaskDefLogGroups(ctx context.Context, clients any, cache resource.Resour
 		return logGroupsNaming(ctx, clients, cache, family)
 	}
 	byRegion, whole := ecsContainerLogGroups(def, sessionRegion(clients))
-	reads := map[string]relatedRead{"": {unread: !whole}}
-	for region, groups := range byRegion {
-		read := readListIn(ctx, clients, cache, "logs", region, func(logList []resource.Resource, rc domain.RefContext, _ bool) relatedRead {
+	reads := readRegions(ctx, byRegion, func(ctx context.Context, region string, groups []string) relatedRead {
+		return readListIn(ctx, clients, cache, "logs", region, func(logList []resource.Resource, rc domain.RefContext, _ bool) relatedRead {
 			ids, lowerBound := listedRefs("logs", groups, rc, logList)
 			return relatedRead{ids: ids, partial: lowerBound}
 		})
-		reads[region] = joinReads(reads[region], read)
-	}
+	})
+	reads[""] = joinReads(relatedRead{unread: !whole}, reads[""])
 	return regionalAnswer(clients, "logs", reads)
 }
 
@@ -331,22 +330,30 @@ func alarmRowsNaming(ctx context.Context, clients any, cache resource.ResourceCa
 	completing := spec.Complete != nil && spec.watchedBy(alarm)
 	var ids []string
 	var reads rowReads
-	for _, row := range rows {
-		if region := spec.metricsRegionOf(row); region != "" && alarmRegion != "" && region != alarmRegion {
-			continue
-		}
-		if completing {
-			completed, err := spec.complete(ctx, clients, row)
-			if err != nil {
-				reads.fail(row.ID, err)
-				continue
-			}
-			row = completed
-		}
+	judge := func(row resource.Resource) {
 		reads.read++
 		if spec.names(alarm, row) || anyMatch(also, row) {
 			ids = append(ids, row.ID)
 		}
+	}
+	rows = slices.DeleteFunc(slices.Clone(rows), func(row resource.Resource) bool {
+		region := spec.metricsRegionOf(row)
+		return region != "" && alarmRegion != "" && region != alarmRegion
+	})
+	if !completing {
+		for _, row := range rows {
+			judge(row)
+		}
+		return reads.answer(target, "alarm-related: "+target, ids, truncated)
+	}
+	for _, got := range readEach(ctx, rows, func(ctx context.Context, row resource.Resource) (resource.Resource, error) {
+		return spec.complete(ctx, clients, row)
+	}) {
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
+			continue
+		}
+		judge(got.answer)
 	}
 	return reads.answer(target, "alarm-related: "+target, ids, truncated)
 }
@@ -377,9 +384,6 @@ func lambdaEventSourceMappingsNaming(ctx context.Context, clients any, cache res
 	}
 
 	mappings, complete, err := listEventSourceMappings(ctx, api, filter)
-	if err != nil {
-		return ReadFailed("lambda", err)
-	}
 
 	var functionArns []string
 	for _, m := range mappings {
@@ -389,7 +393,7 @@ func lambdaEventSourceMappingsNaming(ctx context.Context, clients any, cache res
 		functionArns = append(functionArns, aws.ToString(m.FunctionArn))
 	}
 	ids, dropped := resolveRefs("lambda", functionArns, refContext(clients, cache, "lambda"))
-	return relatedResultTrunc("lambda", ids, dropped || !complete)
+	return alsoRead(relatedResultTrunc("lambda", ids, dropped), pagedRead(complete, err))
 }
 
 // eventSourceARNs returns the EventSourceArn of every mapping whose source is

@@ -55,7 +55,13 @@ func FetchHostedZonesPage(ctx context.Context, api Route53ListHostedZonesAPI, co
 	// zone's coverage gap rather than the page's failure.
 	var failures []Failure
 
-	for _, zone := range output.HostedZones {
+	for _, got := range readEach(ctx, output.HostedZones, func(ctx context.Context, zone r53types.HostedZone) (r53Aliases, error) {
+		if recordSetsAPI == nil || aws.ToString(zone.Id) == "" {
+			return r53Aliases{}, nil
+		}
+		return enumerateR53AliasTargets(ctx, recordSetsAPI, *zone.Id)
+	}) {
+		zone := got.item
 		zoneID := ""
 		if zone.Id != nil {
 			zoneID = *zone.Id
@@ -82,19 +88,12 @@ func FetchHostedZonesPage(ctx context.Context, api Route53ListHostedZonesAPI, co
 			}
 		}
 
-		aliasTargets := ""
-		s3WebsiteAliasNames := ""
+		if got.err != nil {
+			failures = append(failures, FailedCall(zoneID, got.err))
+		}
 		recordsTruncated := ""
-		if recordSetsAPI != nil && zoneID != "" {
-			var aliasErr error
-			var unread bool
-			aliasTargets, s3WebsiteAliasNames, unread, aliasErr = enumerateR53AliasTargets(ctx, recordSetsAPI, zoneID)
-			if aliasErr != nil {
-				failures = append(failures, FailedCall(zoneID, aliasErr))
-			}
-			if unread {
-				recordsTruncated = "true"
-			}
+		if got.answer.unread || got.err != nil {
+			recordsTruncated = "true"
 		}
 
 		r := resource.Resource{
@@ -106,8 +105,8 @@ func FetchHostedZonesPage(ctx context.Context, api Route53ListHostedZonesAPI, co
 				"record_count":          recordCount,
 				"private_zone":          privateZone,
 				"comment":               comment,
-				"alias_targets":         aliasTargets,
-				"s3website_alias_names": s3WebsiteAliasNames,
+				"alias_targets":         strings.Join(got.answer.targets, ","),
+				"s3website_alias_names": strings.Join(got.answer.s3Websites, ","),
 				"records_truncated":     recordsTruncated,
 			},
 			RawStruct: zone,
@@ -140,11 +139,10 @@ func FetchHostedZonesPage(ctx context.Context, api Route53ListHostedZonesAPI, co
 	}, AggregateFailures("ListResourceRecordSets", failures, len(output.HostedZones))
 }
 
-// enumerateR53AliasTargets reads the zone's record sets and returns two
-// comma-separated lists:
-//  1. aliasTargets — every AliasTarget.DNSName (for pivots that key off
+// r53Aliases is what a zone's record sets alias:
+//  1. targets — every AliasTarget.DNSName (for pivots that key off
 //     the DNSName shape, e.g. elb/cf).
-//  2. s3WebsiteAliasNames — record FQDNs (trailing dot stripped) whose
+//  2. s3Websites — record FQDNs (trailing dot stripped) whose
 //     AliasTarget.DNSName matches the S3-website regional endpoint
 //     (s3-website-<region>.amazonaws.com or s3-website.<region>.
 //     amazonaws.com). Used by checkS3R53 — Route 53 alias
@@ -152,22 +150,25 @@ func FetchHostedZonesPage(ctx context.Context, api Route53ListHostedZonesAPI, co
 //     name, NOT a substring of DNSName (which never contains the bucket
 //     name in real AWS).
 //
-// It also reports unread: record sets the scan did not read, past the page
-// cap or behind a failed page, so both lists are partial and the pivots
-// joining on them owe the operator a lower bound rather than a zero.
-func enumerateR53AliasTargets(ctx context.Context, api Route53ListResourceRecordSetsAPI, zoneID string) (aliasTargets, s3WebsiteNames string, unread bool, _ error) {
+// unread says record sets were not read, past the page cap or behind a failed
+// page, so both lists are partial and the pivots joining on them owe the
+// operator a lower bound rather than a zero.
+type r53Aliases struct {
+	targets, s3Websites []string
+	unread              bool
+}
+
+// enumerateR53AliasTargets reads the zone's record sets for what they alias.
+func enumerateR53AliasTargets(ctx context.Context, api Route53ListResourceRecordSetsAPI, zoneID string) (r53Aliases, error) {
 	sets, complete, err := r53RecordsUnread(ctx, api, zoneID)
-	var aliases []string
+	aliases := r53Aliases{s3Websites: r53S3WebsiteBucketNames(sets), unread: !complete}
 	for _, rr := range sets {
 		if rr.AliasTarget == nil || rr.AliasTarget.DNSName == nil {
 			continue
 		}
-		aliases = append(aliases, *rr.AliasTarget.DNSName)
+		aliases.targets = append(aliases.targets, *rr.AliasTarget.DNSName)
 	}
-	return strings.Join(aliases, ","),
-		strings.Join(r53S3WebsiteBucketNames(sets), ","),
-		!complete,
-		err
+	return aliases, err
 }
 
 // r53ZoneRecords is the one reader of a zone's record sets. The list pages

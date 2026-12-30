@@ -4,7 +4,6 @@
 package aws
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -158,6 +157,7 @@ func apigwReadHTTP(ctx context.Context, clients *ServiceClients, r resource.Reso
 	}
 	a.routesDone = true
 	current := false
+	var exported []string
 	for _, st := range stages {
 		switch {
 		case aws.ToString(st.DeploymentId) == "":
@@ -166,13 +166,17 @@ func apigwReadHTTP(ctx context.Context, clients *ServiceClients, r resource.Reso
 		case apigwKind(r) == "WEBSOCKET":
 			a.routesUnread = notInspected(checkAPIGWDeployedRoutesUnreadable)
 		default:
-			set, err := apigwExportedRoutes(ctx, clients.APIGatewayV2, r.ID, aws.ToString(st.StageName))
-			if err != nil {
-				a.routesErr = cmp.Or(a.routesErr, err)
-				continue
-			}
-			a.routeSets = append(a.routeSets, set)
+			exported = append(exported, aws.ToString(st.StageName))
 		}
+	}
+	for _, got := range readEach(ctx, exported, func(ctx context.Context, stage string) (apigwRouteSet, error) {
+		return apigwExportedRoutes(ctx, clients.APIGatewayV2, r.ID, stage)
+	}) {
+		if got.err != nil {
+			a.routesErr = errors.Join(a.routesErr, got.err)
+			continue
+		}
+		a.routeSets = append(a.routeSets, got.answer)
 	}
 	// A stage past the walk's last page may serve routes no read here
 	// judged, so with none found open the route verdict is not reached.
@@ -197,8 +201,7 @@ func apigwReadHTTP(ctx context.Context, clients *ServiceClients, r resource.Reso
 		return out.Items, out.NextToken, nil
 	})
 	if routesErr != nil {
-		a.routesErr = cmp.Or(a.routesErr, routesErr)
-		return a
+		a.routesErr = errors.Join(a.routesErr, routesErr)
 	}
 	set := apigwRouteSet{complete: routesComplete}
 	for _, rt := range routes {

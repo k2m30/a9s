@@ -326,7 +326,7 @@ AWS API: <https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_Distrib
 - **`lambda`** — Lambda@Edge associations.
 - **`r53`** — Hosted zones with an alias record targeting this distribution's domain name (the zone's enumerated `AliasTarget.DNSName` values).
 - **`s3`** — S3 origins and the standard-logging bucket (`DistributionConfig.Logging.Bucket`).
-- **`waf`** — Distribution.WebACLId.
+- **`waf`** — Distribution.WebACLId, and for a multi-tenant distribution the web ACL of each tenant (`Customizations.WebAcl`, [ListDistributionTenants](https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_ListDistributionTenants.html)).
 
 ### `cfn`
 
@@ -1200,7 +1200,7 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 
 - **`alarm`** — Blocked-request alarms.
 - **`apigw`** — API Gateways with this WebACL attached.
-- **`cf`** — CloudFront distributions with this WebACL attached.
+- **`cf`** — CloudFront distributions with this WebACL attached, on the distribution or on one of its tenants ([ListDistributionTenantsByCustomization](https://docs.aws.amazon.com/cloudfront/latest/APIReference/API_ListDistributionTenantsByCustomization.html)).
 - **`ct-events`** — Audit trail for ACL rule changes.
 - **`elb`** — ALBs with this WebACL attached.
 - **`logs`** — `GetLoggingConfiguration` for every `LogScope` (CUSTOMER, SECURITY_LAKE, CLOUDWATCH_TELEMETRY_RULE_MANAGED) → CW Logs destinations ([API_GetLoggingConfiguration](https://docs.aws.amazon.com/waf/latest/APIReference/API_GetLoggingConfiguration.html)).

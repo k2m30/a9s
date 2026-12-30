@@ -161,8 +161,8 @@ func imdsAccountOf(ctx context.Context, c *ServiceClients) imdsAccount {
 }
 
 // imageFacts is what one DescribeImages walk returned by image ID: an image
-// a refused or capped request asked about is in unread with that request's
-// error, one value for every image the request named.
+// that a refused or capped request asked about and no page read returned is in
+// unread with that request's error, one value for every such image.
 type imageFacts struct {
 	images map[string]ec2types.Image
 	unread map[string]error
@@ -172,10 +172,10 @@ type imageFacts struct {
 // imdsImageFilterValues ids, deprecated and disabled ones included.
 func imagesByID(ctx context.Context, api EC2DescribeImagesAPI, ids []string) imageFacts {
 	facts := imageFacts{images: make(map[string]ec2types.Image, len(ids)), unread: map[string]error{}}
-	for chunk := range slices.Chunk(ids, imdsImageFilterValues) {
+	for _, got := range readEach(ctx, slices.Collect(slices.Chunk(ids, imdsImageFilterValues)), func(ctx context.Context, chunk []string) (pagedItems[ec2types.Image], error) {
 		// The image-id filter answers an id it cannot find with nothing,
 		// where ImageIds fails the whole call on it.
-		images, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.Image, *string, error) {
+		return paged(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ec2types.Image, *string, error) {
 			out, err := api.DescribeImages(ctx, &ec2.DescribeImagesInput{
 				Filters:           []ec2types.Filter{{Name: aws.String("image-id"), Values: chunk}},
 				IncludeDeprecated: aws.Bool(true),
@@ -186,19 +186,18 @@ func imagesByID(ctx context.Context, api EC2DescribeImagesAPI, ids []string) ima
 				return nil, nil, err
 			}
 			return out.Images, out.NextToken, nil
-		})
-		if err == nil && !complete {
-			err = errPageCap
-		}
-		if err != nil {
-			shared := &sharedErr{err}
-			for _, id := range chunk {
-				facts.unread[id] = shared
-			}
-			continue
-		}
-		for _, img := range images {
+		}))
+	}) {
+		for _, img := range got.answer.items {
 			facts.images[aws.ToString(img.ImageId)] = img
+		}
+		if err := walkErr(got.answer.complete, got.err); err != nil {
+			shared := &sharedErr{err}
+			for _, id := range got.item {
+				if _, read := facts.images[id]; !read {
+					facts.unread[id] = shared
+				}
+			}
 		}
 	}
 	return facts

@@ -58,7 +58,13 @@ func FetchS3BucketsPageWithNotifications(
 
 	var resources []resource.Resource
 	var failures []Failure
-	for _, bucket := range output.Buckets {
+	for _, got := range readEach(ctx, output.Buckets, func(ctx context.Context, bucket s3types.Bucket) (s3Notifies, error) {
+		if notificationAPI == nil || aws.ToString(bucket.Name) == "" {
+			return s3Notifies{}, nil
+		}
+		return s3NotificationTargets(ctx, notificationAPI, *bucket.Name)
+	}) {
+		bucket := got.item
 		bucketName := ""
 		if bucket.Name != nil {
 			bucketName = *bucket.Name
@@ -68,22 +74,17 @@ func FetchS3BucketsPageWithNotifications(
 		if bucket.CreationDate != nil {
 			creationDate = domain.TimeValue(*bucket.CreationDate)
 		}
-		lambdaArns, sqsArns, snsArns := "", "", ""
 		notificationError, notificationTruncated := "", ""
-		if notificationAPI != nil && bucketName != "" {
-			var notificationErr error
-			lambdaArns, sqsArns, snsArns, notificationErr = s3NotificationTargets(ctx, notificationAPI, bucketName)
-			switch {
-			case notificationErr == nil:
-			// A bucket outside this client's region is operational: the
-			// destinations are unknown, not absent, and the pivots render a
-			// soft-truncated zero rather than a refusal in the `!` log.
-			case isS3CrossRegionErr(notificationErr):
-				notificationTruncated = "true"
-			default:
-				notificationError = notificationErr.Error()
-				failures = append(failures, FailedCall(bucketName, notificationErr))
-			}
+		switch {
+		case got.err == nil:
+		// A bucket outside this client's region is operational: the
+		// destinations are unknown, not absent, and the pivots render a
+		// soft-truncated zero rather than a refusal in the `!` log.
+		case isS3CrossRegionErr(got.err):
+			notificationTruncated = "true"
+		default:
+			notificationError = got.err.Error()
+			failures = append(failures, FailedCall(bucketName, got.err))
 		}
 
 		r := resource.Resource{
@@ -92,9 +93,9 @@ func FetchS3BucketsPageWithNotifications(
 			Fields: map[string]string{
 				"name":                   bucketName,
 				"creation_date":          creationDate,
-				"notification_lambda":    lambdaArns,
-				"notification_sqs":       sqsArns,
-				"notification_sns":       snsArns,
+				"notification_lambda":    strings.Join(got.answer.lambdas, ","),
+				"notification_sqs":       strings.Join(got.answer.queues, ","),
+				"notification_sns":       strings.Join(got.answer.topics, ","),
 				"notification_error":     notificationError,
 				"notification_truncated": notificationTruncated,
 			},
@@ -127,11 +128,14 @@ func FetchS3BucketsPageWithNotifications(
 	}, AggregateFailures("GetBucketNotificationConfiguration", failures, len(output.Buckets))
 }
 
+// s3Notifies is every destination of each kind a bucket notifies.
+type s3Notifies struct{ lambdas, queues, topics []string }
+
 // s3NotificationTargets returns every destination of each kind the bucket
-// notifies, comma-joined in the order the API listed them. A bucket may fan one
+// notifies, in the order the API listed them. A bucket may fan one
 // event out to several functions, queues or topics, and reporting only the
 // first hides the rest of the blast radius from every pivot that joins on
-// these fields. ARNs carry no commas, so the join is lossless.
+// them. ARNs carry no commas, so the row's comma-joined fields are lossless.
 //
 // A call that did not answer returns the reason: an empty list read as "this
 // bucket notifies nothing" is a confident zero drawn from a call nobody
@@ -140,36 +144,36 @@ func s3NotificationTargets(
 	ctx context.Context,
 	api S3GetBucketNotificationConfigurationAPI,
 	bucket string,
-) (lambdaArns, sqsArns, snsArns string, _ error) {
+) (s3Notifies, error) {
+	var to s3Notifies
 	out, err := api.GetBucketNotificationConfiguration(ctx, &s3.GetBucketNotificationConfigurationInput{
 		Bucket: aws.String(bucket),
 	})
 	if err != nil {
-		return "", "", "", err
+		return to, err
 	}
 	if out == nil {
-		return "", "", "", UnusableAnswerErr{
+		return to, UnusableAnswerErr{
 			Call:  "GetBucketNotificationConfiguration",
 			Field: "notification configuration",
 		}
 	}
-	var lambdas, queues, topics []string
 	for _, c := range out.LambdaFunctionConfigurations {
 		if arn := aws.ToString(c.LambdaFunctionArn); arn != "" {
-			lambdas = append(lambdas, arn)
+			to.lambdas = append(to.lambdas, arn)
 		}
 	}
 	for _, c := range out.QueueConfigurations {
 		if arn := aws.ToString(c.QueueArn); arn != "" {
-			queues = append(queues, arn)
+			to.queues = append(to.queues, arn)
 		}
 	}
 	for _, c := range out.TopicConfigurations {
 		if arn := aws.ToString(c.TopicArn); arn != "" {
-			topics = append(topics, arn)
+			to.topics = append(to.topics, arn)
 		}
 	}
-	return strings.Join(lambdas, ","), strings.Join(queues, ","), strings.Join(topics, ","), nil
+	return to, nil
 }
 
 // FetchS3Objects calls the S3 ListObjectsV2 API with the given bucket and prefix.

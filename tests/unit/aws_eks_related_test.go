@@ -374,10 +374,8 @@ func TestRelated_EKS_AMI_Match(t *testing.T) {
 	fakeEKS := newFakeEKSWithNodegroups([]string{"ng-general", "ng-gpu"}, eksNodegroups)
 
 	// DescribeLaunchTemplateVersions returns a different AMI per call (matched by version).
-	callCount := 0
 	fakeEC2 := &fakeEC2ForASG{
 		describeLaunchTemplateVersionsFn: func(input *ec2.DescribeLaunchTemplateVersionsInput) (*ec2.DescribeLaunchTemplateVersionsOutput, error) {
-			callCount++
 			amiID := ami1
 			if len(input.Versions) > 0 && input.Versions[0] == "2" {
 				amiID = ami2

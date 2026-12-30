@@ -4,7 +4,9 @@ package aws
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/backup"
@@ -39,8 +41,12 @@ func FetchBackupPlansPage(ctx context.Context, api BackupListBackupPlansAPI, con
 	optIn := backupRegionOptIn(ctx, api)
 
 	var resources []resource.Resource
+	var failures []Failure
 
-	for _, plan := range output.BackupPlansList {
+	for _, got := range readEach(ctx, output.BackupPlansList, func(ctx context.Context, plan backuptypes.BackupPlansListMember) (backupSelections, error) {
+		return enumerateBackupSelections(ctx, selectionAPI, getSelectionAPI, aws.ToString(plan.BackupPlanId))
+	}) {
+		plan := got.item
 		planName := ""
 		if plan.BackupPlanName != nil {
 			planName = *plan.BackupPlanName
@@ -61,7 +67,9 @@ func FetchBackupPlansPage(ctx context.Context, api BackupListBackupPlansAPI, con
 			lastExecution = domain.TimeValue(*plan.LastExecutionDate)
 		}
 
-		sels, complete := enumerateBackupSelections(ctx, selectionAPI, getSelectionAPI, planID)
+		for _, err := range leafErrors(got.err) {
+			failures = append(failures, FailedCall(planID, err))
+		}
 
 		resources = append(resources, resource.Resource{
 			ID:   planID,
@@ -72,7 +80,7 @@ func FetchBackupPlansPage(ctx context.Context, api BackupListBackupPlansAPI, con
 				"creation_date":  creationDate,
 				"last_execution": lastExecution,
 			},
-			RawStruct: BackupPlanRow{BackupPlansListMember: plan, Selections: sels, selectionsComplete: complete, optIn: optIn},
+			RawStruct: BackupPlanRow{BackupPlansListMember: plan, Selections: got.answer.read, selectionsComplete: got.answer.complete, optIn: optIn},
 		})
 	}
 
@@ -96,7 +104,7 @@ func FetchBackupPlansPage(ctx context.Context, api BackupListBackupPlansAPI, con
 			PageSize:    len(resources),
 			TotalHint:   totalHint,
 		},
-	}, nil
+	}, AggregateFailures("backup: plan selections", failures, len(resources))
 }
 
 // BackupPlanRow is a backup plan row's RawStruct: the plan as listed, plus
@@ -129,19 +137,25 @@ func backupRegionOptIn(ctx context.Context, api BackupListBackupPlansAPI) map[st
 	return out.ResourceTypeOptInPreference
 }
 
-// enumerateBackupSelections reads every selection of the plan, and reports
-// whether it reached the end of the list. complete is false when any call
-// failed or the list ran past the page cap; whatever was read is still
-// returned, because a selection that was read covers what it covers whatever
-// the unread ones say.
+// backupSelections is the selections of a plan that were read; complete says
+// they are all of them. A selection that was read covers what it covers
+// whatever the unread ones say.
+type backupSelections struct {
+	read     []backuptypes.BackupSelection
+	complete bool
+}
+
+// enumerateBackupSelections reads every selection of the plan. The error joins
+// every call that failed; a selection deleted since the list call, and a list
+// cut at the page cap, leave the answer incomplete and are no failure.
 func enumerateBackupSelections(
 	ctx context.Context,
 	selectionAPI BackupListBackupSelectionsAPI,
 	getSelectionAPI BackupGetBackupSelectionAPI,
 	planID string,
-) ([]backuptypes.BackupSelection, bool) {
+) (backupSelections, error) {
 	if selectionAPI == nil || getSelectionAPI == nil || planID == "" {
-		return nil, false
+		return backupSelections{}, nil
 	}
 	members, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]backuptypes.BackupSelectionsListMember, *string, error) {
 		out, err := selectionAPI.ListBackupSelections(ctx, &backup.ListBackupSelectionsInput{
@@ -153,22 +167,33 @@ func enumerateBackupSelections(
 		}
 		return out.BackupSelectionsList, out.NextToken, nil
 	})
-	var sels []backuptypes.BackupSelection
-	for _, sel := range members {
-		if sel.SelectionId == nil {
-			continue
-		}
-		selOut, selErr := getSelectionAPI.GetBackupSelection(ctx, &backup.GetBackupSelectionInput{
+	sels := backupSelections{complete: complete}
+	var errs []error
+	if err != nil && !IsNotFoundErr(err) {
+		errs = append(errs, err)
+	}
+	named := slices.DeleteFunc(members, func(sel backuptypes.BackupSelectionsListMember) bool { return sel.SelectionId == nil })
+	for _, got := range readEach(ctx, named, func(ctx context.Context, sel backuptypes.BackupSelectionsListMember) (*backuptypes.BackupSelection, error) {
+		out, err := getSelectionAPI.GetBackupSelection(ctx, &backup.GetBackupSelectionInput{
 			BackupPlanId: aws.String(planID),
 			SelectionId:  sel.SelectionId,
 		})
-		// Every coverage reader turns the false return into "cannot tell".
-		// no finding: the false return is the recorder.
-		if selErr != nil || selOut == nil || selOut.BackupSelection == nil {
-			return sels, false
+		if err != nil {
+			return nil, err
 		}
-		sels = append(sels, *selOut.BackupSelection)
+		if out == nil || out.BackupSelection == nil {
+			return nil, UnusableAnswerErr{Call: "GetBackupSelection", Field: "backup selection"}
+		}
+		return out.BackupSelection, nil
+	}) {
+		if got.err == nil {
+			sels.read = append(sels.read, *got.answer)
+			continue
+		}
+		sels.complete = false
+		if !IsNotFoundErr(got.err) {
+			errs = append(errs, got.err)
+		}
 	}
-	// no finding: the false return is the recorder, as for a failed selection.
-	return sels, complete && err == nil
+	return sels, errors.Join(errs...)
 }

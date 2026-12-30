@@ -114,14 +114,19 @@ func checkACMAPIGW(ctx context.Context, clients any, res resource.Resource, cach
 	if err != nil {
 		return ReadFailed("apigw", err)
 	}
-	var refs []string
-	var mapped relatedRead
+	var refs, domains []string
 	for _, arn := range arns {
 		if domain, ok := apigwDomainRefToID(arn); ok {
-			mapped = joinReads(mapped, apigwDomainAPIs(ctx, clients, domain, ""))
+			domains = append(domains, domain)
 		} else if _, ok := ARNForService(arn, "apigateway"); ok {
 			refs = append(refs, arn)
 		}
+	}
+	var mapped relatedRead
+	for _, got := range readPlaces(ctx, domains, func(ctx context.Context, domain string) relatedRead {
+		return apigwDomainAPIs(ctx, clients, domain, "")
+	}) {
+		mapped = joinReads(mapped, got.answer)
 	}
 	ids, dropped := resolveRefs("apigw", append(refs, mapped.ids...), refContext(clients, cache, "apigw"))
 	mapped.ids, mapped.partial = ids, mapped.partial || dropped

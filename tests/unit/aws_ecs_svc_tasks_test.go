@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -643,20 +644,23 @@ func (m *mockPaginatedECSListTasksClient) ListTasks(ctx context.Context, params 
 }
 
 type mockBatchingDescribeTasksClient struct {
-	allTasks   []ecstypes.Task
+	allTasks []ecstypes.Task
+
+	mu         sync.Mutex
 	batchSizes []int
 }
 
 func (m *mockBatchingDescribeTasksClient) DescribeTasks(ctx context.Context, params *ecs.DescribeTasksInput, optFns ...func(*ecs.Options)) (*ecs.DescribeTasksOutput, error) {
+	m.mu.Lock()
 	m.batchSizes = append(m.batchSizes, len(params.Tasks))
-	start := 0
-	for _, prev := range m.batchSizes[:len(m.batchSizes)-1] {
-		start += prev
+	m.mu.Unlock()
+	out := &ecs.DescribeTasksOutput{}
+	for _, task := range m.allTasks {
+		if slices.Contains(params.Tasks, *task.TaskArn) {
+			out.Tasks = append(out.Tasks, task)
+		}
 	}
-	end := min(start+len(params.Tasks), len(m.allTasks))
-	return &ecs.DescribeTasksOutput{
-		Tasks: m.allTasks[start:end],
-	}, nil
+	return out, nil
 }
 
 // DescribeTasks accepts at most 100 task ARNs per call.
@@ -695,6 +699,7 @@ func TestFetchEcsSvcTasks_Pagination(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
+	slices.SortFunc(describeMock.batchSizes, func(a, b int) int { return b - a })
 	if len(results.Resources) != 150 {
 		t.Errorf("expected 150 tasks, got %d", len(results.Resources))
 	}

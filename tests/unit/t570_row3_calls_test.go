@@ -334,11 +334,11 @@ func TestT570_Athena_OneGetWorkGroupPerDetailOpen(t *testing.T) {
 	}}
 	c.Athena = fake
 	wg := t570Row(t, c, "athena", "primary")
-	fake.calls = 0
+	fake.calls.Store(0)
 	for _, target := range []string{"kms", "logs", "s3", "role"} {
 		t570Pivot(t, c, wg, "athena", target)
 	}
-	if fake.calls > 1 {
-		t.Errorf("GetWorkGroup called %d times for one detail open, want at most 1", fake.calls)
+	if fake.calls.Load() > 1 {
+		t.Errorf("GetWorkGroup called %d times for one detail open, want at most 1", fake.calls.Load())
 	}
 }

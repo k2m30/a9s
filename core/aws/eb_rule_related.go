@@ -94,14 +94,16 @@ func ebRulesWithDLQ(ctx context.Context, clients any, cache resource.ResourceCac
 	rules, capped := fanOut(rules)
 	read := relatedRead{partial: truncated || capped}
 	var failures []Failure
-	for _, rule := range rules {
-		targets, complete, err := ebListTargets(ctx, c.EventBridge, rule.Fields["event_bus"], rule.Fields["name"])
-		if err != nil {
-			failures = append(failures, FailedCall(rule.ID, err))
+	for _, got := range readEach(ctx, rules, func(ctx context.Context, rule resource.Resource) (pagedItems[eventbridgetypes.Target], error) {
+		return paged(ebListTargets(ctx, c.EventBridge, rule.Fields["event_bus"], rule.Fields["name"]))
+	}) {
+		rule := got.item
+		if got.err != nil {
+			failures = append(failures, FailedCall(rule.ID, got.err))
 			continue
 		}
-		read.partial = read.partial || !complete
-		if slices.ContainsFunc(targets, func(t eventbridgetypes.Target) bool {
+		read.partial = read.partial || !got.answer.complete
+		if slices.ContainsFunc(got.answer.items, func(t eventbridgetypes.Target) bool {
 			return ebTargetDeadLetterQueue(t) == queueARN
 		}) {
 			read.ids = append(read.ids, rule.ID)
@@ -161,9 +163,12 @@ func ebTargetRead(ctx context.Context, clients any, targetARN string, keep func(
 	var ids []string
 	var failures []Failure
 	asked := 0
-	for _, bus := range buses {
-		asked++
-		names, busComplete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]string, *string, error) {
+	type onBus struct {
+		pagedItems[string] // the rules' names
+		targets            []itemRead[string, pagedItems[eventbridgetypes.Target]]
+	}
+	for _, got := range readEach(ctx, buses, func(ctx context.Context, bus string) (onBus, error) {
+		names, err := paged(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]string, *string, error) {
 			in := &eventbridge.ListRuleNamesByTargetInput{TargetArn: &targetARN, NextToken: token}
 			if bus != "" {
 				in.EventBusName = aws.String(bus)
@@ -173,20 +178,29 @@ func ebTargetRead(ctx context.Context, clients any, targetARN string, keep func(
 				return nil, nil, err
 			}
 			return out.RuleNames, out.NextToken, nil
-		})
-		if err != nil {
-			failures = append(failures, FailedCall(cmp.Or(bus, "default"), err))
+		}))
+		if keep == nil {
+			return onBus{pagedItems: names}, err
 		}
-		complete = complete && busComplete && err == nil
-		for _, name := range names {
+		return onBus{names, readEach(ctx, names.items, func(ctx context.Context, name string) (pagedItems[eventbridgetypes.Target], error) {
+			return paged(ebListTargets(ctx, c.EventBridge, bus, name))
+		})}, err
+	}) {
+		bus := got.item
+		asked++
+		if got.err != nil {
+			failures = append(failures, FailedCall(cmp.Or(bus, "default"), got.err))
+		}
+		complete = complete && got.answer.complete && got.err == nil
+		for i, name := range got.answer.items {
 			if keep != nil {
 				asked++
-				targets, targetsComplete, err := ebListTargets(ctx, c.EventBridge, bus, name)
-				if err != nil {
-					failures = append(failures, FailedCall(ebRuleID(bus, name), err))
+				targets := got.answer.targets[i]
+				if targets.err != nil {
+					failures = append(failures, FailedCall(ebRuleID(bus, name), targets.err))
 				}
-				complete = complete && targetsComplete && err == nil
-				if !keep(targets) {
+				complete = complete && targets.answer.complete && targets.err == nil
+				if !keep(targets.answer.items) {
 					continue
 				}
 			}

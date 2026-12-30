@@ -685,8 +685,8 @@ func completeIDList(cache resource.ResourceCache, shortName string) (rows []reso
 // the references the answers name, for a finding that needs "nothing refers
 // to this row" from a relation AWS offers no reverse read of. check is op
 // when the session has no client for it (connected false) or a read failed,
-// CheckFanOutCap when the cap left items unread and CheckPageCap when an
-// item's walk stopped at its page limit: a rerun reads the same items and
+// CheckDeadline when the deadline stopped one, CheckFanOutCap when the cap left
+// items unread and CheckPageCap when an item's walk stopped at its page limit: a rerun reads the same items and
 // pages, so neither is the row cap; the failures come back under op, each
 // named by idOf.
 func fanOutRefs[T any](ctx context.Context, items []T, op string, connected bool, idOf func(T) string, read func(context.Context, T) ([]string, error)) (refs []string, check string, err error) {
@@ -700,26 +700,23 @@ func fanOutRefs[T any](ctx context.Context, items []T, op string, connected bool
 	if capped {
 		check = CheckFanOutCap
 	}
-	var mu sync.Mutex
 	var failures []Failure
-	loopErr := ForEachParallel(ctx, len(items), EnrichmentParallelism, func(ctx context.Context, i int) {
-		found, err := read(ctx, items[i])
-		mu.Lock()
-		defer mu.Unlock()
-		refs = append(refs, found...)
+	for _, got := range readEach(ctx, items, read) {
+		refs = append(refs, got.answer...)
 		switch {
-		case err == nil || IsNotFoundErr(err):
-		case errors.Is(err, errPageCap):
+		case got.err == nil || IsNotFoundErr(got.err):
+		case errors.Is(got.err, errPageCap):
 			check = cmp.Or(check, CheckPageCap)
 		default:
-			check = op
-			failures = append(failures, FailedCall(idOf(items[i]), err))
+			if checkOf(got.err) == CheckDeadline {
+				check = cmp.Or(check, CheckDeadline)
+			} else {
+				check = op
+			}
+			failures = append(failures, FailedCall(idOf(got.item), got.err))
 		}
-	})
-	if loopErr != nil {
-		check = cmp.Or(check, CheckDeadline)
 	}
-	return refs, check, errors.Join(loopErr, AggregateFailures(op, failures, len(items)))
+	return refs, check, AggregateFailures(op, failures, len(items))
 }
 
 // CheckOwnAccountUnknown is what a row records when its policy names an

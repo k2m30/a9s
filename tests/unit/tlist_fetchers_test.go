@@ -682,7 +682,7 @@ type tlCase struct {
 	// is another one.
 	id, example func(i int) string
 	op          string // the per-item operation
-	label       string // how the error names it; "" where a failed read is no error
+	label       string // how the error names it
 	page        int    // items on one page
 	together    int    // items one call answers for
 	before      int    // calls made before the per-item ones
@@ -737,7 +737,7 @@ func tlCases() []tlCase {
 		{name: "athena", set: func(c *awsclient.ServiceClients, a *tlAPI) { c.Athena = tlAthena{tlAPI: a} },
 			read: tlList("athena"), id: tlName("wg"), op: "GetWorkGroup", label: "athena: GetWorkGroup", known: tlHolds("result_output_location")},
 		{name: "backup", set: func(c *awsclient.ServiceClients, a *tlAPI) { c.Backup = tlBackup{tlAPI: a} },
-			read: tlList("backup"), id: tlName("plan"), op: "GetBackupSelection", before: 2, perItem: 2, known: tlSelectionsKnown},
+			read: tlList("backup"), id: tlName("plan"), op: "GetBackupSelection", label: "backup: plan selections", before: 2, perItem: 2, known: tlSelectionsKnown},
 		{name: "ddb", set: func(c *awsclient.ServiceClients, a *tlAPI) { c.DynamoDB = tlDynamoDB{tlAPI: a} },
 			read: tlList("ddb"), id: tlName("table"), op: "DescribeTable", label: "ddb: DescribeTable", known: tlDescribed},
 		{name: "eb-rule", set: func(c *awsclient.ServiceClients, a *tlAPI) { c.EventBridge = tlEventBridge{tlAPI: a} },
@@ -925,12 +925,6 @@ func TestTlist_OneRefusedItemLeavesTheOthers(t *testing.T) {
 		if unread := tlCheckRows(t, tc, a, rows); unread != tc.together {
 			t.Fatalf("%d items without an answer, want %d", unread, tc.together)
 		}
-		if tc.label == "" {
-			if err != nil {
-				t.Errorf("error = %v, want none: the row itself says its answer is unknown", err)
-			}
-			return
-		}
 		if err == nil {
 			t.Fatal("one call was refused and no error says so")
 		}
@@ -961,9 +955,6 @@ func TestTlist_AnItemTheDeadlineStoppedIsReported(t *testing.T) {
 		unread := tlCheckRows(t, tc, a, rows)
 		if unread == 0 || unread == tc.page {
 			t.Fatalf("%d of %d items without an answer: the deadline did not come between them", unread, tc.page)
-		}
-		if tc.label == "" {
-			return
 		}
 		if err == nil {
 			t.Fatalf("%d items have no answer and no error says so", unread)

@@ -45,17 +45,17 @@ func tgsRegistering(ctx context.Context, clients any, tgs []resource.Resource, o
 	tgs, capped := fanOut(tgs)
 	var read relatedRead
 	var failures []Failure
-	for _, tg := range tgs {
-		arn := tgARN(tg)
-		out, err := c.ELBv2.DescribeTargetHealth(ctx, &elbv2.DescribeTargetHealthInput{TargetGroupArn: &arn})
-		if err != nil {
-			failures = append(failures, FailedCall(tg.ID, err))
+	for _, got := range readEach(ctx, tgs, func(ctx context.Context, tg resource.Resource) (*elbv2.DescribeTargetHealthOutput, error) {
+		return c.ELBv2.DescribeTargetHealth(ctx, &elbv2.DescribeTargetHealthInput{TargetGroupArn: aws.String(tgARN(tg))})
+	}) {
+		if got.err != nil {
+			failures = append(failures, FailedCall(got.item.ID, got.err))
 			continue
 		}
-		if slices.ContainsFunc(out.TargetHealthDescriptions, func(d elbv2types.TargetHealthDescription) bool {
+		if slices.ContainsFunc(got.answer.TargetHealthDescriptions, func(d elbv2types.TargetHealthDescription) bool {
 			return d.Target != nil && names(aws.ToString(d.Target.Id))
 		}) {
-			read.ids = append(read.ids, tg.ID)
+			read.ids = append(read.ids, got.item.ID)
 		}
 	}
 	read.partial = capped || len(failures) > 0

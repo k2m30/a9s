@@ -140,6 +140,13 @@ func TestT6Dev_EnricherCutsGoThroughTheHelpers(t *testing.T) {
 					recorded := false
 					ast.Inspect(decl.Body, func(m ast.Node) bool {
 						switch m := m.(type) {
+						case *ast.CallExpr:
+							// walkErr and walkOf carry the cut in their result.
+							if id, isIdent := m.Fun.(*ast.Ident); isIdent && (id.Name == "walkErr" || id.Name == "walkOf") {
+								for _, arg := range m.Args {
+									recorded = recorded || t6DevUses(arg, obj, pkg.TypesInfo)
+								}
+							}
 						case *ast.IfStmt:
 							if t6DevUses(m.Cond, obj, pkg.TypesInfo) && t6DevRecordsUnconditionally(m.Body.List) {
 								recorded = true

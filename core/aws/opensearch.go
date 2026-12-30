@@ -140,19 +140,20 @@ func FetchOpenSearchDomainsAt(
 		}
 	}
 
-	// DescribeDomains accepts at most five names per call (AWS API reference,
-	// DomainNames: "Maximum number of 5 items").
+	// The API reference of DescribeDomains states no limit on DomainNames; five
+	// names a call is a9s's own bound.
 	var resources []resource.Resource
 	var failures []Failure
-	for batch := range slices.Chunk(domainNames, 5) {
+	for _, got := range readEach(ctx, slices.Collect(slices.Chunk(domainNames, 5)), func(ctx context.Context, batch []string) (*opensearch.DescribeDomainsOutput, error) {
+		return describeAPI.DescribeDomains(ctx, &opensearch.DescribeDomainsInput{DomainNames: batch})
+	}) {
 		var ans listedAnswer
-		out, err := describeAPI.DescribeDomains(ctx, &opensearch.DescribeDomainsInput{DomainNames: batch})
-		if err == nil {
-			for _, domain := range out.DomainStatusList {
+		if got.err == nil {
+			for _, domain := range got.answer.DomainStatusList {
 				ans.rows = append(ans.rows, openSearchDomainRow(domain, now))
 			}
 		}
-		rows, batchFailures := keepListed("DescribeDomains", batch, listedNameIsID, ans, err, degradedRow)
+		rows, batchFailures := keepListed("DescribeDomains", got.item, listedNameIsID, ans, got.err, degradedRow)
 		resources = append(resources, rows...)
 		failures = append(failures, batchFailures...)
 	}

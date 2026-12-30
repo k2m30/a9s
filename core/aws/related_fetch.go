@@ -8,6 +8,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -314,11 +315,35 @@ type failedRead struct {
 	err error
 }
 
+// readPlaces is readEach for reads whose answer is a relatedRead: a place the
+// deadline stopped is one not read.
+func readPlaces[T any](ctx context.Context, places []T, read func(ctx context.Context, place T) relatedRead) []itemRead[T, relatedRead] {
+	reads := readEach(ctx, places, func(ctx context.Context, place T) (relatedRead, error) { return read(ctx, place), nil })
+	for i, got := range reads {
+		if got.err != nil {
+			reads[i].answer = unreadBy(got.err)
+		}
+	}
+	return reads
+}
+
+// readRegions is readPlaces for references each Region holds some of, keyed by
+// Region: the reads regionalAnswer takes.
+func readRegions(ctx context.Context, byRegion map[string][]string, read func(ctx context.Context, region string, refs []string) relatedRead) map[string]relatedRead {
+	reads := make(map[string]relatedRead, len(byRegion))
+	for _, got := range readPlaces(ctx, slices.Sorted(maps.Keys(byRegion)), func(ctx context.Context, region string) relatedRead {
+		return read(ctx, region, byRegion[region])
+	}) {
+		reads[got.item] = got.answer
+	}
+	return reads
+}
+
 // missed records a row that could not be read without a call being made.
 func (s *rowReads) missed() { s.unread++ }
 
-// fail records a row whose read failed with err. A missing client made no
-// call, so it is not a failure to report.
+// fail records a row whose read failed with err. A missing client or a row
+// without the key its call takes made no call, so it is no failure to report.
 func (s *rowReads) fail(id string, err error) {
 	s.unread++
 	if !noCallMade(err) {

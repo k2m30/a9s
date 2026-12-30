@@ -62,25 +62,19 @@ func FetchTransferServersPage(ctx context.Context, c *ServiceClients, continuati
 		return resource.FetchResult{}, fmt.Errorf("listing Transfer Family servers: %w", err)
 	}
 
-	var resources []resource.Resource
 	var tally describeTally
-	for i := range listOutput.Servers {
-		listed := listOutput.Servers[i]
-		id := aws.ToString(listed.ServerId)
-
-		rows := tally.one("DescribeServer", id, id, func() (*resource.Resource, error) {
-			out, err := c.Transfer.DescribeServer(ctx, &transfer.DescribeServerInput{ServerId: aws.String(id)})
-			if err != nil {
-				return nil, err
-			}
-			if out.Server == nil {
-				return nil, UnusableAnswerErr{Call: "DescribeServer", Field: "server"}
-			}
-			r := buildTransferResource(out.Server)
-			return &r, nil
-		}, func(err error) resource.Resource { return buildTransferDegradedResource(listed, err) })
-		resources = append(resources, rows...)
-	}
+	idOf := func(listed transfertypes.ListedServer) string { return aws.ToString(listed.ServerId) }
+	resources := describeEach(ctx, &tally, "DescribeServer", listOutput.Servers, idOf, func(ctx context.Context, listed transfertypes.ListedServer) (*resource.Resource, error) {
+		out, err := c.Transfer.DescribeServer(ctx, &transfer.DescribeServerInput{ServerId: listed.ServerId})
+		if err != nil {
+			return nil, err
+		}
+		if out.Server == nil {
+			return nil, UnusableAnswerErr{Call: "DescribeServer", Field: "server"}
+		}
+		r := buildTransferResource(out.Server)
+		return &r, nil
+	}, buildTransferDegradedResource)
 
 	return resource.FetchResult{
 		Resources: resources,

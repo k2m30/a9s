@@ -64,29 +64,24 @@ func FetchTransferAgreements(ctx context.Context, api TransferAPI, serverID stri
 		return resource.FetchResult{}, fmt.Errorf("listing Transfer agreements for %s: %w", serverID, err)
 	}
 
-	var resources []resource.Resource
 	var tally describeTally
-	for i := range listOutput.Agreements {
-		listed := listOutput.Agreements[i]
-		id := aws.ToString(listed.AgreementId)
-		rows := tally.one("DescribeAgreement", id, id, func() (*resource.Resource, error) {
-			out, err := api.DescribeAgreement(ctx, &transfer.DescribeAgreementInput{
-				AgreementId: aws.String(id),
-				ServerId:    aws.String(serverID),
-			})
-			if err != nil {
-				return nil, err
-			}
-			if out.Agreement == nil {
-				return nil, UnusableAnswerErr{Call: "DescribeAgreement", Field: "agreement"}
-			}
-			r := buildTransferAgreementResource(out.Agreement, serverID)
-			return &r, nil
-		}, func(err error) resource.Resource {
-			return buildTransferAgreementDegradedResource(listed, serverID, err)
+	idOf := func(listed transfertypes.ListedAgreement) string { return aws.ToString(listed.AgreementId) }
+	resources := describeEach(ctx, &tally, "DescribeAgreement", listOutput.Agreements, idOf, func(ctx context.Context, listed transfertypes.ListedAgreement) (*resource.Resource, error) {
+		out, err := api.DescribeAgreement(ctx, &transfer.DescribeAgreementInput{
+			AgreementId: listed.AgreementId,
+			ServerId:    aws.String(serverID),
 		})
-		resources = append(resources, rows...)
-	}
+		if err != nil {
+			return nil, err
+		}
+		if out.Agreement == nil {
+			return nil, UnusableAnswerErr{Call: "DescribeAgreement", Field: "agreement"}
+		}
+		r := buildTransferAgreementResource(out.Agreement, serverID)
+		return &r, nil
+	}, func(listed transfertypes.ListedAgreement, err error) resource.Resource {
+		return buildTransferAgreementDegradedResource(listed, serverID, err)
+	})
 
 	return resource.FetchResult{
 		Resources: resources,
@@ -248,38 +243,33 @@ func resolveTransferProfile(ctx context.Context, api TransferAPI, profileID stri
 		*profileFailures = append(*profileFailures, FailedCall(profileID, err))
 		return "", nil, 0
 	}
-	for _, certID := range out.Profile.CertificateIds {
-		if certID != "" {
-			certs++
+	certIDs := without(out.Profile.CertificateIds, []string{""})
+	for _, got := range readEach(ctx, certIDs, func(ctx context.Context, certID string) (*domain.Finding, error) {
+		return transferCertificateFinding(ctx, api, certID)
+	}) {
+		if got.err != nil {
+			*certFailures = append(*certFailures, FailedCall(got.item, got.err))
 		}
-		f, ok, certErr := transferCertificateFinding(ctx, api, certID)
-		if certErr != nil {
-			*certFailures = append(*certFailures, FailedCall(certID, certErr))
-		}
-		if ok {
-			findings = append(findings, f)
+		if got.answer != nil {
+			findings = append(findings, *got.answer)
 		}
 	}
-	return aws.ToString(out.Profile.As2Id), findings, certs
+	return aws.ToString(out.Profile.As2Id), findings, len(certIDs)
 }
 
 // transferCertificateFinding evaluates one certificate for expiry via
 // DescribeCertificate: InactiveDate past or Status INACTIVE is Broken
 // "expired"; within 30 days is Warning "expires in <N>d" — the child-row
 // signal, never bubbled to the server
-// row. A lookup that did not answer returns (zero, false) AND the reason: an
+// row. A lookup that did not answer returns nil AND the reason: an
 // absent expiry warning must not read as a certificate that is not expiring.
-func transferCertificateFinding(ctx context.Context, api TransferAPI, certID string) (domain.Finding, bool, error) {
-	// no finding: an empty certificate id names nothing to describe.
-	if certID == "" {
-		return domain.Finding{}, false, nil
-	}
+func transferCertificateFinding(ctx context.Context, api TransferAPI, certID string) (*domain.Finding, error) {
 	out, err := api.DescribeCertificate(ctx, &transfer.DescribeCertificateInput{CertificateId: aws.String(certID)})
 	if err != nil {
-		return domain.Finding{}, false, err
+		return nil, err
 	}
 	if out.Certificate == nil {
-		return domain.Finding{}, false, UnusableAnswerErr{Call: "DescribeCertificate", Field: "certificate"}
+		return nil, UnusableAnswerErr{Call: "DescribeCertificate", Field: "certificate"}
 	}
 	cert := out.Certificate
 
@@ -288,7 +278,8 @@ func transferCertificateFinding(ctx context.Context, api TransferAPI, certID str
 		expired = true
 	}
 	if expired {
-		return wave1Finding(transferCodeCertExpired), true, nil
+		f := wave1Finding(transferCodeCertExpired)
+		return &f, nil
 	}
 
 	if cert.InactiveDate != nil {
@@ -297,10 +288,11 @@ func transferCertificateFinding(ctx context.Context, api TransferAPI, certID str
 			// Round up: a certificate with any time left has at least one day
 			// on it, and truncation would report the last hours as "0d".
 			days := int(math.Ceil(remaining.Hours() / 24))
-			return wave1Finding(transferCodeCertExpiring, strconv.Itoa(days)), true, nil
+			f := wave1Finding(transferCodeCertExpiring, strconv.Itoa(days))
+			return &f, nil
 		}
 	}
 	// no finding: the certificate was read and is neither expired nor inside
 	// the expiring window, which is an answer.
-	return domain.Finding{}, false, nil
+	return nil, nil
 }

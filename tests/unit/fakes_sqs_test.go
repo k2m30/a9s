@@ -13,6 +13,7 @@ package unit
 
 import (
 	"context"
+	"sync"
 
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 )
@@ -84,6 +85,7 @@ type fakeSQSGetQueueAttributes struct {
 	ByURL map[string]*sqs.GetQueueAttributesOutput
 	Func  func(call int, queueURL string) (*sqs.GetQueueAttributesOutput, error)
 
+	mu    sync.Mutex
 	Calls int
 }
 
@@ -92,14 +94,17 @@ func (f *fakeSQSGetQueueAttributes) GetQueueAttributes(
 	params *sqs.GetQueueAttributesInput,
 	_ ...func(*sqs.Options),
 ) (*sqs.GetQueueAttributesOutput, error) {
+	f.mu.Lock()
 	f.Calls++
+	call := f.Calls
+	f.mu.Unlock()
 	url := ""
 	if params != nil && params.QueueUrl != nil {
 		url = *params.QueueUrl
 	}
 
 	if f.Func != nil {
-		return f.Func(f.Calls, url)
+		return f.Func(call, url)
 	}
 	if f.Err != nil {
 		return nil, f.Err

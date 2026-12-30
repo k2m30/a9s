@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -150,26 +151,34 @@ func FetchEcsSvcTasks(
 	const descBatchSize = 100
 	var resources []resource.Resource
 	var failures, verdictFailures []Failure
-	for i := 0; i < len(allTaskArns); i += descBatchSize {
-		chunk := allTaskArns[i:min(i+descBatchSize, len(allTaskArns))]
+	type described struct {
+		tasks []itemRead[ecstypes.Task, bool] // answered whether the task failed
+		gone  map[string]bool
+	}
+	for _, got := range readEach(ctx, slices.Collect(slices.Chunk(allTaskArns, descBatchSize)), func(ctx context.Context, chunk []string) (described, error) {
 		// Tags are returned only when named in Include.
-		descOutput, err := describeAPI.DescribeTasks(ctx, &ecs.DescribeTasksInput{
+		out, err := describeAPI.DescribeTasks(ctx, &ecs.DescribeTasksInput{
 			Cluster: aws.String(cluster),
 			Tasks:   chunk,
 			Include: []ecstypes.TaskField{ecstypes.TaskFieldTags},
 		})
-		var ans listedAnswer
-		if err == nil {
-			ans.gone = ecsGone(descOutput.Failures)
-			for _, task := range descOutput.Tasks {
-				r, verdictErr := convertEcsTask(ctx, task, defOf)
-				if verdictErr != nil {
-					verdictFailures = append(verdictFailures, FailedCall(r.ID, verdictErr))
-				}
-				ans.rows = append(ans.rows, r)
-			}
+		if err != nil {
+			return described{}, err
 		}
-		rows, chunkFailures := keepListed("DescribeTasks", chunk, ecsTaskRowID, ans, err, func(arn string, err error) resource.Resource {
+		return described{gone: ecsGone(out.Failures), tasks: readEach(ctx, out.Tasks, func(ctx context.Context, task ecstypes.Task) (bool, error) {
+			failed, _, err := ecsTaskVerdict(ctx, task, defOf)
+			return failed, err
+		})}, nil
+	}) {
+		ans := listedAnswer{gone: got.answer.gone}
+		for _, task := range got.answer.tasks {
+			r := convertEcsTask(task.item, task.answer, task.err)
+			if task.err != nil {
+				verdictFailures = append(verdictFailures, FailedCall(r.ID, task.err))
+			}
+			ans.rows = append(ans.rows, r)
+		}
+		rows, chunkFailures := keepListed("DescribeTasks", got.item, ecsTaskRowID, ans, got.err, func(arn string, err error) resource.Resource {
 			taskID := ecsTaskRowID(arn)
 			r := degradedRow(taskID, err)
 			r.Fields["task_id"], r.Fields["arn"] = taskID, arn
@@ -203,10 +212,10 @@ func FetchEcsSvcTasks(
 		)
 }
 
-// convertEcsTask converts a single ECS Task into a generic Resource, and
-// returns the definition read's error when the task's verdict could not be
-// decided without it.
-func convertEcsTask(ctx context.Context, task ecstypes.Task, defOf ecsTaskDefinitionLookup) (resource.Resource, error) {
+// convertEcsTask converts a single ECS Task into a generic Resource. failed is
+// the task's verdict (ecsTaskVerdict), and verdictErr the definition read's
+// error when it could not be decided without it.
+func convertEcsTask(task ecstypes.Task, failed bool, verdictErr error) resource.Resource {
 	taskArn := ""
 	taskIDShort := ""
 	if task.TaskArn != nil {
@@ -243,7 +252,6 @@ func convertEcsTask(ctx context.Context, task ecstypes.Task, defOf ecsTaskDefini
 	// verdict is undecided; ecs-task states the same verdict as its Wave 2
 	// task-failed.
 	var stopped []domain.Finding
-	failed, _, verdictErr := ecsTaskVerdict(ctx, task, defOf)
 	if failed {
 		stopped = append(stopped, wave1Finding(CodeECSTaskStopCodeFailed, stopCode))
 	}
@@ -269,5 +277,5 @@ func convertEcsTask(ctx context.Context, task ecstypes.Task, defOf ecsTaskDefini
 		Name:      taskIDShort,
 		Fields:    fields,
 		RawStruct: task,
-	}, findings...), verdictErr
+	}, findings...)
 }

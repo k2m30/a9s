@@ -39,19 +39,23 @@ func checkApigwKMS(ctx context.Context, clients any, res resource.Resource, cach
 	integrations := pagedRead(complete, err)
 	var refs []string
 	var failures []Failure
-	total := 0
+	var fns []string
 	lambdaRC := refContext(clients, cache, "lambda")
 	for _, item := range items {
-		fn, ok := resource.ResolveRef("lambda", lambdaIntegrationARN(item.uri), lambdaRC)
-		if !ok {
+		if fn, ok := resource.ResolveRef("lambda", lambdaIntegrationARN(item.uri), lambdaRC); ok {
+			fns = append(fns, fn)
+		}
+	}
+	fns = distinct(fns)
+	total := len(fns)
+	for _, got := range readEach(ctx, fns, func(ctx context.Context, fn string) (*lambdapkg.GetFunctionOutput, error) {
+		return lambdaAPI.GetFunction(ctx, &lambdapkg.GetFunctionInput{FunctionName: &fn})
+	}) {
+		if got.err != nil {
+			failures = append(failures, FailedCall(got.item, got.err))
 			continue
 		}
-		total++
-		out, lerr := lambdaAPI.GetFunction(ctx, &lambdapkg.GetFunctionInput{FunctionName: &fn})
-		if lerr != nil {
-			failures = append(failures, FailedCall(fn, lerr))
-			continue
-		}
+		out := got.answer
 		if out == nil || out.Configuration == nil {
 			continue
 		}
@@ -242,13 +246,12 @@ func checkApigwACM(ctx context.Context, clients any, res resource.Resource, cach
 	walk := pagedRead(true, err)
 	var refs []string
 	var failures []Failure
-	total := 0
-	for _, d := range domains {
-		if d.DomainName == nil {
-			continue
-		}
-		total++
-		mapped := apigwDomainAPIs(ctx, c, *d.DomainName, d.RoutingMode)
+	domains = slices.DeleteFunc(domains, func(d apigwtypes.DomainName) bool { return d.DomainName == nil })
+	total := len(domains)
+	for _, got := range readPlaces(ctx, domains, func(ctx context.Context, d apigwtypes.DomainName) relatedRead {
+		return apigwDomainAPIs(ctx, c, *d.DomainName, d.RoutingMode)
+	}) {
+		d, mapped := got.item, got.answer
 		if !slices.Contains(mapped.ids, apiID) {
 			if mapped.failed {
 				failures = append(failures, FailedCall(*d.DomainName, mapped.failure))

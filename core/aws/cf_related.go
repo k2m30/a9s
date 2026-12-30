@@ -92,9 +92,8 @@ func checkCfELB(ctx context.Context, clients any, res resource.Resource, cache r
 	if len(byRegion) == 0 {
 		return foundNone("elb", "the distribution's origins")
 	}
-	reads := make(map[string]relatedRead, len(byRegion))
-	for region, origins := range byRegion {
-		reads[region] = readListIn(ctx, clients, cache, "elb", region, func(elbList []resource.Resource, _ domain.RefContext, truncated bool) relatedRead {
+	reads := readRegions(ctx, byRegion, func(ctx context.Context, region string, origins []string) relatedRead {
+		return readListIn(ctx, clients, cache, "elb", region, func(elbList []resource.Resource, _ domain.RefContext, truncated bool) relatedRead {
 			var ids []string
 			for _, elbRes := range elbList {
 				if slices.ContainsFunc(origins, func(o string) bool { return dnsAliasNames(o, elbRes.Fields["dns_name"]) }) {
@@ -103,21 +102,29 @@ func checkCfELB(ctx context.Context, clients any, res resource.Resource, cache r
 			}
 			return relatedRead{ids: ids, partial: truncated}
 		})
-	}
+	})
 	return regionalAnswer(clients, "elb", reads)
 }
 
-// checkCfWAF searches the WAF cache for the Web ACL associated with this
-// CloudFront distribution. The WebACLId field holds a full ARN.
+// checkCfWAF searches the WAF cache for the Web ACLs associated with this
+// CloudFront distribution: its own, and for a multi-tenant one those its
+// tenants set instead (wafCloudFrontReads reads both from the other end). The
+// WebACLId field holds a full ARN.
 func checkCfWAF(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	dist, ok := assertStruct[cftypes.DistributionSummary](res.RawStruct)
 	if !ok {
 		return NotRead("waf")
 	}
-	if dist.WebACLId == nil || *dist.WebACLId == "" {
-		return foundNone("waf", "dist.WebACLId")
+	webACLs := []string{aws.ToString(dist.WebACLId)}
+	var tenants relatedRead
+	if dist.ConnectionMode == cftypes.ConnectionModeTenantOnly {
+		var ofTenants []string
+		ofTenants, tenants = cfTenantWebACLs(ctx, clients, aws.ToString(dist.Id))
+		webACLs = append(webACLs, ofTenants...)
 	}
-	webACLID := *dist.WebACLId
+	if webACLs = distinct(webACLs); len(webACLs) == 0 {
+		return alsoRead(foundNone("waf", "dist.WebACLId"), tenants)
+	}
 
 	wafList, truncated, err := relatedResourcesFor(ctx, clients, cache, "waf")
 	if err != nil {
@@ -129,11 +136,40 @@ func checkCfWAF(ctx context.Context, clients any, res resource.Resource, cache r
 
 	var ids []string
 	for _, wafRes := range wafList {
-		if wafRes.Fields["arn"] == webACLID || wafRes.ID == webACLID {
+		if slices.Contains(webACLs, wafRes.Fields["arn"]) || slices.Contains(webACLs, wafRes.ID) {
 			ids = append(ids, wafRes.ID)
 		}
 	}
-	return relatedResultTrunc("waf", ids, truncated)
+	return alsoRead(relatedResultTrunc("waf", ids, truncated), tenants)
+}
+
+// cfTenantWebACLs is the web ACLs the tenants of a multi-tenant distribution
+// set instead of the distribution's own, and what was read.
+func cfTenantWebACLs(ctx context.Context, clients any, distributionID string) ([]string, relatedRead) {
+	api, ok := serviceClient(clients, func(c *ServiceClients) CloudFrontListDistributionTenantsAPI {
+		api, _ := c.CloudFront.(CloudFrontListDistributionTenantsAPI)
+		return api
+	})
+	if !ok {
+		return nil, relatedRead{unread: true}
+	}
+	tenants, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]cftypes.DistributionTenantSummary, *string, error) {
+		out, err := api.ListDistributionTenants(ctx, &cloudfront.ListDistributionTenantsInput{
+			AssociationFilter: &cftypes.DistributionTenantAssociationFilter{DistributionId: &distributionID},
+			Marker:            marker,
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return out.DistributionTenantList, out.NextMarker, nil
+	})
+	var arns []string
+	for _, t := range tenants {
+		if t.Customizations != nil && t.Customizations.WebAcl != nil {
+			arns = append(arns, aws.ToString(t.Customizations.WebAcl.Arn))
+		}
+	}
+	return arns, pagedRead(complete, err)
 }
 
 // checkCfACM searches the ACM cache for the certificate associated with this

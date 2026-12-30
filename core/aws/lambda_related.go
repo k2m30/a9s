@@ -306,17 +306,17 @@ func checkLambdaEBRule(ctx context.Context, clients any, res resource.Resource, 
 	if ruleList == nil {
 		return NotRead("eb-rule")
 	}
-	idSet := make(map[string]struct{})
+	var ids []string
 	var reads rowReads
 	ruleList, capped := fanOut(ruleList)
 	truncated = truncated || capped
 	fetch := resource.GetPaginatedChildFetcher("eb_rule_targets")
-	for _, ruleRes := range ruleList {
+	for _, got := range readEach(ctx, ruleList, func(ctx context.Context, ruleRes resource.Resource) (pagedItems[resource.Resource], error) {
 		parentCtx := resource.ParentContext{
 			"rule_name": ruleRes.Fields["name"],
 			"event_bus": ruleRes.Fields["event_bus"],
 		}
-		targets, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]resource.Resource, *string, error) {
+		return paged(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]resource.Resource, *string, error) {
 			page, err := fetch(ctx, c, parentCtx, aws.ToString(token))
 			if err != nil {
 				return nil, nil, err
@@ -325,23 +325,20 @@ func checkLambdaEBRule(ctx context.Context, clients any, res resource.Resource, 
 				return page.Resources, nil, nil
 			}
 			return page.Resources, &page.Pagination.NextToken, nil
-		})
-		if slices.ContainsFunc(targets, func(tgt resource.Resource) bool {
+		}))
+	}) {
+		if slices.ContainsFunc(got.answer.items, func(tgt resource.Resource) bool {
 			arn := tgt.Fields["target_arn"]
 			return arn != "" && lambdaRefNamesFunction(arn, res.ID, rc)
 		}) {
-			idSet[ruleRes.ID] = struct{}{}
+			ids = append(ids, got.item.ID)
 		}
-		if err != nil {
-			reads.fail(ruleRes.ID, err)
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
-		truncated = truncated || !complete
-	}
-	ids := make([]string, 0, len(idSet))
-	for id := range idSet {
-		ids = append(ids, id)
+		truncated = truncated || !got.answer.complete
 	}
 	return reads.answer("eb-rule", "lambda-related: ListTargetsByRule", ids, truncated)
 }

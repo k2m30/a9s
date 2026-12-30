@@ -3,6 +3,8 @@ package unit_test
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -14,11 +16,14 @@ import (
 
 type t571DevImagesByID struct {
 	awsclient.EC2API
+	mu      sync.Mutex
 	batches []int
 }
 
 func (f *t571DevImagesByID) DescribeImages(_ context.Context, in *ec2.DescribeImagesInput, _ ...func(*ec2.Options)) (*ec2.DescribeImagesOutput, error) {
+	f.mu.Lock()
 	f.batches = append(f.batches, len(in.ImageIds))
+	f.mu.Unlock()
 	out := &ec2.DescribeImagesOutput{}
 	for _, id := range in.ImageIds {
 		out.Images = append(out.Images, ec2types.Image{ImageId: aws.String(id), Name: aws.String("img-" + id)})
@@ -38,6 +43,7 @@ func TestT571Dev_AMIFetchByIDs_BatchesOfAtMostOneThousand(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err = %v", err)
 	}
+	slices.SortFunc(fake.batches, func(a, b int) int { return b - a })
 	if len(fake.batches) != 2 || fake.batches[0] != 1000 || fake.batches[1] != 500 {
 		t.Errorf("batches = %v, want [1000 500]", fake.batches)
 	}

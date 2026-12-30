@@ -283,12 +283,14 @@ func checkR53Logs(ctx context.Context, clients any, res resource.Resource, cache
 	}
 	// Route 53 is a global service and writes public-zone query logs to a
 	// us-east-1 log group; each config's ARN names the Region holding it.
-	reads := map[string]relatedRead{"": walk}
-	for region, group := range refsByRegion(arns) {
-		reads[region] = readListIn(ctx, clients, cache, "logs", region, func(logList []resource.Resource, rc domain.RefContext, _ bool) relatedRead {
+	reads := readRegions(ctx, refsByRegion(arns), func(ctx context.Context, region string, group []string) relatedRead {
+		return readListIn(ctx, clients, cache, "logs", region, func(logList []resource.Resource, rc domain.RefContext, _ bool) relatedRead {
 			ids, lowerBound := listedRefs("logs", group, rc, logList)
 			return relatedRead{ids: ids, partial: lowerBound || walk.partial || walk.unread}
 		})
+	})
+	if _, read := reads[""]; !read {
+		reads[""] = walk
 	}
 	return regionalAnswer(clients, "logs", reads)
 }

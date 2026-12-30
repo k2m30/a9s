@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"net/url"
 	"strings"
@@ -26,7 +27,9 @@ type parentChildWalk struct {
 	// every other parent answered, and a parent reported gone has no rows.
 	listOp   string
 	describe func(ctx context.Context, parent string, children []string) ([]resource.Resource, error)
-	// batch is the most children one describe call accepts.
+	// batch is the most children one AWS call of describe names. Zero is one
+	// call per child: describe then gets as many as the page has room for, and
+	// reads them through readEach.
 	batch int
 }
 
@@ -131,7 +134,7 @@ func (w parentChildWalk) page(ctx context.Context, continuationToken string) (re
 			if len(rows) >= DefaultPageSize {
 				return names, nil
 			}
-			n := min(w.batch, len(names))
+			n := min(cmp.Or(w.batch, DefaultPageSize-len(rows)), len(names))
 			got, err := w.describe(ctx, parent, names[:n])
 			if err != nil {
 				return nil, err

@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/autoscaling"
@@ -121,35 +120,50 @@ func checkASGRole(ctx context.Context, clients any, res resource.Resource, cache
 	}
 	refs := []string{aws.ToString(asg.ServiceLinkedRoleARN)}
 	launch, read := readASGLaunch(ctx, clients, asg)
-	for _, profile := range slices.Compact(slices.Sorted(slices.Values(launch.profiles))) {
-		if profile == "" {
-			continue
+	roles, profiles := instanceProfileRoles(ctx, clients, "asg-related: GetInstanceProfile", launch.profiles)
+	ids, dropped := resolveRefs("role", append(refs, roles...), refContext(clients, cache, "role"))
+	return relatedAnswer("role", joinReads(read, profiles, relatedRead{ids: ids, partial: dropped}))
+}
+
+// instanceProfileRoles is the role ARNs of the instance profiles, by name or
+// ARN, and what was read: a profile that did not answer leaves the roles a
+// lower bound.
+func instanceProfileRoles(ctx context.Context, clients any, op string, profiles []string) ([]string, relatedRead) {
+	profiles = distinct(profiles)
+	var roles []string
+	var failures []Failure
+	var read relatedRead
+	for _, got := range readEach(ctx, profiles, func(ctx context.Context, profile string) ([]string, error) {
+		return asgInstanceProfileToRoles(ctx, clients, profile)
+	}) {
+		roles = append(roles, got.answer...)
+		if got.err != nil {
+			read.partial = true
+			if !noCallMade(got.err) {
+				failures = append(failures, FailedCall(got.item, got.err))
+			}
 		}
-		roles, resolved := asgInstanceProfileToRoles(ctx, clients, profile)
-		refs = append(refs, roles...)
-		read.partial = read.partial || !resolved
 	}
-	ids, dropped := resolveRefs("role", refs, refContext(clients, cache, "role"))
-	return relatedAnswer("role", joinReads(read, relatedRead{ids: ids, partial: dropped}))
+	read.failure = AggregateFailures(op, failures, len(profiles))
+	return roles, read
 }
 
 // asgInstanceProfileToRoles resolves a profile name or ARN to role ARNs via
-// iam:GetInstanceProfile. resolved is false when the call did not answer, so
-// the caller can say its role count is a lower bound rather than exact.
-func asgInstanceProfileToRoles(ctx context.Context, clients any, profileNameOrARN string) (roles []string, resolved bool) {
+// iam:GetInstanceProfile.
+func asgInstanceProfileToRoles(ctx context.Context, clients any, profileNameOrARN string) ([]string, error) {
 	api, ok := serviceClient(clients, func(c *ServiceClients) IAMGetInstanceProfileAPI { return c.IAM })
 	if !ok {
-		return nil, false
+		return nil, errClientMissing
 	}
 	profileName := instanceProfileName(profileNameOrARN)
 	out, err := api.GetInstanceProfile(ctx, &iam.GetInstanceProfileInput{
 		InstanceProfileName: aws.String(profileName),
 	})
-	// The caller marks its role count a lower bound rather than reporting the
-	// roles it did read as all of them.
-	// no finding: false is the record.
-	if err != nil || out.InstanceProfile == nil {
-		return nil, false
+	if err != nil {
+		return nil, err
+	}
+	if out.InstanceProfile == nil {
+		return nil, UnusableAnswerErr{Call: "GetInstanceProfile", Field: "instance profile"}
 	}
 	var roleARNs []string
 	for _, r := range out.InstanceProfile.Roles {
@@ -157,7 +171,7 @@ func asgInstanceProfileToRoles(ctx context.Context, clients any, profileNameOrAR
 			roleARNs = append(roleARNs, *r.Arn)
 		}
 	}
-	return roleARNs, true
+	return roleARNs, nil
 }
 
 // launchConfigurations reads the named launch configuration.

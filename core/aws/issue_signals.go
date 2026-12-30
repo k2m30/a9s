@@ -491,6 +491,9 @@ func (p *signalPass) judgedRow(r resource.Resource) resource.Resource {
 // leafErrors flattens err through every join, so each wrapped call keeps its
 // own cause.
 func leafErrors(err error) []error {
+	if err == nil {
+		return nil
+	}
 	joined, ok := err.(interface{ Unwrap() []error })
 	if !ok {
 		return []error{err}

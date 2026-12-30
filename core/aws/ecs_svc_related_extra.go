@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	eventbridgetypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
+	"github.com/aws/aws-sdk-go-v2/service/sfn"
 
 	"github.com/k2m30/a9s/v3/core/resource"
 )
@@ -263,24 +264,24 @@ func checkECSSvcSFN(ctx context.Context, clients any, res resource.Resource, cac
 	var reads rowReads
 	sfnList, capped := fanOut(sfnList)
 	truncated = truncated || capped
-	for _, sfnRes := range sfnList {
-		sfnARN := sfnRes.Fields["arn"]
-		if sfnARN == "" {
-			reads.missed()
-			continue
+	for _, got := range readEach(ctx, sfnList, func(ctx context.Context, sfnRes resource.Resource) (*sfn.DescribeStateMachineOutput, error) {
+		if sfnRes.Fields["arn"] == "" {
+			return nil, errRawStructMissing
 		}
-		sm, err := sfnDescribe(ctx, clients, sfnARN)
-		if err != nil {
-			reads.fail(sfnRes.ID, err)
+		return sfnDescribe(ctx, clients, sfnRes.Fields["arn"])
+	}) {
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
+		sm := got.answer
 		if sm == nil || sm.Definition == nil || *sm.Definition == "" {
 			continue
 		}
 		runs, undecided := sfnASLRunsECSFamily(*sm.Definition, family)
 		if runs {
-			ids = append(ids, sfnRes.ID)
+			ids = append(ids, got.item.ID)
 		}
 		truncated = truncated || undecided && !runs
 	}

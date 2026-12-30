@@ -486,6 +486,63 @@ func views7ConfiguredBounds(scope ast.Node) map[string]bool {
 	return names
 }
 
+// views7RunsInBubble reports whether call runs the function it is handed in a
+// synctest bubble, whose clock is the test's own: a span measured there is the
+// sum of the delays the fakes state, on any machine.
+func views7RunsInBubble(call *ast.CallExpr, helpers map[string]bool) bool {
+	switch f := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		pkg, ok := f.X.(*ast.Ident)
+		return ok && pkg.Name == "synctest" && f.Sel.Name == "Test"
+	case *ast.Ident:
+		return helpers[f.Name]
+	}
+	return false
+}
+
+// views7BubbleHelpers are the test helpers that run the function parameter
+// they take in a synctest bubble, and nothing outside one.
+func views7BubbleHelpers(files map[string]*ast.File) map[string]bool {
+	helpers := map[string]bool{}
+	for _, f := range files {
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Body == nil {
+				continue
+			}
+			params := map[string]bool{}
+			for _, p := range fn.Type.Params.List {
+				if _, isFunc := p.Type.(*ast.FuncType); isFunc {
+					for _, name := range p.Names {
+						params[name.Name] = true
+					}
+				}
+			}
+			inside, outside := 0, 0
+			var count func(n ast.Node, into *int)
+			count = func(root ast.Node, into *int) {
+				ast.Inspect(root, func(n ast.Node) bool {
+					if call, ok := n.(*ast.CallExpr); ok && views7RunsInBubble(call, nil) {
+						for _, arg := range call.Args {
+							count(arg, &inside)
+						}
+						return false
+					}
+					if id, ok := n.(*ast.Ident); ok && params[id.Name] {
+						*into++
+					}
+					return true
+				})
+			}
+			count(fn.Body, &outside)
+			if inside > 0 && outside == 0 {
+				helpers[fn.Name.Name] = true
+			}
+		}
+	}
+	return helpers
+}
+
 // TestNoTestFailsOnAWallClockBudget sweeps tests/unit for a test that fails
 // when a measured span exceeds a duration written into the test.
 //
@@ -501,6 +558,7 @@ func views7ConfiguredBounds(scope ast.Node) map[string]bool {
 func TestNoTestFailsOnAWallClockBudget(t *testing.T) {
 	fset, files := views7TimingPinFiles(t)
 	written, measuring := views7ClassifyDurationHelpers(files)
+	bubbles := views7BubbleHelpers(files)
 
 	var offenders []string
 	for _, f := range files {
@@ -525,6 +583,9 @@ func TestNoTestFailsOnAWallClockBudget(t *testing.T) {
 			configured := views7ConfiguredBounds(fn)
 
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
+				if call, ok := n.(*ast.CallExpr); ok && views7RunsInBubble(call, bubbles) {
+					return false
+				}
 				ifs, ok := n.(*ast.IfStmt)
 				if !ok || !views7FailsTheTest(ifs.Body) {
 					return true

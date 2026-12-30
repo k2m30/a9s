@@ -85,7 +85,7 @@ func checkWAFLogs(ctx context.Context, clients any, res resource.Resource, cache
 // checkWAFCF reports CloudFront distributions associated with this Web ACL.
 // CloudFront can only bind Web ACLs with Scope=CLOUDFRONT. For REGIONAL
 // WAFs the answer is definitively 0. For CLOUDFRONT-scope WAFs: Pattern C
-// via cloudfront:ListDistributionsByWebACLId (1 call).
+// via every read of wafCloudFrontReads.
 func checkWAFCF(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
 	scope := res.Fields["scope"]
 	if scope != wafScopeCloudFront {
@@ -105,15 +105,20 @@ func checkWAFCF(ctx context.Context, clients any, res resource.Resource, _ resou
 	if !ok || c == nil {
 		return NotRead("cf")
 	}
-	ids, complete, err := wafDistributionIDs(ctx, c, webACLArn)
-	var noList UnusableAnswerErr
-	switch {
-	case errors.As(err, &noList):
-		return NotRead("cf")
-	case err != nil:
-		return ReadFailed("cf", err)
+	var read relatedRead
+	for _, got := range readPlaces(ctx, wafCloudFrontReads, func(ctx context.Context, distributions func(context.Context, *ServiceClients, string) ([]string, bool, error)) relatedRead {
+		ids, complete, err := distributions(ctx, c, webACLArn)
+		if _, noList := errors.AsType[UnusableAnswerErr](err); noList {
+			return relatedRead{unread: true}
+		}
+		found := pagedRead(complete, err)
+		found.ids = ids
+		return found
+	}) {
+		read = joinReads(read, got.answer)
 	}
-	return relatedResultTrunc("cf", ids, !complete)
+	read.ids = distinct(read.ids)
+	return relatedAnswer("cf", read)
 }
 
 // checkWAFAPIGW calls wafv2:ListResourcesForWebACL with API Gateway resource type

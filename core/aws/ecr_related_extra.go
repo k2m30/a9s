@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	cptypes "github.com/aws/aws-sdk-go-v2/service/codepipeline/types"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 
@@ -82,20 +83,19 @@ func checkECRPipeline(ctx context.Context, clients any, res resource.Resource, c
 	var reads rowReads
 	pipelineList, capped := fanOut(pipelineList)
 	truncated = truncated || capped
-	for _, pipelineRes := range pipelineList {
-		pipelineName := pipelineRes.ID
-		if pipelineName == "" {
-			reads.missed()
-			continue
+	for _, got := range readEach(ctx, pipelineList, func(ctx context.Context, pipelineRes resource.Resource) (*cptypes.PipelineDeclaration, error) {
+		if pipelineRes.ID == "" {
+			return nil, errRawStructMissing
 		}
-		p, err := pipelineGetDeclaration(ctx, clients, pipelineName)
-		if err != nil {
-			reads.fail(pipelineName, err)
+		return pipelineGetDeclaration(ctx, clients, pipelineRes.ID)
+	}) {
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
-		if slices.Contains(pipelineActionRefs(clients, p, "ECR", "RepositoryName")[""], repoName) {
-			ids = append(ids, pipelineName)
+		if slices.Contains(pipelineActionRefs(clients, got.answer, "ECR", "RepositoryName")[""], repoName) {
+			ids = append(ids, got.item.ID)
 		}
 	}
 	return reads.answer("pipeline", "ecr-related: GetPipeline", ids, truncated)

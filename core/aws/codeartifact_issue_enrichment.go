@@ -46,6 +46,7 @@ func codeartifactReadable(_ SignalPass, r resource.Resource) bool {
 type codeartifactPackageCount struct {
 	count string
 	read  bool
+	err   error // the page that failed after others were counted
 }
 
 // codeartifactPolicy is the repository's permissions policy; read is false when
@@ -84,13 +85,13 @@ var codeartifactSignals = []signal{ //nolint:gochecknoglobals // static declarat
 				}
 				return out.Packages, out.NextToken, nil
 			})
-			if err != nil {
+			if err != nil && len(pkgs) == 0 {
 				return codeartifactPackageCount{}, err
 			}
 			// A page cap on an informational count, not a failed call: the
 			// "+" is where the cap is reported.
 			if !complete {
-				return codeartifactPackageCount{count: resource.FormatTruncated(len(pkgs)), read: true}, nil
+				return codeartifactPackageCount{count: resource.FormatTruncated(len(pkgs)), read: true, err: err}, nil
 			}
 			return codeartifactPackageCount{count: resource.FormatExact(len(pkgs)), read: true}, nil
 		},
@@ -98,7 +99,7 @@ var codeartifactSignals = []signal{ //nolint:gochecknoglobals // static declarat
 			if a.read {
 				out.FieldUpdates[r.ID] = map[string]string{"package_count": a.count}
 			}
-			return nil
+			return a.err
 		},
 	},
 	&Signal[codeartifactPolicy]{

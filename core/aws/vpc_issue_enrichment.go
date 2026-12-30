@@ -39,6 +39,9 @@ var vpcSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				return nil
 			}
 			covered, rows := vpcFlowLogCoverage(r.ID, splitCSV(r.Fields["subnet_ids"]), a.logs)
+			if !covered && a.open != nil {
+				return a.open
+			}
 			if !covered && vpcSubnetsUnread(r) {
 				return notInspected(checkListIncomplete("subnet"))
 			}
@@ -54,12 +57,13 @@ var vpcSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 	},
 }
 
-// vpcFlowLogAnswer is the flow logs one VPC's read returned; read is false
-// when the session has no EC2 client.
+// vpcFlowLogAnswer is the flow logs one VPC's walk read, and what it left
+// open; read is false when the session has no EC2 client.
 type vpcFlowLogAnswer struct {
 	read       bool
 	ownAccount string
 	logs       []ec2types.FlowLog
+	open       error
 }
 
 func vpcSubnetsUnread(r resource.Resource) bool { return r.Fields["subnet_ids_unread"] == "true" }
@@ -91,13 +95,7 @@ func vpcFlowLogs(ctx context.Context, p SignalPass, r resource.Resource) (vpcFlo
 		}
 		return out.FlowLogs, out.NextToken, nil
 	})
-	switch {
-	case err != nil:
-		return vpcFlowLogAnswer{}, err
-	case !complete:
-		return vpcFlowLogAnswer{}, errPageCap
-	}
-	return vpcFlowLogAnswer{read: true, ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore()), logs: logs}, nil
+	return vpcFlowLogAnswer{read: true, ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore()), logs: logs, open: walkErr(complete, err)}, nil
 }
 
 // vpcSharedFromAnotherAccount reports whether the VPC is owned by another

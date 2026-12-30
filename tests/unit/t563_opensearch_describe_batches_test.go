@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,7 +24,9 @@ import (
 type osBatchLimitFake struct {
 	domains  map[string]ostypes.DomainStatus
 	failName string
-	calls    [][]string
+
+	mu    sync.Mutex
+	calls [][]string
 }
 
 func (f *osBatchLimitFake) ListDomainNames(_ context.Context, _ *opensearch.ListDomainNamesInput, _ ...func(*opensearch.Options)) (*opensearch.ListDomainNamesOutput, error) {
@@ -35,7 +38,9 @@ func (f *osBatchLimitFake) ListDomainNames(_ context.Context, _ *opensearch.List
 }
 
 func (f *osBatchLimitFake) DescribeDomains(_ context.Context, in *opensearch.DescribeDomainsInput, _ ...func(*opensearch.Options)) (*opensearch.DescribeDomainsOutput, error) {
+	f.mu.Lock()
 	f.calls = append(f.calls, slices.Clone(in.DomainNames))
+	f.mu.Unlock()
 	if len(in.DomainNames) > 5 {
 		return nil, &smithy.GenericAPIError{Code: "ValidationException", Message: "1 validation error detected: Value at 'domainNames' failed to satisfy constraint: Member must have length less than or equal to 5"}
 	}

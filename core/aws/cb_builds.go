@@ -5,6 +5,7 @@ package aws
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/service/codebuild"
 	cbtypes "github.com/aws/aws-sdk-go-v2/service/codebuild/types"
@@ -46,21 +47,19 @@ func FetchCBBuilds(
 
 	var resources []resource.Resource
 	var failures []Failure
-	for i := 0; i < len(pageIDs); i += 100 {
-		chunk := pageIDs[i:min(i+100, len(pageIDs))]
-		batchOutput, err := batchAPI.BatchGetBuilds(ctx, &codebuild.BatchGetBuildsInput{
-			Ids: chunk,
-		})
+	for _, got := range readEach(ctx, slices.Collect(slices.Chunk(pageIDs, 100)), func(ctx context.Context, chunk []string) (*codebuild.BatchGetBuildsOutput, error) {
+		return batchAPI.BatchGetBuilds(ctx, &codebuild.BatchGetBuildsInput{Ids: chunk})
+	}) {
 		ans := listedAnswer{gone: map[string]bool{}}
-		if err == nil {
-			for _, id := range batchOutput.BuildsNotFound {
+		if got.err == nil {
+			for _, id := range got.answer.BuildsNotFound {
 				ans.gone[id] = true
 			}
-			for _, build := range batchOutput.Builds {
+			for _, build := range got.answer.Builds {
 				ans.rows = append(ans.rows, convertCBBuild(build))
 			}
 		}
-		rows, chunkFailures := keepListed("BatchGetBuilds", chunk, listedNameIsID, ans, err, func(id string, err error) resource.Resource {
+		rows, chunkFailures := keepListed("BatchGetBuilds", got.item, listedNameIsID, ans, got.err, func(id string, err error) resource.Resource {
 			r := degradedRow(id, err)
 			r.Fields["build_id"] = id
 			return r

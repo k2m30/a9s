@@ -26,6 +26,39 @@ func PageAll[T any](ctx context.Context, maxPages int, next func(ctx context.Con
 	return items, false, nil
 }
 
+// pagedItems is what a PageAll walk read, for a walk that is one item's
+// answer in readEach.
+type pagedItems[T any] struct {
+	items    []T
+	complete bool
+}
+
+func paged[T any](items []T, complete bool, err error) (pagedItems[T], error) {
+	return pagedItems[T]{items, complete}, err
+}
+
+// walkErr is what a PageAll walk leaves open: the call that failed, or the
+// page cap when the walk stopped short of the last page. A verdict the pages
+// read decide stands beside it; one they leave open is the error's.
+func walkErr(complete bool, err error) error {
+	if err == nil && !complete {
+		return errPageCap
+	}
+	return err
+}
+
+// walked is a PageAll walk as a signal's answer: the items read, for the judge
+// to decide what they can, and what the walk left open (walkErr), which the
+// judge returns for a verdict they do not decide.
+type walked[T any] struct {
+	items []T
+	open  error
+}
+
+func walkOf[T any](items []T, complete bool, err error) walked[T] {
+	return walked[T]{items, walkErr(complete, err)}
+}
+
 // firstPage reads one page of a paged API on purpose: the request names its
 // one item, asks whether a page exists at all, or the API reference documents
 // an order that puts the item on the first page (newest first). An API that

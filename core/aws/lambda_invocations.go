@@ -191,9 +191,12 @@ func lambdaFunctionStreams(ctx context.Context, api CWLogsDescribeLogStreamsAPI,
 			streams = append(streams, name)
 		}
 	}
+	var prefixes []string
 	for day := time.UnixMilli(start).UTC().Truncate(24 * time.Hour); !day.After(time.UnixMilli(end).UTC()); day = day.AddDate(0, 0, 1) {
-		prefix := day.Format("2006/01/02") + "/" + function + "["
-		got, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]cwlogstypes.LogStream, *string, error) {
+		prefixes = append(prefixes, day.Format("2006/01/02")+"/"+function+"[")
+	}
+	for _, got := range readEach(ctx, prefixes, func(ctx context.Context, prefix string) (pagedItems[cwlogstypes.LogStream], error) {
+		return paged(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]cwlogstypes.LogStream, *string, error) {
 			out, callErr := api.DescribeLogStreams(ctx, &cloudwatchlogs.DescribeLogStreamsInput{
 				LogGroupName:        aws.String(group),
 				LogStreamNamePrefix: aws.String(prefix),
@@ -203,12 +206,13 @@ func lambdaFunctionStreams(ctx context.Context, api CWLogsDescribeLogStreamsAPI,
 				return nil, nil, callErr
 			}
 			return out.LogStreams, out.NextToken, nil
-		})
-		if err != nil {
-			return nil, false, err
+		}))
+	}) {
+		if got.err != nil {
+			return nil, false, got.err
 		}
-		partial = partial || !complete
-		for _, s := range got {
+		partial = partial || !got.answer.complete
+		for _, s := range got.answer.items {
 			keep(aws.ToString(s.LogStreamName))
 		}
 	}

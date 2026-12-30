@@ -92,21 +92,17 @@ func FetchDynamoDBTablesPage(ctx context.Context, listAPI DDBListTablesAPI, desc
 	}
 
 	var tally describeTally
-	var resources []resource.Resource
-	for _, tableName := range listOutput.TableNames {
-		rows := tally.one("DescribeTable", tableName, tableName, func() (*resource.Resource, error) {
-			out, err := describeAPI.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(tableName)})
-			if err != nil {
-				return nil, err
-			}
-			if out.Table == nil {
-				return nil, UnusableAnswerErr{Call: "DescribeTable", Field: "table"}
-			}
-			r := ddbTableResource(out.Table)
-			return &r, nil
-		}, func(err error) resource.Resource { return degradedRow(tableName, err) })
-		resources = append(resources, rows...)
-	}
+	resources := describeEach(ctx, &tally, "DescribeTable", listOutput.TableNames, listedNameIsID, func(ctx context.Context, tableName string) (*resource.Resource, error) {
+		out, err := describeAPI.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String(tableName)})
+		if err != nil {
+			return nil, err
+		}
+		if out.Table == nil {
+			return nil, UnusableAnswerErr{Call: "DescribeTable", Field: "table"}
+		}
+		r := ddbTableResource(out.Table)
+		return &r, nil
+	}, degradedRow)
 
 	nextToken := ""
 	isTruncated := false

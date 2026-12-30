@@ -61,20 +61,20 @@ func checkBackupKMS(ctx context.Context, clients any, res resource.Resource, cac
 		return NotRead("kms")
 	}
 	var refs []string
-	for _, v := range vaults {
-		name := v
-		out, err := c.Backup.DescribeBackupVault(ctx, &backup.DescribeBackupVaultInput{
-			BackupVaultName: &name,
-		})
-		if err != nil {
-			return ReadFailed("kms", err)
-		}
-		if out == nil || out.EncryptionKeyArn == nil || *out.EncryptionKeyArn == "" {
+	var failures []Failure
+	for _, got := range readEach(ctx, vaults, func(ctx context.Context, name string) (*backup.DescribeBackupVaultOutput, error) {
+		return c.Backup.DescribeBackupVault(ctx, &backup.DescribeBackupVaultInput{BackupVaultName: &name})
+	}) {
+		if got.err != nil {
+			failures = append(failures, FailedCall(got.item, got.err))
 			continue
 		}
-		refs = append(refs, *out.EncryptionKeyArn)
+		if got.answer != nil {
+			refs = append(refs, aws.ToString(got.answer.EncryptionKeyArn))
+		}
 	}
-	return kmsRelated(ctx, clients, cache, refs)
+	read := relatedRead{unread: len(failures) > 0, failed: len(failures) > 0, failure: AggregateFailures("backup-related: DescribeBackupVault", failures, len(vaults))}
+	return alsoRead(kmsRelated(ctx, clients, cache, without(refs, []string{""})), read)
 }
 
 // checkBackupSNS resolves the SNS topic(s) configured for this plan's target
@@ -95,21 +95,20 @@ func checkBackupSNS(ctx context.Context, clients any, res resource.Resource, cac
 	seen := make(map[string]struct{})
 	var topicARNs []string
 	var reads rowReads
-	for _, v := range vaults {
-		name := v
-		out, err := c.Backup.GetBackupVaultNotifications(ctx, &backup.GetBackupVaultNotificationsInput{
-			BackupVaultName: &name,
-		})
-		if err != nil {
-			// ResourceNotFoundException means the vault has no notifications configured — treat as empty.
-			if _, ok := errors.AsType[*backuptypes.ResourceNotFoundException](err); ok {
-				reads.read++
-				continue
-			}
-			reads.fail(name, err)
+	for _, got := range readEach(ctx, vaults, func(ctx context.Context, name string) (*backup.GetBackupVaultNotificationsOutput, error) {
+		out, err := c.Backup.GetBackupVaultNotifications(ctx, &backup.GetBackupVaultNotificationsInput{BackupVaultName: &name})
+		// ResourceNotFoundException means the vault has no notifications configured — treat as empty.
+		if _, ok := errors.AsType[*backuptypes.ResourceNotFoundException](err); ok {
+			return nil, nil
+		}
+		return out, err
+	}) {
+		if got.err != nil {
+			reads.fail(got.item, got.err)
 			continue
 		}
 		reads.read++
+		out := got.answer
 		if out == nil || out.SNSTopicArn == nil || *out.SNSTopicArn == "" {
 			continue
 		}

@@ -61,22 +61,18 @@ func FetchMWAAEnvironmentsPage(ctx context.Context, c *ServiceClients, continuat
 		return resource.FetchResult{}, fmt.Errorf("listing MWAA environments: %w", err)
 	}
 
-	var resources []resource.Resource
 	var tally describeTally
-	for _, name := range listOutput.Environments {
-		rows := tally.one("GetEnvironment", name, name, func() (*resource.Resource, error) {
-			out, err := c.MWAA.GetEnvironment(ctx, &mwaa.GetEnvironmentInput{Name: aws.String(name)})
-			if err != nil {
-				return nil, err
-			}
-			if out.Environment == nil {
-				return nil, UnusableAnswerErr{Call: "GetEnvironment", Field: "environment"}
-			}
-			r := buildMWAAResource(name, out.Environment)
-			return &r, nil
-		}, func(err error) resource.Resource { return buildMWAADegradedResource(name, err) })
-		resources = append(resources, rows...)
-	}
+	resources := describeEach(ctx, &tally, "GetEnvironment", listOutput.Environments, listedNameIsID, func(ctx context.Context, name string) (*resource.Resource, error) {
+		out, err := c.MWAA.GetEnvironment(ctx, &mwaa.GetEnvironmentInput{Name: aws.String(name)})
+		if err != nil {
+			return nil, err
+		}
+		if out.Environment == nil {
+			return nil, UnusableAnswerErr{Call: "GetEnvironment", Field: "environment"}
+		}
+		r := buildMWAAResource(name, out.Environment)
+		return &r, nil
+	}, buildMWAADegradedResource)
 
 	return resource.FetchResult{
 		Resources: resources,

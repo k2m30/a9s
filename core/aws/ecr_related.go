@@ -75,15 +75,16 @@ func checkECRLambda(ctx context.Context, clients any, res resource.Resource, cac
 	}
 	images, capped := fanOut(imageFns)
 	truncated = truncated || capped
-	for _, r := range images {
-		image, err := lambdaImageURI(ctx, clients, r.ID)
-		if err != nil {
-			reads.fail(r.ID, err)
+	for _, got := range readEach(ctx, images, func(ctx context.Context, r resource.Resource) (string, error) {
+		return lambdaImageURI(ctx, clients, r.ID)
+	}) {
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
-		if imageRefersToRepo(image, repoURI) {
-			ids = append(ids, r.ID)
+		if imageRefersToRepo(got.answer, repoURI) {
+			ids = append(ids, got.item.ID)
 		}
 	}
 	return reads.answer("lambda", "ecr-related: GetFunction", ids, truncated)

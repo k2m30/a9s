@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -235,18 +236,18 @@ func readIAMUserMFA(ctx context.Context, p SignalPass, r resource.Resource) (iam
 		}
 		// ListMFADevices pages by IsTruncated and Marker
 		// (https://docs.aws.amazon.com/IAM/latest/APIReference/API_ListMFADevices.html).
-		var devices []iamtypes.MFADevice
-		devices, _, a.mfaErr = PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]iamtypes.MFADevice, *string, error) {
-			out, err := p.Clients.IAM.(IAMListMFADevicesAPI).ListMFADevices(ctx, &iam.ListMFADevicesInput{UserName: aws.String(userName), Marker: marker})
-			if err != nil {
-				return nil, nil, err
+		devices, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]iamtypes.MFADevice, *string, error) {
+			out, callErr := p.Clients.IAM.(IAMListMFADevicesAPI).ListMFADevices(ctx, &iam.ListMFADevicesInput{UserName: aws.String(userName), Marker: marker})
+			if callErr != nil {
+				return nil, nil, callErr
 			}
 			return out.MFADevices, iamNextMarker(out.IsTruncated, out.Marker), nil
 		})
-		if a.mfaErr != nil {
-			a.errs = append(a.errs, a.mfaErr)
+		// One device is MFA, whatever the pages after it hold.
+		if a.hasMFA = len(devices) > 0; !a.hasMFA {
+			a.mfaErr = walkErr(complete, err)
+			a.errs = append(a.errs, collectErrs(a.mfaErr)...)
 		}
-		a.hasMFA = len(devices) > 0
 		return a, nil
 	})
 }
@@ -263,14 +264,8 @@ func readIAMUserKeys(ctx context.Context, p SignalPass, r resource.Resource) (ia
 			}
 			return out.AccessKeyMetadata, iamNextMarker(out.IsTruncated, out.Marker), nil
 		})
-		if err == nil && !complete {
-			err = errPageCap
-		}
-		if err != nil {
-			return iamUserKeys{errs: []error{err}}, nil
-		}
 		lastUsedAPI, _ := p.Clients.IAM.(IAMGetAccessKeyLastUsedAPI)
-		a := iamUserKeys{keys: keys}
+		a := iamUserKeys{keys: keys, errs: collectErrs(walkErr(complete, err))}
 		var useErr error
 		a.unused, useErr = unusedAccessKeys(ctx, lastUsedAPI, activeAccessKeys(keys))
 		if useErr != nil {
@@ -418,16 +413,15 @@ func unusedAccessKeys(ctx context.Context, api IAMGetAccessKeyLastUsedAPI, keys 
 	if api == nil {
 		return nil, nil
 	}
-	for _, k := range keys {
-		keyID := aws.ToString(k.AccessKeyId)
-		if keyID == "" {
+	keys = slices.DeleteFunc(slices.Clone(keys), func(k iamtypes.AccessKeyMetadata) bool { return aws.ToString(k.AccessKeyId) == "" })
+	for _, got := range readEach(ctx, keys, func(ctx context.Context, k iamtypes.AccessKeyMetadata) (*iam.GetAccessKeyLastUsedOutput, error) {
+		return api.GetAccessKeyLastUsed(ctx, &iam.GetAccessKeyLastUsedInput{AccessKeyId: k.AccessKeyId})
+	}) {
+		if got.err != nil {
+			err = errors.Join(err, got.err)
 			continue
 		}
-		lastUsedOut, keyErr := api.GetAccessKeyLastUsed(ctx, &iam.GetAccessKeyLastUsedInput{AccessKeyId: aws.String(keyID)})
-		if keyErr != nil {
-			err = keyErr
-			continue
-		}
+		k, lastUsedOut := got.item, got.answer
 		var lastUsedAt *time.Time
 		if lastUsedOut.AccessKeyLastUsed != nil {
 			lastUsedAt = lastUsedOut.AccessKeyLastUsed.LastUsedDate
@@ -447,7 +441,7 @@ func unusedAccessKeys(ctx context.Context, api IAMGetAccessKeyLastUsedAPI, keys 
 			continue
 		}
 		out = append(out, idleKey{
-			suffix:   lastFourOfKeyID(keyID),
+			suffix:   lastFourOfKeyID(*k.AccessKeyId),
 			lastUsed: label,
 			idleDays: int(idle.Hours() / 24),
 		})

@@ -2059,6 +2059,28 @@ func (w t576CloudFront) GetDistributionConfig(ctx context.Context, in *cloudfron
 	return res, err
 }
 
+func (w t576CloudFront) ListDistributionTenants(ctx context.Context, in *cloudfront.ListDistributionTenantsInput, o ...func(*cloudfront.Options)) (*cloudfront.ListDistributionTenantsOutput, error) {
+	if err := w.inj.before("CloudFront", "ListDistributionTenants", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		ListDistributionTenants(context.Context, *cloudfront.ListDistributionTenantsInput, ...func(*cloudfront.Options)) (*cloudfront.ListDistributionTenantsOutput, error)
+	}).ListDistributionTenants(ctx, in, o...)
+	w.inj.after("CloudFront", "ListDistributionTenants", in, res)
+	return res, err
+}
+
+func (w t576CloudFront) ListDistributionTenantsByCustomization(ctx context.Context, in *cloudfront.ListDistributionTenantsByCustomizationInput, o ...func(*cloudfront.Options)) (*cloudfront.ListDistributionTenantsByCustomizationOutput, error) {
+	if err := w.inj.before("CloudFront", "ListDistributionTenantsByCustomization", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		ListDistributionTenantsByCustomization(context.Context, *cloudfront.ListDistributionTenantsByCustomizationInput, ...func(*cloudfront.Options)) (*cloudfront.ListDistributionTenantsByCustomizationOutput, error)
+	}).ListDistributionTenantsByCustomization(ctx, in, o...)
+	w.inj.after("CloudFront", "ListDistributionTenantsByCustomization", in, res)
+	return res, err
+}
+
 func (w t576CloudFront) ListDistributions(ctx context.Context, in *cloudfront.ListDistributionsInput, o ...func(*cloudfront.Options)) (*cloudfront.ListDistributionsOutput, error) {
 	if err := w.inj.before("CloudFront", "ListDistributions", in); err != nil {
 		return nil, err

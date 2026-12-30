@@ -10,6 +10,8 @@ package unit_test
 import (
 	"context"
 	"fmt"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -233,10 +235,13 @@ func TestRelated_EKS_EC2_BatchesASGNamesUnderTheAPILimit(t *testing.T) {
 		describeNodegroupFn: describeNodegroupFromMap(details),
 	}
 
+	var mu sync.Mutex
 	var batchSizes []int
 	asgFake := &fakeASGForNG{
 		describeAutoScalingGroupsFn: func(in *autoscaling.DescribeAutoScalingGroupsInput) (*autoscaling.DescribeAutoScalingGroupsOutput, error) {
+			mu.Lock()
 			batchSizes = append(batchSizes, len(in.AutoScalingGroupNames))
+			mu.Unlock()
 			if len(in.AutoScalingGroupNames) > apiLimit {
 				return nil, fmt.Errorf("ValidationError: AutoScalingGroupNames holds %d names, the maximum is %d",
 					len(in.AutoScalingGroupNames), apiLimit)
@@ -262,6 +267,7 @@ func TestRelated_EKS_EC2_BatchesASGNamesUnderTheAPILimit(t *testing.T) {
 	if result.Err() != nil {
 		t.Fatalf("unexpected Err: %v", result.Err())
 	}
+	slices.SortFunc(batchSizes, func(a, b int) int { return b - a })
 	if len(batchSizes) != 2 || batchSizes[0] != apiLimit || batchSizes[1] != total-apiLimit {
 		t.Errorf("DescribeAutoScalingGroups batch sizes = %v, want [%d %d]", batchSizes, apiLimit, total-apiLimit)
 	}

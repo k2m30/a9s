@@ -58,8 +58,12 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 
 	images, listed, err := ecrImagesNewestFirst(ctx, api, repositoryName)
 	if err != nil {
-		return resource.FetchResult{}, fmt.Errorf("describing images for %s: %w", repositoryName, err)
+		err = fmt.Errorf("describing images for %s: %w", repositoryName, err)
 	}
+	if len(images) == 0 && err != nil {
+		return resource.FetchResult{}, err
+	}
+	listErr := err
 
 	start := 0
 	if continuationToken != "" {
@@ -83,22 +87,25 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 				PageSize:    0,
 				RowsMissing: !listed,
 			},
-		}, nil
+		}, listErr
 	}
 
 	scanAPI, _ := api.(ECRDescribeImageScanFindingsAPI)
-	unread := make([]bool, len(pageImages))
-	if err := ForEachParallel(ctx, len(pageImages), EnrichmentParallelism, func(ctx context.Context, i int) {
-		complete, err := ecrReadScanResults(ctx, scanAPI, repositoryName, &pageImages[i])
-		unread[i] = err != nil || !complete
-	}); err != nil {
-		return resource.FetchResult{}, fmt.Errorf("reading scan results for %s: %w", repositoryName, err)
-	}
-
 	resources := make([]resource.Resource, 0, len(pageImages))
-	for i, img := range pageImages {
+	var failures []Failure
+	for i, got := range readEach(ctx, pageImages, func(ctx context.Context, img ecrtypes.ImageDetail) (scannedImage, error) {
+		complete, err := ecrReadScanResults(ctx, scanAPI, repositoryName, &img)
+		return scannedImage{img, complete}, err
+	}) {
+		img := got.answer.img
+		if got.err != nil {
+			img = pageImages[i]
+			if !IsNotFoundErr(got.err) {
+				failures = append(failures, FailedCall(aws.ToString(img.ImageDigest), got.err))
+			}
+		}
 		r := convertECRImage(img, repositoryURI, repositoryName)
-		if unread[i] {
+		if !got.answer.complete {
 			// Not inspected, not clean: the scan results exist but could not
 			// be read, so the counts are unknown rather than empty.
 			r.Fields["scan_status"] = "?"
@@ -128,7 +135,14 @@ func FetchECRImages(ctx context.Context, api ECRDescribeImagesAPI, parentCtx map
 			TotalHint:   totalHint,
 			RowsMissing: !listed,
 		},
-	}, nil
+	}, JoinAggregates(listErr, AggregateFailures("ecr_images: DescribeImageScanFindings", failures, len(pageImages)))
+}
+
+// scannedImage is an image with its scan results filled in; complete is false
+// when its counts are not all of them.
+type scannedImage struct {
+	img      ecrtypes.ImageDetail
+	complete bool
 }
 
 // ecrNewestFirst sorts an image with no push time last: it compares as the
@@ -162,8 +176,8 @@ func ecrImageFromToken(token string) (ecrtypes.ImageDetail, error) {
 // page, since API_ImageScanFindings does not say whether its
 // findingSeverityCounts covers the scan or the page it rides on
 // (https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_ImageScanFindings.html).
-// complete is false when the walk stopped at its page cap, so the counts are
-// a lower bound. An image that already carries a summary is left as it is,
+// complete is false when the walk stopped short of its last page, so the counts
+// are a lower bound. An image that already carries a summary is left as it is,
 // and so is one never scanned (ScanNotFoundException). A nil api is a client
 // that predates the call and reads nothing.
 func ecrReadScanResults(ctx context.Context, api ECRDescribeImageScanFindingsAPI, repo string, img *ecrtypes.ImageDetail) (complete bool, err error) {
@@ -203,10 +217,9 @@ func ecrReadScanResults(ctx context.Context, api ECRDescribeImageScanFindingsAPI
 	if _, notScanned := errors.AsType[*ecrtypes.ScanNotFoundException](err); notScanned {
 		return true, nil
 	}
-	if err != nil {
-		return false, err
+	if status != nil {
+		img.ImageScanStatus = status
 	}
-	img.ImageScanStatus = status
 	if summary != nil {
 		summary.FindingSeverityCounts = map[string]int32{}
 		for _, sev := range severities {
@@ -216,7 +229,7 @@ func ecrReadScanResults(ctx context.Context, api ECRDescribeImageScanFindingsAPI
 		}
 		img.ImageScanFindingsSummary = summary
 	}
-	return complete, nil
+	return complete, err
 }
 
 // ecrScanUnread names why img's scan holds no findings to count, "" when it

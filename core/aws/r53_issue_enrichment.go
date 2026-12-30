@@ -224,10 +224,11 @@ var r53Signals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				}
 				return out.QueryLoggingConfigs, out.NextToken, nil
 			})
-			if err == nil && len(configs) == 0 && !complete {
-				err = errPageCap
+			if len(configs) > 0 {
+				return false, nil
 			}
-			return err == nil && len(configs) == 0, err
+			err = walkErr(complete, err)
+			return err == nil, err
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, off bool) error {
 			if off {

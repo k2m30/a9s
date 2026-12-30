@@ -94,14 +94,14 @@ var efsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 	},
 	// The mount-target check needs a complete walk and can raise "!", so a
 	// walk stopped at the page cap leaves the row marked.
-	&Signal[[]efstypes.MountTargetDescription]{
+	&Signal[walked[efstypes.MountTargetDescription]]{
 		Name:  "DescribeMountTargets",
 		Codes: []domain.FindingCode{efsCodeMountTargetDown},
-		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]efstypes.MountTargetDescription, error) {
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (walked[efstypes.MountTargetDescription], error) {
 			if p.Clients.EFS == nil {
-				return nil, nil
+				return walked[efstypes.MountTargetDescription]{}, nil
 			}
-			mts, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]efstypes.MountTargetDescription, *string, error) {
+			return walkOf(PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]efstypes.MountTargetDescription, *string, error) {
 				out, err := p.Clients.EFS.DescribeMountTargets(ctx, &efs.DescribeMountTargetsInput{
 					FileSystemId: aws.String(r.ID),
 					Marker:       marker,
@@ -110,13 +110,13 @@ var efsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 					return nil, nil, err
 				}
 				return out.MountTargets, out.NextMarker, nil
-			})
-			if err == nil && !complete {
-				err = errPageCap
-			}
-			return mts, err
+			})), nil
 		},
-		Judge: func(out *IssueEnricherResult, r resource.Resource, mts []efstypes.MountTargetDescription) error {
+		Judge: func(out *IssueEnricherResult, r resource.Resource, walk walked[efstypes.MountTargetDescription]) error {
+			mts, total := walk.items, resource.FormatExact(len(walk.items))
+			if walk.open != nil {
+				total = resource.FormatTruncated(len(mts))
+			}
 			var firstBad *efstypes.MountTargetDescription
 			unavailable := 0
 			for j := range mts {
@@ -128,16 +128,16 @@ var efsSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				}
 			}
 			if firstBad == nil {
-				return nil
+				return walk.open
 			}
 			// The Summary never embeds a Row value.
 			setWave2Finding(out, r.ID, efsCodeMountTargetDown, []domain.DetailRow{
 				{Label: "Mount Target", Value: aws.ToString(firstBad.MountTargetId), Tier: "!"},
 				{Label: "AZ", Value: aws.ToString(firstBad.AvailabilityZoneName)},
 				{Label: "State", Value: efsMountTargetState(firstBad.LifeCycleState), Tier: "!"},
-				{Label: "Degraded", Value: fmt.Sprintf("%d/%d", unavailable, len(mts))},
+				{Label: "Degraded", Value: fmt.Sprintf("%d/%s", unavailable, total)},
 			})
-			return nil
+			return walk.open
 		},
 	},
 }

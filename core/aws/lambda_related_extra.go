@@ -73,21 +73,22 @@ func checkLambdaAPIGW(ctx context.Context, clients any, res resource.Resource, c
 	var reads rowReads
 	apiList, capped := fanOut(apiList)
 	truncated = truncated || capped
-	for _, apiRes := range apiList {
-		items, complete, err := apigwIntegrations(ctx, clients, apiRes)
-		if slices.ContainsFunc(items, func(item apigwIntegration) bool {
+	for _, got := range readEach(ctx, apiList, func(ctx context.Context, apiRes resource.Resource) (pagedItems[apigwIntegration], error) {
+		return paged(apigwIntegrations(ctx, clients, apiRes))
+	}) {
+		if slices.ContainsFunc(got.answer.items, func(item apigwIntegration) bool {
 			return lambdaRefNamesFunction(lambdaIntegrationARN(item.uri), res.ID, rc)
 		}) {
 			reads.read++
-			ids = append(ids, apiRes.ID)
+			ids = append(ids, got.item.ID)
 			continue
 		}
-		if err != nil {
-			reads.fail(apiRes.ID, err)
+		if got.err != nil {
+			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
-		truncated = truncated || !complete
+		truncated = truncated || !got.answer.complete
 	}
 	return reads.answer("apigw", "lambda-related: GetIntegrations", ids, truncated)
 }

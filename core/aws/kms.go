@@ -53,28 +53,23 @@ func FetchKMSKeysPage(ctx context.Context, c *ServiceClients, continuationToken 
 	// issue or throttling that's actively degrading the view.
 	aliasMap, aliasFailures := buildKMSAliasMap(ctx, c)
 	var tally describeTally
-
-	var resources []resource.Resource
-	for _, key := range listOutput.Keys {
-		listedID := aws.ToString(key.KeyId)
-		rows := tally.one("DescribeKey", listedID, listedID, func() (*resource.Resource, error) {
-			descOutput, descErr := c.KMS.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(listedID)})
-			if descErr != nil {
-				return nil, descErr
-			}
-			if descOutput.KeyMetadata == nil {
-				return nil, UnusableAnswerErr{Call: "DescribeKey", Field: "key metadata"}
-			}
-			r := kmsKeyResource(descOutput.KeyMetadata, aliasMap)
-			if kmsKind(r) == kmsKindAWSManaged {
-				return nil, errNotInList
-			}
-			return &r, nil
-		}, func(descErr error) resource.Resource {
-			return kmsDegradedRow(listedID, aws.ToString(key.KeyArn), descErr)
-		})
-		resources = append(resources, rows...)
-	}
+	idOf := func(key kmstypes.KeyListEntry) string { return aws.ToString(key.KeyId) }
+	resources := describeEach(ctx, &tally, "DescribeKey", listOutput.Keys, idOf, func(ctx context.Context, key kmstypes.KeyListEntry) (*resource.Resource, error) {
+		descOutput, descErr := c.KMS.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: key.KeyId})
+		if descErr != nil {
+			return nil, descErr
+		}
+		if descOutput.KeyMetadata == nil {
+			return nil, UnusableAnswerErr{Call: "DescribeKey", Field: "key metadata"}
+		}
+		r := kmsKeyResource(descOutput.KeyMetadata, aliasMap)
+		if kmsKind(r) == kmsKindAWSManaged {
+			return nil, errNotInList
+		}
+		return &r, nil
+	}, func(key kmstypes.KeyListEntry, descErr error) resource.Resource {
+		return kmsDegradedRow(aws.ToString(key.KeyId), aws.ToString(key.KeyArn), descErr)
+	})
 
 	isTruncated := listOutput.Truncated
 	var nextToken string
@@ -165,25 +160,27 @@ func FetchKMSKeysByIDs(ctx context.Context, c *ServiceClients, ids []string) ([]
 	var failures []Failure
 
 	var resources []resource.Resource
-	for _, id := range ids {
-		if id == "" {
-			continue
-		}
+	for _, got := range readEach(ctx, without(ids, []string{""}), func(ctx context.Context, id string) (*kmstypes.KeyMetadata, error) {
 		out, err := c.KMS.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(id)})
-		if err == nil && (out == nil || out.KeyMetadata == nil) {
-			err = UnusableAnswerErr{Call: "DescribeKey", Field: "key metadata"}
-		}
 		if err != nil {
+			return nil, err
+		}
+		if out == nil || out.KeyMetadata == nil {
+			return nil, UnusableAnswerErr{Call: "DescribeKey", Field: "key metadata"}
+		}
+		return out.KeyMetadata, nil
+	}) {
+		id, meta := got.item, got.answer
+		if got.err != nil {
 			// A key or alias deleted since it was named is no failure and no
 			// row; any other failure keeps the requested key as a degraded row.
-			rows, keyFailures := keepListed("DescribeKey", []string{id}, listedNameIsID, listedAnswer{}, err, func(name string, err error) resource.Resource {
+			rows, keyFailures := keepListed("DescribeKey", []string{id}, listedNameIsID, listedAnswer{}, got.err, func(name string, err error) resource.Resource {
 				return kmsDegradedRow(name, "", err)
 			})
 			resources = append(resources, rows...)
 			failures = append(failures, keyFailures...)
 			continue
 		}
-		meta := out.KeyMetadata
 		keyID := aws.ToString(meta.KeyId)
 		known := aliasMap[keyID]
 		if requested, isAlias := kmsAliasName(id); isAlias && !slices.Contains(known, requested) {

@@ -75,6 +75,7 @@ func fetchECSTasksPageWithJoin(ctx context.Context, listClustersAPI ECSListClust
 			if err == nil {
 				tasks, ans.gone = descOutput.Tasks, ecsGone(descOutput.Failures)
 			}
+			var kept []ecstypes.Task
 			for _, task := range tasks {
 				// A task whose desired status changed after the list is the
 				// other question's row: STOPPED is the one question, every
@@ -88,6 +89,12 @@ func fetchECSTasksPageWithJoin(ctx context.Context, listClustersAPI ECSListClust
 					continue
 				}
 				keptTasks[aws.ToString(task.TaskArn)] = true
+				kept = append(kept, task)
+			}
+			for _, got := range readEach(ctx, kept, func(ctx context.Context, task ecstypes.Task) (taskDefJoinFields, error) {
+				return ecsJoinTaskDefinition(ctx, defOf, task)
+			}) {
+				task := got.item
 				taskID := ""
 				taskArn := ""
 				if task.TaskArn != nil {
@@ -135,7 +142,7 @@ func fetchECSTasksPageWithJoin(ctx context.Context, listClustersAPI ECSListClust
 				// (e.g. checkEFSECSTask) can report Truncated without the
 				// fetcher lying about pagination truncation (which would
 				// misleadingly surface "m: load more").
-				taskDefJoin, joinErr := ecsJoinTaskDefinition(ctx, defOf, task)
+				taskDefJoin, joinErr := got.answer, got.err
 				if defOf != nil && taskDefinition != "" {
 					joined++
 				}

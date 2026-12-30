@@ -6,6 +6,7 @@ package aws
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -48,17 +49,11 @@ func elbPolicyProtocols(ctx context.Context, api ELBv2DescribeSSLPoliciesAPI) (m
 		}
 		return out.SslPolicies, out.NextMarker, nil
 	})
-	if err == nil && !complete {
-		err = errPageCap
-	}
-	if err != nil {
-		return nil, err
-	}
 	protocols := make(map[string][]string, len(policies))
 	for _, p := range policies {
 		protocols[aws.ToString(p.Name)] = p.SslProtocols
 	}
-	return protocols, nil
+	return protocols, walkErr(complete, err)
 }
 
 // elbProtocolsBelowTLS12 are the protocol names DescribeSSLPolicies lists for
@@ -200,7 +195,7 @@ func elbAttributes(ctx context.Context, p SignalPass, r resource.Resource) (map[
 }
 
 // elbListeners is the balancer's listeners, read once for the signals that
-// judge them; nil without an ELB client.
+// judge them, with what the walk left open; nil without an ELB client.
 func elbListeners(ctx context.Context, p SignalPass, r resource.Resource) ([]elbtypes.Listener, error) {
 	return passOnce(ctx, p, "elb/listeners/"+r.ID, func(ctx context.Context) ([]elbtypes.Listener, error) {
 		if p.Clients.ELBv2 == nil {
@@ -266,12 +261,11 @@ var elbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				return a, nil
 			}
 			listeners, err := elbListeners(ctx, p, r)
-			switch {
-			case err != nil:
-				a.unread = err
-			case slices.ContainsFunc(listeners, elbListenerLogged):
+			if slices.ContainsFunc(listeners, elbListenerLogged) {
 				a.rows = append(a.rows, domain.DetailRow{Label: "Access Logs", Value: "disabled", Tier: "~"})
+				return a, nil
 			}
+			a.unread = err
 			return a, nil
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, a elbMisconfigured) error {
@@ -286,14 +280,17 @@ var elbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 	// of a list only the balancer knows. DescribeListeners does not promise an
 	// order, so the ports are sorted numerically and the rows follow them: an
 	// unchanged balancer must render the same cell twice.
-	&Signal[[]elbtypes.Listener]{
+	&Signal[walked[elbtypes.Listener]]{
 		Name:    "DescribeListeners",
 		Codes:   []domain.FindingCode{elbCodePlainHTTPListener},
 		Applies: elbReadable,
-		Read:    elbListeners,
-		Judge: func(out *IssueEnricherResult, r resource.Resource, listeners []elbtypes.Listener) error {
+		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (walked[elbtypes.Listener], error) {
+			listeners, err := elbListeners(ctx, p, r)
+			return walked[elbtypes.Listener]{listeners, err}, nil
+		},
+		Judge: func(out *IssueEnricherResult, r resource.Resource, listeners walked[elbtypes.Listener]) error {
 			var offenders []elbOffendingListener
-			for _, listener := range listeners {
+			for _, listener := range listeners.items {
 				if _, row, bad := elbListenerExposure(listener); bad {
 					offenders = append(offenders, elbOffendingListener{port: aws.ToInt32(listener.Port), row: row})
 				}
@@ -301,7 +298,7 @@ var elbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			if ports, rows := elbOffendersInPortOrder(offenders); ports != "" {
 				setWave2Finding(out, r.ID, elbCodePlainHTTPListener, rows, ports)
 			}
-			return nil
+			return listeners.open
 		},
 	},
 	// The policies are region-wide and matter only to a listener that
@@ -311,21 +308,15 @@ var elbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 		Codes:   []domain.FindingCode{elbCodeWeakTLSPolicy},
 		Applies: elbReadable,
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) (elbWeakTLS, error) {
-			listeners, err := elbListeners(ctx, p, r)
-			if err != nil {
-				return elbWeakTLS{}, err
-			}
+			listeners, open := elbListeners(ctx, p, r)
+			v := elbWeakTLS{unread: open}
 			api, _ := p.Clients.ELBv2.(ELBv2DescribeSSLPoliciesAPI)
 			if api == nil || !slices.ContainsFunc(listeners, func(l elbtypes.Listener) bool { return elbListenerSecurityPolicy(l) != "" }) {
-				return elbWeakTLS{}, nil
+				return v, nil
 			}
 			protocols, err := passOnce(ctx, p, "elb/ssl-policies", func(ctx context.Context) (map[string][]string, error) {
 				return elbPolicyProtocols(ctx, api)
 			})
-			if err != nil {
-				return elbWeakTLS{}, err
-			}
-			var v elbWeakTLS
 			for _, listener := range listeners {
 				policy := elbListenerSecurityPolicy(listener)
 				if policy == "" {
@@ -333,8 +324,10 @@ var elbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				}
 				stated, known := protocols[policy]
 				switch {
+				case !known && err != nil:
+					v.unread = errors.Join(open, err)
 				case !known:
-					v.unread = notInspected(elbCheckPolicyUnknown)
+					v.unread = errors.Join(open, notInspected(elbCheckPolicyUnknown))
 				case slices.ContainsFunc(stated, elbBelowTLS12):
 					port := aws.ToInt32(listener.Port)
 					v.offenders = append(v.offenders, elbOffendingListener{port: port,
@@ -354,11 +347,11 @@ var elbSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 
 // allELBListeners reads a balancer's listeners to the end. DescribeListeners
 // pages, and a cleartext listener on the second page is as exposed as one on
-// the first; the walk is bounded by PerParentPageCap like every other
-// per-parent sweep.
+// the first; a walk that stopped before the last page answers with the
+// listeners read and what it left open (walkErr).
 func allELBListeners(ctx context.Context, clients *ServiceClients, lbARN string) ([]elbtypes.Listener, error) {
 	fetch := resource.GetPaginatedChildFetcher("elb_listeners")
-	listeners, _, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]elbtypes.Listener, *string, error) {
+	listeners, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]elbtypes.Listener, *string, error) {
 		page, err := fetch(ctx, clients, resource.ParentContext{"load_balancer_arn": lbARN}, aws.ToString(token))
 		if err != nil {
 			return nil, nil, err
@@ -374,10 +367,7 @@ func allELBListeners(ctx context.Context, clients *ServiceClients, lbARN string)
 		}
 		return out, &page.Pagination.NextToken, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return listeners, nil
+	return listeners, walkErr(complete, err)
 }
 
 // elbOffendingListener pairs a listener's port with the row that describes it,

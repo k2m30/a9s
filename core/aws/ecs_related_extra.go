@@ -98,12 +98,14 @@ func checkECSEC2(ctx context.Context, clients any, res resource.Resource, cache 
 	listed := pagedRead(complete, err)
 	var ids []string
 	var batchErrs []error
-	for batch := range slices.Chunk(arns, containerInstancesPerDescribe) {
-		out, err := describer.DescribeContainerInstances(ctx, &ecs.DescribeContainerInstancesInput{Cluster: &clusterRef, ContainerInstances: batch})
-		if err != nil {
-			batchErrs = append(batchErrs, err)
+	for _, got := range readEach(ctx, slices.Collect(slices.Chunk(arns, containerInstancesPerDescribe)), func(ctx context.Context, batch []string) (*ecs.DescribeContainerInstancesOutput, error) {
+		return describer.DescribeContainerInstances(ctx, &ecs.DescribeContainerInstancesInput{Cluster: &clusterRef, ContainerInstances: batch})
+	}) {
+		if got.err != nil {
+			batchErrs = append(batchErrs, got.err)
 			continue
 		}
+		out := got.answer
 		listed.partial = listed.partial || len(out.Failures) > 0
 		for _, ci := range out.ContainerInstances {
 			if id := aws.ToString(ci.Ec2InstanceId); strings.HasPrefix(id, "i-") && ecsContainerInstanceMember(ci) {

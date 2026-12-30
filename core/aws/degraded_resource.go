@@ -19,7 +19,7 @@
 // binding the row is the one place that turns it into the type's finding.
 //
 // Every list-then-describe fetcher (N+1 or batch) MUST keep a row for every
-// listed name through keepListed (or describeTally.one), building the degraded
+// listed name through keepListed (or describeEach), building the degraded
 // row with degradedRow or markDegraded only in the function it hands them,
 // and declare both
 // DetailsDeniedFindingDef and DetailsUnavailableFindingDef on its catalog
@@ -28,8 +28,10 @@
 package aws
 
 import (
+	"context"
 	"errors"
 	"maps"
+	"slices"
 	"testing"
 
 	"github.com/k2m30/a9s/v3/core/catalog"
@@ -190,29 +192,32 @@ func keepListed(op string, names []string, idOf func(name string) string, ans li
 
 func listedNameIsID(name string) string { return name }
 
-// describeTally is keepListed for a fetcher that describes one listed name
-// per call. It counts the requests it sent next to the failures they
-// recorded, so the aggregate's "N of M" is out of the calls made, never out
-// of list entries that sent none.
+// describeTally counts the names describeEach asked for next to the failures
+// they recorded, so the aggregate's "N of M" is out of the calls owed, never
+// out of list entries that name nothing.
 type describeTally struct {
 	failures []Failure
 	sent     int
 }
 
-func (t *describeTally) one(op, name, id string, describe func() (*resource.Resource, error), degraded func(err error) resource.Resource) []resource.Resource {
-	if name == "" {
-		return nil
+// describeEach is keepListed for a fetcher that describes one listed item per
+// call: the rows of listed, in its order. idOf is the ID of the row an item
+// lists, empty for an item that names nothing, which has neither a call nor a
+// row.
+func describeEach[T any](ctx context.Context, t *describeTally, op string, listed []T, idOf func(item T) string, describe func(ctx context.Context, item T) (*resource.Resource, error), degraded func(item T, err error) resource.Resource) []resource.Resource {
+	named := slices.DeleteFunc(slices.Clone(listed), func(item T) bool { return idOf(item) == "" })
+	t.sent += len(named)
+	var rows []resource.Resource
+	for _, got := range readEach(ctx, named, describe) {
+		var ans listedAnswer
+		if got.err == nil && got.answer != nil {
+			ans.rows = []resource.Resource{*got.answer}
+		}
+		kept, failures := keepListed(op, []string{idOf(got.item)}, listedNameIsID, ans, got.err, func(_ string, err error) resource.Resource {
+			return degraded(got.item, err)
+		})
+		rows, t.failures = append(rows, kept...), append(t.failures, failures...)
 	}
-	t.sent++
-	row, err := describe()
-	var ans listedAnswer
-	if err == nil && row != nil {
-		ans.rows = []resource.Resource{*row}
-	}
-	rows, failures := keepListed(op, []string{name}, func(string) string { return id }, ans, err, func(_ string, err error) resource.Resource {
-		return degraded(err)
-	})
-	t.failures = append(t.failures, failures...)
 	return rows
 }
 
@@ -220,7 +225,7 @@ func (t *describeTally) err(label string) error {
 	return AggregateFailures(label, t.failures, t.sent)
 }
 
-// errNotInList is what a describeTally describe returns for a name its answer
+// errNotInList is what a describeEach describe returns for a name its answer
 // places outside the list — a KMS key AWS manages, on the customer-key list.
 // The name is dropped without a failure, like a gone one.
 var errNotInList = errors.New("not in this list")

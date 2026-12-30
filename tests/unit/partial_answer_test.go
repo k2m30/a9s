@@ -497,8 +497,8 @@ func partialBackupSelection(resources []string, conditions *backuptypes.Conditio
 func partialBackupCache(t *testing.T, fake *partialBackupFake) resource.ResourceCache {
 	t.Helper()
 	out, err := awsclient.FetchBackupPlansPage(context.Background(), fake, "")
-	if err != nil {
-		t.Fatalf("FetchBackupPlansPage: %v", err)
+	if (err != nil) != (fake.selectionsErr != nil) {
+		t.Fatalf("FetchBackupPlansPage: %v, with the selection list answering %v", err, fake.selectionsErr)
 	}
 	return w7CacheWith(out.Resources...)
 }

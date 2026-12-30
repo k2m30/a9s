@@ -7,7 +7,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -201,16 +200,19 @@ var ecrSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			}
 			latest := a.latest
 			scannedCount := 0
-			var criticalTotal, highTotal int32
 			if latest != nil {
 				scannedCount = 1
-				counts := latest.ImageScanFindingsSummary.FindingSeverityCounts
-				criticalTotal = counts[string(ecrtypes.FindingSeverityCritical)]
-				highTotal = counts[string(ecrtypes.FindingSeverityHigh)]
+			}
+			criticalTotal, highTotal := ecrSevereCounts(latest)
+			count := func(n int32) string {
+				if a.open != nil {
+					return resource.FormatTruncated(int(n))
+				}
+				return resource.FormatExact(int(n))
 			}
 			out.FieldUpdates[r.ID] = map[string]string{
-				"critical_vulns": strconv.FormatInt(int64(criticalTotal), 10),
-				"high_vulns":     strconv.FormatInt(int64(highTotal), 10),
+				"critical_vulns": count(criticalTotal),
+				"high_vulns":     count(highTotal),
 				"images_scanned": strconv.Itoa(scannedCount),
 			}
 			if criticalTotal == 0 && highTotal == 0 {
@@ -220,25 +222,25 @@ var ecrSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 			if criticalTotal > 0 {
 				rows = append(rows, domain.DetailRow{
 					Label: "Critical",
-					Value: fmt.Sprintf("%d critical findings in the newest image", criticalTotal),
+					Value: count(criticalTotal) + " critical findings in the newest image",
 					Tier:  "!",
 				})
 			}
 			if highTotal > 0 {
 				rows = append(rows, domain.DetailRow{
 					Label: "High",
-					Value: fmt.Sprintf("%d high findings in the newest image", highTotal),
+					Value: count(highTotal) + " high findings in the newest image",
 					Tier:  "~",
 				})
 			}
 			// A repository with a critical is a different signal from one
 			// with highs alone, and a code declares one severity.
 			if criticalTotal > 0 {
-				setWave2Finding(out, r.ID, ecrCodeVulnerabilities, rows, strconv.Itoa(int(criticalTotal)), strconv.Itoa(int(highTotal)))
-				return nil
+				setWave2Finding(out, r.ID, ecrCodeVulnerabilities, rows, count(criticalTotal), count(highTotal))
+				return a.open
 			}
-			setWave2Finding(out, r.ID, ecrCodeHighVulnerabilities, rows, strconv.Itoa(int(highTotal)))
-			return nil
+			setWave2Finding(out, r.ID, ecrCodeHighVulnerabilities, rows, count(highTotal))
+			return a.open
 		},
 	},
 	&Signal[ecrPolicy]{
@@ -287,16 +289,30 @@ type ecrPolicy struct {
 }
 
 // ecrImages is a repository's newest image, nil for a repository with no
-// image; read is false when the client predates the calls.
+// image; read is false when the client predates the calls. open is what left
+// the newest image's counts a lower bound.
 type ecrImages struct {
 	latest *ecrtypes.ImageDetail
 	read   bool
+	open   error
+}
+
+// ecrSevereCounts is the critical and the high findings an image's scan
+// counted; none for an image with no summary.
+func ecrSevereCounts(img *ecrtypes.ImageDetail) (critical, high int32) {
+	if img == nil || img.ImageScanFindingsSummary == nil {
+		return 0, 0
+	}
+	counts := img.ImageScanFindingsSummary.FindingSeverityCounts
+	return counts[string(ecrtypes.FindingSeverityCritical)], counts[string(ecrtypes.FindingSeverityHigh)]
 }
 
 // ecrNewestImage reads every DescribeImages page of the repository and the
 // scan results of its newest image. A client that predates the calls reads no
-// count and no mark. An image list or a scan read that stopped short, or a
-// newest image with no findings to count, leaves the repository not inspected.
+// count and no mark. An image list that stopped short, whose newest image may
+// be one nobody read, or a newest image with no findings to count, leaves the
+// repository not inspected; so does a scan read that stopped short, beside the
+// critical and high findings it counted.
 func ecrNewestImage(ctx context.Context, p SignalPass, r resource.Resource) (ecrImages, error) {
 	if p.Clients.ECR == nil {
 		return ecrImages{}, nil
@@ -320,10 +336,13 @@ func ecrNewestImage(ctx context.Context, p SignalPass, r resource.Resource) (ecr
 	switch {
 	case imagesErr != nil:
 		return ecrImages{}, goneIfNotFound(imagesErr)
-	case scanErr != nil:
-		return ecrImages{}, scanErr
-	case !imagesComplete || !scanComplete:
+	case !imagesComplete:
 		return ecrImages{}, errPageCap
+	case walkErr(scanComplete, scanErr) != nil:
+		if critical, high := ecrSevereCounts(latest); critical+high == 0 {
+			return ecrImages{}, walkErr(scanComplete, scanErr)
+		}
+		return ecrImages{latest: latest, read: true, open: walkErr(scanComplete, scanErr)}, nil
 	case latest != nil && latest.ImageScanFindingsSummary == nil && scanAPI == nil:
 		return ecrImages{}, nil
 	case latest != nil && ecrScanUnread(*latest) != "":

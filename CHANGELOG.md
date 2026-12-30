@@ -7,8 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Lists, related panels and row checks that need one AWS call per item make up
+  to 8 of those calls at a time, on every type, in the order AWS listed the
+  items. EKS clusters and node groups, IAM policies, DynamoDB tables, SQS
+  queues, Transfer servers and the other lists that read each row separately
+  open faster in an account with many of them.
+
+### Added
+
+- A web ACL that protects only a tenant of a multi-tenant CloudFront
+  distribution is no longer reported as not associated with any resource, and
+  the web ACL and the distribution show each other in the related panel. This
+  needs two more read permissions, in `docs/iam-policy.json`:
+  `cloudfront:ListDistributionTenants` and
+  `cloudfront:ListDistributionTenantsByCustomization`.
+
 ### Fixed
 
+- The EC2 list says when AWS refused `DescribeInstanceStatus`, the ECR image
+  list when it refused the scan findings, and the Backup plan list when it
+  refused a plan's selections. The columns stayed empty with no reason.
+- A check whose list of items stopped at the page limit or failed on a later
+  page gives the verdict the pages it read decide, and says what stopped it
+  for the rest. An IAM user whose access key or MFA device was read, a load
+  balancer listener, a VPC flow log and the like no longer lose their verdict,
+  and an item on a page that was not read is no longer taken as absent.
+- Inline IAM policies on a group page that was read stay in the list when a
+  later page fails.
+- A web ACL with no logging configuration found names every log scope that
+  could not be read, not only the first.
+- In the demo, node groups keep the same order on every load.
 - Rows no longer stay unchecked because a9s itself sent AWS more requests than
   the account's quota allows. Every call, retries included, now waits for its
   place in the request quota AWS documents for it, per account and Region. A
