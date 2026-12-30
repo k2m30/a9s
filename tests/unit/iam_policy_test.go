@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,9 +77,9 @@ func iamActionsFor(pkg, op string) []string {
 	return []string{prefix + ":" + op}
 }
 
-// calledIAMActions collects the actions of every <Operation>Input type the
-// production code names.
-func calledIAMActions(t *testing.T) []string {
+// calledOperations collects "<sdk package>.<Operation>" for every
+// <Operation>Input type the production code names.
+func calledOperations(t *testing.T) []string {
 	t.Helper()
 	const sdk = "github.com/aws/aws-sdk-go-v2/service/"
 	set := map[string]bool{}
@@ -119,9 +120,7 @@ func calledIAMActions(t *testing.T) []string {
 				return true
 			}
 			if op, ok := strings.CutSuffix(sel.Sel.Name, "Input"); ok {
-				for _, a := range iamActionsFor(services[id.Name], op) {
-					set[a] = true
-				}
+				set[services[id.Name]+"."+op] = true
 			}
 			return true
 		})
@@ -130,12 +129,19 @@ func calledIAMActions(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return slices.Sorted(maps.Keys(set))
+}
+
+// calledIAMActions is the actions the called operations need.
+func calledIAMActions(t *testing.T) []string {
+	t.Helper()
 	var out []string
-	for a := range set {
-		out = append(out, a)
+	for _, called := range calledOperations(t) {
+		pkg, op, _ := strings.Cut(called, ".")
+		out = append(out, iamActionsFor(pkg, op)...)
 	}
 	slices.Sort(out)
-	return out
+	return slices.Compact(out)
 }
 
 type iamStatement struct {
