@@ -494,7 +494,6 @@ var t261NoDetailReads = map[string]string{
 	"alarm_history":          "the list read already returns what the page is for",
 	"eb_rule_targets":        "the list read already returns what the page is for",
 	"sfn_execution_history":  "the list read already returns what the page is for",
-	"sns_subscriptions":      "planned by issue #261",
 	"r53_records":            "the list read already returns what the page is for",
 	"cb_builds":              "the list read already returns what the page is for",
 	"cb_build_logs":          "a log line has no more data",

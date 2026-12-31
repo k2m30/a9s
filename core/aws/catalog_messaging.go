@@ -155,6 +155,7 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchSNSTopicSubscriptions(ctx, c.SNS, parentCtx["topic_arn"], continuationToken)
 		}),
+		DetailEnrich: enrichSnsSub,
 		// Same codes the sns-sub top-level type registers (sns_sub.go) — a
 		// subscription is pending/deleted regardless of whether it was
 		// listed via ListSubscriptions or ListSubscriptionsByTopic.

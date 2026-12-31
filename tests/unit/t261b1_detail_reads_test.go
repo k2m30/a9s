@@ -125,3 +125,12 @@ func TestT261_SNSSubscription_PendingConfirmationReadsNothing(t *testing.T) {
 		t.Errorf("a pending subscription answers %v after calls %v, want neither", err, inj.calls)
 	}
 }
+
+// The same subscription reached from its topic answers the same question.
+func TestT261_SNSTopicSubscriptions_ShowsWhyItMissesMessages(t *testing.T) {
+	page, _ := t261b1Open(t, "sns_subscriptions", t261b1OrderQueueSub)
+	page.wantShown(t, "FilterPolicy", "order.created")
+	page.wantShown(t, "FilterPolicyScope", "MessageAttributes")
+	page.wantShown(t, "RawMessageDelivery", "true")
+	page.wantShown(t, "RedrivePolicy", "data-pipeline-dlq")
+}

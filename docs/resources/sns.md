@@ -135,6 +135,8 @@ Opening the detail, YAML, or JSON view triggers one extra read-only call whose r
 - Cache: none — a single cheap call, and subscription counts drift during a session
 - Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 
+A subscription of the `sns_subscriptions` child view reads `GetSubscriptionAttributes` for its filter policy and scope, raw message delivery and redrive policy, as the `sns-sub` list does (`docs/resources/sns-sub.md`).
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above).

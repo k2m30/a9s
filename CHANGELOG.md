@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `states:DescribeExecution`, in `docs/iam-policy.json`.
 - The detail of an SNS subscription shows its filter policy and scope, raw
   message delivery and redrive policy.
+- The same for a subscription opened from its SNS topic.
 
 ### Changed
 
