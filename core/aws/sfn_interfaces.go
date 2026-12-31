@@ -30,6 +30,11 @@ type SFNGetExecutionHistoryAPI interface {
 	GetExecutionHistory(ctx context.Context, params *sfn.GetExecutionHistoryInput, optFns ...func(*sfn.Options)) (*sfn.GetExecutionHistoryOutput, error)
 }
 
+// SFNDescribeExecutionAPI defines the interface for the SFN DescribeExecution operation.
+type SFNDescribeExecutionAPI interface {
+	DescribeExecution(ctx context.Context, params *sfn.DescribeExecutionInput, optFns ...func(*sfn.Options)) (*sfn.DescribeExecutionOutput, error)
+}
+
 // SFNListTagsForResourceAPI for sfn→cfn (Tags -> aws:cloudformation:stack-name).
 type SFNListTagsForResourceAPI interface {
 	ListTagsForResource(ctx context.Context, params *sfn.ListTagsForResourceInput, optFns ...func(*sfn.Options)) (*sfn.ListTagsForResourceOutput, error)
@@ -42,5 +47,6 @@ type SFNAPI interface {
 	SFNListExecutionsAPI
 	SFNGetExecutionHistoryAPI
 	SFNDescribeStateMachineAPI
+	SFNDescribeExecutionAPI
 	SFNListTagsForResourceAPI
 }

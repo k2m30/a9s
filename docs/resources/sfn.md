@@ -146,13 +146,20 @@ Opening the detail, YAML, or JSON view triggers one extra read-only call whose r
 - Cache: uncached — the ARN survives a redeploy (`UpdateStateMachine` keeps it), so caching would serve a stale definition/status exactly while an operator watches a deploy; `DescribeStateMachine` is a single cheap call, so paying it on every detail open is the right trade
 - Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 
+The `sfn_executions` child view reads each execution on its own.
+
+- AWS API: `DescribeExecution`
+- Payload: error, cause, input, output (JSON rendered as structured YAML) and redrive status, as AWS returns them
+- Express: no call for an express execution that no Map Run dispatched, which `DescribeExecution` does not answer
+- Cache: none — a running execution changes while it is watched
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above).
 - Any UI element not listed in §4 — e.g. new columns, new icons, new views, new key bindings.
 - Any write operation. a9s is read-only by design (`architecture.md` §"What is a9s?").
 - Parsing the ASL `Definition` to expose anything beyond the `lambda` pivot (e.g., DynamoDB tables, SNS topics, SQS queues, nested state machines referenced as Task resources) — a9s-devops: possible=yes, worth=no. `docs/related-resources.md` § `sfn` lists only `lambda` from the ASL; widening the parse would require cross-referencing sibling lists that aren't in the contract and risks a combinatorial blow-up of related-panel entries.
-- Per-execution drill-down (individual execution ARN → input / output / history). a9s-devops: possible=yes, worth=no for v1 — this is a detail-view feature that belongs in a future "execution browser" child view, not the main list; CloudTrail and the Console cover the incident-response workflow today.
 
 ## 6. Citations
 

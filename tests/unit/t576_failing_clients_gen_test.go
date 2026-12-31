@@ -2552,6 +2552,17 @@ type t576SFN struct {
 	inj  *t576Injector
 }
 
+func (w t576SFN) DescribeExecution(ctx context.Context, in *sfn.DescribeExecutionInput, o ...func(*sfn.Options)) (*sfn.DescribeExecutionOutput, error) {
+	if err := w.inj.before("SFN", "DescribeExecution", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		DescribeExecution(context.Context, *sfn.DescribeExecutionInput, ...func(*sfn.Options)) (*sfn.DescribeExecutionOutput, error)
+	}).DescribeExecution(ctx, in, o...)
+	w.inj.after("SFN", "DescribeExecution", in, res)
+	return res, err
+}
+
 func (w t576SFN) DescribeStateMachine(ctx context.Context, in *sfn.DescribeStateMachineInput, o ...func(*sfn.Options)) (*sfn.DescribeStateMachineOutput, error) {
 	if err := w.inj.before("SFN", "DescribeStateMachine", in); err != nil {
 		return nil, err

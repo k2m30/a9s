@@ -83,3 +83,12 @@ func TestT261_ECSServiceTasks_ShowsWhatAStoppedTaskWasToldToRun(t *testing.T) {
 	}
 	page.wantShown(t, "TaskRoleArn", "acme-lambda-execution")
 }
+
+// ListExecutions returns neither the error nor the input.
+func TestT261_SFNExecution_ShowsWhyItFailedAndWithWhichInput(t *testing.T) {
+	page, _ := t261b1Open(t, "sfn_executions", "exec-2026-0322-0200-b2c3d4e5")
+	page.wantShown(t, "Error", "ECS.AmazonECSException")
+	page.wantShown(t, "Cause", "CannotPullContainerError")
+	page.wantShown(t, "Input", "ORD-88213")
+	page.wantShown(t, "RedriveStatus", "redrivable")
+}

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 )
 
@@ -78,6 +79,9 @@ type SFNFixtures struct {
 	// child view and the findings its state table raises for a failed or an
 	// aborted event type.
 	History map[string][]sfntypes.HistoryEvent
+	// ExecutionDetails maps execution ARN -> the payloads DescribeExecution
+	// adds to what ListExecutions says.
+	ExecutionDetails map[string]sfn.DescribeExecutionOutput
 }
 
 // NewSFNFixtures constructs SFNFixtures from the canonical demo data.
@@ -429,6 +433,27 @@ var sharedSFNFixtures = shared(func() *SFNFixtures {
 		// task integration and, with no Catch, the execution itself —
 		// required for the sfn_execution_history.broken.event_failed
 		// finding (both TaskFailed and ExecutionFailed classify "failed").
+		ExecutionDetails: map[string]sfn.DescribeExecutionOutput{
+			execArnOrderFulfillmentFailed: {
+				Input: aws.String(`{"orderId":"ORD-88213","warehouseId":"WH-4"}`),
+				Error: aws.String("ECS.AmazonECSException"),
+				Cause: aws.String("CannotPullContainerError: pull image manifest has been retried 5 time(s): failed to resolve ref docker.io/acme/fulfillment-worker:2026.03.21: not found"),
+			},
+			"arn:aws:states:us-east-1:123456789012:execution:order-fulfillment-workflow:exec-2026-0322-0315-a1b2c3d4": {
+				Input:  aws.String(`{"orderId":"ORD-88210","warehouseId":"WH-2"}`),
+				Output: aws.String(`{"orderId":"ORD-88210","shipped":true}`),
+			},
+			"arn:aws:states:us-east-1:123456789012:execution:payment-validation:exec-2026-0322-0400-b1c2d3e4": {
+				Input: aws.String(`{"paymentId":"PAY-55120"}`),
+				Error: aws.String("PaymentDeclined"),
+				Cause: aws.String("card issuer declined the authorization"),
+			},
+			"arn:aws:states:us-east-1:123456789012:execution:user-onboarding-flow:exec-2026-0322-0500-c2d3e4f5": {
+				Input: aws.String(`{"userId":"u-20418"}`),
+				Error: aws.String("VerificationTimeout"),
+				Cause: aws.String("User did not complete verification in time"),
+			},
+		},
 		History: map[string][]sfntypes.HistoryEvent{
 			// The succeeded run: a Lambda step, a distributed Map run and an
 			// asynchronous task, every one finishing.

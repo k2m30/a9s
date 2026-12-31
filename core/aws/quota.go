@@ -181,6 +181,8 @@ var requestQuotas = slices.Concat( //nolint:gochecknoglobals // static table of 
 	bucketEach("Step Functions", 20, 400, docsURL+"general/latest/gr/step-functions.html", "sfn.GetExecutionHistory"),
 	byRegion(bucketEach("Step Functions", 2, 100, docsURL+"general/latest/gr/step-functions.html", "sfn.ListExecutions"),
 		map[RegionQuota][]string{{5, 200}: {"us-east-1", "us-west-2", "eu-west-1"}}),
+	byRegion(bucketEach("Step Functions", 10, 250, docsURL+"step-functions/latest/dg/service-quotas.html", "sfn.DescribeExecution"),
+		map[RegionQuota][]string{{15, 300}: {"us-east-1", "us-west-2", "eu-west-1"}}),
 	bucketEach("Step Functions", 5, 100, docsURL+"general/latest/gr/step-functions.html", "sfn.ListStateMachines"),
 	bucketEach("Step Functions", 1, 100, docsURL+"general/latest/gr/step-functions.html", "sfn.ListTagsForResource"),
 	oneBucket("STS requests", 600, undocumentedBurst, docsURL+"IAM/latest/UserGuide/reference_iam-quotas.html", "sts.GetCallerIdentity"),

@@ -162,6 +162,7 @@ func TestDetailOperation_Rotation_InvalidatesPreRotationOperation(t *testing.T) 
 // reusable here directly: this file is package unit_test, that one lives in
 // package unit).
 type detailOpSfnFake struct {
+	awsclient.SFNDescribeExecutionAPI
 	describeCalls atomic.Int64
 	describeBlock chan struct{}
 }

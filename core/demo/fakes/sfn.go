@@ -105,6 +105,36 @@ func (f *SFNFake) DescribeStateMachine(_ context.Context, input *sfn.DescribeSta
 	return out, nil
 }
 
+// DescribeExecution returns the listed execution with the payloads
+// SFNFixtures.ExecutionDetails models for it. An execution without them ran on
+// an empty input.
+func (f *SFNFake) DescribeExecution(_ context.Context, input *sfn.DescribeExecutionInput, _ ...func(*sfn.Options)) (*sfn.DescribeExecutionOutput, error) {
+	arn := aws.ToString(input.ExecutionArn)
+	if err := validateSFNArn(arn); err != nil {
+		return nil, err
+	}
+	for _, executions := range f.fix.Executions {
+		i := slices.IndexFunc(executions, func(e sfntypes.ExecutionListItem) bool { return aws.ToString(e.ExecutionArn) == arn })
+		if i < 0 {
+			continue
+		}
+		e, out := executions[i], f.fix.ExecutionDetails[arn]
+		out.ExecutionArn, out.Name, out.StateMachineArn = e.ExecutionArn, e.Name, e.StateMachineArn
+		out.Status, out.StartDate, out.StopDate = e.Status, e.StartDate, e.StopDate
+		if out.Input == nil {
+			out.Input = aws.String("{}")
+		}
+		switch e.Status {
+		case sfntypes.ExecutionStatusFailed, sfntypes.ExecutionStatusTimedOut, sfntypes.ExecutionStatusAborted:
+			out.RedriveStatus = sfntypes.ExecutionRedriveStatusRedrivable
+		default:
+			out.RedriveStatus = sfntypes.ExecutionRedriveStatusNotRedrivable
+		}
+		return &out, nil
+	}
+	return nil, &sfntypes.ExecutionDoesNotExist{Message: notFoundMessage("Execution", arn)}
+}
+
 // validateSFNArn mirrors the real SFN API which returns InvalidArn (not ValidationError)
 // for non-ARN values passed to ARN-typed parameters.
 func validateSFNArn(val string) error {

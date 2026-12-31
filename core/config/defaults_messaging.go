@@ -83,6 +83,7 @@ func messagingDefaultViews() map[string]ViewDef {
 		"sfn_executions": {
 			Detail: []DetailField{
 				{Path: "ExecutionArn"}, {Path: "Name"}, {Path: "Status"},
+				{Path: "Error"}, {Path: "Cause"}, {Path: "Input"}, {Path: "Output"}, {Path: "RedriveStatus"},
 				{Path: "StartDate"}, {Path: "StopDate"},
 				{Path: "StateMachineArn"}, {Path: "StateMachineAliasArn"}, {Path: "StateMachineVersionArn"},
 				{Path: "RedriveCount"}, {Path: "RedriveDate"},

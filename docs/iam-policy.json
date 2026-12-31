@@ -272,6 +272,7 @@
         "sqs:ListQueues",
         "ssm:DescribeParameters",
         "ssm:GetParameter",
+        "states:DescribeExecution",
         "states:DescribeStateMachine",
         "states:GetExecutionHistory",
         "states:ListExecutions",

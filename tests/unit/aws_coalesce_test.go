@@ -58,6 +58,7 @@ const concurrentGateSleep = 20 * time.Millisecond
 // ---------------------------------------------------------------------------
 
 type coalesceSfnFake struct {
+	awsclient.SFNDescribeExecutionAPI
 	describeCalls atomic.Int64
 	describeBlock chan struct{} // non-nil: DescribeStateMachine blocks here before returning
 	listCalls     atomic.Int64

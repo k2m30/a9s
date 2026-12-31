@@ -94,6 +94,7 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchSFNExecutions(ctx, c.SFN, parentCtx, continuationToken)
 		}),
+		DetailEnrich: enrichSfnExecution,
 		Findings: []catalog.FindingDef{
 			{Code: CodeSFNExecutionFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "The execution ended in a failure, so the workflow it represents did not complete and any compensating steps after the failing state never ran. Open the execution history for the state that threw, and its error and cause fields.", States: []string{string(sfntypes.ExecutionStatusFailed)}, Class: catalog.LifecycleFailedLive},
 			{Code: CodeSFNExecutionTimedOut, Phrase: "timed out", Severity: domain.SevBroken, Source: "wave1", Detail: "The execution exceeded its timeout and was ended part-way, leaving the workflow in whatever partial state it had reached. Find the state that hung — usually a task waiting on a service with no timeout of its own — and check whether the work it started needs undoing.", States: []string{string(sfntypes.ExecutionStatusTimedOut)}, Class: catalog.LifecycleFailedLive},

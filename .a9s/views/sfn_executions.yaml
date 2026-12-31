@@ -9,6 +9,11 @@ detail_hashes:
   ExecutionArn: aadcfb2a03d878f3
   Name: 1e4a1612672f42b2
   Status: 37925f95190b7a7e
+  Error: 6396e45d5143f414
+  Cause: ac3fc0f5e318aa87
+  Input: 55a268ca8a89630a
+  Output: e21542ee6e797077
+  RedriveStatus: 574c400f5cb51054
   StartDate: 7ad76e92db8a0aae
   StopDate: e22b0cc3da56c682
   StateMachineArn: 2d99785285fa58ed
@@ -37,6 +42,11 @@ detail:
   - ExecutionArn
   - Name
   - Status
+  - Error
+  - Cause
+  - Input
+  - Output
+  - RedriveStatus
   - StartDate
   - StopDate
   - StateMachineArn

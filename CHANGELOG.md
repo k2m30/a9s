@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   definition revision: containers, task and execution roles and volumes. A
   stopped task shows it too.
 - The same for a task opened from its ECS service.
+- The detail of a Step Functions execution shows its error, cause, input,
+  output and redrive status. This needs one more read permission,
+  `states:DescribeExecution`, in `docs/iam-policy.json`.
 
 ### Changed
 

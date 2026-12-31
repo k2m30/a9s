@@ -15,6 +15,7 @@ import (
 )
 
 type enrichSfnFake struct {
+	awsclient.SFNDescribeExecutionAPI
 	describeFn    func(*sfn.DescribeStateMachineInput) (*sfn.DescribeStateMachineOutput, error)
 	describeCalls int
 }
