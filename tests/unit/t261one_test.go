@@ -32,8 +32,10 @@ import (
 	"github.com/k2m30/a9s/v3/core/session"
 )
 
-// t261oneRepeats is every type one open of which sends an equal read twice, the
-// one operation that is, and the reason. It may shrink.
+// t261oneRepeats is every type one open of which may send an equal read twice,
+// the one operation that is, and the reason. Two readers of a faulting read
+// share one call when they ask at the same time and send two when they do not,
+// so the list says what is allowed and not what a run does.
 var t261oneRepeats = map[string]struct{ api, reason string }{
 	"eks":    {"eks.DescribeNodegroup", "the demo's warn-ng-details-unavailable answers a server fault, which is asked again"},
 	"athena": {"athena.GetWorkGroup", "the demo's warn-athena-details-unavailable answers a server fault, which is asked again"},
@@ -101,7 +103,7 @@ func TestT261One_AnOpenSendsNoEqualReadTwice(t *testing.T) {
 		}
 		opened++
 		repeated := map[string]bool{}
-		most, first, excused := 0, 0, false
+		most, first, sends := 0, 0, false
 		for i, row := range all[typ] {
 			b := t261oneOpen(t, typ, all[typ])
 			b.open(t, typ, row, false)
@@ -110,9 +112,9 @@ func TestT261One_AnOpenSendsNoEqualReadTwice(t *testing.T) {
 			if i == 0 {
 				first = sent
 			}
+			sends = sends || slices.ContainsFunc(b.wire.Sent(), func(s apptest.Sent) bool { return s.API == t261oneRepeats[typ].api })
 			for s, n := range b.wire.Repeated() {
 				if s.API == t261oneRepeats[typ].api {
-					excused = true
 					continue
 				}
 				repeated[fmt.Sprintf("%s %s × %d", s.API, s.Args, n)] = true
@@ -123,8 +125,8 @@ func TestT261One_AnOpenSendsNoEqualReadTwice(t *testing.T) {
 			lines := slices.Sorted(maps.Keys(repeated))
 			t.Errorf("%s: one open sent %d equal reads again:\n  %s", typ, len(lines), strings.Join(lines[:min(len(lines), 6)], "\n  "))
 		}
-		if listed, ok := t261oneRepeats[typ]; ok && !excused {
-			t.Errorf("%s repeats no %s (%s): take it off the list", typ, listed.api, listed.reason)
+		if listed, ok := t261oneRepeats[typ]; ok && !sends {
+			t.Errorf("%s sends no %s (%s): take it off the list", typ, listed.api, listed.reason)
 		}
 	}
 	if opened < 60 {

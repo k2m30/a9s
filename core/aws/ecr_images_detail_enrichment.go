@@ -56,8 +56,12 @@ func enrichECRImage(ctx context.Context, clients any, res resource.Resource) (re
 					out, err := api.DescribeImageScanFindings(ctx, &ecr.DescribeImageScanFindingsInput{
 						RepositoryName: &repo, ImageId: &ecrtypes.ImageIdentifier{ImageDigest: &id}, MaxResults: aws.Int32(ecrFindingsPage), NextToken: token,
 					})
-					if err != nil || out.ImageScanFindings == nil {
+					if err != nil {
 						return nil, nil, err
+					}
+					// no finding: an image whose scan has not finished has no findings yet.
+					if out.ImageScanFindings == nil {
+						return nil, out.NextToken, nil
 					}
 					return ecrFindingRows(*out.ImageScanFindings), out.NextToken, nil
 				})
