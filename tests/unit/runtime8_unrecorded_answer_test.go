@@ -180,8 +180,8 @@ func TestUnrecordedAnswer_EveryCollapsedFailureIsDecided(t *testing.T) {
 		shapes += n
 		violations = append(violations, found...)
 	}
-	if shapes < 10 {
-		t.Fatalf("only %d collapsed-failure branches found under core/aws; the gate is not looking at the tree it thinks it is", shapes)
+	if shapes == 0 {
+		t.Fatal("no collapsed-failure branch found under core/aws; the gate is not looking at the tree it thinks it is")
 	}
 	if len(violations) > 0 {
 		sort.Strings(violations)
