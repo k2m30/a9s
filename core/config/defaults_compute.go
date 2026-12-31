@@ -52,7 +52,7 @@ func computeDefaultViews() map[string]ViewDef {
 				{Path: "FunctionName"}, {Path: "FunctionArn"}, {Path: "Runtime"}, {Path: "Handler"},
 				{Path: "MemorySize"}, {Path: "Timeout"}, {Path: "EphemeralStorage"}, {Key: "code_size", Label: "CodeSize"},
 				{Path: "Description"}, {Path: "Role"}, {Path: "PackageType"}, {Path: "Architectures"},
-				{Path: "State"}, {Path: "LastUpdateStatus"}, {Path: "LastUpdateStatusReason"},
+				{Path: "State"}, {Path: "StateReason"}, {Path: "LastUpdateStatus"}, {Path: "LastUpdateStatusReason"},
 				{Path: "Environment"}, {Path: "VpcConfig"}, {Path: "DeadLetterConfig"},
 				{Path: "TracingConfig"}, {Path: "Layers"}, {Path: "LoggingConfig"}, {Path: "KMSKeyArn"},
 				{Key: "last_modified", Label: "LastModified"}, {Path: "Concurrency"},

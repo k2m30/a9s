@@ -494,13 +494,13 @@ var t261NoMemberOnDemo = map[string]string{
 
 // t261Fills names the rows a read fills, for a type with several reads or one
 // whose read fills rows neither its wrapper nor ListOmits names. ListFunctions
-// returns no State, LastUpdateStatus or LastUpdateStatusReason. The policy
+// returns no State, StateReason, LastUpdateStatus or LastUpdateStatusReason. The policy
 // document is the version GetPolicy names, so a refused GetPolicy may leave it
 // unread too.
 var t261Fills = map[string]map[string][]string{
 	"s3":     {"GetBucketPolicy": {"Policy"}, "GetBucketCors": {"CORSRules"}, "GetBucketLifecycleConfiguration": {"LifecycleRules"}},
 	"policy": {"GetPolicy": {"Description", "Tags", "Document"}, "GetPolicyVersion": {"Document"}},
-	"lambda": {"GetFunction": {"State", "LastUpdateStatus", "LastUpdateStatusReason", "Concurrency", "Code"}},
+	"lambda": {"GetFunction": {"State", "StateReason", "LastUpdateStatus", "LastUpdateStatusReason", "Concurrency", "Code"}},
 }
 
 func t261AllTypes() []catalog.ResourceTypeDef {

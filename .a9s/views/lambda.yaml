@@ -21,6 +21,7 @@ detail_hashes:
   PackageType: b133fc59817c8821
   Architectures: 2d70aa3237a421c2
   State: a60d7692c7b3780c
+  StateReason: fd5c7bc2f9ab9edc
   LastUpdateStatus: c0ea09d193f7fbc2
   LastUpdateStatusReason: 1248d5890bddde2e
   Environment: 71a615c32a29ecd5
@@ -69,6 +70,7 @@ detail:
   - PackageType
   - Architectures
   - State
+  - StateReason
   - LastUpdateStatus
   - LastUpdateStatusReason
   - Environment

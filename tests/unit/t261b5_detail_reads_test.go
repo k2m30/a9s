@@ -56,3 +56,39 @@ func TestT261_KMS_ShowsWhoCanUseItAndWhenItRotates(t *testing.T) {
 		}
 	}
 }
+
+// Each of these rows holds, from its list or from a read it already makes, the
+// member that answers the operator's question.
+func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
+	for _, tc := range []struct {
+		typ, id string
+		want    map[string][]string
+	}{
+		{"lambda", "legacy-data-sync", map[string][]string{
+			"StateReason":            {"legacy-utils:3 could not be attached"},
+			"LastUpdateStatusReason": {"Layer attachment limit exceeded"},
+		}},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			rows := t261Rows(t)[tc.typ]
+			i := slices.IndexFunc(rows, func(r resource.Resource) bool { return r.ID == tc.id })
+			if i < 0 {
+				t.Fatalf("the demo has no %s %s", tc.typ, tc.id)
+			}
+			page := t261Open(t, tc.typ, rows[i])
+			if enrich := resource.GetDetailEnricher(tc.typ); enrich != nil {
+				dctx, _ := t261Demo()
+				got, err := enrich(t.Context(), dctx, rows[i])
+				if err != nil {
+					t.Fatal(err)
+				}
+				page.handle(got, nil)
+			}
+			for path, wants := range tc.want {
+				for _, w := range wants {
+					page.wantShown(t, path, w)
+				}
+			}
+		})
+	}
+}
