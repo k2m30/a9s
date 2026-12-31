@@ -48,9 +48,9 @@ func checkBackupRole(ctx context.Context, clients any, res resource.Resource, ca
 // vaults via backup:GetBackupPlan → backup:DescribeBackupVault (bounded
 // N+1 where N = unique vaults referenced by plan rules, typically 1).
 func checkBackupKMS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	vaults := backupPlanVaults(ctx, clients, res)
-	if vaults == nil {
-		return NotRead("kms")
+	vaults, err := backupPlanVaults(ctx, clients, res)
+	if err != nil {
+		return ReadFailed("kms", err)
 	}
 	if len(vaults) == 0 {
 		return foundNone("kms", "vaults")
@@ -83,9 +83,9 @@ func checkBackupKMS(ctx context.Context, clients any, res resource.Resource, cac
 // vaults via backup:GetBackupPlan → backup:GetBackupVaultNotifications
 // (bounded N+1 where N = unique vaults).
 func checkBackupSNS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	vaults := backupPlanVaults(ctx, clients, res)
-	if vaults == nil {
-		return NotRead("sns")
+	vaults, err := backupPlanVaults(ctx, clients, res)
+	if err != nil {
+		return ReadFailed("sns", err)
 	}
 	if len(vaults) == 0 {
 		return foundNone("sns", "vaults")
@@ -126,38 +126,25 @@ func checkBackupSNS(ctx context.Context, clients any, res resource.Resource, cac
 }
 
 // backupPlanVaults returns the unique TargetBackupVaultName values from the
-// plan's rules by calling backup:GetBackupPlan once. Returns nil on API
-// failure (so callers can distinguish "unknown" from "empty").
-func backupPlanVaults(ctx context.Context, clients any, res resource.Resource) []string {
+// plan's rules by calling backup:GetBackupPlan once.
+func backupPlanVaults(ctx context.Context, clients any, res resource.Resource) ([]string, error) {
 	planID := res.ID
-	if planID == "" {
-		return nil
-	}
 	c, cok := clients.(*ServiceClients)
-	if !cok || c == nil || c.Backup == nil {
-		return nil
+	if !cok || c == nil || c.Backup == nil || planID == "" {
+		return nil, errClientMissing
 	}
 	out, err := c.Backup.GetBackupPlan(ctx, &backup.GetBackupPlanInput{
 		BackupPlanId: &planID,
 	})
-	// checkBackupKMS and checkBackupSNS both turn this nil into
-	// UnknownRelated.
-	// no finding: the pivot renders "?" instead of a count nobody read.
-	if err != nil || out == nil || out.BackupPlan == nil {
-		return nil
+	if err != nil {
+		return nil, err
 	}
-	seen := make(map[string]struct{})
+	if out == nil || out.BackupPlan == nil {
+		return nil, UnusableAnswerErr{Call: "GetBackupPlan", Field: "backup plan"}
+	}
 	var names []string
 	for _, rule := range out.BackupPlan.Rules {
-		if rule.TargetBackupVaultName == nil || *rule.TargetBackupVaultName == "" {
-			continue
-		}
-		n := *rule.TargetBackupVaultName
-		if _, dup := seen[n]; dup {
-			continue
-		}
-		seen[n] = struct{}{}
-		names = append(names, n)
+		names = append(names, aws.ToString(rule.TargetBackupVaultName))
 	}
-	return names
+	return distinct(names), nil
 }

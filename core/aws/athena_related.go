@@ -16,32 +16,32 @@ import (
 
 // athenaWorkGroupConfig is the workgroup's configuration: the one the list
 // fetcher's GetWorkGroup put on the row, or, for a row that does not carry it,
-// a GetWorkGroup of its own. nil when neither answered, which every caller
-// reads as unknown; a workgroup with no configuration reads as an empty one.
-func athenaWorkGroupConfig(ctx context.Context, clients any, res resource.Resource) *athenatypes.WorkGroupConfiguration {
+// a GetWorkGroup of its own. A workgroup with no configuration reads as an
+// empty one.
+func athenaWorkGroupConfig(ctx context.Context, clients any, res resource.Resource) (*athenatypes.WorkGroupConfiguration, error) {
 	if row, ok := assertStruct[AthenaWorkGroupRow](res.RawStruct); ok && row.configRead {
-		return cmp.Or(row.Configuration, &athenatypes.WorkGroupConfiguration{})
+		return cmp.Or(row.Configuration, &athenatypes.WorkGroupConfiguration{}), nil
 	}
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.Athena == nil || res.ID == "" {
-		return nil
+		return nil, errClientMissing
 	}
 	out, err := c.Athena.GetWorkGroup(ctx, &athena.GetWorkGroupInput{WorkGroup: aws.String(res.ID)})
-	// Every caller turns this nil into an unknown pivot, and the workgroup
-	// row itself was never in question.
-	// no finding: the related panel's own unknown is the mechanism.
-	if err != nil || out == nil || out.WorkGroup == nil {
-		return nil
+	if err != nil {
+		return nil, err
 	}
-	return cmp.Or(out.WorkGroup.Configuration, &athenatypes.WorkGroupConfiguration{})
+	if out == nil || out.WorkGroup == nil {
+		return nil, UnusableAnswerErr{Call: "GetWorkGroup", Field: "workgroup"}
+	}
+	return cmp.Or(out.WorkGroup.Configuration, &athenatypes.WorkGroupConfiguration{}), nil
 }
 
 // checkAthenaS3 calls athena:GetWorkGroup and extracts the result-output bucket
 // from Configuration.ResultConfiguration.OutputLocation (form: s3://bucket/prefix).
 func checkAthenaS3(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	cfg := athenaWorkGroupConfig(ctx, clients, res)
-	if cfg == nil {
-		return NotRead("s3")
+	cfg, err := athenaWorkGroupConfig(ctx, clients, res)
+	if err != nil {
+		return ReadFailed("s3", err)
 	}
 	if cfg.ResultConfiguration == nil || cfg.ResultConfiguration.OutputLocation == nil {
 		return foundNone("s3", "cfg.ResultConfiguration.OutputLocation")
@@ -55,9 +55,9 @@ func checkAthenaS3(ctx context.Context, clients any, res resource.Resource, cach
 // (CustomerContentEncryptionConfiguration)
 // (https://docs.aws.amazon.com/athena/latest/APIReference/API_WorkGroupConfiguration.html).
 func checkAthenaKMS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	cfg := athenaWorkGroupConfig(ctx, clients, res)
-	if cfg == nil {
-		return NotRead("kms")
+	cfg, err := athenaWorkGroupConfig(ctx, clients, res)
+	if err != nil {
+		return ReadFailed("kms", err)
 	}
 	var keys []string
 	if r := cfg.ResultConfiguration; r != nil && r.EncryptionConfiguration != nil {
@@ -83,9 +83,9 @@ func checkAthenaKMS(ctx context.Context, clients any, res resource.Resource, cac
 // Configuration.MonitoringConfiguration.CloudWatchLoggingConfiguration when it
 // is enabled — the only place Athena records where a workgroup writes logs.
 func checkAthenaLogs(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	cfg := athenaWorkGroupConfig(ctx, clients, res)
-	if cfg == nil {
-		return NotRead("logs")
+	cfg, err := athenaWorkGroupConfig(ctx, clients, res)
+	if err != nil {
+		return ReadFailed("logs", err)
 	}
 	if cfg.MonitoringConfiguration == nil || cfg.MonitoringConfiguration.CloudWatchLoggingConfiguration == nil {
 		return foundNone("logs", "cfg.MonitoringConfiguration.CloudWatchLoggingConfiguration")
@@ -105,9 +105,9 @@ func checkAthenaLogs(ctx context.Context, clients any, res resource.Resource, ca
 // checkAthenaRole calls athena:GetWorkGroup and extracts the ExecutionRole for
 // Spark workgroups from Configuration.ExecutionRole.
 func checkAthenaRole(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	cfg := athenaWorkGroupConfig(ctx, clients, res)
-	if cfg == nil {
-		return NotRead("role")
+	cfg, err := athenaWorkGroupConfig(ctx, clients, res)
+	if err != nil {
+		return ReadFailed("role", err)
 	}
 	if cfg.ExecutionRole == nil || *cfg.ExecutionRole == "" {
 		return foundNone("role", "cfg.ExecutionRole")

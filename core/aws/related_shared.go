@@ -5,6 +5,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -128,8 +129,13 @@ func regionalAnswer(clients any, target string, reads map[string]relatedRead) re
 	pick := regions[found]
 	r := merged[pick]
 	for _, region := range regions {
-		if other := merged[region]; region != pick && (len(other.ids) > 0 || other.gaps.Any()) {
-			r.gaps = append(r.gaps, gap{reason: gapElsewhere, err: other.gaps.failure()})
+		other := merged[region]
+		switch {
+		case region == pick:
+		case len(other.ids) > 0 || other.gaps.Any():
+			r.gaps = append(r.gaps, gap{err: other.gaps.failure()})
+		default:
+			r.gaps = append(r.gaps, aside(other.gaps.failure())...)
 		}
 	}
 	return inRegion(clients, pick, relatedAnswer(target, r))
@@ -245,6 +251,7 @@ func namedTargetsAs(ctx context.Context, clients any, cache resource.ResourceCac
 		left = slices.DeleteFunc(left, func(l namedRef) bool { return !unread(l.id) })
 		switch {
 		case len(left) == 0:
+			out.gaps = append(out.gaps, aside(failure)...)
 		case len(left) == unanswered && len(out.ids) == 0:
 			out.gaps = append(out.gaps, unreadBy(failure).gaps...)
 		default:
@@ -255,26 +262,24 @@ func namedTargetsAs(ctx context.Context, clients any, cache resource.ResourceCac
 	}
 
 	rows, open, _ := cachedRelatedList(cache, target)
-	var detailErr error
 	if !held {
 		var err error
-		if rows, open, detailErr, err = readList(ctx, clients, nil, target); rows == nil {
+		if rows, open, err = relatedRowsByID(ctx, clients, nil, target); rows == nil {
 			return joinReads(out, unreadBy(err))
 		}
 		left = match(rows, missing)
 	}
-	return joinReads(out, leftUnread(left, rows, open, detailErr))
+	return joinReads(out, leftUnread(left, rows, open))
 }
 
 // leftUnread is what the references no row of rows answers leave: nothing over
 // a whole list, else the reasons the list has gaps and the IDs a further page
 // may hold. Only a row carries what a byRow reference names, so for those an
-// unread row may be the one, and a further page has to be scanned.
-func leftUnread(left []namedRef, rows []resource.Resource, open gaps, detailErr error) relatedRead {
+// unread row may be the one, and a further page has to be scanned. A read that
+// failed is reported whichever of these it leaves.
+func leftUnread(left []namedRef, rows []resource.Resource, open gaps) relatedRead {
 	byRow := slices.ContainsFunc(left, func(l namedRef) bool { return l.byRow })
-	switch {
-	case len(left) == 0:
-	case open.Any():
+	if len(left) > 0 && open.Any() {
 		read := relatedRead{unsettled: idsOf(left)}
 		for _, x := range open {
 			if !byRow {
@@ -283,10 +288,8 @@ func leftUnread(left []namedRef, rows []resource.Resource, open gaps, detailErr 
 			read.gaps = append(read.gaps, x)
 		}
 		return read
-	case byRow && anyDegraded(rows):
-		return relatedRead{gaps: gaps{{reason: gapUnreadable, err: detailErr}}}
 	}
-	return relatedRead{}
+	return relatedRead{gaps: slices.Concat(aside(open.failure()), unreadable(byRow && anyDegraded(rows)))}
 }
 
 // idsOf is the ID each ref reads as.
@@ -332,15 +335,15 @@ func namedReads(ctx context.Context, clients any, cache resource.ResourceCache, 
 // namedByRegion is namedRelated for references that may name several Regions:
 // an ARN is looked up in the Region it names, a bare name in the clients' own.
 func namedByRegion(ctx context.Context, clients any, cache resource.ResourceCache, target string, refs []string) resource.RelatedCheckResult {
-	return regionalAnswer(clients, target, namedReads(ctx, clients, cache, target, refsByRegion(refs)))
+	return regionalAnswer(clients, target, namedReads(ctx, clients, cache, target, refsByRegion(refs, "")))
 }
 
-// refsByRegion groups references by the Region their ARN names, "" for a bare
-// name.
-func refsByRegion(refs []string) map[string][]string {
+// refsByRegion groups references by the Region their ARN names, bare for a
+// bare name.
+func refsByRegion(refs []string, bare string) map[string][]string {
 	byRegion := map[string][]string{}
 	for _, ref := range refs {
-		region := resource.RefRegion(ref)
+		region := cmp.Or(resource.RefRegion(ref), bare)
 		byRegion[region] = append(byRegion[region], ref)
 	}
 	return byRegion

@@ -35,7 +35,7 @@ func checkWAFELB(ctx context.Context, clients any, res resource.Resource, cache 
 	if err != nil {
 		return ReadFailed("elb", err)
 	}
-	return relatedAnswer("elb", associatedTargets(clients, cache, "elb", arns))
+	return namedRelated(ctx, clients, cache, "elb", arns)
 }
 
 // checkWAFAlarm reports CloudWatch alarms on this Web ACL's metrics. WAF
@@ -73,7 +73,7 @@ func checkWAFLogs(ctx context.Context, clients any, res resource.Resource, cache
 		failures = append(failures, FailedCall(string(se.scope), se.err))
 	}
 	scopes := len(wafv2types.LogScope("").Values())
-	reads := namedReads(ctx, clients, cache, "logs", refsByRegion(groups))
+	reads := namedReads(ctx, clients, cache, "logs", refsByRegion(groups, ""))
 	reads[""] = joinReads(reads[""], relatedRead{
 		gaps: itemGaps("waf-related: GetLoggingConfiguration", failures, scopes, gapPlace),
 	})
@@ -139,5 +139,5 @@ func checkWAFAPIGW(ctx context.Context, clients any, res resource.Resource, cach
 	if err != nil {
 		return ReadFailed("apigw", err)
 	}
-	return relatedAnswer("apigw", associatedTargets(clients, cache, "apigw", arns))
+	return namedRelated(ctx, clients, cache, "apigw", arns)
 }

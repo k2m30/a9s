@@ -15,9 +15,9 @@ import (
 var iamListEntitiesAPIForTest IAMListEntitiesForPolicyAPI
 
 // listAllPolicyEntities walks the unfiltered ListEntitiesForPolicy pages and
-// returns them merged into one output, IsTruncated when the walk stopped at
-// the page cap.
-func listAllPolicyEntities(ctx context.Context, api IAMListEntitiesForPolicyAPI, policyARN string) (*iam.ListEntitiesForPolicyOutput, error) {
+// returns the entities of every page that answered merged into one output,
+// and what was read.
+func listAllPolicyEntities(ctx context.Context, api IAMListEntitiesForPolicyAPI, policyARN string) (*iam.ListEntitiesForPolicyOutput, relatedRead) {
 	out := &iam.ListEntitiesForPolicyOutput{}
 	pages, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]*iam.ListEntitiesForPolicyOutput, *string, error) {
 		page, err := api.ListEntitiesForPolicy(ctx, &iam.ListEntitiesForPolicyInput{
@@ -34,8 +34,7 @@ func listAllPolicyEntities(ctx context.Context, api IAMListEntitiesForPolicyAPI,
 		out.PolicyUsers = append(out.PolicyUsers, page.PolicyUsers...)
 		out.PolicyGroups = append(out.PolicyGroups, page.PolicyGroups...)
 	}
-	out.IsTruncated = !complete
-	return out, err
+	return out, pagedRead(complete, err)
 }
 
 // resolveIAMAPI returns the IAM API to use: the test override if set,
@@ -58,17 +57,14 @@ func checkPolicyRole(ctx context.Context, clients any, res resource.Resource, _ 
 	if policyARN == "" {
 		return foundNone("role", "policyARN")
 	}
-	out, err := listAllPolicyEntities(ctx, iamAPI, policyARN)
-	if err != nil {
-		return ReadFailed("role", err)
-	}
+	out, read := listAllPolicyEntities(ctx, iamAPI, policyARN)
 	var ids []string
 	for _, r := range out.PolicyRoles {
 		if r.RoleName != nil {
 			ids = append(ids, *r.RoleName)
 		}
 	}
-	return relatedResultTrunc("role", ids, shortWalk(!out.IsTruncated))
+	return relatedAnswer("role", joinReads(relatedRead{ids: ids}, read))
 }
 
 // checkPolicyUser uses the IAM ListEntitiesForPolicy API to return the IAM users
@@ -82,17 +78,14 @@ func checkPolicyUser(ctx context.Context, clients any, res resource.Resource, _ 
 	if policyARN == "" {
 		return foundNone("iam-user", "policyARN")
 	}
-	out, err := listAllPolicyEntities(ctx, iamAPI, policyARN)
-	if err != nil {
-		return ReadFailed("iam-user", err)
-	}
+	out, read := listAllPolicyEntities(ctx, iamAPI, policyARN)
 	var ids []string
 	for _, u := range out.PolicyUsers {
 		if u.UserName != nil {
 			ids = append(ids, *u.UserName)
 		}
 	}
-	return relatedResultTrunc("iam-user", ids, shortWalk(!out.IsTruncated))
+	return relatedAnswer("iam-user", joinReads(relatedRead{ids: ids}, read))
 }
 
 // checkPolicyGroup uses the IAM ListEntitiesForPolicy API to return the IAM groups
@@ -109,17 +102,14 @@ func checkPolicyGroup(ctx context.Context, clients any, res resource.Resource, _
 	if policyARN == "" {
 		return foundNone("iam-group", "policyARN")
 	}
-	out, err := listAllPolicyEntities(ctx, iamAPI, policyARN)
-	if err != nil {
-		return ReadFailed("iam-group", err)
-	}
+	out, read := listAllPolicyEntities(ctx, iamAPI, policyARN)
 	var ids []string
 	for _, g := range out.PolicyGroups {
 		if g.GroupName != nil {
 			ids = append(ids, *g.GroupName)
 		}
 	}
-	return relatedResultTrunc("iam-group", ids, shortWalk(!out.IsTruncated))
+	return relatedAnswer("iam-group", joinReads(relatedRead{ids: ids}, read))
 }
 
 // policyARNFromResource extracts the policy ARN from Fields or RawStruct.

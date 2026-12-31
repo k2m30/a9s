@@ -128,7 +128,7 @@ func checkEIPASG(ctx context.Context, clients any, res resource.Resource, cache 
 		break
 	}
 	if asgName != "" {
-		return namedRelated(ctx, clients, cache, "asg", []string{asgName})
+		return alsoRead(namedRelated(ctx, clients, cache, "asg", []string{asgName}), relatedRead{gaps: aside(truncated.failure())})
 	}
 	// The instance was located and read: its ASG membership is definitively
 	// empty, regardless of whether other EC2 pages were truncated.
@@ -138,10 +138,7 @@ func checkEIPASG(ctx context.Context, clients any, res resource.Resource, cache 
 	// The instance is not on this page (or its struct was unreadable). A
 	// truncated cache may hold it later, so report unknown rather than a
 	// false zero; an exhaustive cache means it genuinely has no ASG.
-	if truncated.Any() {
-		return relatedAnswer("asg", truncated.place())
-	}
-	return foundNone("asg", "the complete ec2 list")
+	return relatedAnswer("asg", truncated.place())
 }
 
 // eipENIID resolves the network interface ID this Elastic IP is attached to,

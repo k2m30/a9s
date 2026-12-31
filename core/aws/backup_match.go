@@ -95,14 +95,18 @@ type backupTarget struct {
 	// unread names the read the target is missing: the call that returns its
 	// tags, or what its ARN could not be built without. "" when nothing is.
 	unread string
+	// tagsErr is the read of the tags that failed.
+	tagsErr error
 }
 
 // withTags is t once its tags were read: a read that failed leaves t
 // missing them.
 func (t backupTarget) withTags(tags map[string]string, err error) backupTarget {
-	if err == nil {
-		t.tags, t.unread = tags, ""
+	if err != nil {
+		t.tagsErr = err
+		return t
 	}
+	t.tags, t.unread = tags, ""
 	return t
 }
 
@@ -167,9 +171,9 @@ func backupPivot(plans []resource.Resource, truncated gaps, t backupTarget) reso
 	}
 	m := backupMatch(plans, t)
 	if m.open && len(m.ids) == 0 {
-		return NotRead("backup")
+		return relatedAnswer("backup", joinReads(unreadBy(t.tagsErr), relatedRead{gaps: truncated}))
 	}
-	return relatedResultTrunc("backup", m.ids, append(truncated, unreadable(m.open)...))
+	return relatedResultTrunc("backup", m.ids, slices.Concat(truncated, unreadable(m.open), aside(t.tagsErr)))
 }
 
 // backupMatchResult is which held plans cover a target: the covering plan

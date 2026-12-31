@@ -62,7 +62,7 @@ func checkApigwKMS(ctx context.Context, clients any, res resource.Resource, cach
 			refs = append(refs, *out.Configuration.KMSKeyArn)
 		}
 	}
-	reads := namedReads(ctx, clients, cache, "kms", refsByRegion(refs))
+	reads := namedReads(ctx, clients, cache, "kms", refsByRegion(refs, ""))
 	reads[""] = joinReads(reads[""], relatedRead{gaps: itemGaps("apigw-related: GetFunction", failures, len(fns), gapCall)}, integrations)
 	return regionalAnswer(clients, "kms", reads)
 }

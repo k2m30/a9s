@@ -4,7 +4,6 @@
 package aws
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -205,12 +204,7 @@ func checkS3KMS(ctx context.Context, clients any, res resource.Resource, cache r
 		// AWS-managed aliases like "alias/aws/s3"), or a bare ID/alias.
 		ids = append(ids, kmsRefFromField(keyID, res.Type))
 	}
-	byRegion := map[string][]string{}
-	for _, id := range ids {
-		region := cmp.Or(arnRegionOf(id, "kms"), bucketRegion)
-		byRegion[region] = append(byRegion[region], id)
-	}
-	return regionalAnswer(c, "kms", namedReads(ctx, c, cache, "kms", byRegion))
+	return regionalAnswer(c, "kms", namedReads(ctx, c, cache, "kms", refsByRegion(ids, bucketRegion)))
 }
 
 // checkS3Logs calls s3:GetBucketLogging and returns the destination S3 bucket

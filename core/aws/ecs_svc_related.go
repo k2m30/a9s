@@ -140,10 +140,7 @@ func checkECSSvcELB(ctx context.Context, clients any, res resource.Resource, cac
 		}
 	}
 	if len(elbARNs) == 0 {
-		if truncatedTG.Any() {
-			return relatedAnswer("elb", truncatedTG.place())
-		}
-		return foundNone("elb", "elbARNs")
+		return relatedAnswer("elb", truncatedTG.place())
 	}
 
 	return alsoRead(namedRelated(ctx, clients, cache, "elb", mapKeys(elbARNs)), relatedRead{gaps: truncatedTG})

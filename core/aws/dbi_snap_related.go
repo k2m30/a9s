@@ -103,14 +103,9 @@ func checkDBISnapBackup(ctx context.Context, clients any, res resource.Resource,
 		break
 	}
 	if parentARN == "" {
-		// Parent not found in visible window.
-		if dbiTruncated.Any() {
-			// Cache is truncated — parent may be in a later page; answer is unknown.
-			return relatedAnswer("backup", dbiTruncated.place())
-		}
-		// Cache is complete — parent is genuinely absent (orphan) — Backup
-		// tracks the parent so this pivot has no answer for orphan snapshots.
-		return foundNone("backup", "parentARN")
+		// A parent no row of a truncated list shows may be on a later page.
+		// One a whole list lacks is gone, and AWS Backup tracks the parent.
+		return relatedAnswer("backup", dbiTruncated.place())
 	}
 
 	planList, truncated, err := relatedResourcesFor(ctx, clients, cache, "backup")
@@ -129,5 +124,5 @@ func checkDBISnapBackup(ctx context.Context, clients any, res resource.Resource,
 			target = target.withTags(rdsTagsForARN(ctx, api, parentARN))
 		}
 	}
-	return backupPivot(planList, truncated, target)
+	return backupPivot(planList, append(truncated, aside(dbiTruncated.failure())...), target)
 }

@@ -174,10 +174,7 @@ func checkECSTaskSG(ctx context.Context, clients any, res resource.Resource, cac
 		}
 	}
 	if len(sgIDSet) == 0 {
-		if eniTruncated.Any() {
-			return relatedAnswer("sg", eniTruncated.place())
-		}
-		return foundNone("sg", "sgIDSet")
+		return relatedAnswer("sg", eniTruncated.place())
 	}
 
 	return alsoRead(namedRelated(ctx, clients, cache, "sg", mapKeys(sgIDSet)), relatedRead{gaps: eniTruncated})

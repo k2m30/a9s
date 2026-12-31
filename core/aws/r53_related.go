@@ -44,13 +44,6 @@ func r53AliasDNSNames(sets []r53types.ResourceRecordSet) []string {
 	return out
 }
 
-// r53RelatedResult folds the zone's own record scan and the target list's
-// pagination into the one truncation flag the row renders. Either being cut
-// short means "what you see is what was read", which is what "(N+)" says.
-func r53RelatedResult(target string, ids []string, recordsTruncated, targetTruncated gaps) resource.RelatedCheckResult {
-	return relatedResultTrunc(target, ids, slices.Concat(recordsTruncated, targetTruncated))
-}
-
 // checkR53ELB reports load balancers referenced by AliasTarget.DNSName in
 // this zone's records. One ListResourceRecordSets call per zone,
 // then cross-check the DNS names against the ELB cache.
@@ -88,7 +81,7 @@ func checkR53ELB(ctx context.Context, clients any, res resource.Resource, cache 
 			ids = append(ids, elbRes.ID)
 		}
 	}
-	return r53RelatedResult("elb", ids, recordsTruncated, elbTruncated)
+	return relatedResultTrunc("elb", ids, slices.Concat(recordsTruncated, elbTruncated))
 }
 
 // checkR53CF reports CloudFront distributions referenced by AliasTarget.DNSName
@@ -128,7 +121,7 @@ func checkR53CF(ctx context.Context, clients any, res resource.Resource, cache r
 			ids = append(ids, cfRes.ID)
 		}
 	}
-	return r53RelatedResult("cf", ids, recordsTruncated, cfTruncated)
+	return relatedResultTrunc("cf", ids, slices.Concat(recordsTruncated, cfTruncated))
 }
 
 // checkR53APIGW reports API Gateways fronted by AliasTarget.DNSName in this
@@ -256,7 +249,7 @@ func checkR53Logs(ctx context.Context, clients any, res resource.Resource, cache
 	}
 	// Route 53 is a global service and writes public-zone query logs to a
 	// us-east-1 log group; each config's ARN names the Region holding it.
-	reads := namedReads(ctx, clients, cache, "logs", refsByRegion(arns))
+	reads := namedReads(ctx, clients, cache, "logs", refsByRegion(arns, ""))
 	reads[""] = joinReads(reads[""], walk)
 	return regionalAnswer(clients, "logs", reads)
 }

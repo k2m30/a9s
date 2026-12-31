@@ -127,6 +127,9 @@ func buildKMSAliasMap(ctx context.Context, c *ServiceClients) (map[string][]stri
 	case !complete:
 		failures = append(failures, UnusableAnswer("ListAliases", fmt.Sprintf("more than %d pages", EnrichmentCap)))
 	}
+	for i := range failures {
+		failures[i].Aside = true
+	}
 	aliasMap := make(map[string][]string)
 	for _, alias := range aliases {
 		if alias.TargetKeyId != nil && alias.AliasName != nil {

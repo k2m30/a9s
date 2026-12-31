@@ -32,6 +32,7 @@ import (
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/demo"
+	"github.com/k2m30/a9s/v3/core/demo/fixtures"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime"
@@ -304,7 +305,7 @@ func TestT567ReverseScans_NothingReadIsUnknownEverywhere(t *testing.T) {
 		{"ecs-svc", "sfn", b.row(t, "ecs-svc", "acme-services/api-gateway"), func(c *awsclient.ServiceClients) { c.SFN = t567SFNRefuse{c.SFN} },
 			t567CacheWith(b.cache, "sfn", resource.ResourceCacheEntry{Resources: sfnRows})},
 		{"secrets", "eb", b.row(t, "secrets", "prod/database/primary"), func(c *awsclient.ServiceClients) { c.ElasticBeanstalk = t567EBRefuse{c.ElasticBeanstalk} }, nil},
-		{"backup", "sns", first("backup", "sns"), func(c *awsclient.ServiceClients) { c.Backup = t567BackupRefuse{c.Backup} }, nil},
+		{"backup", "sns", b.row(t, "backup", fixtures.ProdCriticalPlanID), func(c *awsclient.ServiceClients) { c.Backup = t567BackupRefuse{c.Backup} }, nil},
 		{"lambda", "eb-rule", first("lambda", "eb-rule"), func(c *awsclient.ServiceClients) { c.EventBridge = t567EventsRefuse{c.EventBridge} }, nil},
 		{"cb", "pipeline", first("cb", "pipeline"), func(c *awsclient.ServiceClients) { c.CodePipeline = t567PipelineRefuse{c.CodePipeline} }, nil},
 		{"ecr", "lambda", first("ecr", "lambda"), func(c *awsclient.ServiceClients) { c.Lambda = t567LambdaRefuse{c.Lambda} }, nil},

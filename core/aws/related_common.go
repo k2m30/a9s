@@ -132,14 +132,14 @@ func logGroupsNaming(ctx context.Context, clients any, cache resource.ResourceCa
 // which is where that container's output goes and the link AWS records, read
 // with one ecs:DescribeTaskDefinition. A definition nobody could read proves
 // nothing either way, so the groups whose name carries the family are left as
-// candidates.
+// candidates, beside the read that failed.
 func ecsTaskDefLogGroups(ctx context.Context, clients any, cache resource.ResourceCache, taskDefARN string) resource.RelatedCheckResult {
 	family := taskDefFamily(taskDefARN)
 	def, err := ecsTaskDefinition(ctx, clients, taskDefARN)
-	// A refusal and a definition answered without a body are the same answer
-	// here: nothing was read.
-	// no finding: the candidate row below is what the operator is owed, and it already says the link was not read.
-	if err != nil || def == nil {
+	switch {
+	case err != nil && !noCallMade(err):
+		return alsoRead(logGroupsNaming(ctx, clients, cache, family), unreadBy(err))
+	case def == nil:
 		return logGroupsNaming(ctx, clients, cache, family)
 	}
 	byRegion, whole := ecsContainerLogGroups(def, sessionRegion(clients))

@@ -29,7 +29,9 @@ const DefaultPageSize = resource.DefaultPageSize
 //   - cache miss + no fetcher: returns nil, nil, nil (graceful no-op).
 //
 // The gaps say why the rows are a subset (relatedRowsByID) or hold a row whose
-// details could not be read: that row may be the one that matches.
+// details could not be read: that row may be the one that matches. A read that
+// failed and cost no row is among them as gapAside, which leaves the count
+// exact and reaches the operator all the same.
 //
 // A nil list means nothing was read: callers MUST answer UnknownRelated, since
 // a count from a list that was never fetched is a guess. A list that WAS read
@@ -37,25 +39,15 @@ const DefaultPageSize = resource.DefaultPageSize
 // real, and zero matches is a real zero so far, so callers carry the gaps
 // through and the row renders "(N+)".
 func FetchRelatedTarget(ctx context.Context, clients any, cache resource.ResourceCache, target string) ([]resource.Resource, gaps, error) {
-	rows, open, detailErr, err := readList(ctx, clients, cache, target)
-	if anyDegraded(rows) {
-		open = append(open, gap{reason: gapUnreadable, err: detailErr})
-	}
-	return rows, open, err
+	rows, open, err := relatedRowsByID(ctx, clients, cache, target)
+	return rows, append(open, unreadable(anyDegraded(rows))...), err
 }
 
 // relatedRowsByID is FetchRelatedTarget for a pivot that matches a row by its
-// ID or Name, which a row whose details could not be read still carries: it
-// has gaps only when the list is a subset of the list AWS holds.
-func relatedRowsByID(ctx context.Context, clients any, cache resource.ResourceCache, target string) ([]resource.Resource, gaps, error) {
-	rows, open, _, err := readList(ctx, clients, cache, target)
-	return rows, open, err
-}
-
-// readList is target's rows, from the cache or its first page: open says why
-// they are a subset of the list, detailErr why the details of a row they hold
-// were not read, err why there are none.
-func readList(ctx context.Context, clients any, cache resource.ResourceCache, target string) (rows []resource.Resource, open gaps, detailErr, err error) {
+// ID or Name, which a row whose details could not be read still carries: its
+// rows are target's list, from the cache or its first page, open says why they
+// are a subset of the list or which side read failed, err why there are none.
+func relatedRowsByID(ctx context.Context, clients any, cache resource.ResourceCache, target string) (rows []resource.Resource, open gaps, err error) {
 	if held, short, ok := cachedRelatedList(cache, target); ok && !elsewhere(clients) {
 		// A present entry is a complete answer even when it holds nothing:
 		// the executor seeds it straight from a fetcher that found zero
@@ -63,23 +55,23 @@ func readList(ctx context.Context, clients any, cache resource.ResourceCache, ta
 		if held == nil {
 			held = []resource.Resource{}
 		}
-		return held, short, nil, nil
+		return held, short, nil
 	}
 	if resource.GetPaginatedFetcher(target) == nil {
-		return nil, nil, nil, nil
+		return nil, nil, nil
 	}
 	result, err := FirstPage(ctx, clients, target)
 	rows = result.Resources
 	switch {
 	case err != nil && len(rows) == 0:
-		return nil, nil, nil, err
+		return nil, nil, err
 	case rows == nil:
 		rows = []resource.Resource{}
 	}
 	if FetchIsPartial(result, err) {
-		return rows, gaps{{reason: gapShort, err: err, scans: target}}, nil, nil
+		return rows, gaps{{err: err, scans: target}}, nil
 	}
-	return rows, nil, err, nil
+	return rows, aside(err), nil
 }
 
 // CachedList returns target's cache entry when it holds the type's list. An
@@ -96,8 +88,8 @@ func CachedList(cache resource.ResourceCache, target string) (resource.ResourceC
 // of target, and open says the list held is a subset.
 func cachedRelatedList(cache resource.ResourceCache, target string) (rows []resource.Resource, open gaps, ok bool) {
 	entry, ok := CachedList(cache, target)
-	if entry.IsTruncated {
-		open = gaps{{reason: gapShort, scans: target}}
+	if entry.IsTruncated || entry.Pagination.LowerBound() {
+		open = gaps{{scans: target}}
 	}
 	return entry.Resources, open, ok
 }
@@ -122,7 +114,7 @@ func cachedTypedRows[T any](cache resource.ResourceCache, shortName string) (row
 	}
 	list, check := completeList(cache, shortName)
 	if check != "" {
-		open = gaps{{reason: gapShort, scans: shortName}}
+		open = gaps{{scans: shortName}}
 	}
 	if len(list) == 0 {
 		return nil, open, true
@@ -143,20 +135,20 @@ func cachedTypedRows[T any](cache resource.ResourceCache, shortName string) (row
 }
 
 // FetchIsPartial reports whether a fetcher's answer is a subset of the list
-// it was asked for: a page that ended with a continuation token, a page that
+// it was asked for: a page that is a lower bound by its own word, a page that
 // failed, or an item the fetcher dropped. An item whose row the answer still
 // holds lost its details, not its place in the list — the row says so itself
 // (anyDegraded), for the pivots that read details.
 func FetchIsPartial(result resource.FetchResult, err error) bool {
-	return (result.Pagination != nil && result.Pagination.IsTruncated) || !RowsHeld(err, result.Resources)
+	return result.Pagination.LowerBound() || !RowsHeld(err, result.Resources)
 }
 
 // StoredPagination is the pagination a fetch result is stored under: its own,
-// or, when FetchIsPartial finds the rows a subset its cursor does not report,
+// or, when FetchIsPartial finds the rows a subset it does not report itself,
 // a lower bound no cursor can resume.
 func StoredPagination(result resource.FetchResult, err error) *resource.PaginationMeta {
 	p := result.Pagination
-	if (p != nil && p.IsTruncated) || !FetchIsPartial(result, err) {
+	if p.LowerBound() || !FetchIsPartial(result, err) {
 		return p
 	}
 	meta := resource.PaginationMeta{TotalHint: -1}
@@ -167,15 +159,16 @@ func StoredPagination(result resource.FetchResult, err error) *resource.Paginati
 	return &meta
 }
 
-// RowsHeld reports whether err, returned beside rows, is nothing but per-item
-// failures on rows that rows still holds. Any other error may have cost a row.
+// RowsHeld reports whether err, returned beside rows, is nothing but failures
+// that cost no row: per-item ones on rows that rows still holds, and those of
+// a call that lists none (Failure.Aside). Any other error may have cost a row.
 func RowsHeld(err error, rows []resource.Resource) bool {
 	switch e := err.(type) {
 	case nil:
 		return true
 	case failuresErr:
 		return !slices.ContainsFunc(e.failures, func(f Failure) bool {
-			return f.Page > 0 || !slices.ContainsFunc(rows, func(r resource.Resource) bool { return r.ID == f.ID })
+			return !f.Aside && (f.Page > 0 || !slices.ContainsFunc(rows, func(r resource.Resource) bool { return r.ID == f.ID }))
 		})
 	case interface{ Unwrap() []error }:
 		for _, inner := range e.Unwrap() {
@@ -195,20 +188,14 @@ func anyDegraded(list []resource.Resource) bool {
 	return slices.ContainsFunc(list, func(r resource.Resource) bool { return r.Fields[DegradedFindingField] != "" })
 }
 
-// gapReason is why a read is incomplete.
+// gapReason is what a gap says of the read it is in.
 type gapReason int
 
 const (
-	// gapShort: a list or a walk ended before its last page.
-	gapShort gapReason = iota
-	// gapUnreadable: a reference to another account, or a row or setting that
-	// says too little to tell.
-	gapUnreadable
-	// gapFailed: a read failed beside ones that answered.
-	gapFailed
-	// gapElsewhere: another Region holds rows, or was not read whole, and the
-	// row opens one Region.
-	gapElsewhere
+	// gapPartial: part of a place was not read, so more rows may exist.
+	gapPartial gapReason = iota
+	// gapAside: a read failed and cost no row. It leaves the read whole.
+	gapAside
 	// gapPlace: a place the relation can live in was not read at all.
 	gapPlace
 	// gapCall: gapPlace for a place whose one call failed: with nothing found
@@ -220,7 +207,7 @@ const (
 	gapClient
 )
 
-// gap is one reason a read is incomplete.
+// gap is one reason a read is incomplete, or a failure beside a whole one.
 type gap struct {
 	reason gapReason
 	// err is the read that failed, when one did; it reaches the flash.
@@ -230,23 +217,29 @@ type gap struct {
 	scans string
 }
 
-// gaps are the reasons a read is incomplete; none means it was whole.
+// gaps are the reasons a read is incomplete and the failures beside it.
 type gaps []gap
 
 // Any reports whether the read is incomplete.
-func (g gaps) Any() bool { return len(g) > 0 }
+func (g gaps) Any() bool {
+	return slices.ContainsFunc(g, func(x gap) bool { return x.reason != gapAside })
+}
 
 func (g gaps) has(reasons ...gapReason) bool {
 	return slices.ContainsFunc(g, func(x gap) bool { return slices.Contains(reasons, x.reason) })
 }
 
-// place is the read of a place that could not be read for the reasons g: the
-// list that would have led there.
+// place is the read of a place that a read with the gaps g was to lead to and
+// did not: a place not read when that read was incomplete, an empty one when
+// it was whole.
 func (g gaps) place() relatedRead {
+	if !g.Any() {
+		return relatedRead{gaps: g}
+	}
 	return relatedRead{gaps: gaps{{reason: gapPlace, err: g.failure()}}}
 }
 
-// failure is the failed reads among the reasons, nil when none failed.
+// failure is the failed reads among the gaps, nil when none failed.
 func (g gaps) failure() error {
 	var errs []error
 	for _, x := range g {
@@ -257,12 +250,20 @@ func (g gaps) failure() error {
 	return errors.Join(errs...)
 }
 
+// aside is what a failed read that cost no row leaves: the failure to report.
+func aside(err error) gaps {
+	if err == nil || noCallMade(err) {
+		return nil
+	}
+	return gaps{{reason: gapAside, err: err}}
+}
+
 // shortWalk is the gap of a walk that did not reach its last page.
 func shortWalk(complete bool) gaps {
 	if complete {
 		return nil
 	}
-	return gaps{{reason: gapShort}}
+	return gaps{{}}
 }
 
 // walkGaps is the gap of a walk beside the items it returned: a page that
@@ -280,7 +281,7 @@ func unreadable(some bool) gaps {
 	if !some {
 		return nil
 	}
-	return gaps{{reason: gapUnreadable}}
+	return gaps{{}}
 }
 
 // failedBeside is the gap of a read that failed beside ones that answered. A
@@ -292,7 +293,7 @@ func failedBeside(err error) gaps {
 	case noCallMade(err):
 		return unreadable(true)
 	}
-	return gaps{{reason: gapFailed, err: err}}
+	return gaps{{err: err}}
 }
 
 // itemGaps is the gap total reads, one per item, leave when failures of them
@@ -304,7 +305,7 @@ func itemGaps(op string, failures []Failure, total int, all gapReason) gaps {
 	case len(failures) == total:
 		return gaps{{reason: all, err: AggregateFailures(op, failures, total)}}
 	}
-	return gaps{{reason: gapFailed, err: AggregateFailures(op, failures, total)}}
+	return gaps{{err: AggregateFailures(op, failures, total)}}
 }
 
 // relatedRead is what a checker read of the places its relation can live in.
@@ -318,7 +319,7 @@ type relatedRead struct {
 	// unsettled are the IDs of named targets no page read so far shows
 	// (namedTargets).
 	unsettled []string
-	// gaps are why more rows may exist.
+	// gaps are why more rows may exist, and the reads that failed beside.
 	gaps gaps
 	// atMostOne: the relation holds at most one target row, so one found is
 	// the whole answer however much else was left unread.
@@ -342,11 +343,13 @@ func readOf(r resource.RelatedCheckResult) relatedRead {
 	}
 	read := relatedRead{ids: r.ResourceIDs(), rows: r.Rows(), unsettled: r.Unsettled(), heuristic: r.Coverage() == resource.CoverageHeuristic}
 	if r.Truncated() {
-		x := gap{reason: gapShort, err: r.Failure()}
+		x := gap{err: r.Failure()}
 		if r.Scans() {
 			x.scans = r.TargetType()
 		}
 		read.gaps = gaps{x}
+	} else {
+		read.gaps = aside(r.Failure())
 	}
 	return read
 }
@@ -391,17 +394,14 @@ func joinReads(reads ...relatedRead) relatedRead {
 // bound when a place was read only in part, or not read beside rows found
 // elsewhere; unknown when a place was not read and nothing was found, that
 // place's error when its one call failed; a proven 0 only when everything was
-// read and held nothing. The failed reads are reported with any of them but an
-// exact answer.
+// read and held nothing. The failed reads are reported with every one of them.
 func relatedAnswer(target string, r relatedRead) resource.RelatedCheckResult {
 	res := relatedState(target, r).WithRows(r.rows)
 	failure := r.gaps.failure()
 	switch {
 	case res.Truncated():
-		return res.WithFailure(failure).WithDrill(distinct(r.unsettled), slices.ContainsFunc(r.gaps, func(x gap) bool { return x.scans == target }))
-	case res.State() == domain.RelatedResolved:
-		return res
-	case r.gaps.has(gapCall):
+		res = res.WithDrill(distinct(r.unsettled), slices.ContainsFunc(r.gaps, func(x gap) bool { return x.scans == target }))
+	case res.State() != domain.RelatedResolved && r.gaps.has(gapCall):
 		return ReadFailed(target, failure)
 	}
 	return res.WithFailure(failure)
@@ -486,7 +486,7 @@ func (s rowReads) answer(target, op string, ids []string, open gaps) resource.Re
 		failures[i] = FailedCall(f.id, f.err)
 	}
 	if s.unread > 0 {
-		reason := gapFailed
+		reason := gapPartial
 		if s.read == 0 {
 			reason = gapPlace
 		}
@@ -546,7 +546,7 @@ func noCallMade(err error) bool {
 // nothing found, unknown or its error, and its failure reaches the flash. The
 // place is read where r was, so r's Region stays the answer's.
 func alsoRead(r resource.RelatedCheckResult, place relatedRead) resource.RelatedCheckResult {
-	if !place.gaps.Any() {
+	if len(place.gaps) == 0 {
 		return r
 	}
 	return relatedAnswer(r.TargetType(), joinReads(readOf(r), place)).WithRegion(r.Region())
@@ -578,7 +578,7 @@ func heuristicResult(target string, ids []string, open gaps) resource.RelatedChe
 // not read where the relation lives, so it is no answer.
 func candidatesResult(target string, ids []string, open gaps) resource.RelatedCheckResult {
 	if len(ids) == 0 && !open.Any() {
-		return NotRead(target)
+		return relatedAnswer(target, joinReads(notRead(), relatedRead{gaps: open}))
 	}
 	return heuristicResult(target, ids, open)
 }
@@ -603,7 +603,7 @@ func zeroUnknown(r resource.RelatedCheckResult) resource.RelatedCheckResult {
 	if r.State() != domain.RelatedResolved || r.Count() != 0 || r.Truncated() {
 		return r
 	}
-	return NotRead(r.TargetType()).WithRegion(r.Region())
+	return NotRead(r.TargetType()).WithRegion(r.Region()).WithFailure(r.Failure())
 }
 
 // DegradedRowAnswer answers a zero unknown on a degraded row: its Fields hold

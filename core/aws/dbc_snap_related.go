@@ -123,10 +123,7 @@ func checkDbcSnapBackup(ctx context.Context, clients any, res resource.Resource,
 		}
 	}
 	if parentARN == "" {
-		if dbcTruncated.Any() {
-			return relatedAnswer("backup", dbcTruncated.place())
-		}
-		return unreadZeroScanned(res, len(dbcList), foundNone("backup", "parentARN"))
+		return unreadZeroScanned(res, len(dbcList), relatedAnswer("backup", dbcTruncated.place()))
 	}
 
 	planList, truncated, err := relatedResourcesFor(ctx, clients, cache, "backup")
@@ -145,7 +142,7 @@ func checkDbcSnapBackup(ctx context.Context, clients any, res resource.Resource,
 			target = target.withTags(docdbTagsForARN(ctx, api, parentARN))
 		}
 	}
-	return unreadZeroScanned(res, len(planList), backupPivot(planList, truncated, target))
+	return unreadZeroScanned(res, len(planList), backupPivot(planList, append(truncated, aside(dbcTruncated.failure())...), target))
 }
 
 // dbcResourceARN extracts DBClusterArn from a dbc Resource's RawStruct.

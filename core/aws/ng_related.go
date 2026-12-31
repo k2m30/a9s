@@ -163,9 +163,9 @@ func checkNGAMI(ctx context.Context, clients any, res resource.Resource, cache r
 		// Launch template deleted upstream — that is a true zero, not a
 		// fetch failure: there is no AMI for this NG to relate to.
 		return foundNone("ami", "the API answered that none is configured")
-	case err != nil && !isAWSRefusal(err):
+	case err != nil:
 		return ReadFailed("ami", err)
-	case err != nil || data == nil || aws.ToString(data.ImageId) == "":
+	case data == nil || aws.ToString(data.ImageId) == "":
 		return relatedAnswer("ami", notRead())
 	}
 	return namedRelated(ctx, clients, cache, "ami", []string{*data.ImageId})

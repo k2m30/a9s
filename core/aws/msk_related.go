@@ -137,9 +137,7 @@ func checkMSKVPC(ctx context.Context, clients any, res resource.Resource, cache 
 	for _, want := range subnets {
 		i := slices.IndexFunc(subnetList, func(r resource.Resource) bool { return r.ID == want })
 		if i < 0 {
-			if truncated.Any() {
-				unread = append(unread, truncated.place().gaps...)
-			}
+			unread = append(unread, truncated.place().gaps...)
 			continue
 		}
 		sn, snOk := assertStruct[ec2types.Subnet](subnetList[i].RawStruct)
@@ -198,9 +196,7 @@ func checkMSKS3(ctx context.Context, clients any, res resource.Resource, cache r
 // cluster for SASL/SCRAM, read with kafka:ListScramSecrets. MSK associates
 // secrets only with a provisioned cluster that has SCRAM enabled
 // (ServerlessSasl carries IAM alone), so any other cluster has none and is
-// not asked. A refused call is a place not read; Kafka answers a caller it
-// denies with 401 UnauthorizedException or 403 ForbiddenException
-// (docs.aws.amazon.com/msk/1.0/apireference/clusters-clusterarn-scram-secrets.html).
+// not asked.
 func checkMSKSecrets(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[kafkatypes.Cluster](res.RawStruct)
 	if !ok || cluster.ClusterArn == nil || *cluster.ClusterArn == "" {
@@ -230,11 +226,7 @@ func checkMSKSecrets(ctx context.Context, clients any, res resource.Resource, ca
 		}
 		return out.SecretArnList, out.NextToken, nil
 	})
-	read := pagedRead(complete, err)
-	if len(arns) == 0 && err != nil && isAWSRefusal(err) {
-		read = notRead()
-	}
-	return alsoRead(namedRelated(ctx, clients, cache, "secrets", arns), read)
+	return alsoRead(namedRelated(ctx, clients, cache, "secrets", arns), pagedRead(complete, err))
 }
 
 // mskSCRAMEnabled reports whether a provisioned cluster accepts SASL/SCRAM.

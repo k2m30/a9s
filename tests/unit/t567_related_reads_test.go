@@ -130,8 +130,8 @@ func TestT567MSKSecrets_OnlyASCRAMClusterHasSecrets(t *testing.T) {
 
 	clients := refClients()
 	clients.MSK = &t567MSKFake{MSKAPI: clients.MSK, refuse: true}
-	if got := check(context.Background(), clients, t567ProvisionedMSK(scram(true)), b.cache); got.State() != domain.RelatedUnknown {
-		t.Errorf("SCRAM cluster with ListScramSecrets refused → Secrets = %q (state %s), want unknown", t567Badge(got), got.State())
+	if got := check(context.Background(), clients, t567ProvisionedMSK(scram(true)), b.cache); got.State() != domain.RelatedError || got.Err() == nil {
+		t.Errorf("SCRAM cluster with ListScramSecrets refused → Secrets = %q (state %s), want the error: the one read of the relation failed", t567Badge(got), got.State())
 	}
 
 	clients = refClients()

@@ -437,7 +437,7 @@ func ebAnyString(values []any, test func(string) bool) bool {
 // read (or that matches every resource alike) leaves the answer a lower
 // bound, and a rule with no pattern matches no event.
 func ebRulesMatching(rules []resource.Resource, truncated gaps, events []ebEvent) relatedRead {
-	read := relatedRead{gaps: truncated}
+	read, unread := relatedRead{}, false
 	for _, rule := range rules {
 		pattern := rule.Fields["event_pattern"]
 		if raw, ok := assertStruct[eventbridgetypes.Rule](rule.RawStruct); ok && raw.EventPattern != nil {
@@ -450,9 +450,10 @@ func ebRulesMatching(rules []resource.Resource, truncated gaps, events []ebEvent
 		case ebMatch:
 			read.ids = append(read.ids, rule.ID)
 		case ebUnknown:
-			read.gaps = append(read.gaps, unreadable(true)...)
+			unread = true
 		}
 	}
+	read.gaps = slices.Concat(truncated, unreadable(unread))
 	return read
 }
 

@@ -142,7 +142,7 @@ func instanceProfileRoles(ctx context.Context, clients any, op string, profiles 
 			failures = append(failures, FailedCall(got.item, got.err))
 		}
 	}
-	read.gaps = append(read.gaps, itemGaps(op, failures, len(profiles), gapFailed)...)
+	read.gaps = append(read.gaps, itemGaps(op, failures, len(profiles), gapPartial)...)
 	return roles, read
 }
 

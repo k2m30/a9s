@@ -11,25 +11,24 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// snsGetTopicAttrs calls GetTopicAttributes. Returns nil on
-// any failure (unsupported client, API error, empty output).
-func snsGetTopicAttrs(ctx context.Context, clients any, topicARN string) map[string]string {
-	c, ok := clients.(*ServiceClients)
-	if !ok || c == nil || c.SNS == nil {
-		return nil
-	}
-	api, ok := c.SNS.(SNSGetTopicAttributesAPI)
+// snsGetTopicAttrs reads the topic's attributes with GetTopicAttributes.
+func snsGetTopicAttrs(ctx context.Context, clients any, topicARN string) (map[string]string, error) {
+	api, ok := serviceClient(clients, func(c *ServiceClients) SNSAPI { return c.SNS })
 	if !ok {
-		return nil
+		return nil, errClientMissing
 	}
-	out, err := api.GetTopicAttributes(ctx, &sns.GetTopicAttributesInput{TopicArn: &topicARN})
-	// Both callers render this nil as UnknownRelated, so the pivot shows "?"
-	// rather than "no key" or "no subscriptions".
-	// no finding: nil is this helper's unknown.
-	if err != nil || out == nil {
-		return nil
+	attrAPI, ok := api.(SNSGetTopicAttributesAPI)
+	if !ok {
+		return nil, errClientMissing
 	}
-	return out.Attributes
+	out, err := attrAPI.GetTopicAttributes(ctx, &sns.GetTopicAttributesInput{TopicArn: &topicARN})
+	if err != nil {
+		return nil, err
+	}
+	if out == nil || out.Attributes == nil {
+		return nil, UnusableAnswerErr{Call: "GetTopicAttributes", Field: "attributes"}
+	}
+	return out.Attributes, nil
 }
 
 // checkSNSAlarm reports the CloudWatch alarms on this topic's own metrics
@@ -76,9 +75,9 @@ func checkSNSKMS(ctx context.Context, clients any, res resource.Resource, cache 
 	if topicARN == "" {
 		return keyMissing("kms", "topicARN")
 	}
-	attrs := snsGetTopicAttrs(ctx, clients, topicARN)
-	if attrs == nil {
-		return NotRead("kms")
+	attrs, err := snsGetTopicAttrs(ctx, clients, topicARN)
+	if err != nil {
+		return ReadFailed("kms", err)
 	}
 	keyID := attrs["KmsMasterKeyId"]
 	if keyID == "" {
@@ -97,9 +96,9 @@ func checkSNSRole(ctx context.Context, clients any, res resource.Resource, cache
 	if topicARN == "" {
 		return keyMissing("role", "topicARN")
 	}
-	attrs := snsGetTopicAttrs(ctx, clients, topicARN)
-	if attrs == nil {
-		return NotRead("role")
+	attrs, err := snsGetTopicAttrs(ctx, clients, topicARN)
+	if err != nil {
+		return ReadFailed("role", err)
 	}
 	policy := attrs["Policy"]
 	if policy == "" {

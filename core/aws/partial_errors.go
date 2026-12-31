@@ -170,6 +170,9 @@ type Failure struct {
 	Page int
 	// Gone says the item does not exist: AWS answered, and holds no row of it.
 	Gone bool
+	// Aside says the call lists no row, so its failure cost none: ID names the
+	// call. The rows lack what it would have told of them.
+	Aside bool
 }
 
 // FailedCall records a per-item call that failed with err.
@@ -248,8 +251,9 @@ func (e failuresErr) Unwrap() error { return e.error }
 
 // readFailure is what of err, returned beside the rows of a by-ID read, is a
 // failed read: nil when err only names IDs AWS says do not exist. unread
-// reports whether the read of id is among what failed; an ID with neither a
-// row nor a failed read has no row.
+// reports whether the read of id is among what failed, as every ID's is when
+// a page of the answer did; an ID with neither a row nor a failed read has no
+// row.
 func readFailure(err error) (unread func(id string) bool, failure error) {
 	var failed []Failure
 	opaque := false
@@ -272,7 +276,7 @@ func readFailure(err error) (unread func(id string) bool, failure error) {
 		err = nil
 	}
 	return func(id string) bool {
-		return opaque || slices.ContainsFunc(failed, func(f Failure) bool { return f.ID == id })
+		return opaque || slices.ContainsFunc(failed, func(f Failure) bool { return f.Page > 0 || f.ID == id })
 	}, err
 }
 
