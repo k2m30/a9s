@@ -132,6 +132,15 @@ Whether a caller is checked is read off each method's or route's `AuthorizationT
 - OUT OF SCOPE: CloudWatch `5XXError`/`4XXError`.
 - OUT OF SCOPE: `GetUsagePlans` quota-breach detection.
 
+### 3.4 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the API's stages. List views are never affected.
+
+- AWS API: `GetStages` (API Gateway for a REST API, API Gateway V2 for an HTTP or WebSocket API, one page)
+- Payload: each stage's name, deployment, throttle, access log settings and variables, and for an HTTP API its last deployment status, as AWS returns them
+- Cache: none — a deployment moves a stage
+- Failure: a flash message; the row shows `not read: <cause>`. A further page is reported
+
 ## 4. Issue Visualization
 
 Every signal from §3 lands on the surfaces S1–S5 that `docs/attention-signals.md § Visualization Surfaces` defines; that section is where the wave→surface mapping lives.

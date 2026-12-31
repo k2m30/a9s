@@ -32,7 +32,7 @@ func dnsCdnDefaultViews() map[string]ViewDef {
 				{Key: "api_id", Label: "ApiId"}, {Path: "Name"},
 				{Key: "protocol", Label: "Protocol"}, {Key: "endpoint", Label: "Endpoint"},
 				{Path: "Description"}, {Path: "CreatedDate"}, {Path: "ApiKeySelectionExpression"},
-				{Path: "RouteSelectionExpression"}, {Path: "CorsConfiguration"}, {Path: "Tags"},
+				{Path: "RouteSelectionExpression"}, {Path: "CorsConfiguration"}, {Path: "Stages"}, {Path: "Tags"},
 			},
 		},
 		"r53_records": {

@@ -97,3 +97,15 @@ func TestT261_Redis_ShowsWhatItRuns(t *testing.T) {
 	page.wantShown(t, "EngineVersion", "7.1")
 	page.wantShown(t, "CacheParameterGroup", "default.redis7")
 }
+
+// Neither GetRestApis nor GetApis returns a stage.
+func TestT261_APIGW_ShowsItsStages(t *testing.T) {
+	rest, _ := t261b1Open(t, "apigw", fixtures.APIGWRESTNoAuthorizer)
+	for _, want := range []string{"StageName: prod", "ThrottlingRateLimit: 400", "/aws/apigw/acme-rest", "backendStage: prod"} {
+		rest.wantShown(t, "Stages", want)
+	}
+	http, _ := t261b1Open(t, "apigw", fixtures.HealthyAPIGWID)
+	for _, want := range []string{"StageName: prod", "ThrottlingRateLimit: 1000", "/aws/apigateway/acme-partner-api"} {
+		http.wantShown(t, "Stages", want)
+	}
+}

@@ -488,7 +488,7 @@ func apigwOpenMethod(verb, authorizationType string) bool {
 // apigwRESTPolicy returns the API's resource policy document, which the
 // fetcher keeps on the retained RestApi.
 func apigwRESTPolicy(r resource.Resource) string {
-	api, ok := r.RawStruct.(apigwtypes.RestApi)
+	api, ok := assertStruct[apigwtypes.RestApi](r.RawStruct)
 	if !ok {
 		return ""
 	}

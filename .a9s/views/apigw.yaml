@@ -17,6 +17,7 @@ detail_hashes:
   ApiKeySelectionExpression: 94b9c35547def264
   RouteSelectionExpression: 8f46840512db30ca
   CorsConfiguration: 51e7e5fd10f0cff9
+  Stages: 6d53fcf55feb404e
   Tags: ee0396ef28e977b0
 list:
   Name:
@@ -51,4 +52,5 @@ detail:
   - ApiKeySelectionExpression
   - RouteSelectionExpression
   - CorsConfiguration
+  - Stages
   - Tags

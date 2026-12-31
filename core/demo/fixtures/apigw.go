@@ -371,6 +371,9 @@ func apigwV1HealthyStage(name string) apigwv1types.Stage {
 			DestinationArn: aws.String("arn:aws:logs:us-east-1:123456789012:log-group:/aws/apigw/acme-rest:*"),
 			Format:         aws.String("$context.requestId"),
 		},
+		MethodSettings: map[string]apigwv1types.MethodSetting{
+			"*/*": {ThrottlingBurstLimit: 200, ThrottlingRateLimit: 400},
+		},
 		Variables: map[string]string{"backendStage": "prod"},
 	}
 }

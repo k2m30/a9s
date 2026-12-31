@@ -241,6 +241,8 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 			{Key: "endpoint", Title: "Endpoint", Width: 50},
 			{Key: "description", Title: "Description", Width: 30},
 		},
+		ComputedDetailPaths:    []string{"Stages"},
+		DetailEnrich:           enrichAPIGateway,
 		Color:                  colorAPIGW,
 		Kind:                   apigwKind,
 		Kinds:                  apigwKinds,
