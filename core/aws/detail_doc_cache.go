@@ -124,8 +124,10 @@ func (s *opAwareDocStore) setIfNewer(key, resource string, doc any, opID domain.
 // DetailDocCache is a concurrency-safe cache for on-demand detail documents.
 // Zero value is ready to use — no constructor needed.
 //
-// Cache keys use an explicit prefix plus a version stamp:
-//   - CloudFormation templates: "cfn:<stackId or stackName>:<versionUnixSeconds>"
+// Cache keys use an explicit prefix:
+//   - CloudFormation templates, with a version stamp:
+//     "cfn:<stackId or stackName>:<versionUnixSeconds>"
+//   - the answer of a read about one resource: answerKey
 type DetailDocCache struct {
 	opAwareDocStore
 }
@@ -140,7 +142,7 @@ func (c *DetailDocCache) Set(key string, doc any) { c.set(key, doc) }
 
 // SetIfNewer stores doc under key per opAwareDocStore.setIfNewer's contract,
 // deriving the "cfn:<id>" logical-resource identity from key (everything
-// before its final ":<version>" segment) so accepting a new version evicts
+// before its final ":<version>" segment, versionedKeyResource) so accepting a new version evicts
 // the stack's previous version-stamped entry instead of leaving it to grow
 // the cache forever.
 func (c *DetailDocCache) SetIfNewer(key string, doc any, opID domain.Gen) bool {
@@ -148,16 +150,15 @@ func (c *DetailDocCache) SetIfNewer(key string, doc any, opID domain.Gen) bool {
 }
 
 // versionedKeyResource returns the logical-resource portion of a
-// "<prefix>:<id>:<version>" cache key (everything before the final colon),
-// or "" when the key has no version segment to strip. Safe even when id
+// "cfn:<id>:<version>" cache key (everything before the final colon), or ""
+// for any other key: an answerKey names its resource and has no version. Safe even when id
 // itself contains colons (e.g. a CloudFormation StackId ARN): the version
 // stamp is always a plain decimal string with no colon of its own, so the
 // LAST colon in the key is always the separator enrichCfn's cacheKey
 // introduced, never one from inside id.
 func versionedKeyResource(key string) string {
-	i := strings.LastIndex(key, ":")
-	if i < 0 {
+	if !strings.HasPrefix(key, "cfn:") {
 		return ""
 	}
-	return key[:i]
+	return key[:strings.LastIndex(key, ":")]
 }

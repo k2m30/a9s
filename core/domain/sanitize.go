@@ -368,9 +368,9 @@ func hasHostileString(v reflect.Value, depth int) bool {
 }
 
 // copyInto writes src into the addressable dst with every string leaf as leaf
-// makes it and every string map key as key does. An unexported field is copied as it stands by the struct
-// assignment below and never visited: the AWS types carry only serde markers
-// there, and reflect could not write to it anyway.
+// makes it and every string map key as key does. An unexported field is copied
+// as it stands by the struct assignment below and never visited: the AWS types
+// carry only serde markers there, and reflect could not write to it anyway.
 func copyInto(dst, src reflect.Value, depth int, leaf, key func(string) string) {
 	if depth > maxRawStructDepth || !src.IsValid() {
 		return

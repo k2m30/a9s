@@ -11,7 +11,6 @@ package aws
 
 import (
 	"context"
-	"errors"
 
 	"golang.org/x/sync/singleflight"
 
@@ -45,32 +44,38 @@ type PolicyDocumentCache struct {
 // and its join is not repeated. The read fills the key only if nothing was
 // stored while it ran; otherwise the stored entry is the answer. A failed
 // read is not kept: the next caller asks again. The shared read runs under
-// the context of the caller that started it; a caller that joined it and is
-// still live does not take that caller's cancellation as its own answer, and
-// reads again, once.
+// the context of the caller that started it; when it ended for a reason of
+// that caller's own (endedForCaller), a caller that waited for it asks for
+// himself.
 func (c *PolicyDocumentCache) load(ctx context.Context, key string, read func(context.Context) (any, error)) (any, error) {
-	for attempt := 0; ; attempt++ {
+	for {
 		if doc := c.get(key); doc != nil {
 			return doc, nil
 		}
-		doc, err, shared := c.flight.Do(key, func() (any, error) {
+		asked := false
+		got, err, _ := c.flight.Do(key, func() (any, error) {
+			asked = true
 			if doc := c.get(key); doc != nil {
-				return doc, nil
+				return sharedDoc{held: doc}, nil
 			}
 			doc, err := read(ctx)
 			if err == nil {
 				doc = c.fill(key, doc)
 			}
-			return doc, err
+			return sharedDoc{held: doc, unasked: err != nil && endedForCaller(ctx, err)}, err
 		})
-		if attempt > 0 || !shared || ctx.Err() != nil || !isContextEnded(err) {
-			return doc, err
+		shared, _ := got.(sharedDoc)
+		if asked || !shared.unasked || ctx.Err() != nil {
+			return shared.held, err
 		}
 	}
 }
 
-func isContextEnded(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+// sharedDoc is the answer of a read several callers share. unasked says that
+// it failed for a reason of its caller's own.
+type sharedDoc struct {
+	held    any
+	unasked bool
 }
 
 // Get returns the cached document for the given key, or nil if absent.

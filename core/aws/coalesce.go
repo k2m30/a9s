@@ -5,9 +5,8 @@ package aws
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"reflect"
-	"slices"
 	"sync"
 
 	"github.com/aws/smithy-go/middleware"
@@ -50,8 +49,9 @@ func DetailPassFromContext(ctx context.Context) uint64 {
 }
 
 // maxJoinedReads bounds the answers one client set keeps. It is several times
-// what the widest detail reads in one open; an earlier open's answers, which
-// nothing asks for again, are the first to go.
+// what the widest detail reads in one open. All go at once when it is reached:
+// a waiting caller holds the read it waits for, and a read asked for again
+// after that is sent once more.
 const maxJoinedReads = 512
 
 // joinedReads sends an equal read of one pass of a detail operation once: the
@@ -61,7 +61,6 @@ const maxJoinedReads = 512
 type joinedReads struct {
 	mu    sync.Mutex
 	reads map[string]*joinedRead
-	order []string // the keys of reads, oldest first
 }
 
 type joinedRead struct {
@@ -117,13 +116,11 @@ func (j *joinedReads) enter(key string) (r *joinedRead, first bool) {
 	if out, ok := j.reads[key]; ok {
 		return out, false
 	}
-	if len(j.order) == maxJoinedReads {
-		delete(j.reads, j.order[0])
-		j.order = j.order[1:]
+	if len(j.reads) == maxJoinedReads {
+		clear(j.reads)
 	}
 	r = &joinedRead{done: make(chan struct{}), unasked: true}
 	j.reads[key] = r
-	j.order = append(j.order, key)
 	return r, true
 }
 
@@ -141,7 +138,14 @@ func (j *joinedReads) send(ctx context.Context, key string, r *joinedRead, in mi
 	}()
 	r.out, r.md, r.err = next.HandleInitialize(ctx, in)
 	answered = r.err == nil || isAWSRefusal(r.err)
-	r.unasked = !answered && (ctx.Err() != nil || isQuotaRefusal(r.err))
+	r.unasked = !answered && endedForCaller(ctx, r.err)
+}
+
+// endedForCaller reports whether a read made under ctx failed with err for a
+// reason of its caller's own: the caller gave up, or had no time left for a
+// place in the quota or for a retry. Who waited for the read may have time.
+func endedForCaller(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || isQuotaRefusal(err) || errors.Is(err, errNoTimeForRetry)
 }
 
 func (j *joinedReads) forget(key string, r *joinedRead) {
@@ -149,7 +153,6 @@ func (j *joinedReads) forget(key string, r *joinedRead) {
 	defer j.mu.Unlock()
 	if j.reads[key] == r {
 		delete(j.reads, key)
-		j.order = slices.DeleteFunc(j.order, func(k string) bool { return k == key })
 	}
 }
 
@@ -158,54 +161,5 @@ func (j *joinedReads) forget(key string, r *joinedRead) {
 // on the output it returns. An output with a stream has no copy, and no read
 // a9s makes returns one.
 func ownCopy(out any) any {
-	if out == nil {
-		return nil
-	}
-	return deepCopy(reflect.ValueOf(out)).Interface()
-}
-
-func deepCopy(v reflect.Value) reflect.Value {
-	switch v.Kind() {
-	case reflect.Pointer, reflect.Interface:
-		if v.IsNil() {
-			return v
-		}
-		c := reflect.New(v.Type()).Elem()
-		if v.Kind() == reflect.Interface {
-			c.Set(deepCopy(v.Elem()))
-			return c
-		}
-		c.Set(reflect.New(v.Type().Elem()))
-		c.Elem().Set(deepCopy(v.Elem()))
-		return c
-	case reflect.Struct:
-		c := reflect.New(v.Type()).Elem()
-		c.Set(v)
-		for f, member := range v.Fields() {
-			if f.IsExported() {
-				c.FieldByIndex(f.Index).Set(deepCopy(member))
-			}
-		}
-		return c
-	case reflect.Slice:
-		if v.IsNil() {
-			return v
-		}
-		c := reflect.MakeSlice(v.Type(), v.Len(), v.Len())
-		for i := range v.Len() {
-			c.Index(i).Set(deepCopy(v.Index(i)))
-		}
-		return c
-	case reflect.Map:
-		if v.IsNil() {
-			return v
-		}
-		c := reflect.MakeMapWithSize(v.Type(), v.Len())
-		for k, member := range v.Seq2() {
-			c.SetMapIndex(k, deepCopy(member))
-		}
-		return c
-	default:
-		return v
-	}
+	return domain.DeepCopy(out)
 }
