@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/backup"
+	backuptypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime/messages"
 )
@@ -111,14 +112,20 @@ func TestR261bDev_ZoneVPCGoneInItsRegion(t *testing.T) {
 // answer, not an unread place.
 func TestR261bDev_BackupPlanWithoutAVaultIsZero(t *testing.T) {
 	b := newRefBench(t)
-	for _, src := range b.byType["backup"] {
-		for _, target := range []string{"kms", "sns"} {
-			got := trefRun(refClients(), "", t567Typed(src, "backup"), refRelatedDef(t, "backup", target), b.cache)
-			if got.Result.EffectiveState() == domain.RelatedUnknown && trefReported(got) == nil {
-				t.Errorf("%s → %s: every read answered and the row is unknown", src.ID, target)
-			}
-		}
+	src := t567Typed(b.byType["backup"][0], "backup")
+	clients := refClients()
+	clients.Backup = r261bNoVault{clients.Backup}
+	for _, target := range []string{"kms", "sns"} {
+		got := trefRun(clients, "", src, refRelatedDef(t, "backup", target), b.cache)
+		trefWantRow(t, got, "(0)")
+		r261bWantNoReport(t, trefReported(got))
 	}
+}
+
+type r261bNoVault struct{ awsclient.BackupAPI }
+
+func (r261bNoVault) GetBackupPlan(context.Context, *backup.GetBackupPlanInput, ...func(*backup.Options)) (*backup.GetBackupPlanOutput, error) {
+	return &backup.GetBackupPlanOutput{BackupPlan: &backuptypes.BackupPlan{Rules: []backuptypes.BackupRule{{RuleName: aws.String("daily")}}}}, nil
 }
 
 type r261bTGWAttached struct {
