@@ -152,6 +152,15 @@ One bullet per distinct signal. `DescribeTable` and `DescribeContinuousBackups` 
 - OUT OF SCOPE: CloudWatch `ReadThrottleEvents` + `WriteThrottleEvents` (throttle rate per table).
 - OUT OF SCOPE: CloudWatch `SystemErrors` (5xx error rate per table).
 
+### 3.4 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the table's restore window and resource policy. List views are never affected.
+
+- AWS API: `DescribeContinuousBackups`, `GetResourcePolicy`
+- Payload: `PointInTimeRecoveryDescription` (status, earliest and latest restorable time) and `Policy`, as AWS returns them
+- Cache: none — the window moves
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown. A table with no policy shows `-`
+
 ## 4. Issue Visualization
 
 Every signal from §3 lands on the surfaces S1–S5 that `docs/attention-signals.md § Visualization Surfaces` defines; that section is where the wave→surface mapping lives.

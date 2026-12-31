@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of a DynamoDB table shows the window it can be restored to and its
+  resource policy.
 - The detail of a Secrets Manager secret shows its resource policy, never its
   value.
 - The detail of a CloudFront distribution shows its default root object, access

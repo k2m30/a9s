@@ -71,3 +71,13 @@ func TestT261_Secrets_ShowsWhoElseCanRead(t *testing.T) {
 		page.wantShown(t, "ResourcePolicy", want)
 	}
 }
+
+// DescribeTable returns neither the restore window nor the resource policy.
+func TestT261_DDB_ShowsRestoreWindowAndWhoHasAccess(t *testing.T) {
+	prod, _ := t261b1Open(t, "ddb", fixtures.OrdersProdID)
+	for _, want := range []string{"ENABLED", "EarliestRestorableDateTime: 2", "LatestRestorableDateTime: 2"} {
+		prod.wantShown(t, "PointInTimeRecoveryDescription", want)
+	}
+	shared, _ := t261b1Open(t, "ddb", fixtures.DDBCrossAccountPolicyID)
+	shared.wantShown(t, "Policy", "arn:aws:iam::210987654321:root")
+}

@@ -414,11 +414,13 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "size_bytes", Title: "Size", Width: 14},
 			{Key: "billing_mode", Title: "Billing", Width: 16},
 		},
-		Color:          colorDDB,
-		StateEnum:      enumValues[ddbtypes.TableStatus](),
-		NormalStates:   []string{string(ddbtypes.TableStatusActive)},
-		UnknownState:   CodeDDBUnrecognisedStatus,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.DynamoDB} }),
+		ComputedDetailPaths: []string{"PointInTimeRecoveryDescription", "Policy"},
+		DetailEnrich:        enrichDDB,
+		Color:               colorDDB,
+		StateEnum:           enumValues[ddbtypes.TableStatus](),
+		NormalStates:        []string{string(ddbtypes.TableStatusActive)},
+		UnknownState:        CodeDDBUnrecognisedStatus,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.DynamoDB} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchDynamoDBTablesPage(ctx, c.DynamoDB, c.DynamoDB, continuationToken)
 		}),

@@ -50,6 +50,7 @@ func databasesDefaultViews() map[string]ViewDef {
 				{Path: "GlobalSecondaryIndexes"}, {Path: "LocalSecondaryIndexes"},
 				{Path: "ProvisionedThroughput"}, {Path: "DeletionProtectionEnabled"},
 				{Path: "StreamSpecification"}, {Path: "SSEDescription"},
+				{Path: "PointInTimeRecoveryDescription"}, {Path: "Policy"},
 				{Path: "CreationDateTime"}, {Path: "KeySchema"}, {Path: "AttributeDefinitions"},
 			},
 		},

@@ -19,6 +19,8 @@ detail_hashes:
   DeletionProtectionEnabled: 96d62c4fd6f7de47
   StreamSpecification: b3faa44a4df392ac
   SSEDescription: 0ace1480d1658124
+  PointInTimeRecoveryDescription: 672bbb27d979b1a7
+  Policy: 413be23535f2834b
   CreationDateTime: 01b8328248691684
   KeySchema: 386a116ed34e5584
   AttributeDefinitions: 972553ac85eef4b9
@@ -53,6 +55,8 @@ detail:
   - DeletionProtectionEnabled
   - StreamSpecification
   - SSEDescription
+  - PointInTimeRecoveryDescription
+  - Policy
   - CreationDateTime
   - KeySchema
   - AttributeDefinitions
