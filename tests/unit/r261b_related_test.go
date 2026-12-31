@@ -150,6 +150,10 @@ func TestR261bR53_ZoneVPCsAreCountedByTheirRows(t *testing.T) {
 		if got.Result.Region() != "eu-west-1" {
 			t.Errorf("Enter opens Region %q, want eu-west-1", got.Result.Region())
 		}
+
+		// A session reads another Region's list once.
+		w, home, _ = trefRegions(t, "vpc")
+		home.Route53 = r261bZone{Route53API: w.clients.Route53, vpcs: []r53types.VPC{vpc("eu-west-1", held)}}
 		w.without(held)
 		if got := trefRun(home, "", zone, refRelatedDef(t, "r53", "vpc"), resource.ResourceCache{}); got.Result.Count() != 0 {
 			t.Errorf("row reads %q, want no VPC eu-west-1 has no row for", trefBadge(got.Result))
