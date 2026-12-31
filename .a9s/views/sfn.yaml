@@ -13,6 +13,7 @@ detail_hashes:
   CreationDate: 9de39562d22bb856
   Status: 37925f95190b7a7e
   RoleArn: 53f87cbcf258bdaa
+  Definition: 5ac32e91ace3ea1f
 list:
   Name:
     key: name
@@ -40,3 +41,4 @@ detail:
   - CreationDate
   - Status
   - RoleArn
+  - Definition

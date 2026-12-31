@@ -52,7 +52,7 @@ func messagingDefaultViews() map[string]ViewDef {
 		"sfn": {
 			Detail: []DetailField{
 				{Path: "Name"}, {Path: "StateMachineArn"}, {Path: "Type"}, {Path: "CreationDate"},
-				{Path: "Status"}, {Path: "RoleArn"},
+				{Path: "Status"}, {Path: "RoleArn"}, {Path: "Definition"},
 			},
 		},
 		"sns_subscriptions": {

@@ -618,7 +618,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		RowTypes:  []reflect.Type{reflect.TypeFor[sfntypes.StateMachineListItem]()},
 		// Status and RoleArn are DescribeStateMachine fields and land on
 		// StateMachineEnriched when the detail opens.
-		ComputedDetailPaths: []string{"Status", "RoleArn"},
+		ComputedDetailPaths: []string{"Status", "RoleArn", "Definition"},
 		RefToID:             sfnRefToID,
 		HumanizeFields:      []string{"type"},
 		Aliases:             []string{"sfn", "stepfunctions", "state-machines"},

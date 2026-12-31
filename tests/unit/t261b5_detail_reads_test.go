@@ -76,6 +76,9 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 			"CORSRules":      {"https://app.example.com"},
 			"LifecycleRules": {"expire-noncurrent-versions", "90"},
 		}},
+		{"sfn", "order-fulfillment-workflow", map[string][]string{
+			"Definition": {"RunFulfillmentTask", "arn:aws:states:::lambda:invoke"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]
