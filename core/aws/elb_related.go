@@ -98,6 +98,11 @@ func checkELBCFN(ctx context.Context, clients any, res resource.Resource, cache 
 	if elbARN == "" {
 		return keyMissing("cfn", "elbARN")
 	}
+	return elbv2Stack(ctx, clients, cache, elbARN)
+}
+
+// elbv2Stack is the stack that owns the load balancer or target group arn.
+func elbv2Stack(ctx context.Context, clients any, cache resource.ResourceCache, arn string) resource.RelatedCheckResult {
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.ELBv2 == nil {
 		return NotRead("cfn")
@@ -106,18 +111,22 @@ func checkELBCFN(ctx context.Context, clients any, res resource.Resource, cache 
 	if !ok {
 		return NotRead("cfn")
 	}
-	out, err := api.DescribeTags(ctx, &elbv2.DescribeTagsInput{ResourceArns: []string{elbARN}})
+	out, err := api.DescribeTags(ctx, &elbv2.DescribeTagsInput{ResourceArns: []string{arn}})
 	if err != nil {
 		return ReadFailed("cfn", err)
 	}
+	stackName := ""
 	for _, td := range out.TagDescriptions {
 		for _, tag := range td.Tags {
-			if tag.Key != nil && *tag.Key == "aws:cloudformation:stack-name" && tag.Value != nil && *tag.Value != "" {
-				return namedRelated(ctx, clients, cache, "cfn", []string{*tag.Value})
+			if aws.ToString(tag.Key) == "aws:cloudformation:stack-name" {
+				stackName = aws.ToString(tag.Value)
 			}
 		}
 	}
-	return foundNone("cfn", "the aws:cloudformation:stack-name tag")
+	if stackName == "" {
+		return foundNone("cfn", "the aws:cloudformation:stack-name tag")
+	}
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // checkELBACM reports ACM certificates attached to this ELB's HTTPS/TLS

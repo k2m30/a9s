@@ -712,7 +712,7 @@ func TestStickyRefresh_RotateClearsIt(t *testing.T) {
 // can ever clear — a per-refreshed-resource leak living until Rotate.
 func TestStickyRefresh_EnricherlessTypeDoesNotArmIt(t *testing.T) {
 	c, core := newDetailParityHeadlessController(t)
-	const rt, id = "vpc", "vpc-0a1b2c3d4e5f60001"
+	const rt, id = "igw", "igw-0a1b2c3d4e5f60001"
 	if resource.GetDetailEnricher(rt) != nil {
 		t.Fatalf("fixture invalid: %q now registers a detail enricher — pick a type without one", rt)
 	}

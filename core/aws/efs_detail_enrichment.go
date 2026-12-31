@@ -4,12 +4,10 @@ package aws
 
 import (
 	"context"
-	"errors"
 
 	"github.com/aws/aws-sdk-go-v2/service/efs"
 	efstypes "github.com/aws/aws-sdk-go-v2/service/efs/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -29,16 +27,15 @@ func enrichEFS(ctx context.Context, clients any, res resource.Resource) (resourc
 		reads: []detailRead[FileSystemEnriched]{
 			{
 				op: "DescribeMountTargets", members: []string{"MountTargets"},
-				read: readWith(func(c *ServiceClients) any { return c.EFS }, func(ctx context.Context, api EFSDescribeMountTargetsAPI, id string, f *FileSystemEnriched) error {
-					out, err := api.DescribeMountTargets(ctx, &efs.DescribeMountTargetsInput{FileSystemId: &id})
-					if err != nil {
-						return err
-					}
-					f.MountTargets = out.MountTargets
-					if out.NextMarker != nil {
-						return domain.PartialDetailErr{Err: errors.New("DescribeMountTargets: AWS has more mount targets than the page shows")}
-					}
-					return nil
+				read: readWith(func(c *ServiceClients) any { return c.EFS }, func(ctx context.Context, api EFSDescribeMountTargetsAPI, id string, f *FileSystemEnriched) (err error) {
+					f.MountTargets, err = detailWalk(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]efstypes.MountTargetDescription, *string, error) {
+						out, err := api.DescribeMountTargets(ctx, &efs.DescribeMountTargetsInput{FileSystemId: &id, Marker: token})
+						if err != nil {
+							return nil, nil, err
+						}
+						return out.MountTargets, out.NextMarker, nil
+					}))
+					return err
 				}),
 			},
 			{

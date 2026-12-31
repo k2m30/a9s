@@ -90,6 +90,15 @@ func readWith[A, E any](pick func(*ServiceClients) any, read func(ctx context.Co
 	}
 }
 
+// detailWalk is a PageAll walk as a detailRead's answer: the items read are
+// shown beside what the walk left open.
+func detailWalk[T any](items []T, complete bool, err error) ([]T, error) {
+	if err = walkErr(complete, err); err != nil && len(items) > 0 {
+		err = domain.PartialDetailErr{Err: err}
+	}
+	return items, err
+}
+
 // firstID is the first of ids that is set, or an error with the words missing.
 func firstID(missing string, ids ...*string) (string, error) {
 	for _, id := range ids {
@@ -178,7 +187,7 @@ func (spec detailEnrichSpec[E]) enrich(ctx context.Context, dctx *DetailEnrichme
 				members = slices.Concat(members, td.ListOmits)
 			}
 			switch _, partial := errors.AsType[domain.PartialDetailErr](err); {
-			case errors.Is(err, errClientMissing):
+			case noCallMade(err):
 				return res, fmt.Errorf("client does not support %s: %w", r.op, err)
 			case errors.Is(err, ErrDetailContext):
 				return res, err

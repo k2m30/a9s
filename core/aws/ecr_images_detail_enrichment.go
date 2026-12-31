@@ -52,21 +52,24 @@ func enrichECRImage(ctx context.Context, clients any, res resource.Resource) (re
 		reads: []detailRead[ECRImageEnriched]{{
 			op: "DescribeImageScanFindings", members: []string{"ScanFindings", "MoreFindings"}, absent: []string{"ScanNotFoundException"},
 			read: readWith(func(c *ServiceClients) any { return c.ECR }, func(ctx context.Context, api ECRDescribeImageScanFindingsAPI, id string, i *ECRImageEnriched) error {
-				out, err := api.DescribeImageScanFindings(ctx, &ecr.DescribeImageScanFindingsInput{
-					RepositoryName: &repo, ImageId: &ecrtypes.ImageIdentifier{ImageDigest: &id}, MaxResults: aws.Int32(ecrFindingsPage),
+				all, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ECRScanFinding, *string, error) {
+					out, err := api.DescribeImageScanFindings(ctx, &ecr.DescribeImageScanFindingsInput{
+						RepositoryName: &repo, ImageId: &ecrtypes.ImageIdentifier{ImageDigest: &id}, MaxResults: aws.Int32(ecrFindingsPage), NextToken: token,
+					})
+					if err != nil || out.ImageScanFindings == nil {
+						return nil, nil, err
+					}
+					return ecrFindingRows(*out.ImageScanFindings), out.NextToken, nil
 				})
-				if err == nil && out.ImageScanFindings != nil {
-					i.ScanFindings, i.MoreFindings = worstECRFindings(*out.ImageScanFindings, out.NextToken != nil)
-				}
+				i.ScanFindings, i.MoreFindings = worstECRFindings(all, !complete)
+				_, err = detailWalk(all, complete, err)
 				return err
 			}),
 		}},
 	})
 }
 
-// worstECRFindings is the ecrFindingsShown worst of one page of findings, and
-// how many more there are: a lower bound when AWS holds further pages.
-func worstECRFindings(page ecrtypes.ImageScanFindings, truncated bool) ([]ECRScanFinding, string) {
+func ecrFindingRows(page ecrtypes.ImageScanFindings) []ECRScanFinding {
 	var all []ECRScanFinding
 	for _, f := range page.Findings {
 		all = append(all, ECRScanFinding{
@@ -80,6 +83,12 @@ func worstECRFindings(page ecrtypes.ImageScanFindings, truncated bool) ([]ECRSca
 		}
 		all = append(all, row)
 	}
+	return all
+}
+
+// worstECRFindings is the ecrFindingsShown worst of the findings read, and how
+// many more there are: a lower bound when not every page was read.
+func worstECRFindings(all []ECRScanFinding, truncated bool) ([]ECRScanFinding, string) {
 	rank := func(f ECRScanFinding) int {
 		for i, s := range ecrSeverities {
 			if s.key == f.Severity {

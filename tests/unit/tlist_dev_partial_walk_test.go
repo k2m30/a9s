@@ -501,7 +501,6 @@ var tdFlagDropped = map[string]string{
 	"redisMemberCluster":   "the request names the one cluster",
 	"redisSubnetGroup":     "the request names the one subnet group",
 	"checkRedshiftSubnet":  "the request names the one subnet group",
-	"efsAccessPointIDs":    "an access point not read resolves to no file system, so the pivot is a lower bound",
 	"buildLocalPolicies":   "a policy past the cap resolves by GetPolicy",
 	"FetchCallerIdentity":  "the first alias is the one shown",
 }

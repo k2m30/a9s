@@ -138,7 +138,7 @@ One bullet per distinct signal.
 Opening the detail, YAML, or JSON view of an image reads its scan findings. List views are never affected.
 
 - AWS API: `DescribeImageScanFindings`, one page of 1000
-- Payload: `ScanFindings`, the 50 worst by severity, each with its severity and what AWS names it by: CVE, link and package attributes under basic scanning; CVE, title, fix availability and vulnerable packages under enhanced. `MoreFindings` counts the rest, with a `+` when AWS holds further pages
+- Payload: `ScanFindings`, the 50 worst by severity, each with its severity and what AWS names it by: CVE, link and package attributes under basic scanning; CVE, title, fix availability and vulnerable packages under enhanced. `MoreFindings` counts the rest, with a `+` when the walk stopped at its page cap
 - Cache: none — a rescan changes the answer
 - Failure: a flash message; the rows show `not read: <cause>`. An image never scanned shows neither row
 

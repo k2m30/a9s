@@ -40,7 +40,9 @@ func enrichASG(ctx context.Context, clients any, res resource.Resource) (resourc
 				op: "DescribeInstanceRefreshes", members: []string{"InstanceRefresh"},
 				read: readWith(func(c *ServiceClients) any { return c.AutoScaling }, func(ctx context.Context, api ASGDescribeInstanceRefreshesAPI, id string, g *AutoScalingGroupEnriched) error {
 					// AWS sorts refreshes newest first.
-					out, err := api.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{AutoScalingGroupName: &id, MaxRecords: aws.Int32(1)})
+					out, err := firstPage(func() (*autoscaling.DescribeInstanceRefreshesOutput, error) {
+						return api.DescribeInstanceRefreshes(ctx, &autoscaling.DescribeInstanceRefreshesInput{AutoScalingGroupName: &id, MaxRecords: aws.Int32(1)})
+					})
 					if err == nil && len(out.InstanceRefreshes) > 0 {
 						g.InstanceRefresh = &out.InstanceRefreshes[0]
 					}

@@ -226,12 +226,15 @@ func ec2AMISnapshots(ctx context.Context, clients any, cache resource.ResourceCa
 	if amis == nil {
 		return unreadBy(err)
 	}
-	for _, a := range amis {
-		if img, ok := assertStruct[ec2types.Image](a.RawStruct); ok && a.ID == imageID {
-			return namedTargets(ctx, clients, cache, "ebs-snap", amiSnapshotIDs(img))
-		}
+	i := slices.IndexFunc(amis, func(a resource.Resource) bool { return a.ID == imageID })
+	if i < 0 {
+		return relatedRead{gaps: truncated}
 	}
-	return relatedRead{gaps: truncated}
+	img, ok := assertStruct[ec2types.Image](amis[i].RawStruct)
+	if !ok {
+		return relatedRead{gaps: truncated}
+	}
+	return namedTargets(ctx, clients, cache, "ebs-snap", amiSnapshotIDs(img))
 }
 
 // checkEC2SG extracts security group IDs from the EC2 Instance's SecurityGroups slice.

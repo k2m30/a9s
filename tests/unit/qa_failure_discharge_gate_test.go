@@ -60,6 +60,8 @@ const listByReturn = -1
 var failureDischargers = map[string]bool{
 	"AggregateFailures": true,
 	"Finish":            true,
+	// itemGaps aggregates the list into the gaps of the related answer.
+	"itemGaps": true,
 }
 
 // failureDischargeExempt is empty and stays empty. The gate follows the slice

@@ -561,6 +561,7 @@ var t571FirstPageCalls = map[string]string{ //nolint:gochecknoglobals // test-on
 	"DescribeLogStreams":             "ordered by LastEventTime, descending",
 	"ListBuildsForProject":           "sortOrder DESCENDING",
 	"GetJobRuns":                     "most recent first",
+	"DescribeInstanceRefreshes":      "sorted by creation timestamp, descending",
 }
 
 // A one-page read is a claim that the page holds the answer. An API with no

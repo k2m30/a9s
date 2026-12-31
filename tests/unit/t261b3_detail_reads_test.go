@@ -14,16 +14,27 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// t261b3ECR is one page of 60 low findings, one critical after them, and a
-// further page AWS still holds.
-type t261b3ECR struct{ awsclient.ECRAPI }
+// t261b3ECR is a page of 60 low findings and a second page with the critical
+// one: AWS documents no order for them. An endless one never says it is done.
+type t261b3ECR struct {
+	awsclient.ECRAPI
+	endless bool
+}
 
-func (t261b3ECR) DescribeImageScanFindings(_ context.Context, _ *ecr.DescribeImageScanFindingsInput, _ ...func(*ecr.Options)) (*ecr.DescribeImageScanFindingsOutput, error) {
-	findings := make([]ecrtypes.ImageScanFinding, 60, 61)
+func (f t261b3ECR) DescribeImageScanFindings(_ context.Context, in *ecr.DescribeImageScanFindingsInput, _ ...func(*ecr.Options)) (*ecr.DescribeImageScanFindingsOutput, error) {
+	if in.NextToken != nil {
+		out := &ecr.DescribeImageScanFindingsOutput{ImageScanFindings: &ecrtypes.ImageScanFindings{Findings: []ecrtypes.ImageScanFinding{
+			{Name: aws.String("CVE-0000-0001"), Severity: ecrtypes.FindingSeverityCritical},
+		}}}
+		if f.endless {
+			out.NextToken = in.NextToken
+		}
+		return out, nil
+	}
+	findings := make([]ecrtypes.ImageScanFinding, 60)
 	for i := range findings {
 		findings[i] = ecrtypes.ImageScanFinding{Severity: ecrtypes.FindingSeverityLow}
 	}
-	findings = append(findings, ecrtypes.ImageScanFinding{Name: aws.String("CVE-0000-0001"), Severity: ecrtypes.FindingSeverityCritical})
 	return &ecr.DescribeImageScanFindingsOutput{ImageScanFindings: &ecrtypes.ImageScanFindings{Findings: findings}, NextToken: aws.String("more")}, nil
 }
 
@@ -35,13 +46,18 @@ func TestT261_ECRImage_ShowsWhichCVEIsCritical(t *testing.T) {
 	}
 
 	img := resource.Resource{ID: "sha256:1", Fields: map[string]string{"repository_name": "acme/api-service"}, RawStruct: ecrtypes.ImageDetail{ImageDigest: aws.String("sha256:1")}}
-	got, err := resource.GetDetailEnricher("ecr_images")(t.Context(), &awsclient.DetailEnrichmentCtx{Clients: &awsclient.ServiceClients{ECR: t261b3ECR{}}}, img)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := got.RawStruct.(awsclient.ECRImageEnriched)
-	if len(e.ScanFindings) != 50 || e.ScanFindings[0].Name != "CVE-0000-0001" || e.MoreFindings != "11+" {
-		t.Errorf("shown %d, first %+v, more %q; want the 50 worst, critical first, and 11+ more", len(e.ScanFindings), e.ScanFindings[0], e.MoreFindings)
+	for _, tc := range []struct {
+		endless bool
+		more    string
+	}{{false, "11"}, {true, "19+"}} {
+		got, err := resource.GetDetailEnricher("ecr_images")(t.Context(), &awsclient.DetailEnrichmentCtx{Clients: &awsclient.ServiceClients{ECR: t261b3ECR{endless: tc.endless}}}, img)
+		if (err != nil) != tc.endless {
+			t.Fatalf("endless %v: error = %v, want one only when the walk stopped at its cap", tc.endless, err)
+		}
+		e := got.RawStruct.(awsclient.ECRImageEnriched)
+		if len(e.ScanFindings) != 50 || e.ScanFindings[0].Name != "CVE-0000-0001" || e.MoreFindings != tc.more {
+			t.Errorf("shown %d, first %+v, more %q; want the 50 worst, critical first, and %s more", len(e.ScanFindings), e.ScanFindings[0], e.MoreFindings, tc.more)
+		}
 	}
 }
 

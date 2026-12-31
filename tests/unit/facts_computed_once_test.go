@@ -325,6 +325,11 @@ func factsASG(name string, version *string, mixed bool) resource.Resource {
 func TestLaunchTemplateWithoutVersionResolvesTheDefaultVersion(t *testing.T) {
 	ctx := context.Background()
 	clients := &awsclient.ServiceClients{EC2: factsLaunchTemplateEC2(), IAM: factsIAM(), AutoScaling: &fakeASGChecker{}}
+	listed := resource.ResourceCache{
+		"ami":  {Resources: []resource.Resource{{ID: factsDefaultAMI}, {ID: factsLatestAMI}}},
+		"sg":   {Resources: []resource.Resource{{ID: factsDefaultSG}, {ID: factsLatestSG}}},
+		"role": {Resources: []resource.Resource{{ID: factsDefaultRole}, {ID: factsLatestRole}}},
+	}
 
 	for _, tc := range []struct {
 		name    string
@@ -337,9 +342,9 @@ func TestLaunchTemplateWithoutVersionResolvesTheDefaultVersion(t *testing.T) {
 		{"mixed-instances asg without version", factsASG("acme-web-spot-asg", nil, true), factsDefaultAMI, factsDefaultSG, factsDefaultRole},
 		{"asg pinned to $Latest", factsASG("acme-web-canary-asg", aws.String("$Latest"), false), factsLatestAMI, factsLatestSG, factsLatestRole},
 	} {
-		assertSameIDs(t, tc.name+" -> ami", checkerByTarget(t, "asg", "ami")(ctx, clients, tc.asg, nil).ResourceIDs(), []string{tc.ami})
-		assertSameIDs(t, tc.name+" -> sg", checkerByTarget(t, "asg", "sg")(ctx, clients, tc.asg, nil).ResourceIDs(), []string{tc.sg})
-		roles := checkerByTarget(t, "asg", "role")(ctx, clients, tc.asg, nil).ResourceIDs()
+		assertSameIDs(t, tc.name+" -> ami", checkerByTarget(t, "asg", "ami")(ctx, clients, tc.asg, listed).ResourceIDs(), []string{tc.ami})
+		assertSameIDs(t, tc.name+" -> sg", checkerByTarget(t, "asg", "sg")(ctx, clients, tc.asg, listed).ResourceIDs(), []string{tc.sg})
+		roles := checkerByTarget(t, "asg", "role")(ctx, clients, tc.asg, listed).ResourceIDs()
 		other := map[string]string{factsDefaultRole: factsLatestRole, factsLatestRole: factsDefaultRole}[tc.role]
 		if !slices.Contains(roles, tc.role) || slices.Contains(roles, other) {
 			t.Errorf("%s -> role: ResourceIDs = %v, want %s and not the other version's role", tc.name, roles, tc.role)
@@ -356,8 +361,8 @@ func TestLaunchTemplateWithoutVersionResolvesTheDefaultVersion(t *testing.T) {
 			},
 		}
 	}
-	assertSameIDs(t, "ng without version -> ami", checkerByTarget(t, "ng", "ami")(ctx, clients, ng(nil), nil).ResourceIDs(), []string{factsDefaultAMI})
-	assertSameIDs(t, "ng pinned to 5 -> ami", checkerByTarget(t, "ng", "ami")(ctx, clients, ng(aws.String("5")), nil).ResourceIDs(), []string{factsLatestAMI})
+	assertSameIDs(t, "ng without version -> ami", checkerByTarget(t, "ng", "ami")(ctx, clients, ng(nil), listed).ResourceIDs(), []string{factsDefaultAMI})
+	assertSameIDs(t, "ng pinned to 5 -> ami", checkerByTarget(t, "ng", "ami")(ctx, clients, ng(aws.String("5")), listed).ResourceIDs(), []string{factsLatestAMI})
 
 	eksClients := &awsclient.ServiceClients{EC2: factsLaunchTemplateEC2(), EKS: newFakeEKSWithNodegroups([]string{"general-pool"}, map[string]*ekstypes.Nodegroup{
 		"general-pool": {
@@ -367,5 +372,5 @@ func TestLaunchTemplateWithoutVersionResolvesTheDefaultVersion(t *testing.T) {
 		},
 	})}
 	assertSameIDs(t, "eks acme-services (node group without version) -> ami",
-		checkerByTarget(t, "eks", "ami")(ctx, eksClients, eksClusterSrcResource(), nil).ResourceIDs(), []string{factsDefaultAMI})
+		checkerByTarget(t, "eks", "ami")(ctx, eksClients, eksClusterSrcResource(), listed).ResourceIDs(), []string{factsDefaultAMI})
 }

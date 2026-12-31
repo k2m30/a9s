@@ -4,14 +4,12 @@ package aws
 
 import (
 	"context"
-	"errors"
 
 	"github.com/aws/aws-sdk-go-v2/service/apigateway"
 	apigwv1types "github.com/aws/aws-sdk-go-v2/service/apigateway/types"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	apigwv2types "github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -74,17 +72,17 @@ func enrichAPIGateway(ctx context.Context, clients any, res resource.Resource) (
 			reads: []detailRead[HTTPAPIEnriched]{{
 				op: "GetStages", members: []string{"Stages"},
 				read: readWith(func(c *ServiceClients) any { return c.APIGatewayV2 }, func(ctx context.Context, api APIGatewayV2GetStagesAPI, id string, a *HTTPAPIEnriched) error {
-					out, err := api.GetStages(ctx, &apigatewayv2.GetStagesInput{ApiId: &id})
-					if err != nil {
-						return err
-					}
-					for _, s := range out.Items {
+					stages, err := detailWalk(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]apigwv2types.Stage, *string, error) {
+						out, err := api.GetStages(ctx, &apigatewayv2.GetStagesInput{ApiId: &id, NextToken: token})
+						if err != nil {
+							return nil, nil, err
+						}
+						return out.Items, out.NextToken, nil
+					}))
+					for _, s := range stages {
 						a.Stages = append(a.Stages, HTTPStageRow{s.StageName, s.DeploymentId, s.LastDeploymentStatusMessage, s.DefaultRouteSettings, s.RouteSettings, s.AccessLogSettings, s.StageVariables})
 					}
-					if out.NextToken != nil {
-						return domain.PartialDetailErr{Err: errors.New("GetStages: AWS has more stages than the page shows")}
-					}
-					return nil
+					return err
 				}),
 			}},
 		})

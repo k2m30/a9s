@@ -937,8 +937,10 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchLaunchTemplatesPage(ctx, c.EC2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Priority: 100, Reads: []string{"ami"}, Signals: ltSignals},
-		FieldKeys: []string{"name", "default_version", "latest_version", "created_by", "created", "degraded_finding"},
+		// UserData is base64 on the version and is decoded by the fetcher.
+		ComputedDetailPaths: []string{"UserData"},
+		Wave2:               IssueEnricher{Priority: 100, Reads: []string{"ami"}, Signals: ltSignals},
+		FieldKeys:           []string{"name", "default_version", "latest_version", "created_by", "created", "degraded_finding"},
 		Related: []domain.RelatedDef{
 			{TargetType: "ami", DisplayName: "AMI", Checker: checkLTAMI},
 			{TargetType: "asg", DisplayName: "Auto Scaling Groups", Checker: checkLTASG, NeedsTargetCache: true, Truncated: true},

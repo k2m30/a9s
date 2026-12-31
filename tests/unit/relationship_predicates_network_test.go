@@ -86,7 +86,8 @@ func TestRouteTargetsSkipBlackholeRoutesBothWays(t *testing.T) {
 		{"tgw", "tgw-0live000000000001", "tgw-0noattach0000001"},
 		{"nat", "nat-0live000000000001", "nat-0deleted00000001"},
 	} {
-		fromTable := checkerByTarget(t, "rtb", tc.kind)(ctx, nil, rtb, nil)
+		gateways := resource.ResourceCache{tc.kind: {Resources: []resource.Resource{predGateway(tc.kind, tc.live), predGateway(tc.kind, tc.dead)}}}
+		fromTable := checkerByTarget(t, "rtb", tc.kind)(ctx, nil, rtb, gateways)
 		assertSameIDs(t, "rtb -> "+tc.kind, fromTable.ResourceIDs(), []string{tc.live})
 
 		live := checkerByTarget(t, tc.kind, "rtb")(ctx, nil, predGateway(tc.kind, tc.live), cache)

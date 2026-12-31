@@ -154,26 +154,7 @@ func checkTGCFN(ctx context.Context, clients any, res resource.Resource, cache r
 	if arn == "" {
 		return foundNone("cfn", "arn")
 	}
-	c, ok := clients.(*ServiceClients)
-	if !ok || c == nil || c.ELBv2 == nil {
-		return NotRead("cfn")
-	}
-	api, ok := c.ELBv2.(ELBv2DescribeTagsAPI)
-	if !ok {
-		return NotRead("cfn")
-	}
-	out, err := api.DescribeTags(ctx, &elbv2.DescribeTagsInput{ResourceArns: []string{arn}})
-	if err != nil {
-		return ReadFailed("cfn", err)
-	}
-	for _, td := range out.TagDescriptions {
-		for _, tag := range td.Tags {
-			if tag.Key != nil && *tag.Key == "aws:cloudformation:stack-name" && tag.Value != nil && *tag.Value != "" {
-				return namedRelated(ctx, clients, cache, "cfn", []string{*tag.Value})
-			}
-		}
-	}
-	return foundNone("cfn", "the aws:cloudformation:stack-name tag")
+	return elbv2Stack(ctx, clients, cache, arn)
 }
 
 // checkTGEC2 reports EC2 instances registered as targets of this TG.
