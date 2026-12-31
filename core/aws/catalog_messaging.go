@@ -520,11 +520,13 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "stream_mode", Title: "Mode", Width: 14},
 			{Key: "creation_time", Title: "Created", Width: 22},
 		},
-		Color:          colorAnyFindingOrHealthy,
-		StateEnum:      enumValues[kinesistypes.StreamStatus](),
-		NormalStates:   []string{string(kinesistypes.StreamStatusActive)},
-		UnknownState:   CodeKinesisUnrecognisedStatus,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.Kinesis} }),
+		ComputedDetailPaths: []string{"OpenShardCount", "RetentionPeriodHours", "ConsumerCount", "EncryptionType", "KeyId"},
+		DetailEnrich:        enrichKinesis,
+		Color:               colorAnyFindingOrHealthy,
+		StateEnum:           enumValues[kinesistypes.StreamStatus](),
+		NormalStates:        []string{string(kinesistypes.StreamStatusActive)},
+		UnknownState:        CodeKinesisUnrecognisedStatus,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.Kinesis} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchKinesisStreamsPage(ctx, c.Kinesis, continuationToken)
 		}),

@@ -40,6 +40,8 @@ func messagingDefaultViews() map[string]ViewDef {
 			Detail: []DetailField{
 				{Path: "StreamName"}, {Path: "StreamARN"}, {Path: "StreamStatus"},
 				{Path: "StreamModeDetails"}, {Path: "StreamCreationTimestamp"},
+				{Path: "OpenShardCount"}, {Path: "RetentionPeriodHours"}, {Path: "ConsumerCount"},
+				{Path: "EncryptionType"}, {Path: "KeyId"},
 			},
 		},
 		"msk": {

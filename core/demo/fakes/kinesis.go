@@ -66,6 +66,7 @@ func (f *KinesisFake) DescribeStreamSummary(_ context.Context, input *kinesis.De
 					EncryptionType:          encryption,
 					RetentionPeriodHours:    aws.Int32(retention),
 					OpenShardCount:          aws.Int32(1),
+					ConsumerCount:           aws.Int32(0),
 					EnhancedMonitoring:      []kinesistypes.EnhancedMetrics{},
 					StreamCreationTimestamp: s.StreamCreationTimestamp,
 				},

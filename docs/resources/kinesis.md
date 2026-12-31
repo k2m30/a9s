@@ -100,7 +100,16 @@ One bullet per distinct signal. Each runs on the type's bounded second pass, aft
   - **State bucket**: Warning.
   - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type.
 
-### 3.3 Wave 3 — OUT OF SCOPE
+### 3.3 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the stream's summary. List views are never affected.
+
+- AWS API: `DescribeStreamSummary`
+- Payload: open shard count, retention in hours, enhanced fan-out consumer count, encryption type and key, as AWS returns them
+- Cache: none — resharding and retention changes move these
+- Failure: a flash message; the row shows `not read: <cause>`
+
+### 3.4 Wave 3 — OUT OF SCOPE
 
 Copy from `docs/attention-signals.md § Not yet implemented`:
 

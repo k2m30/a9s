@@ -3,6 +3,7 @@ package unit_test
 import (
 	"testing"
 
+	"github.com/k2m30/a9s/v3/core/demo/fixtures"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -43,4 +44,15 @@ func TestT261_ECR_ShowsWhyAnImageWentAndWhoCanPull(t *testing.T) {
 	for _, want := range []string{"ecr:BatchGetImage", "role/acme-ci-deploy-role"} {
 		page.wantShown(t, "RepositoryPolicy", want)
 	}
+}
+
+// ListStreams says neither how many shards a stream has nor how long it keeps
+// data.
+func TestT261_Kinesis_ShowsShardsAndRetention(t *testing.T) {
+	page, _ := t261b1Open(t, "kinesis", fixtures.KinesisMinRetention)
+	page.wantShown(t, "OpenShardCount", "1")
+	page.wantShown(t, "RetentionPeriodHours", "24")
+	page.wantShown(t, "ConsumerCount", "0")
+	page.wantShown(t, "EncryptionType", "kms")
+	page.wantShown(t, "KeyId", "a1b2c3d4-5678-90ab-cdef-111111111111")
 }

@@ -10,6 +10,11 @@ detail_hashes:
   StreamStatus: 6e1ca29f9c96f09a
   StreamModeDetails: 44a88e6024ee48d5
   StreamCreationTimestamp: db5b9a09c0d8f44d
+  OpenShardCount: d879a4e5c86e1fe5
+  RetentionPeriodHours: 9c7ed31ecc639994
+  ConsumerCount: 970f6d5c6042b6e6
+  EncryptionType: 78589913c4c19463
+  KeyId: 7af249b76e26e982
 list:
   Stream Name:
     key: stream_name
@@ -30,3 +35,8 @@ detail:
   - StreamStatus
   - StreamModeDetails
   - StreamCreationTimestamp
+  - OpenShardCount
+  - RetentionPeriodHours
+  - ConsumerCount
+  - EncryptionType
+  - KeyId

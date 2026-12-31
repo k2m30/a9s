@@ -450,7 +450,6 @@ var t261NoDetailReads = map[string]string{
 	"ct-events":              "the list read already returns what the page is for",
 	"sqs":                    "the list read already returns what the page is for",
 	"eb-rule":                "the list read already returns what the page is for",
-	"kinesis":                "planned by issue #261",
 	"ssm":                    "the value is the artifact, and explicit reveal shows it",
 	"iam-group":              "members are a child view and policies are a related row that opens each document",
 	"cb":                     "the list read already returns what the page is for",

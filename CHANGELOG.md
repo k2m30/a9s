@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whether rotation is on, its period and the next rotation date.
 - The detail of a pipeline shows its stages and actions with their
   configuration, its role, artifact store, triggers and variables.
+- The detail of a Kinesis stream shows its open shards, retention, consumers
+  and encryption.
 - The detail of an ECR repository shows its lifecycle policy and its
   repository policy.
 - The detail of a VPC shows whether DNS resolution and DNS host names are on.
