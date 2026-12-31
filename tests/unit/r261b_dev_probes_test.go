@@ -1,12 +1,15 @@
 package unit_test
 
 import (
+	"context"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 
+	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -116,4 +119,31 @@ func TestR261bDev_BackupPlanWithoutAVaultIsZero(t *testing.T) {
 			}
 		}
 	}
+}
+
+type r261bTGWAttached struct {
+	awsclient.EC2API
+	id, owner string
+}
+
+func (f r261bTGWAttached) DescribeTransitGatewayAttachments(context.Context, *ec2.DescribeTransitGatewayAttachmentsInput, ...func(*ec2.Options)) (*ec2.DescribeTransitGatewayAttachmentsOutput, error) {
+	return &ec2.DescribeTransitGatewayAttachmentsOutput{TransitGatewayAttachments: []ec2types.TransitGatewayAttachment{{
+		TransitGatewayId: aws.String(f.id), TransitGatewayOwnerId: aws.String(f.owner), State: ec2types.TransitGatewayAttachmentStateAvailable,
+	}}}, nil
+}
+
+// TransitGatewayOwnerId is "The ID of the Amazon Web Services account that owns
+// the transit gateway"
+// (https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_TransitGatewayAttachment.html):
+// a gateway of another account that no list shows exists all the same.
+func TestR261bDev_VPCOnATransitGatewayOfAnotherAccount(t *testing.T) {
+	w := newTrefWorld(t, "tgw")
+	inner := w.clients.EC2
+	vpc := resource.Resource{ID: "vpc-0abc123def456789a", Type: "vpc", Fields: map[string]string{}}
+	r261bBothOrders(t, w, func(t *testing.T, cache resource.ResourceCache) {
+		for owner, badge := range map[string]string{refForeignAccount: "(0+)", refAccount: "(0)"} {
+			w.clients.EC2 = r261bTGWAttached{inner, "tgw-0dead00000000beef", owner}
+			trefWantRow(t, trefRun(w.clients, "", vpc, refRelatedDef(t, "vpc", "tgw"), cache), badge)
+		}
+	})
 }

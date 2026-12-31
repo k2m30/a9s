@@ -1170,7 +1170,7 @@ AWS API: <https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_Vpc.html>
 - **`rtb`** — Route tables in this VPC.
 - **`sg`** — Security groups scoped to this VPC.
 - **`subnet`** — Subnets in this VPC (`Subnet.VpcId`).
-- **`tgw`** — Transit gateways this VPC is attached to, from the same `TransitGateway` attachments and the same liveness rule ([vpc-attachment-lifecycle](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html#vpc-attachment-lifecycle)).
+- **`tgw`** — Transit gateways this VPC is attached to, from the same `TransitGateway` attachments and the same liveness and owner rules (`TransitGatewayOwnerId`) ([vpc-attachment-lifecycle](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html#vpc-attachment-lifecycle)).
 - **`vpce`** — VPC endpoints in this VPC.
 
 ### `vpc-peer`
