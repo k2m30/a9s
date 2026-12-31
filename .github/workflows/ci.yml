@@ -305,15 +305,13 @@ jobs:
       - name: Install clipboard utilities
         run: sudo apt-get install -y xclip xvfb
       - name: Run tests with coverage
-        # The tests of a package run one after another, and those named TestT*
-        # are half of the time of tests/unit, so the two halves run side by side.
+        # One process with all of tests/unit reaches the time limit, and two at
+        # once under -race can exhaust the memory of the runner.
         run: |
           flags="-coverpkg=./internal/... -covermode=atomic -timeout 1800s -race"
-          xvfb-run -a go test ./internal/... ./tests/... -run '^TestT' $flags -coverprofile=coverage-t.out > half-t.txt 2>&1 & half=$!
           code=0
+          xvfb-run -a go test ./internal/... ./tests/... -run '^TestT' $flags -coverprofile=coverage-t.out || code=$?
           xvfb-run -a go test ./internal/... ./tests/... -skip '^TestT' $flags -coverprofile=coverage.out || code=$?
-          wait "$half" || code=$?
-          cat half-t.txt
           exit "$code"
       - name: Upload coverage
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32  # v7.2.0
