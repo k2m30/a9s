@@ -323,7 +323,7 @@ func ownedTargets(ctx context.Context, clients any, cache resource.ResourceCache
 	read := namedTargets(ctx, clients, cache, target, slices.Sorted(maps.Keys(owners)))
 	for id, owner := range owners {
 		row, _ := resource.ResolveRef(target, id, rc)
-		if owner != "" && rc.AccountID != "" && owner != rc.AccountID && !slices.Contains(read.ids, row) {
+		if owner != "" && owner != rc.AccountID && !slices.Contains(read.ids, row) {
 			read.gaps = append(read.gaps, unreadable(true)...)
 			break
 		}

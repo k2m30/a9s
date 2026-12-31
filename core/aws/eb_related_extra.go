@@ -218,10 +218,6 @@ func checkEbRole(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 
 	options, unread := ebRelatedOptions(ctx, clients, eb, res.Name)
-	if unread.gaps.Any() {
-		return relatedAnswer("role", unread)
-	}
-
 	refs := []string{aws.ToString(eb.OperationsRole)}
 	var profiles []string
 	for _, opt := range options {
@@ -238,7 +234,7 @@ func checkEbRole(ctx context.Context, clients any, res resource.Resource, cache 
 	if read.gaps.Any() {
 		read = read.gaps.place()
 	}
-	return relatedAnswer("role", joinReads(namedTargets(ctx, clients, cache, "role", append(refs, roles...)), read))
+	return relatedAnswer("role", joinReads(namedTargets(ctx, clients, cache, "role", append(refs, roles...)), read, unread))
 }
 
 // checkEbS3 reports the bucket of the source bundle this environment runs:

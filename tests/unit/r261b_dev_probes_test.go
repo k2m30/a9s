@@ -9,12 +9,17 @@ import (
 	backuptypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
+	ebtypes "github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk/types"
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
+	"github.com/aws/aws-sdk-go-v2/service/wafv2"
+	wafv2types "github.com/aws/aws-sdk-go-v2/service/wafv2/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime/messages"
+	"github.com/k2m30/a9s/v3/core/session"
 )
 
 // r261bSideReads are the calls a list or by-ID read makes for a detail of rows
@@ -52,10 +57,12 @@ func TestR261bDev_RefusedReadOfAColdListIsReported(t *testing.T) {
 				src.Type = td.ShortName
 				base, calls := open(src, def, "")
 				for _, call := range calls {
-					if asked[call.Op] {
+					// Each answer a checker can give is its own way out of it.
+					if way := call.Op + trefBadge(base.Result); asked[way] {
 						continue
+					} else {
+						asked[way] = true
 					}
-					asked[call.Op] = true
 					refused[call.Op]++
 					got, _ := open(src, def, call.Op)
 					if r261bSideReads[call.Op] && trefBadge(got.Result) != trefBadge(base.Result) {
@@ -153,4 +160,90 @@ func TestR261bDev_VPCOnATransitGatewayOfAnotherAccount(t *testing.T) {
 			trefWantRow(t, trefRun(w.clients, "", vpc, refRelatedDef(t, "vpc", "tgw"), cache), badge)
 		}
 	})
+}
+
+// VpcOwnerId names the owner whether or not STS has told this session its own
+// account, so an attachment of an unknown owner without a row stays a "+".
+func TestR261bDev_ForeignOwnerIsAPlusBeforeIdentityIsKnown(t *testing.T) {
+	w := newTrefWorld(t, "vpc")
+	w.clients.SetIdentityStore(session.NewIdentityStore())
+	w.clients.EC2 = r261bAttachments{w.clients.EC2, []ec2types.TransitGatewayVpcAttachment{{
+		VpcId: aws.String("vpc-0partner00000000a"), VpcOwnerId: aws.String(refForeignAccount), State: ec2types.TransitGatewayAttachmentStateAvailable,
+	}}}
+	tgw := resource.Resource{ID: "tgw-0a1b2c3d4e5f6a7b8", Type: "tgw", RawStruct: ec2types.TransitGateway{TransitGatewayId: aws.String("tgw-0a1b2c3d4e5f6a7b8")}}
+	trefWantRow(t, trefRun(w.clients, "", tgw, refRelatedDef(t, "tgw", "vpc"), w.loaded()), "(0+)")
+}
+
+// An EXTERNAL deployment controller names the task definition in the service's
+// PRIMARY task set
+// (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_TaskSet.html),
+// and every pivot of the service reads it there.
+func TestR261bDev_ExternalServiceHasThePivotsOfItsPrimaryTaskSet(t *testing.T) {
+	b := newRefBench(t)
+	counted := 0
+	for _, src := range b.byType["ecs-svc"] {
+		svc, ok := src.RawStruct.(ecstypes.Service)
+		if !ok || svc.TaskDefinition == nil {
+			continue
+		}
+		src = t567Typed(src, "ecs-svc")
+		external := src
+		ext := svc
+		ext.TaskDefinition, ext.TaskSets = nil, []ecstypes.TaskSet{{Status: aws.String("PRIMARY"), TaskDefinition: svc.TaskDefinition}}
+		external.RawStruct = ext
+		for _, target := range []string{"ecr", "secrets", "logs", "sfn", "role"} {
+			def := refRelatedDef(t, "ecs-svc", target)
+			want, got := trefRun(refClients(), "", src, def, b.cache), trefRun(refClients(), "", external, def, b.cache)
+			counted += want.Result.Count()
+			trefWantRow(t, got, trefBadge(want.Result), want.Result.ResourceIDs()...)
+		}
+	}
+	if counted == 0 {
+		t.Fatal("no demo service has a pivot through its task definition")
+	}
+}
+
+type r261bManagedACL struct{ awsclient.WAFv2API }
+
+func (r261bManagedACL) GetWebACL(context.Context, *wafv2.GetWebACLInput, ...func(*wafv2.Options)) (*wafv2.GetWebACLOutput, error) {
+	return &wafv2.GetWebACLOutput{WebACL: &wafv2types.WebACL{
+		DefaultAction:                       &wafv2types.DefaultAction{Allow: &wafv2types.AllowAction{}},
+		PreProcessFirewallManagerRuleGroups: []wafv2types.FirewallManagerRuleGroup{{Name: aws.String("acme-baseline"), Priority: 0}},
+	}}, nil
+}
+
+// PreProcessFirewallManagerRuleGroups is "The first set of rules for AWS WAF to
+// process in the web ACL"
+// (https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html).
+func TestR261bDev_FirewallManagerGroupsAreRules(t *testing.T) {
+	b := newRefBench(t)
+	clients := refClients()
+	clients.WAFv2 = r261bManagedACL{clients.WAFv2}
+	acl := t567Typed(b.byType["waf"][0], "waf")
+	out, err := awsclient.EnrichWAFLogging(context.Background(), clients, []resource.Resource{acl}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range out.Findings[acl.ID] {
+		if f.Code == "waf.no-rules" {
+			t.Errorf("an ACL with a Firewall Manager rule group reads %q", f.Phrase)
+		}
+	}
+
+}
+
+// OperationsRole is the environment's own description, so it is known when its
+// configuration settings are not.
+func TestR261bDev_OperationsRoleOutlivesUnreadSettings(t *testing.T) {
+	w := newTrefWorld(t, "role")
+	held := w.page[0].ID
+	w.inj.fail = t576DenyOp("DescribeConfigurationSettings")
+	env := resource.Resource{ID: "acme-env", Name: "acme-env", Type: "eb", Fields: map[string]string{}, RawStruct: ebtypes.EnvironmentDescription{
+		ApplicationName: aws.String("acme"), EnvironmentName: aws.String("acme-env"), OperationsRole: aws.String("arn:aws:iam::" + refAccount + ":role/" + held),
+	}}
+	got := trefRun(w.clients, "", env, refRelatedDef(t, "eb", "role"), w.loaded())
+	trefWantRow(t, got, "(1+)", held)
+	if err := trefReported(got); !r261bNamesRefusal(err, "DescribeConfigurationSettings") {
+		t.Errorf("reports %v, want the refusal", err)
+	}
 }

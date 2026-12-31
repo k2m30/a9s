@@ -153,7 +153,7 @@ func checkECSSvcLogs(ctx context.Context, clients any, res resource.Resource, ca
 	if !ok {
 		return NotRead("logs")
 	}
-	taskDefARN := aws.ToString(raw.TaskDefinition)
+	taskDefARN := ecsServiceTaskDefinition(raw)
 	if taskDefARN == "" {
 		return foundNone("logs", "raw.TaskDefinition")
 	}
@@ -191,7 +191,7 @@ func checkECSSvcRole(ctx context.Context, clients any, res resource.Resource, ca
 	}
 	refs := []string{aws.ToString(raw.RoleArn)}
 	var def relatedRead
-	if td := aws.ToString(raw.TaskDefinition); td != "" {
+	if td := ecsServiceTaskDefinition(raw); td != "" {
 		switch taskDef, err := ecsTaskDefinition(ctx, clients, td); {
 		case err != nil || taskDef == nil:
 			def = unreadBy(err)

@@ -186,7 +186,9 @@ var wafSignals = []signal{ //nolint:gochecknoglobals // static declaration, read
 				// WAF applies the default action to every request no rule
 				// matches: with no rules, Block stops everything and only
 				// Allow leaves the resource unprotected.
-				a.unprotected = out.WebACL.DefaultAction != nil && out.WebACL.DefaultAction.Allow != nil
+				// Firewall Manager's rule groups are not among Rules.
+				a.unprotected = out.WebACL.DefaultAction != nil && out.WebACL.DefaultAction.Allow != nil &&
+					len(out.WebACL.PreProcessFirewallManagerRuleGroups)+len(out.WebACL.PostProcessFirewallManagerRuleGroups) == 0
 			} else {
 				a.summary = fmt.Sprintf("%d/%d BLOCK", blockCount, ruleCount)
 			}

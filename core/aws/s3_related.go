@@ -342,7 +342,7 @@ func checkS3Backup(ctx context.Context, clients any, res resource.Resource, cach
 	case bucketRegion == "":
 		return NotRead("backup")
 	case bucketRegion != region:
-		return relatedResultTrunc("backup", nil, nil)
+		return relatedAnswer("backup", relatedRead{gaps: aside(truncated.failure())})
 	}
 	c, _ := clients.(*ServiceClients)
 	return backupPivot(bkList, truncated, backupTarget{arn: bucketARN, unread: "GetBucketTagging"}.withTags(s3BucketTags(ctx, c, bucket)))

@@ -133,7 +133,7 @@ func checkEIPASG(ctx context.Context, clients any, res resource.Resource, cache 
 	// The instance was located and read: its ASG membership is definitively
 	// empty, regardless of whether other EC2 pages were truncated.
 	if instanceReadable {
-		return foundNone("asg", "instanceReadable")
+		return relatedAnswer("asg", relatedRead{gaps: aside(truncated.failure())})
 	}
 	// The instance is not on this page (or its struct was unreadable). A
 	// truncated cache may hold it later, so report unknown rather than a

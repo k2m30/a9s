@@ -121,7 +121,7 @@ func checkECSSvcEbRule(ctx context.Context, clients any, res resource.Resource, 
 	}
 	raw, _ := assertStruct[ecstypes.Service](res.RawStruct)
 	clusterARN := aws.ToString(raw.ClusterArn)
-	family := taskDefFamily(cmp.Or(aws.ToString(raw.TaskDefinition), res.Fields["task_definition"]))
+	family := taskDefFamily(cmp.Or(ecsServiceTaskDefinition(raw), res.Fields["task_definition"]))
 
 	ruleList, truncated, err := relatedResourcesFor(ctx, clients, cache, "eb-rule")
 	if err != nil {
@@ -154,10 +154,10 @@ func checkECSSvcECR(ctx context.Context, clients any, res resource.Resource, cac
 	if !ok {
 		return NotRead("ecr")
 	}
-	if raw.TaskDefinition == nil || *raw.TaskDefinition == "" {
+	taskDefARN := ecsServiceTaskDefinition(raw)
+	if taskDefARN == "" {
 		return foundNone("ecr", "raw.TaskDefinition")
 	}
-	taskDefARN := *raw.TaskDefinition
 
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.ECS == nil {
@@ -196,10 +196,10 @@ func checkECSSvcSecrets(ctx context.Context, clients any, res resource.Resource,
 	if !ok {
 		return NotRead("secrets")
 	}
-	if raw.TaskDefinition == nil || *raw.TaskDefinition == "" {
+	taskDefARN := ecsServiceTaskDefinition(raw)
+	if taskDefARN == "" {
 		return foundNone("secrets", "raw.TaskDefinition")
 	}
-	taskDefARN := *raw.TaskDefinition
 
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.ECS == nil {
@@ -235,11 +235,7 @@ func checkECSSvcSFN(ctx context.Context, clients any, res resource.Resource, cac
 	if !ok {
 		return NotRead("sfn")
 	}
-	if raw.TaskDefinition == nil || *raw.TaskDefinition == "" {
-		return unreadZero(res, foundNone("sfn", "raw.TaskDefinition"))
-	}
-
-	family := taskDefFamily(*raw.TaskDefinition)
+	family := taskDefFamily(ecsServiceTaskDefinition(raw))
 	if family == "" {
 		return unreadZero(res, foundNone("sfn", "family"))
 	}
