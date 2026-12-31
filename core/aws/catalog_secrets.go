@@ -174,6 +174,8 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		FetchByIDs:             fetchByIDsWithClients(FetchKMSKeysByIDs),
 		FieldKeys:              []string{"alias", "key_id", "arn", "status", "description", "aliases", "multi_region_key_type", "degraded_finding", "name"},
 		IssueEnricherFieldKeys: signalFields(kmsSignals...),
+		ComputedDetailPaths:    []string{"Policy", "KeyRotationEnabled", "RotationPeriodInDays", "NextRotationDate"},
+		DetailEnrich:           enrichKMS,
 		Related: []domain.RelatedDef{
 			{TargetType: "ebs", DisplayName: "EBS Volumes", Checker: checkKMSEBS, NeedsTargetCache: true, Truncated: true, Mirror: true},
 			{TargetType: "dbi", DisplayName: "RDS Instances", Checker: checkKMSRDS, NeedsTargetCache: true, Truncated: true, Mirror: true},

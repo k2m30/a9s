@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of a KMS key shows its key policy and, for a key that can rotate,
+  whether rotation is on, its period and the next rotation date.
 - The detail of a pipeline shows its stages and actions with their
   configuration, its role, artifact store, triggers and variables.
 - The detail of a Redis replication group shows the engine version, parameter

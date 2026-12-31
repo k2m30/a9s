@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kms"
 	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
 	"github.com/aws/smithy-go"
@@ -66,7 +67,12 @@ func (f *KMSFake) GetKeyRotationStatus(_ context.Context, input *kms.GetKeyRotat
 	if _, ok := f.fix.Keys[*input.KeyId]; !ok {
 		return nil, fmt.Errorf("GetKeyRotationStatus: key %q not found", *input.KeyId)
 	}
-	return &kms.GetKeyRotationStatusOutput{KeyRotationEnabled: f.fix.RotationEnabled[*input.KeyId]}, nil
+	out := &kms.GetKeyRotationStatusOutput{KeyRotationEnabled: f.fix.RotationEnabled[*input.KeyId]}
+	if out.KeyRotationEnabled {
+		out.RotationPeriodInDays = aws.Int32(365)
+		out.NextRotationDate = &f.fix.NextRotation
+	}
+	return out, nil
 }
 
 // ListGrants is a no-op stub satisfying KMSListGrantsAPI.

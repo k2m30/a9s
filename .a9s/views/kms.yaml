@@ -20,6 +20,10 @@ detail_hashes:
   "key:multi_region_key_type": 29dea7cf0e73fc0d
   EncryptionAlgorithms: c140468d3249c14c
   SigningAlgorithms: 33531c1e5da45fa5
+  KeyRotationEnabled: dc9e1db532e45201
+  RotationPeriodInDays: d2aed6e313f50386
+  NextRotationDate: d894ee9e6521942c
+  Policy: 413be23535f2834b
 list:
   Alias:
     key: alias
@@ -52,3 +56,7 @@ detail:
   - { key: multi_region_key_type, label: MultiRegionKeyType }
   - EncryptionAlgorithms
   - SigningAlgorithms
+  - KeyRotationEnabled
+  - RotationPeriodInDays
+  - NextRotationDate
+  - Policy

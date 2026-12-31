@@ -28,6 +28,8 @@ type KMSFixtures struct {
 	// (the fake's zero-value default), matching real CMKs that ship with
 	// rotation off. Backs EnrichKMSRotation's kms.rotation-disabled check.
 	RotationEnabled map[string]bool
+	// NextRotation is the next rotation date of every key that rotates.
+	NextRotation time.Time
 }
 
 // KMSAccessDeniedKeyID names the ListKeys entry whose DescribeKey call the
@@ -611,7 +613,7 @@ var sharedKMSFixtures = shared(func() *KMSFixtures {
 		KMSCrossAccountPolicy:                  true,
 	}
 
-	return &KMSFixtures{KeyList: keyMetadata, Keys: keys, Aliases: aliases, KeyPolicies: keyPolicies, RotationEnabled: rotationEnabled}
+	return &KMSFixtures{KeyList: keyMetadata, Keys: keys, Aliases: aliases, KeyPolicies: keyPolicies, RotationEnabled: rotationEnabled, NextRotation: time.Now().UTC().AddDate(0, 3, 0)}
 })
 
 func NewKMSFixtures() *KMSFixtures {

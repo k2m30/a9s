@@ -25,6 +25,7 @@ func secretsDefaultViews() map[string]ViewDef {
 				{Path: "KeyUsage"}, {Path: "KeySpec"}, {Path: "KeyManager"}, {Path: "Enabled"},
 				{Path: "CreationDate"}, {Path: "Origin"}, {Path: "MultiRegion"}, {Key: "multi_region_key_type", Label: "MultiRegionKeyType"},
 				{Path: "EncryptionAlgorithms"}, {Path: "SigningAlgorithms"},
+				{Path: "KeyRotationEnabled"}, {Path: "RotationPeriodInDays"}, {Path: "NextRotationDate"}, {Path: "Policy"},
 			},
 		},
 	}

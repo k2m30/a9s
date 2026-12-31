@@ -1,6 +1,14 @@
 package unit_test
 
-import "testing"
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
+
+	"github.com/k2m30/a9s/v3/core/resource"
+)
 
 // ListPipelines returns a name, a version and dates; only the declaration says
 // what runs, from which source, and to where.
@@ -19,4 +27,32 @@ func TestT261_Pipeline_ShowsWhatItDeploys(t *testing.T) {
 	}
 	regional, _ := t261b1Open(t, "pipeline", "acme-infra-pipeline")
 	regional.wantShown(t, "ArtifactStores", "acme-disaster-recovery")
+}
+
+// The list says nothing about who the key lets in or when it rotates, and a key
+// that cannot rotate is not asked.
+func TestT261_KMS_ShowsWhoCanUseItAndWhenItRotates(t *testing.T) {
+	page, _ := t261b1Open(t, "kms", "a1b2c3d4-5678-90ab-cdef-111111111111")
+	page.wantShown(t, "Policy", "role/acme-ec2-instance-profile")
+	page.wantShown(t, "KeyRotationEnabled", "Yes")
+	page.wantShown(t, "RotationPeriodInDays", "365")
+	page.wantShown(t, "NextRotationDate", "20")
+
+	rows := t261Rows(t)["kms"]
+	i := slices.IndexFunc(rows, func(r resource.Resource) bool {
+		m, ok := r.RawStruct.(*kmstypes.KeyMetadata)
+		return ok && m.MultiRegionConfiguration != nil && m.MultiRegionConfiguration.MultiRegionKeyType == kmstypes.MultiRegionKeyTypeReplica
+	})
+	if i < 0 {
+		t.Fatal("the demo has no replica key")
+	}
+	dctx, inj := t261Demo()
+	if _, err := resource.GetDetailEnricher("kms")(t.Context(), dctx, rows[i]); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range inj.calls {
+		if strings.Contains(c.Op, "GetKeyRotationStatus") {
+			t.Errorf("a replica key is asked for its rotation status: %v", inj.calls)
+		}
+	}
 }

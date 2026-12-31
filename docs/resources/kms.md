@@ -121,6 +121,15 @@ Transcribed from `docs/attention-signals.md § Signals § SECRETS & CONFIG` row 
   - **API call**: `GetKeyPolicy` — the same read as the wildcard-principal signal.
   - **Cost shape**: per-resource.
 
+### 3.4 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the key policy and, for a key the background check asks about rotation, its rotation status. List views are never affected.
+
+- AWS API: `GetKeyPolicy` (policy `default`), `GetKeyRotationStatus`
+- Payload: `Policy`, `KeyRotationEnabled`, `RotationPeriodInDays`, `NextRotationDate`, as AWS returns them
+- Cache: none
+- Failure: a flash message; the rows show `not read: <cause>`. A key that is not asked about rotation shows `-`
+
 ### 3.3 Wave 3 — OUT OF SCOPE
 
 - OUT OF SCOPE: Key-policy analysis per key (`Principal:*` detection).
