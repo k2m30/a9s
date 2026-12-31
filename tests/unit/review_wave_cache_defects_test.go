@@ -260,7 +260,7 @@ func (f *fakeLambdaListEventSourceMappingsUnionPin) ListEventSourceMappings(_ co
 
 // TestKinesis_Related_Lambda_PartialCacheMatch_UnionsCachedAndUncachedIDs: when
 // the API returns two distinct FunctionArns and the lambda ResourceCache entry
-// exists (not truncated) but resolves only one of them by Fields["arn"],
+// stopped short and resolves only one of them by Fields["arn"],
 // lambdaEventSourceMappingLambdaCheck (core/aws/related_common.go) falls back
 // to lambdaFunctionNameFromARN for the other, so an API-confirmed trigger is
 // counted.
@@ -283,7 +283,7 @@ func TestKinesis_Related_Lambda_PartialCacheMatch_UnionsCachedAndUncachedIDs(t *
 	}
 
 	cacheEntry := resource.ResourceCacheEntry{
-		IsTruncated: false,
+		IsTruncated: true,
 		Resources: []resource.Resource{
 			{ID: "fn-cached", Name: "fn-cached", Fields: map[string]string{"arn": cachedFnArn}},
 		},

@@ -543,7 +543,7 @@ func TestRelated_EKS_ASG_DoesNotDependOnASGList(t *testing.T) {
 
 	for name, entry := range map[string]resource.ResourceCacheEntry{
 		"truncated empty": {Resources: []resource.Resource{}, IsTruncated: true},
-		"unrelated groups": {Resources: []resource.Resource{
+		"unrelated groups on the pages read": {IsTruncated: true, Resources: []resource.Resource{
 			{ID: "acme-batch-spot", Name: "acme-batch-spot", Fields: map[string]string{}},
 		}},
 	} {

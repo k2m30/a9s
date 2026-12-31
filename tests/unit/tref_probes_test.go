@@ -12,9 +12,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	elasticachetypes "github.com/aws/aws-sdk-go-v2/service/elasticache/types"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
 	"github.com/k2m30/a9s/v3/core/app"
+	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime"
@@ -62,6 +64,7 @@ var trefReaders = map[string]string{
 	"checkTGLambda":                   "AWS answered: the registered targets",
 	"checkTGWRole":                    "AWS keeps the service-linked role",
 	"checkVPCER53":                    "AWS answered: the endpoint's own hosted zones",
+	"checkASGSNS":                     "AWS answered: DescribeNotificationConfigurations, DescribeLifecycleHooks",
 	"checkWAFELB":                     "AWS answered: ListResourcesForWebACL",
 	"checkWAFAPIGW":                   "AWS answered: ListResourcesForWebACL",
 
@@ -212,4 +215,40 @@ func TestTrefDev_ProbedListIsNotReadAgain(t *testing.T) {
 			})
 		}
 	}
+}
+
+// An association AWS itself returned counts the rows Enter opens too: the
+// mapping of a deleted queue names a queue the whole list lacks.
+func TestTrefDev_AssociationWithoutARowIsNotCounted(t *testing.T) {
+	const queueARN = "arn:aws:sqs:us-east-1:123456789012:acme-orders"
+	fn := resource.Resource{ID: "acme-worker", Name: "acme-worker", Fields: map[string]string{}, RawStruct: lambdatypes.FunctionConfiguration{FunctionName: aws.String("acme-worker")}}
+	for _, tc := range []struct {
+		name      string
+		rows      []resource.Resource
+		truncated bool
+		want      string
+	}{
+		{"the whole list lacks it", nil, false, "(0)"},
+		{"the list holds it", []resource.Resource{{ID: "acme-orders", Name: "acme-orders"}}, false, "(1)"},
+		{"the list stopped short", nil, true, "(1)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clients := &awsclient.ServiceClients{Region: "us-east-1", Lambda: trefMappings{arn: queueARN}}
+			cache := resource.ResourceCache{"sqs": {Resources: tc.rows, IsTruncated: tc.truncated}}
+			res := checkerByTarget(t, "lambda", "sqs")(context.Background(), clients, fn, cache)
+			if got := claimCell(res); got != tc.want {
+				t.Errorf("SQS row = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// trefMappings answers ListEventSourceMappings with one queue.
+type trefMappings struct {
+	awsclient.LambdaAPI
+	arn string
+}
+
+func (m trefMappings) ListEventSourceMappings(context.Context, *lambda.ListEventSourceMappingsInput, ...func(*lambda.Options)) (*lambda.ListEventSourceMappingsOutput, error) {
+	return &lambda.ListEventSourceMappingsOutput{EventSourceMappings: []lambdatypes.EventSourceMappingConfiguration{{EventSourceArn: aws.String(m.arn)}}}, nil
 }

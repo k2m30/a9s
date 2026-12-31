@@ -137,20 +137,26 @@ func regionalAnswer(clients any, target string, reads map[string]relatedRead) re
 
 // associatedTargets reads refs an AWS answer returned as the association
 // itself — an event source mapping, a target's health, the resources a web ACL
-// protects — as target row IDs: AWS says those targets are there, so no row of
-// theirs is looked for. A ref that names no local row makes the count a lower
+// protects — as target row IDs. AWS gave the answer, so no read is made for
+// them and one the session's list cannot settle counts; one that a whole list
+// lacks (a deleted queue's mapping, a zone an AWS service owns) has no row to
+// open and does not. A ref that names no local row makes the count a lower
 // bound. A reference a resource's own configuration names goes through
 // namedTargets.
 func associatedTargets(clients any, cache resource.ResourceCache, target string, refs []string) relatedRead {
 	rc := refContext(clients, cache, target)
+	list, truncated, held := cachedRelatedList(cache, target)
+	settled := held && !truncated && !elsewhere(clients) && resource.GetFetchByIDs(target) == nil
 	var out relatedRead
 	for _, ref := range nonEmpty(refs...) {
 		id, ok := resource.ResolveRef(target, ref, rc)
-		if !ok {
+		switch {
+		case !ok:
 			out.partial = true
-			continue
+		case settled && !slices.ContainsFunc(list, func(r resource.Resource) bool { return r.ID == id }):
+		default:
+			out.ids = append(out.ids, id)
 		}
-		out.ids = append(out.ids, id)
 	}
 	return out
 }

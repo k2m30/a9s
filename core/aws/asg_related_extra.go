@@ -90,7 +90,7 @@ func checkASGSG(ctx context.Context, clients any, res resource.Resource, _ resou
 // checkASGSNS resolves SNS topics associated with this ASG via notification and lifecycle hook configurations.
 // autoscaling:DescribeNotificationConfigurations.TopicARN
 // autoscaling:DescribeLifecycleHooks.NotificationTargetARN (if it's an SNS ARN)
-func checkASGSNS(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkASGSNS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	asg, ok := assertStruct[asgtypes.AutoScalingGroup](res.RawStruct)
 	if !ok {
 		return NotRead("sns")
@@ -121,12 +121,11 @@ func checkASGSNS(ctx context.Context, clients any, res resource.Resource, _ reso
 		}
 		return out.NotificationConfigurations, out.NextToken, nil
 	})
-	notifications := pagedRead(complete, err)
+	var topics []string
 	for _, n := range notifs {
-		if n.TopicARN != nil && *n.TopicARN != "" {
-			notifications.ids = append(notifications.ids, *n.TopicARN)
-		}
+		topics = append(topics, aws.ToString(n.TopicARN))
 	}
+	notifications := joinReads(associatedTargets(clients, cache, "sns", topics), pagedRead(complete, err))
 
 	hookOut, err := asgAPI.DescribeLifecycleHooks(ctx, &autoscaling.DescribeLifecycleHooksInput{
 		AutoScalingGroupName: aws.String(asgName),
@@ -134,16 +133,14 @@ func checkASGSNS(ctx context.Context, clients any, res resource.Resource, _ reso
 	if err != nil {
 		return relatedAnswer("sns", joinReads(notifications, unreadBy(err)))
 	}
-	hooks := relatedRead{}
+	topics = nil
 	for _, h := range hookOut.LifecycleHooks {
-		if h.NotificationTargetARN == nil {
-			continue
-		}
-		if _, isTopic := ARNForService(*h.NotificationTargetARN, "sns"); isTopic {
-			hooks.ids = append(hooks.ids, *h.NotificationTargetARN)
+		// A hook may notify a queue instead.
+		if _, isTopic := ARNForService(aws.ToString(h.NotificationTargetARN), "sns"); isTopic {
+			topics = append(topics, *h.NotificationTargetARN)
 		}
 	}
-	return relatedAnswer("sns", joinReads(notifications, hooks))
+	return relatedAnswer("sns", joinReads(notifications, associatedTargets(clients, cache, "sns", topics)))
 }
 
 // checkASGVPC resolves VPCs associated with this ASG via VPCZoneIdentifier.

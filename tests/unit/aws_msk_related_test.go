@@ -170,10 +170,10 @@ func TestRelated_MSK_Lambda_Found(t *testing.T) {
 // TestRelated_MSK_Lambda_MappedFnNotInCache_FallsBackToARNBareName pins the
 // union contract (core/aws/related_common.go
 // lambdaEventSourceMappingLambdaCheck): a ListEventSourceMappings-confirmed
-// FunctionArn that is NOT the one resolved in a non-truncated lambda
-// ResourceCache is not dropped — it is still counted via the bare function
-// name parsed from its own ARN: the API result is authoritative regardless
-// of cache membership.
+// FunctionArn that no page read of the lambda list holds
+// is not dropped — it is still counted via the bare function
+// name parsed from its own ARN: a list that stopped short
+// settles nothing about it.
 func TestRelated_MSK_Lambda_MappedFnNotInCache_FallsBackToARNBareName(t *testing.T) {
 	const clusterARN = "arn:aws:kafka:us-east-1:123456789012:cluster/analytics-kafka-cluster/abc-123"
 	const mappedFnArn = "arn:aws:lambda:us-east-1:123456789012:function:kafka-consumer"
@@ -189,6 +189,7 @@ func TestRelated_MSK_Lambda_MappedFnNotInCache_FallsBackToARNBareName(t *testing
 
 	cache := resource.ResourceCache{
 		"lambda": resource.ResourceCacheEntry{
+			IsTruncated: true,
 			Resources: []resource.Resource{
 				{ID: "unrelated-fn", Name: "unrelated-fn", Fields: map[string]string{"arn": cachedFnArn}},
 			},
