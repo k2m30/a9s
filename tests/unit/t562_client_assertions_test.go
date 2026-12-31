@@ -19,9 +19,9 @@ import (
 
 // Every narrow interface a checker asserts off a ServiceClients field must be
 // satisfied by the client CreateServiceClients puts in that field. A wrapper
-// (the in-flight coalescing ones) that exposes only the aggregate makes the
-// assertion fail on a live session, and the check it guards silently never
-// runs — while every unit test, whose fake embeds the aggregate, passes.
+// that exposes only the aggregate makes the assertion fail on a live session,
+// and the check it guards silently never runs — while every unit test, whose
+// fake embeds the aggregate, passes.
 func TestT562_EveryAssertedClientInterfaceHoldsOnTheLiveClients(t *testing.T) {
 	cfg := &packages.Config{
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,

@@ -385,7 +385,7 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 			msg.Uninspected, msg.Check = true, awsclient.CheckCap
 			return msg, nil
 		}
-		checkCtx, leave := p.Op.Places.Enter(ctx)
+		checkCtx, leave := p.Op.Places.Enter(awsclient.WithDetailOp(ctx, p.Op.ID))
 		defer leave()
 		r := c.probeEnrichmentRows(checkCtx, p.Op.Clients, p.Op.ResourceType, []resource.Resource{row}, true, p.Marks)
 		// An account-wide enricher answers for rows it was not asked about;
@@ -920,13 +920,10 @@ func (c *Core) runRelatedCheckers(
 // function, so a checker's NeedsTargetCache prefetch, timeout, panic
 // recovery, and lazy-add behavior can never diverge between them.
 //
-// ctx is wrapped with awsclient.WithDetailOp(ctx, op.ID) and the pass
-// (awsclient.WithDetailPass(ctx, op.Pass)) once here so every
-// AWS call this def's checker (and any NeedsTargetCache prefetch or
-// lazy-add FetchByIDs call) makes shares one coalescing namespace scoped to
-// this operation (core/aws/coalesce.go) — an operation's enricher and every
-// one of its related checkers coalesce concurrent identical calls with each
-// other; a later operation (fresh open or refresh) can never join them. The
+// ctx is marked with the operation and its pass once here, so every AWS call
+// this def's checker makes (a NeedsTargetCache prefetch and a lazy-add
+// FetchByIDs call included) is joined with the equal ones of the operation's
+// detail, row check and other checkers (core/aws/coalesce.go). The
 // check is an item of op.Places, the limit the operation's reads share.
 func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.ResourceCache, mainCacheKeys map[string]struct{}, def resource.RelatedDef) (result messages.RelatedCheckResult) {
 	defer func() {

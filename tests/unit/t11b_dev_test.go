@@ -21,6 +21,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/k2m30/a9s/v3/core/app"
+	"github.com/k2m30/a9s/v3/core/app/apptest"
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/demo/fakes"
@@ -177,8 +178,8 @@ func TestT11bDev_TextViewOfAnOpenDetailDoesNotRerunItsEnrichment(t *testing.T) {
 }
 
 // A related re-check under the still-active operation reads AWS again: its
-// calls are a pass of their own and are not answered from the memo the
-// operation's first pass filled.
+// calls are a pass of their own and are not answered with what the
+// operation's first pass read.
 func TestT11bDev_RelatedRecheckReadsAWSAgain(t *testing.T) {
 	child := transferAgreementsChildShortName(t)
 	resource.SetRelatedForTest(child, []resource.RelatedDef{{TargetType: "sg", DisplayName: "Security Groups", Checker: noopChecker}})
@@ -198,20 +199,13 @@ func TestT11bDev_RelatedRecheckReadsAWSAgain(t *testing.T) {
 		t.Fatalf("related re-check passes = %v, want one re-check in a pass after the first", passes)
 	}
 
-	ledger := awsclient.NewCallLedger()
-	api := awsclient.NewCoalescingSFNWithLedger(fakes.NewSFN(), ledger)
+	clients, wire := apptest.NewWire(fakes.NewSFN())
 	in := &sfn.DescribeStateMachineInput{StateMachineArn: aws.String("arn:aws:states:us-east-1:123456789012:stateMachine:order-fulfillment-workflow")}
 	for _, pass := range []uint64{0, 0, passes[0]} {
 		ctx := awsclient.WithDetailPass(awsclient.WithDetailOp(context.Background(), 7), pass)
-		_, _ = api.DescribeStateMachine(ctx, in)
+		_, _ = clients.SFN.DescribeStateMachine(ctx, in)
 	}
-	executed := 0
-	for _, r := range ledger.Records() {
-		if r.Outcome == awsclient.CallExecuted {
-			executed++
-		}
-	}
-	if executed != 2 {
+	if executed := len(wire.Sent()); executed != 2 {
 		t.Errorf("DescribeStateMachine executed %d times over two calls of pass 0 and one of pass %d, want 2", executed, passes[0])
 	}
 }

@@ -144,12 +144,6 @@ func enrichDetail[E any](ctx context.Context, clients any, res resource.Resource
 		return res, err
 	}
 
-	// Every coalescing decorator (core/aws/coalesce.go) keys its singleflight
-	// group by this operation's ID: calls this enricher and its sibling
-	// related checkers make while opening/refreshing THIS detail share
-	// in-flight work, but an explicit refresh mints a brand-new operation ID
-	// (core/runtime.Core.BeginDetailOperation), so it can never join a
-	// pre-refresh call still in flight under the old one.
 	fetchCtx := context.WithValue(WithDetailOp(ctx, dctx.OpID), detailPolicyDocsKey{}, dctx.PolicyDocs)
 	notRead := map[string]string{}
 	var errs []error

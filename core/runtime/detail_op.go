@@ -21,11 +21,11 @@ import (
 //
 //   - Which AWS transport to call: op.Clients, captured once at
 //     construction, never re-read from the session afterward.
-//   - Which coalescing namespace concurrent AWS calls share: op.ID, wrapped
-//     onto every call's context via awsclient.WithDetailOp — the enricher and
-//     every related checker begun together share one in-flight call per
-//     underlying API key; a later operation (fresh open or refresh) can never
-//     join an earlier one's calls, because its ID is different.
+//   - Which AWS calls are joined: those made under op.ID, on every call's
+//     context through awsclient.WithDetailOp — the enricher, the row check and
+//     every related checker send an equal read once; a later operation (fresh
+//     open or refresh) never gets an earlier one's answer, because its ID is
+//     different.
 //   - Whether a given result is still wanted: a result is accepted only when
 //     its OperationID equals the session's current DetailOpGen (see
 //     messages.AspectDetailOp) — the operation that produced it is still the
@@ -45,9 +45,9 @@ type DetailOperation struct {
 	Region  string
 	Refresh bool
 	// Pass numbers the related re-checks run under this ID after its first
-	// pass (Core.RecheckDetail): its calls coalesce under (ID, Pass)
+	// pass (Core.RecheckDetail): its calls are joined under (ID, Pass)
 	// (awsclient.WithDetailPass), so a re-check reads AWS again instead of
-	// the answers an earlier pass memoized.
+	// getting an earlier pass's answers.
 	Pass uint64
 	// Places is the one limit of the operation's calls: its enrichment, its
 	// row check, and its related checkers in every pass each run as an item of

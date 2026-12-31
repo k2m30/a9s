@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/smithy-go"
 )
 
@@ -458,15 +459,22 @@ func ClassifyAWSError(err error) (code string, message string) {
 // isAWSRefusal reports whether err is AWS answering the request with a
 // client-side refusal (denied, not found, invalid): asked again, the same
 // request gets the same answer. A throttle, a server fault, a transport
-// failure, or a cancelled or lapsed context is not one. The SDK builds an
-// error whose code the service did not model with no fault at all, so a
-// denial is read off the code table as well.
+// failure, a cancelled or lapsed context, or an expired credential, which the
+// next request may have renewed, is not one. The SDK builds an error whose
+// code the service did not model (each "not configured" of S3) with no fault
+// at all, so a denial is read off the code table and the rest off the status.
 func isAWSRefusal(err error) bool {
 	apiErr, ok := errors.AsType[smithy.APIError](err)
 	if !ok {
 		return false
 	}
-	return awsCodeClass[apiErr.ErrorCode()] == ClassAccessDenied || apiErr.ErrorFault() == smithy.FaultClient && !isThrottle(err)
+	if class := awsCodeClass[apiErr.ErrorCode()]; class != "" {
+		return class == ClassAccessDenied
+	}
+	if _, retried := retry.DefaultRetryableErrorCodes[apiErr.ErrorCode()]; retried || isThrottle(err) {
+		return false
+	}
+	return apiErr.ErrorFault() == smithy.FaultClient || httpStatus(err)/100 == 4
 }
 
 // awsCodeClass is the AWS-error-code table ErrClass reads for the word every

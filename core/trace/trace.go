@@ -3,7 +3,7 @@
 // Package trace is an opt-in, process-wide structured event stream for the
 // detail-operation lifecycle: a fresh open/refresh beginning
 // (core/runtime.Core.BeginDetailOperation), the AWS calls it drives
-// (core/aws's coalescing decorators — executed vs served-from-memo), the
+// (core/aws/coalesce.go — executed, or served with the answer of an equal one), the
 // on-demand enrich engine's session-scoped cache reads/writes
 // (core/aws/detail_enrich_engine.go), and the fold that accepts or rejects
 // each async result back in core/app (core/app/handle.go). It makes the
@@ -16,14 +16,6 @@
 // every call site with a nontrivial Event field to compute (a rejection
 // reason string, a cache-write's accept/refuse verdict) gates that
 // computation behind Enabled() too, not just the eventual Emit call.
-//
-// Deliberately independent of core/aws's CallLedger (call_ledger.go): the
-// ledger is a structured, in-process, per-client-construction record a test
-// asserts against directly (Records/Duplicates); this package is a
-// human/tool-consumable JSON-lines stream, enabled process-wide by the
-// cmd/a9s --trace flag or directly by a test via Enable. Both instrument the
-// same call sites but serve different consumers, so neither depends on the
-// other.
 //
 // core/aws, core/runtime and core/app all need to emit from their own call
 // sites, so this package must sit below all three with no import-cycle risk

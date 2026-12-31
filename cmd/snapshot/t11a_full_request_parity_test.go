@@ -115,9 +115,8 @@ var errCallBudget = errors.New("call budget spent")
 
 // sdkOutputTypes maps the input type of every operation of every SDK client
 // the app builds to its output type, read from the method signatures of the
-// concrete clients in awsclient.ServiceClients (a coalescing wrapper holds its
-// client in its first, embedded member). The collector's clients are the same
-// SDK packages.
+// concrete clients in awsclient.ServiceClients. The collector's clients are the
+// same SDK packages.
 var sdkOutputTypes = sync.OnceValue(func() map[reflect.Type]reflect.Type {
 	m := map[reflect.Type]reflect.Type{}
 	sc := reflect.ValueOf(awsclient.CreateServiceClients(aws.Config{Region: "eu-west-1"})).Elem()
@@ -126,12 +125,8 @@ var sdkOutputTypes = sync.OnceValue(func() map[reflect.Type]reflect.Type {
 			continue
 		}
 		c := sc.Field(i)
-		for c.Kind() == reflect.Interface || (c.Kind() == reflect.Pointer && !c.IsNil() && c.Type().Elem().Name() != "Client") {
-			if c.Kind() == reflect.Interface {
-				c = c.Elem()
-				continue
-			}
-			c = c.Elem().Field(0)
+		if c.Kind() == reflect.Interface {
+			c = c.Elem()
 		}
 		if !c.IsValid() || c.Kind() != reflect.Pointer {
 			continue

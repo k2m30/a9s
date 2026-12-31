@@ -47,11 +47,19 @@ func isThrottle(err error) bool {
 			return true
 		}
 	}
-	respErr, ok := errors.AsType[interface {
+	return httpStatus(err) == http.StatusTooManyRequests
+}
+
+// httpStatus is the status AWS answered a failed call with, 0 when it did not
+// answer.
+func httpStatus(err error) int {
+	if respErr, ok := errors.AsType[interface {
 		error
 		HTTPStatusCode() int
-	}](err)
-	return ok && respErr.HTTPStatusCode() == http.StatusTooManyRequests
+	}](err); ok {
+		return respErr.HTTPStatusCode()
+	}
+	return 0
 }
 
 // newRetryer is the one retry policy of a9s, set on the session config by

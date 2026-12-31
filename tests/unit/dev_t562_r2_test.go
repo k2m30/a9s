@@ -3,17 +3,10 @@ package unit
 import (
 	"context"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"github.com/aws/aws-sdk-go-v2/service/ecs"
-	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
-	"github.com/aws/aws-sdk-go-v2/service/lambda"
-	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	smithy "github.com/aws/smithy-go"
@@ -265,108 +258,6 @@ func TestDevT562_PolicyVerdictNeedsTheBlock(t *testing.T) {
 	}
 	if _, marked := sr.TruncatedIDs[t562TrailBucket]; !marked {
 		t.Error("bucket not marked not inspected")
-	}
-}
-
-// ─── Coalescing wrappers ───────────────────────────────────────────────────
-
-type devR2ECSFake struct {
-	awsclient.ECSAPI
-	errs  []error
-	calls atomic.Int64
-}
-
-func (f *devR2ECSFake) DescribeTaskDefinition(_ context.Context, in *ecs.DescribeTaskDefinitionInput, _ ...func(*ecs.Options)) (*ecs.DescribeTaskDefinitionOutput, error) {
-	n := int(f.calls.Add(1)) - 1
-	if n < len(f.errs) && f.errs[n] != nil {
-		return nil, f.errs[n]
-	}
-	return &ecs.DescribeTaskDefinitionOutput{TaskDefinition: &ecstypes.TaskDefinition{TaskDefinitionArn: in.TaskDefinition}}, nil
-}
-
-// A throttle within one operation is asked again; a definitive refusal is the
-// operation's answer and is not.
-func TestDevT562_ECSMemoizesOnlyDefinitiveAnswers(t *testing.T) {
-	ctx := awsclient.WithDetailOp(context.Background(), domain.Gen(562))
-	in := &ecs.DescribeTaskDefinitionInput{TaskDefinition: aws.String("arn:aws:ecs:us-east-1:123456789012:task-definition/acme-api:7")}
-
-	throttled := &devR2ECSFake{errs: []error{&smithy.GenericAPIError{Code: "ThrottlingException", Message: "Rate exceeded"}}}
-	c := awsclient.NewCoalescingECS(throttled)
-	_, _ = c.DescribeTaskDefinition(ctx, in) //nolint:errcheck // the throttle is the input
-	if _, err := c.DescribeTaskDefinition(ctx, in); err != nil || throttled.calls.Load() != 2 {
-		t.Errorf("after a throttle: err = %v, calls = %d, want a second real call that succeeds", err, throttled.calls.Load())
-	}
-
-	deadline := &devR2ECSFake{errs: []error{context.DeadlineExceeded}}
-	c = awsclient.NewCoalescingECS(deadline)
-	_, _ = c.DescribeTaskDefinition(ctx, in) //nolint:errcheck // same
-	if _, err := c.DescribeTaskDefinition(ctx, in); err != nil || deadline.calls.Load() != 2 {
-		t.Errorf("after a deadline: err = %v, calls = %d, want a second real call that succeeds", err, deadline.calls.Load())
-	}
-
-	refused := &devR2ECSFake{errs: []error{&ecstypes.ClientException{Message: aws.String("Unable to describe task definition.")}}}
-	c = awsclient.NewCoalescingECS(refused)
-	_, _ = c.DescribeTaskDefinition(ctx, in) //nolint:errcheck // same
-	if _, err := c.DescribeTaskDefinition(ctx, in); err == nil || refused.calls.Load() != 1 {
-		t.Errorf("after a refusal: err = %v, calls = %d, want the refusal served from the operation", err, refused.calls.Load())
-	}
-}
-
-type devR2LambdaFake struct {
-	coalesceLambdaFake
-	release chan struct{}
-	entered chan struct{}
-	once    sync.Once
-}
-
-func (f *devR2LambdaFake) GetFunction(ctx context.Context, in *lambda.GetFunctionInput, _ ...func(*lambda.Options)) (*lambda.GetFunctionOutput, error) {
-	f.once.Do(func() { close(f.entered) })
-	<-f.release
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return &lambda.GetFunctionOutput{Configuration: &lambdatypes.FunctionConfiguration{FunctionName: in.FunctionName}}, nil
-}
-
-// A caller joining a flight gets the flight's answer on its own terms: the
-// caller that started the flight giving up does not fail the flight.
-func TestDevT562_FlightOutlivesItsLeadersCancellation(t *testing.T) {
-	fake := &devR2LambdaFake{release: make(chan struct{}), entered: make(chan struct{})}
-	c := awsclient.NewCoalescingLambda(fake)
-	in := &lambda.GetFunctionInput{FunctionName: aws.String("acme-api")}
-	op := awsclient.WithDetailOp(context.Background(), domain.Gen(563))
-
-	leaderCtx, cancel := context.WithCancel(op)
-	leaderDone := make(chan error, 1)
-	go func() {
-		_, err := c.GetFunction(leaderCtx, in)
-		leaderDone <- err
-	}()
-	<-fake.entered
-
-	joinerDone := make(chan error, 1)
-	go func() {
-		_, err := c.GetFunction(op, in)
-		joinerDone <- err
-	}()
-	time.Sleep(20 * time.Millisecond)
-	cancel()
-	select {
-	case err := <-leaderDone:
-		if err == nil {
-			t.Error("the cancelled leader returned no error")
-		}
-	case <-time.After(2 * time.Second):
-		t.Error("the cancelled leader is still waiting on the flight")
-	}
-	close(fake.release)
-	select {
-	case err := <-joinerDone:
-		if err != nil {
-			t.Errorf("joiner err = %v, want the flight's answer: its own context is live", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("joiner never returned")
 	}
 }
 

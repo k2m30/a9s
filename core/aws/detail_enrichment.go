@@ -51,9 +51,6 @@ type DetailEnrichmentCtx struct {
 	SkipCache bool
 
 	// OpID is the core/runtime.DetailOperation.ID this enrichment call was
-	// dispatched under. enrichDetail (detail_enrich_engine.go) wraps the
-	// fetch-side ctx with WithDetailOp(ctx, OpID) so every coalescing
-	// decorator (coalesce.go) keys its singleflight group per-operation —
-	// see WithDetailOp's doc comment.
+	// dispatched under; enrichDetail makes its reads under it (WithDetailOp).
 	OpID domain.Gen
 }

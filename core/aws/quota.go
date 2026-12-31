@@ -354,13 +354,17 @@ func newQuotaLimiter(region string) *quotaLimiter {
 func (l *quotaLimiter) install(stack *middleware.Stack) error {
 	return stack.Finalize.Insert(middleware.FinalizeMiddlewareFunc("RequestQuota",
 		func(ctx context.Context, in middleware.FinalizeInput, next middleware.FinalizeHandler) (middleware.FinalizeOutput, middleware.Metadata, error) {
-			// An SDK package is named after its service ID.
-			pkg := strings.ToLower(strings.ReplaceAll(awsmiddleware.GetServiceID(ctx), " ", ""))
-			if err := l.admit(ctx, l.buckets[pkg+"."+awsmiddleware.GetOperationName(ctx)]); err != nil {
+			if err := l.admit(ctx, l.buckets[sdkOperation(ctx)]); err != nil {
 				return middleware.FinalizeOutput{}, middleware.Metadata{}, err
 			}
 			return next.HandleFinalize(ctx, in)
 		}), "Retry", middleware.After)
+}
+
+// sdkOperation is "<sdk package>.<Operation>" of the call a middleware runs in.
+// An SDK package is named after its service ID.
+func sdkOperation(ctx context.Context) string {
+	return strings.ToLower(strings.ReplaceAll(awsmiddleware.GetServiceID(ctx), " ", "")) + "." + awsmiddleware.GetOperationName(ctx)
 }
 
 // admit returns when a call may be sent: at once, or when buckets have a token

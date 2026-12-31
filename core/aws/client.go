@@ -186,41 +186,32 @@ func NewAWSSessionContext(ctx context.Context, profile, region string) (aws.Conf
 }
 
 // CreateServiceClients creates all service clients from the given AWS config,
-// each retrying through newRetryer and all of them paced by one quotaLimiter
-// of their own.
+// each retrying through newRetryer, all of them joined by one joinedReads and
+// paced by one quotaLimiter of their own.
 func CreateServiceClients(cfg aws.Config) *ServiceClients {
 	// InRegion builds the other Regions' sets from the config as it was handed
-	// in: a limiter belongs to one Region.
+	// in: a limiter belongs to one Region, and so does an answer.
 	session := cfg
 	cfg.Retryer = newRetryer
-	cfg.APIOptions = append(slices.Clone(cfg.APIOptions), newQuotaLimiter(cfg.Region).install)
+	cfg.APIOptions = append(slices.Clone(cfg.APIOptions),
+		(&joinedReads{reads: map[string]*joinedRead{}}).install, newQuotaLimiter(cfg.Region).install)
 	return &ServiceClients{
-		cfg:    session,
-		Region: cfg.Region,
-		EC2:    ec2.NewFromConfig(cfg),
-		// S3/SNS/SFN/Lambda are wrapped with in-flight call coalescing
-		// (coalesce.go) — a detail open fires the same read (GetBucketPolicy/
-		// GetTopicAttributes/DescribeStateMachine/GetFunction) from a related
-		// checker and an on-demand enricher concurrently; singleflight shares
-		// one in-flight call's result instead of firing it twice. Once a call
-		// completes under a detail operation, its result is also memoized for
-		// the rest of that operation (completedResultMemo) so a later,
-		// sequential call under the SAME operation still doesn't re-fetch;
-		// calls with no active operation, and any call under a later
-		// operation, always re-execute.
-		S3:               NewCoalescingS3(s3.NewFromConfig(cfg)),
+		cfg:              session,
+		Region:           cfg.Region,
+		EC2:              ec2.NewFromConfig(cfg),
+		S3:               s3.NewFromConfig(cfg),
 		S3Control:        s3control.NewFromConfig(cfg),
 		RDS:              rds.NewFromConfig(cfg),
 		ElastiCache:      elasticache.NewFromConfig(cfg),
 		DocDB:            docdb.NewFromConfig(cfg),
 		EKS:              eks.NewFromConfig(cfg),
 		SecretsManager:   secretsmanager.NewFromConfig(cfg),
-		Lambda:           NewCoalescingLambda(lambda.NewFromConfig(cfg)),
+		Lambda:           lambda.NewFromConfig(cfg),
 		CloudWatch:       cloudwatch.NewFromConfig(cfg),
-		SNS:              NewCoalescingSNS(sns.NewFromConfig(cfg)),
+		SNS:              sns.NewFromConfig(cfg),
 		SQS:              sqs.NewFromConfig(cfg),
 		ELBv2:            elbv2.NewFromConfig(cfg),
-		ECS:              NewCoalescingECS(ecs.NewFromConfig(cfg)),
+		ECS:              ecs.NewFromConfig(cfg),
 		CloudFormation:   cloudformation.NewFromConfig(cfg),
 		IAM:              iam.NewFromConfig(cfg),
 		CloudWatchLogs:   cloudwatchlogs.NewFromConfig(cfg),
@@ -235,7 +226,7 @@ func CreateServiceClients(cfg aws.Config) *ServiceClients {
 		ECR:              ecr.NewFromConfig(cfg),
 		EFS:              efs.NewFromConfig(cfg),
 		EventBridge:      eventbridge.NewFromConfig(cfg),
-		SFN:              NewCoalescingSFN(sfn.NewFromConfig(cfg)),
+		SFN:              sfn.NewFromConfig(cfg),
 		CodePipeline:     codepipeline.NewFromConfig(cfg),
 		Kinesis:          kinesis.NewFromConfig(cfg),
 		WAFv2:            wafv2.NewFromConfig(cfg),

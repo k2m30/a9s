@@ -2,11 +2,9 @@ package unit
 
 // Fixture choice: "sfn" (not "ec2", the usual detail_workload_test.go
 // fixture) — it registers both a detail enricher (enrichSfn) and related
-// defs (checkSFNRole/checkSFNKMS/checkSFNLambda) that all call the SAME
-// coalesceable DescribeStateMachine operation under the same DetailOperation,
-// and it is one of the four services core/aws/coalesce.go wires a
-// ledger-capable coalescing decorator for (core/aws/call_ledger.go) — the
-// only fixture that lets apptest.NoDuplicateAWSCalls check something real.
+// defs (checkSFNRole/checkSFNKMS/checkSFNLambda) that all make the same
+// DescribeStateMachine call under the same DetailOperation, so
+// apptest.NoDuplicateAWSCalls checks something real.
 //
 // Action set: of open detail / open YAML / open JSON / Ctrl+R refresh /
 // toggle related / Back / related-row retry, the search keeps open
@@ -19,10 +17,10 @@ package unit
 // refresh already exercises structurally. This keeps the search at depth 4
 // with real branching at 3 of the 4 steps.
 //
-// The two invariants that need a live *app.Controller/*awsclient.CallLedger
+// The two invariants that need a live *app.Controller/*apptest.Wire
 // reference (LatchCleared, NoDuplicateAWSCalls) aren't expressible through
 // Check's (vs, pending, events) signature directly; NewController stashes the
-// current replay's controller/ledger into closure-captured variables that
+// current replay's controller/wire into closure-captured variables that
 // Check reads. Safe ONLY because Explorer.Explore's search is a pure
 // single-goroutine depth-first recursion (core/app/apptest/explorer.go) — the
 // variables are never read from a stale replay.
@@ -31,10 +29,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 
 	"github.com/k2m30/a9s/v3/core/app"
@@ -48,6 +49,17 @@ import (
 )
 
 const sfnInterleavingType = "sfn"
+
+// interleavingSFN answers DescribeStateMachine with an active state machine.
+type interleavingSFN struct {
+	awsclient.SFNAPI
+	describeCalls atomic.Int64
+}
+
+func (f *interleavingSFN) DescribeStateMachine(_ context.Context, in *sfn.DescribeStateMachineInput, _ ...func(*sfn.Options)) (*sfn.DescribeStateMachineOutput, error) {
+	f.describeCalls.Add(1)
+	return &sfn.DescribeStateMachineOutput{Status: sfntypes.StateMachineStatusActive, RoleArn: in.StateMachineArn}, nil
+}
 
 // sfnFixtureResource builds a minimal "sfn" resource carrying the "arn" field
 // checkSFNRole/checkSFNKMS/checkSFNLambda and sfnDescribe all key on, PLUS a
@@ -120,20 +132,15 @@ func TestApptestExplorer_DetailViewActionSpace_AllInvariantsHold(t *testing.T) {
 	const id = "sfn-explorer-0000001"
 
 	var lastCtrl *app.Controller
-	var lastLedger *awsclient.CallLedger
-	var lastFake *coalesceSfnFake
+	var lastWire *apptest.Wire
 
 	explorer := &apptest.Explorer{
 		NewController: func() *app.Controller {
 			c, core := newDetailParityHeadlessController(t)
-			fake := &coalesceSfnFake{}
-			ledger := awsclient.NewCallLedger()
-			core.Session().Clients = &awsclient.ServiceClients{
-				SFN: awsclient.NewCoalescingSFNWithLedger(fake, ledger),
-			}
+			clients, wire := apptest.NewWire(&interleavingSFN{})
+			core.Session().Clients = clients
 			lastCtrl = c
-			lastLedger = ledger
-			lastFake = fake
+			lastWire = wire
 			return c
 		},
 		Actions: sfnInterleavingActions(),
@@ -148,7 +155,7 @@ func TestApptestExplorer_DetailViewActionSpace_AllInvariantsHold(t *testing.T) {
 			if err := apptest.MonotonicCacheWrites(events); err != nil {
 				return err
 			}
-			if err := apptest.NoDuplicateAWSCalls(lastLedger); err != nil {
+			if err := apptest.NoDuplicateAWSCalls(lastWire); err != nil {
 				return err
 			}
 			// LatchCleared's contract ("cleared by quiescence") only makes
@@ -159,8 +166,8 @@ func TestApptestExplorer_DetailViewActionSpace_AllInvariantsHold(t *testing.T) {
 				// Without a real RawStruct every enrich is an ErrDetailEnrichSkipped no-op
 				// that never clears the latch. "open" is every replay's first action, so by
 				// quiescence its enrich has attempted DescribeStateMachine.
-				if lastFake.describeCalls.Load() == 0 {
-					return fmt.Errorf("apptest: quiescent but the coalescing SFN fake's DescribeStateMachine never fired — sfnFixtureResource's RawStruct must carry a real StateMachineArn so enrichSfn genuinely completes")
+				if !slices.ContainsFunc(lastWire.Sent(), func(s apptest.Sent) bool { return s.API == "sfn.DescribeStateMachine" }) {
+					return fmt.Errorf("apptest: quiescent but DescribeStateMachine never fired — sfnFixtureResource's RawStruct must carry a real StateMachineArn so enrichSfn genuinely completes")
 				}
 				if err := apptest.LatchCleared(lastCtrl, runtime.RelatedCacheKey(sfnInterleavingType, id)); err != nil {
 					return err
@@ -220,7 +227,7 @@ func TestApptestScheduler_StickyRefreshSupersededByReopen_LatchOnlyClearsOnGenui
 	const id = "sfn-sticky-0000001"
 	ctx := context.Background()
 	c, core := newDetailParityHeadlessController(t)
-	fake := &coalesceSfnFake{}
+	fake := &interleavingSFN{}
 	core.Session().Clients = &awsclient.ServiceClients{SFN: fake}
 	sched := apptest.NewScheduler(ctx, c)
 

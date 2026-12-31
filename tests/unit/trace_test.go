@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/app/apptest"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime"
 	"github.com/k2m30/a9s/v3/core/runtime/messages"
@@ -146,7 +146,7 @@ func TestTrace_SupersededFold_EmitsRejectionNamingBothOperations(t *testing.T) {
 // RunRelatedDef → the genuine checkSFNRole/checkSFNKMS/checkSFNLambda
 // checkers, not a synthetic loop of raw goroutines calling trace.Emit
 // directly) under a blocked fake SFN client, forcing real concurrent
-// DescribeStateMachine callers to race on the same coalescing key. Must be
+// DescribeStateMachine callers to race on the same read. Must be
 // run with -race: trace.Emit's sink write is meant to be safe for exactly
 // this concurrent-caller shape (see core/trace/trace.go's Emit doc comment).
 //
@@ -156,10 +156,8 @@ func TestTrace_SupersededFold_EmitsRejectionNamingBothOperations(t *testing.T) {
 func TestTrace_ConcurrentRelatedFanout_ProducesWellFormedNonInterleavedJSONLines(t *testing.T) {
 	const arn = "arn:aws:states:us-east-1:123456789012:stateMachine:trace-fanout"
 	fake := &detailOpSfnFake{describeBlock: make(chan struct{})}
-	decorated := awsclient.NewCoalescingSFN(fake)
-
 	_, core := newTestControllerAndCore(t)
-	core.Session().Clients = &awsclient.ServiceClients{SFN: decorated}
+	core.Session().Clients, _ = apptest.NewWire(fake)
 
 	var buf bytes.Buffer
 	trace.Enable(&buf)
@@ -203,10 +201,10 @@ func TestTrace_ConcurrentRelatedFanout_ProducesWellFormedNonInterleavedJSONLines
 	// checkSFNRole/checkSFNKMS/checkSFNLambda/checkSFNLogs all read the
 	// identical res.Fields["arn"] and call sfnDescribe concurrently under
 	// runRelatedCheckers' fan-out, so exactly one of the four reaches the
-	// inner fake and the other three join the in-flight singleflight call —
+	// inner fake and the other three join the call in flight —
 	// the real, non-synthetic concurrency this test exists to drive.
 	if got := fake.describeCalls.Load(); got != 1 {
-		t.Errorf("DescribeStateMachine reached the inner fake %d times, want 1 (role/kms/lambda/logs checkers must share one coalesced call)", got)
+		t.Errorf("DescribeStateMachine reached the inner fake %d times, want 1 (role/kms/lambda/logs checkers must share one call)", got)
 	}
 
 	lines := nonEmptyTraceLines(t, buf.String())

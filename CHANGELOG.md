@@ -48,6 +48,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Opening a detail asks AWS once for one thing: the detail, its row check and
+  its related rows share every equal read, for every service. A pipeline is
+  read once for its nine related rows, not nine times. Ctrl+R reads again.
 - A choice AWS states only by which member is present, such as a WAF action
   `Block` or `Allow`, reads as that name in the detail and YAML views. It was
   left out. A binary value that is text reads as the text.

@@ -1,7 +1,7 @@
 package unit
 
 // Posture-neutral stubs that let fakes built for other tests satisfy the
-// aggregate interfaces: the S3API/S3FullAPI bucket-posture and ACL reads, the
+// aggregate interfaces: the S3API bucket-posture and ACL reads, the
 // RDSAPI and DocDBAPI snapshot attribute read, and the RedshiftAPI cluster
 // parameter read.
 //
@@ -90,18 +90,6 @@ func w2RequireSSLOn() *redshift.DescribeClusterParametersOutput {
 	}
 }
 
-func (f *coalesceS3Fake) GetBucketPolicyStatus(_ context.Context, _ *s3.GetBucketPolicyStatusInput, _ ...func(*s3.Options)) (*s3.GetBucketPolicyStatusOutput, error) {
-	return w2HealthyPolicyStatus(), nil
-}
-
-func (f *coalesceS3Fake) GetBucketVersioning(_ context.Context, _ *s3.GetBucketVersioningInput, _ ...func(*s3.Options)) (*s3.GetBucketVersioningOutput, error) {
-	return w2HealthyVersioning(), nil
-}
-
-func (f *coalesceS3Fake) GetObjectLockConfiguration(_ context.Context, _ *s3.GetObjectLockConfigurationInput, _ ...func(*s3.Options)) (*s3.GetObjectLockConfigurationOutput, error) {
-	return w2HealthyObjectLock(), nil
-}
-
 func (f *enrichS3Fake) GetBucketPolicyStatus(_ context.Context, _ *s3.GetBucketPolicyStatusInput, _ ...func(*s3.Options)) (*s3.GetBucketPolicyStatusOutput, error) {
 	return w2HealthyPolicyStatus(), nil
 }
@@ -167,10 +155,6 @@ func (f *enrichS3FakeNoBucketAPIs) GetBucketAcl(_ context.Context, _ *s3.GetBuck
 }
 
 func (f *enrichS3Fake) GetBucketAcl(_ context.Context, _ *s3.GetBucketAclInput, _ ...func(*s3.Options)) (*s3.GetBucketAclOutput, error) {
-	return w2HealthyACL(), nil
-}
-
-func (f *coalesceS3Fake) GetBucketAcl(_ context.Context, _ *s3.GetBucketAclInput, _ ...func(*s3.Options)) (*s3.GetBucketAclOutput, error) {
 	return w2HealthyACL(), nil
 }
 

@@ -13,7 +13,7 @@
 // Not a virtual clock: nothing in the detail-operation path (BeginDetailOperation,
 // beginDetailWorkloadLocked, ExecuteTaskAt's KindEnrichDetail/KindRelatedCheck
 // cases, the fold logic in core/app/handle.go, session.PendingDetailRefresh,
-// core/aws/coalesce.go's singleflight/memo) reads a wall clock to decide
+// core/aws/coalesce.go's join) reads a wall clock to decide
 // ordering, a timeout, or acceptance — the only time.Now() reads anywhere
 // near this path (core/runtime/executor.go's availability-probe cases, and
 // costs' ensureCostsState) are metrics or an unrelated domain, never branched

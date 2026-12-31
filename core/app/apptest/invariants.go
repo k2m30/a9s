@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/k2m30/a9s/v3/core/app"
-	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/runtime"
 	"github.com/k2m30/a9s/v3/core/trace"
 )
@@ -104,19 +103,15 @@ func MonotonicCacheWrites(events []trace.Event) error {
 	return nil
 }
 
-// NoDuplicateAWSCalls wraps aws.CallLedger.Duplicates() as a descriptive
-// failure instead of a bare map the caller would otherwise have to format
-// itself — the ledger already IS the "at most one call per (operation, api,
-// args)" mechanism (core/aws/call_ledger.go); this only gives its answer the
-// same "descriptive failure, not a bool" shape as every other check here.
-func NoDuplicateAWSCalls(ledger *awsclient.CallLedger) error {
-	dups := ledger.Duplicates()
-	if len(dups) == 0 {
-		return nil
+// NoDuplicateAWSCalls asserts that no pass of an operation sent an equal read
+// twice (Wire.Repeated).
+func NoDuplicateAWSCalls(w *Wire) error {
+	var lines []string
+	for s, n := range w.Repeated() {
+		lines = append(lines, fmt.Sprintf("op=%d.%d %s(%s) sent %d times", s.Operation, s.Pass, s.API, s.Args, n))
 	}
-	lines := make([]string, 0, len(dups))
-	for k, n := range dups {
-		lines = append(lines, fmt.Sprintf("op=%d.%d %s(%s) executed %d times", k.Operation, k.Pass, k.API, k.Args, n))
+	if len(lines) == 0 {
+		return nil
 	}
 	sort.Strings(lines)
 	return fmt.Errorf("apptest: duplicate AWS calls: %s", strings.Join(lines, "; "))

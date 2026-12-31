@@ -18,6 +18,7 @@ import (
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 
 	"github.com/k2m30/a9s/v3/core/app"
+	"github.com/k2m30/a9s/v3/core/app/apptest"
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -157,10 +158,7 @@ func TestDetailOperation_Rotation_InvalidatesPreRotationOperation(t *testing.T) 
 }
 
 // detailOpSfnFake implements awsclient.SFNAPI, counting DescribeStateMachine
-// calls and optionally blocking on describeBlock before returning — the same
-// gated-release idiom aws_coalesce_test.go's coalesceSfnFake uses (not
-// reusable here directly: this file is package unit_test, that one lives in
-// package unit).
+// calls and optionally blocking on describeBlock before returning.
 type detailOpSfnFake struct {
 	awsclient.SFNDescribeExecutionAPI
 	describeCalls atomic.Int64
@@ -194,13 +192,13 @@ var _ awsclient.SFNAPI = (*detailOpSfnFake)(nil)
 
 // TestDetailOperation_OneFlightPerOperation_ConcurrentCallsUnderSameOpCoalesce
 // ties a REAL Core.BeginDetailOperation ID (not a raw domain.Gen literal) to
-// awsclient.WithDetailOp's coalescing namespace end to end: N concurrent
+// the join of awsclient.WithDetailOp end to end: N concurrent
 // identical DescribeStateMachine calls made under the same operation share
 // exactly one underlying call.
 func TestDetailOperation_OneFlightPerOperation_ConcurrentCallsUnderSameOpCoalesce(t *testing.T) {
 	const arn = "arn:aws:states:us-east-1:123456789012:stateMachine:order-processing"
 	fake := &detailOpSfnFake{describeBlock: make(chan struct{})}
-	decorated := awsclient.NewCoalescingSFN(fake)
+	clients, _ := apptest.NewWire(fake)
 
 	_, core := newTestControllerAndCore(t)
 	op, _ := core.BeginDetailOperation("sfn", resource.Resource{ID: arn}, "", false)
@@ -213,7 +211,7 @@ func TestDetailOperation_OneFlightPerOperation_ConcurrentCallsUnderSameOpCoalesc
 	for i := range n {
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = decorated.DescribeStateMachine(ctx, &sfn.DescribeStateMachineInput{StateMachineArn: aws.String(arn)})
+			_, errs[i] = clients.SFN.DescribeStateMachine(ctx, &sfn.DescribeStateMachineInput{StateMachineArn: aws.String(arn)})
 		}(i)
 	}
 	time.Sleep(20 * time.Millisecond)
@@ -232,13 +230,13 @@ func TestDetailOperation_OneFlightPerOperation_ConcurrentCallsUnderSameOpCoalesc
 
 // TestDetailOperation_OneFlightPerOperation_DifferentOperationsNeverCoalesce
 // pins that two REAL, successive Core.BeginDetailOperation calls (the shape
-// of an initial open followed by a Ctrl+R refresh) never share a singleflight
-// group, even for the identical AWS-level key — each operation's calls must
+// of an initial open followed by a Ctrl+R refresh) never share an
+// answer, even for the identical AWS-level key — each operation's calls must
 // execute independently.
 func TestDetailOperation_OneFlightPerOperation_DifferentOperationsNeverCoalesce(t *testing.T) {
 	const arn = "arn:aws:states:us-east-1:123456789012:stateMachine:order-processing"
 	fake := &detailOpSfnFake{describeBlock: make(chan struct{})}
-	decorated := awsclient.NewCoalescingSFN(fake)
+	clients, _ := apptest.NewWire(fake)
 
 	_, core := newTestControllerAndCore(t)
 	res := resource.Resource{ID: arn}
@@ -257,11 +255,11 @@ func TestDetailOperation_OneFlightPerOperation_DifferentOperationsNeverCoalesce(
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		_, errs[0] = decorated.DescribeStateMachine(ctx1, &sfn.DescribeStateMachineInput{StateMachineArn: aws.String(arn)})
+		_, errs[0] = clients.SFN.DescribeStateMachine(ctx1, &sfn.DescribeStateMachineInput{StateMachineArn: aws.String(arn)})
 	}()
 	go func() {
 		defer wg.Done()
-		_, errs[1] = decorated.DescribeStateMachine(ctx2, &sfn.DescribeStateMachineInput{StateMachineArn: aws.String(arn)})
+		_, errs[1] = clients.SFN.DescribeStateMachine(ctx2, &sfn.DescribeStateMachineInput{StateMachineArn: aws.String(arn)})
 	}()
 	time.Sleep(20 * time.Millisecond)
 	close(fake.describeBlock)

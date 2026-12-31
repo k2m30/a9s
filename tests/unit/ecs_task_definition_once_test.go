@@ -10,6 +10,7 @@ import (
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/aws/smithy-go"
 
+	"github.com/k2m30/a9s/v3/core/app/apptest"
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -49,6 +50,12 @@ func (f *onceECSFake) callsPerARN() map[string]int {
 		out[k] = v
 	}
 	return out
+}
+
+// joinedECS is the ECS client of a live session with fake in AWS's place.
+func joinedECS(fake awsclient.ECSAPI) awsclient.ECSAPI {
+	clients, _ := apptest.NewWire(fake)
+	return clients.ECS
 }
 
 func newOnceECSFake(def *ecstypes.TaskDefinition, err error) *onceECSFake {
@@ -183,7 +190,7 @@ func TestECSDetailOpenReadsOneTaskDefinitionOnce(t *testing.T) {
 				&awsclient.ServiceClients{ECS: alone, Region: "us-east-1"}, tc.src, cache)
 
 			shared := newOnceECSFake(onceTaskDefinition(), nil)
-			clients := &awsclient.ServiceClients{ECS: awsclient.NewCoalescingECS(shared), Region: "us-east-1"}
+			clients := &awsclient.ServiceClients{ECS: joinedECS(shared), Region: "us-east-1"}
 			ctx := awsclient.WithDetailOp(context.Background(), domain.Gen(11))
 			answers := onceRelatedAnswers(ctx, tc.shortName, clients, tc.src, cache)
 
@@ -224,7 +231,7 @@ func TestECSDetailOpenCostsOneRefusedReadWhateverTheRowCount(t *testing.T) {
 	} {
 		t.Run(tc.shortName, func(t *testing.T) {
 			alone := newOnceECSFake(onceTaskDefinition(), refusal)
-			aloneClients := &awsclient.ServiceClients{ECS: awsclient.NewCoalescingECS(alone), Region: "us-east-1"}
+			aloneClients := &awsclient.ServiceClients{ECS: joinedECS(alone), Region: "us-east-1"}
 			checkerByTarget(t, tc.shortName, "logs")(
 				awsclient.WithDetailOp(context.Background(), domain.Gen(12)), aloneClients, tc.src, cache)
 			oneRow := alone.callsPerARN()[onceTaskDefARN]
@@ -233,7 +240,7 @@ func TestECSDetailOpenCostsOneRefusedReadWhateverTheRowCount(t *testing.T) {
 			}
 
 			whole := newOnceECSFake(onceTaskDefinition(), refusal)
-			wholeClients := &awsclient.ServiceClients{ECS: awsclient.NewCoalescingECS(whole), Region: "us-east-1"}
+			wholeClients := &awsclient.ServiceClients{ECS: joinedECS(whole), Region: "us-east-1"}
 			onceRelatedAnswers(awsclient.WithDetailOp(context.Background(), domain.Gen(13)), tc.shortName, wholeClients, tc.src, cache)
 
 			if got := whole.callsPerARN()[onceTaskDefARN]; got != oneRow {
