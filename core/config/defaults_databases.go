@@ -19,7 +19,7 @@ func databasesDefaultViews() map[string]ViewDef {
 		"s3": {
 			Detail: []DetailField{
 				{Path: "Name"}, {Path: "BucketArn"}, {Path: "BucketRegion"}, {Path: "CreationDate"},
-				{Path: "Policy"},
+				{Path: "Policy"}, {Path: "CORSRules"}, {Path: "LifecycleRules"},
 			},
 		},
 		"redis": {

@@ -10,6 +10,8 @@ detail_hashes:
   BucketRegion: f83436611fb35369
   CreationDate: 9de39562d22bb856
   Policy: 413be23535f2834b
+  CORSRules: f34a83c56e172d83
+  LifecycleRules: 68552e34c2a05d82
 list:
   Bucket Name:
     key: name
@@ -30,3 +32,5 @@ detail:
   - BucketRegion
   - CreationDate
   - Policy
+  - CORSRules
+  - LifecycleRules

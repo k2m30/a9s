@@ -52,6 +52,8 @@ var enrichmentOnlyDetailFixtures = map[string]map[string]any{
 				},
 			},
 		},
+		"CORSRules":      awsclient.BucketEnriched{CORSRules: []s3types.CORSRule{{AllowedMethods: []string{"GET"}, AllowedOrigins: []string{"*"}}}},
+		"LifecycleRules": awsclient.BucketEnriched{LifecycleRules: []s3types.LifecycleRule{{ID: new("expire"), Status: s3types.ExpirationStatusEnabled}}},
 	},
 }
 

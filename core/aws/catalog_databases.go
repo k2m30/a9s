@@ -172,7 +172,7 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		RowTypes:  []reflect.Type{reflect.TypeFor[s3types.Bucket]()},
 		// Policy is the document GetBucketPolicy returns and lands on
 		// BucketEnriched when the detail opens.
-		ComputedDetailPaths: []string{"Policy"},
+		ComputedDetailPaths: []string{"Policy", "CORSRules", "LifecycleRules"},
 		RefToID:             s3RefToID,
 		LifecycleKey:        "status",
 		Aliases:             []string{"s3", "buckets"},

@@ -72,6 +72,10 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 			"StateReason":           {"Server.SpotInstanceShutdown", "Spot Instance was interrupted"},
 			"StateTransitionReason": {"Service initiated"},
 		}},
+		{"s3", "a9s-demo-healthy", map[string][]string{
+			"CORSRules":      {"https://app.example.com"},
+			"LifecycleRules": {"expire-noncurrent-versions", "90"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]
