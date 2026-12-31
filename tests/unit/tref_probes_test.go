@@ -5,11 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/codepipeline"
+	cptypes "github.com/aws/aws-sdk-go-v2/service/codepipeline/types"
 	elasticachetypes "github.com/aws/aws-sdk-go-v2/service/elasticache/types"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -21,6 +25,7 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime"
 	"github.com/k2m30/a9s/v3/core/runtime/messages"
+	"github.com/k2m30/a9s/v3/core/session"
 	"github.com/k2m30/a9s/v3/tests/unit"
 )
 
@@ -154,9 +159,8 @@ func TestTrefDev_DrillKeepsTheCountedRowNoPageHolds(t *testing.T) {
 	src := trefLambda(func(*lambdatypes.FunctionConfiguration) {})
 	c.ApplyIntents([]runtime.UIIntent{runtime.PushScreen{ID: runtime.ScreenDetail}})
 	c.EnsureDetailState(src, "lambda")
-	c.ApplyDetailRelated([]app.DetailRelatedRow{{TargetType: "kms", DisplayName: "KMS Keys", Count: 2, ResourceIDs: []string{counted[0].ID, counted[1].ID}}})
+	c.ApplyDetailRelated([]app.DetailRelatedRow{{TargetType: "kms", DisplayName: "KMS Keys", Count: 2, Truncated: true, ResourceIDs: []string{counted[0].ID, counted[1].ID}}})
 	c.Apply(app.Action{Kind: app.ActionRelatedSelect, Arg: "0"})
-	c.PatchListReapplyChecker(refRelatedDef(t, "lambda", "kms").Checker, src)
 	handlePage(c, messages.ResourcesLoaded{ResourceType: "kms", Resources: w.page[1:2], Provenance: messages.FetchProvenanceFilteredList})
 	if rows := c.Snapshot().Body.List.Rows; len(rows) != 2 {
 		t.Errorf("the drill shows %d row(s), want the 2 counted", len(rows))
@@ -251,4 +255,227 @@ type trefMappings struct {
 
 func (m trefMappings) ListEventSourceMappings(context.Context, *lambda.ListEventSourceMappingsInput, ...func(*lambda.Options)) (*lambda.ListEventSourceMappingsOutput, error) {
 	return &lambda.ListEventSourceMappingsOutput{EventSourceMappings: []lambdatypes.EventSourceMappingConfiguration{{EventSourceArn: aws.String(m.arn)}}}, nil
+}
+
+// trefBuild is a pipeline that runs one CodeBuild project.
+type trefBuild struct {
+	awsclient.CodePipelineAPI
+	project string
+}
+
+func (f trefBuild) GetPipeline(_ context.Context, in *codepipeline.GetPipelineInput, _ ...func(*codepipeline.Options)) (*codepipeline.GetPipelineOutput, error) {
+	return &codepipeline.GetPipelineOutput{Pipeline: &cptypes.PipelineDeclaration{Name: in.Name, Stages: []cptypes.StageDeclaration{{
+		Name: aws.String("Build"), Actions: []cptypes.ActionDeclaration{{Name: aws.String("Build"),
+			ActionTypeId:  &cptypes.ActionTypeId{Category: cptypes.ActionCategoryBuild, Owner: cptypes.ActionOwnerAws, Provider: aws.String("CodeBuild"), Version: aws.String("1")},
+			Configuration: map[string]string{"ProjectName": f.project}}}}}}}, nil
+}
+
+// trefEnter opens src's detail on one pivot, lands its answer and presses Enter
+// on the row.
+func trefEnter(t *testing.T, clients *awsclient.ServiceClients, src resource.Resource, def resource.RelatedDef, got messages.RelatedCheckResult) *app.Controller {
+	t.Helper()
+	c := newBlessedController(t, t567Core(t, clients))
+	account := session.NewIdentityStore()
+	account.Set(refAccount, nil)
+	clients.SetIdentityStore(account)
+	c.ApplyIntents([]runtime.UIIntent{runtime.PushScreen{ID: runtime.ScreenDetail}})
+	c.EnsureDetailState(src, src.Type)
+	c.ApplyDetailRelated([]app.DetailRelatedRow{{TargetType: def.TargetType, DisplayName: def.DisplayName}})
+	c.ApplyDetailRelatedResultIn(src.Type, "", src.ID, def.DisplayName, got.Result)
+	c.Apply(app.Action{Kind: app.ActionRelatedSelect, Arg: "0"})
+	if c.Snapshot().Body.List == nil {
+		t.Fatalf("%s to %s: Enter on %q opened no list", src.Type, def.TargetType, trefBadge(got.Result))
+	}
+	return c
+}
+
+// trefDrill is trefEnter on what the pivot answers over w's list.
+func trefDrill(t *testing.T, w *trefWorld, src resource.Resource, wantBadge string) *app.Controller {
+	t.Helper()
+	def := refRelatedDef(t, src.Type, w.target)
+	got := trefRun(w.clients, "", src, def, resource.ResourceCache{})
+	trefWantRow(t, got, wantBadge)
+	return trefEnter(t, w.clients, src, def, got)
+}
+
+// "(0+)" says the target may be on a page not read yet, so the page that holds
+// it shows it. The project's name is in the pipeline's definition, which a
+// loaded page does not carry.
+func TestTrefDev_DrillFindsTheTargetOnALaterPage(t *testing.T) {
+	w := newTrefWorld(t, "cb")
+	named := w.page[0]
+	w.page, w.cut = w.page[1:], true
+	w.clients.CodePipeline = trefBuild{w.clients.CodePipeline, named.ID}
+	c := trefDrill(t, w, resource.Resource{ID: "acme-release", Name: "acme-release", Type: "pipeline", Fields: map[string]string{}}, "(0+)")
+
+	handlePage(c, messages.ResourcesLoaded{ResourceType: "cb", Resources: w.page, Pagination: w.pagination(), Provenance: messages.FetchProvenanceFilteredList})
+	if rows := c.Snapshot().Body.List.Rows; len(rows) != 0 {
+		t.Errorf("the first page shows %d row(s), want 0", len(rows))
+	}
+	handlePage(c, messages.ResourcesLoaded{ResourceType: "cb", Resources: []resource.Resource{named}, Append: true, Provenance: messages.FetchProvenanceFilteredList})
+	if rows := c.Snapshot().Body.List.Rows; len(rows) != 1 || rows[0].ResourceID != named.ID {
+		t.Errorf("the page that holds %s shows %d row(s), want it alone", named.ID, len(rows))
+	}
+}
+
+// A subscription delivers to another account's queue: the local queue of the
+// same name is another queue, on every page.
+func TestTrefDev_DrillShowsNoLocalNamesakeOfAForeignTarget(t *testing.T) {
+	w := newTrefWorld(t, "sqs")
+	name := w.page[0].ID
+	endpoint := "arn:aws:sqs:us-east-1:" + refForeignAccount + ":" + name
+	sub := resource.Resource{ID: "arn:aws:sns:us-east-1:123456789012:acme-orders:1", Name: "acme-orders", Type: "sns-sub",
+		Fields: map[string]string{"protocol": "sqs", "endpoint": endpoint}}
+	c := trefDrill(t, w, sub, "(0+)")
+	handlePage(c, messages.ResourcesLoaded{ResourceType: "sqs", Resources: w.page, Provenance: messages.FetchProvenanceFilteredList})
+	if rows := c.Snapshot().Body.List.Rows; len(rows) != 0 {
+		t.Errorf("the drill shows %d row(s), want none: %s is another account's queue", len(rows), endpoint)
+	}
+}
+
+// A page is matched by a client set that holds the session's identity and no
+// service client: every checker answers from it without a call and without a
+// panic.
+func TestTrefDev_EveryCheckerMatchesAPageWithoutAClient(t *testing.T) {
+	clients := refClients().IdentityIn("")
+	byType, _ := buildDemoTypeCache(t)
+	for _, td := range resource.AllResourceTypes() {
+		for _, def := range resource.GetRelated(td.ShortName) {
+			if def.Checker == nil {
+				continue
+			}
+			page := resource.ResourceCache{def.TargetType: {Resources: byType[def.TargetType]}}
+			for _, src := range byType[td.ShortName] {
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							t.Errorf("%s to %s, row %s: %v", td.ShortName, def.TargetType, src.ID, r)
+						}
+					}()
+					def.Checker(context.Background(), clients, src, page)
+				}()
+			}
+		}
+	}
+}
+
+// One read of several that is refused beside found rows leaves a lower bound,
+// and the operator learns what was refused.
+func TestTrefDev_RefusedReadBesideFoundRowsIsReported(t *testing.T) {
+	denied := errors.New("AccessDenied: this one call")
+	for _, tc := range []struct{ source, target, op string }{
+		{"eks", "ec2", "DescribeNodegroup"},
+		{"eks", "ami", "DescribeLaunchTemplateVersions"},
+		{"apigw", "acm", "GetApiMappings"},
+		{"cf", "s3", "GetDistributionConfig"},
+		{"elb", "acm", "DescribeListenerCertificates"},
+		{"iam-group", "policy", "ListGroupPolicies"},
+	} {
+		t.Run(tc.source+" to "+tc.target, func(t *testing.T) {
+			b := newRefBench(t)
+			found := false
+			for _, src := range b.byType[tc.source] {
+				clients, inj := refClients(), &t576Injector{}
+				refused := false
+				inj.fail = func(_, op string, _ any) error {
+					if op != tc.op || refused {
+						return nil
+					}
+					refused = true
+					return denied
+				}
+				t576WrapClients(clients, inj)
+				got := trefRun(clients, "", t567Typed(src, tc.source), refRelatedDef(t, tc.source, tc.target), b.cache)
+				if !refused || got.Result.Count() == 0 {
+					continue
+				}
+				found = true
+				if err := trefReported(got); err == nil || !strings.Contains(err.Error(), "AccessDenied") || !got.Result.Truncated() {
+					t.Errorf("%s reads %q and reports %v, want a lower bound and the refused %s", src.ID, trefBadge(got.Result), err, tc.op)
+				}
+			}
+			if !found {
+				t.Fatalf("no demo %s finds a %s beside a refused %s", tc.source, tc.target, tc.op)
+			}
+		})
+	}
+}
+
+// trefScansWithMore lists the pivots found by scanning rows whose match needs
+// more than the row: an AWS call for each, or a list of another type. A page is
+// matched without either, so its drill shows no new row. It may only shrink.
+var trefScansWithMore = map[string]string{ // source: targets
+	"acm":      "r53",
+	"alarm":    "logs waf",
+	"ami":      "asg",
+	"cb":       "pipeline",
+	"dbc-snap": "backup",
+	"dbi-snap": "backup",
+	"eb":       "tg",
+	"ec2":      "tg",
+	"ecr":      "lambda pipeline",
+	"ecs-svc":  "ecr sfn",
+	"efs":      "lambda",
+	"kinesis":  "ddb",
+	"lambda":   "apigw eb-rule ecr tg",
+	"logs":     "alarm",
+	"r53":      "acm cf elb",
+	"rtb":      "subnet",
+	"secrets":  "eb",
+	"ses":      "eb-rule",
+	"waf":      "alarm",
+}
+
+// The list Enter opens is the answer the panel gave: a target that is on page
+// two of its list shows when that page loads, on every pivot that names its
+// target, and matching the page asks AWS nothing.
+func TestTrefDev_EveryPivotsTargetOnPageTwoIsInTheDrill(t *testing.T) {
+	byType, whole := buildDemoTypeCache(t)
+	account := refClients()
+	drilled := 0
+	for _, td := range resource.AllResourceTypes() {
+		for _, def := range td.Related {
+			if td.ShortName == "ct-events" || def.TargetType == "ct-events" || def.Checker == nil || resource.GetFetchByIDs(def.TargetType) != nil {
+				continue
+			}
+			for _, src := range byType[td.ShortName] {
+				src.Type = td.ShortName
+				held := def.Checker(context.Background(), account, src, whole)
+				ids := held.ResourceIDs()
+				if held.Region() != "" || held.Truncated() || held.EffectiveState() != domain.RelatedResolved || len(ids) == 0 {
+					continue
+				}
+				isHeld := func(r resource.Resource) bool { return slices.Contains(ids, r.ID) }
+				second := slices.DeleteFunc(slices.Clone(byType[def.TargetType]), func(r resource.Resource) bool { return !isHeld(r) })
+				first := slices.DeleteFunc(slices.Clone(byType[def.TargetType]), isHeld)
+				cache := maps.Clone(whole)
+				more := &resource.PaginationMeta{IsTruncated: true, NextToken: "page-2", TotalHint: -1}
+				cache[def.TargetType] = resource.ResourceCacheEntry{Resources: first, IsTruncated: true, Pagination: more}
+				got := trefRun(account, "", src, def, cache)
+				if len(second) != len(ids) || got.Result.Count() > 0 || !got.Result.Truncated() {
+					continue // an answer AWS gave, or a row every page may add to
+				}
+				drilled++
+				clients, inj := refClients(), &t576Injector{}
+				t576WrapClients(clients, inj)
+				c := trefEnter(t, clients, src, def, got)
+				calls := len(inj.calls)
+				handlePage(c, messages.ResourcesLoaded{ResourceType: def.TargetType, Resources: first, Pagination: more, Provenance: messages.FetchProvenanceFilteredList})
+				handlePage(c, messages.ResourcesLoaded{ResourceType: def.TargetType, Resources: second, Append: true, Provenance: messages.FetchProvenanceFilteredList})
+				rows := c.Snapshot().Body.List.Rows
+				needsMore := got.Result.Scans() && slices.Contains(strings.Fields(trefScansWithMore[td.ShortName]), def.TargetType)
+				if found := len(rows) == len(ids); found == needsMore {
+					t.Errorf("%s to %s (scans %v, listed %v): %s names %v on page two, and the drill shows %d row(s)", td.ShortName, def.TargetType, got.Result.Scans(), needsMore, src.ID, ids, len(rows))
+				}
+				if n := len(inj.calls) - calls; n != 0 {
+					t.Errorf("%s to %s: matching two pages made %d AWS call(s)", td.ShortName, def.TargetType, n)
+				}
+				break
+			}
+		}
+	}
+	if drilled == 0 {
+		t.Fatal("no pivot was drilled")
+	}
+	t.Logf("%d pivots drilled", drilled)
 }

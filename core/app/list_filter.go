@@ -157,19 +157,30 @@ func listSortResources(columns []ColumnDef, td *resource.ResourceTypeDef, ls *Li
 // ListState (set by patchListReapplyChecker), so a screen with no checker — a
 // normal, non-related list — is a no-op and can never be filtered by a stale
 // checker left over from a popped related list. typeName only keys the synthetic
-// cache the checker scans.
+// cache the checker scans. The checker reads the page as the live check read its
+// own, with the session's account and the list's Region, and makes no call.
 func (c *Controller) reapplyCheckerAgainst(ls *ListState, typeName string, newPage []resource.Resource) {
-	if ls == nil || ls.reapplyChecker == nil {
+	if ls == nil {
 		return
 	}
 	c.keepCountedRows(ls, typeName)
-	if len(newPage) == 0 {
+	// A target named by an ARN its ID cannot be read out of (a secret's random
+	// suffix) is the row that carries the ARN.
+	for _, r := range newPage {
+		if _, named := ls.RelatedIDSet[r.Fields["arn"]]; named && r.ID != "" {
+			ls.RelatedIDSet[r.ID] = struct{}{}
+			ls.rowsVersion++
+		}
+	}
+	if ls.reapplyChecker == nil || len(newPage) == 0 {
 		return
 	}
+	// One page is a part of the list, and says so to a checker that would read
+	// a missing row as absent.
 	synth := resource.ResourceCache{
-		typeName: resource.ResourceCacheEntry{Resources: newPage},
+		typeName: resource.ResourceCacheEntry{Resources: newPage, IsTruncated: true},
 	}
-	result := ls.reapplyChecker(context.Background(), nil, ls.reapplySource, synth)
+	result := ls.reapplyChecker(context.Background(), c.core.Clients().IdentityIn(ls.Region), ls.reapplySource, synth)
 	if len(result.ResourceIDs()) == 0 {
 		return
 	}
@@ -189,7 +200,7 @@ func (c *Controller) reapplyCheckerAgainst(ls *ListState, typeName string, newPa
 // manages, another account's image), and a page load replaces the rows. The
 // session holds no row of another Region.
 func (c *Controller) keepCountedRows(ls *ListState, typeName string) {
-	if ls.Region != "" || len(ls.RelatedIDSet) == 0 {
+	if !ls.openDrill || ls.Region != "" {
 		return
 	}
 	var kept []resource.Resource

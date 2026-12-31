@@ -344,9 +344,7 @@ func (c *Controller) mergeRelatedCacheIntoDetail(resourceType string, res resour
 		return
 	}
 	for _, entry := range cached {
-		errMsg := relatedRowErrorText(entry.Result)
-		mergeDetailRelatedRow(ds, entry.DefDisplayName, entry.Result.TargetType(),
-			entry.Result.EffectiveState(), entry.Result.Count(), false, errMsg, entry.Result.Truncated(), entry.Result.ResourceIDs(), entry.Result.FetchFilter(), entry.Result.Region())
+		mergeDetailRelatedRow(ds, relatedRowOf(entry.DefDisplayName, entry.Result))
 	}
 }
 
@@ -670,16 +668,10 @@ func (c *Controller) applyRelatedNavResult(res runtime.NavigationResult) []runti
 					// another Region, whose rows the session's own cache for
 					// the type does not hold: a non-nil (even EMPTY) set
 					// filters to the found IDs, so "(0+)" renders a scoped
-					// list with zero rows — never the full target list. The
-					// population fetch + reapply-checker extend the set as
+					// list with zero rows — never the full target list. For a
+					// scanned relation the reapply-checker extends the set as
 					// later pages load.
-					set := make(map[string]struct{}, len(res.RelatedIDs))
-					for _, id := range res.RelatedIDs {
-						if id != "" {
-							set[id] = struct{}{}
-						}
-					}
-					ls.RelatedIDSet = set
+					scopeDrill(ls, res.RelatedIDs)
 				}
 			}
 		}

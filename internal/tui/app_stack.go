@@ -399,7 +399,7 @@ func (m Model) handleDetailKeyMsg(msg tea.KeyMsg, rs *rendererState) (tea.Model,
 			}
 			var checker resource.RelatedChecker
 			for _, def := range resource.GetRelated(rs.resourceType) {
-				if def.TargetType == row.TargetType {
+				if row.Scans && def.TargetType == row.TargetType {
 					checker = def.Checker
 					break
 				}

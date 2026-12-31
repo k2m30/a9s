@@ -17,7 +17,9 @@ type relatedListOpts struct {
 	pendingFilter        string
 	relatedIDs           []string
 	autoOpenSingleDetail bool
-	reapplyChecker       resource.RelatedChecker
+	// truncated marks the drill of a lower bound.
+	truncated      bool
+	reapplyChecker resource.RelatedChecker
 	// region is the Region the count being drilled was read in, when that is
 	// not the session's.
 	region string
@@ -40,16 +42,12 @@ func (m *Model) newRelatedList(rt resource.ResourceTypeDef, src resource.Resourc
 	}
 	covered := false
 	switch {
-	case opts.reapplyChecker != nil:
-		// Reverse-scan seed (truncated "(0+)"/"(N+)"): a NON-nil set (empty for
-		// "(0+)") scopes to the found IDs so it renders ZERO rows, never "all",
-		// until the reapply-checker extends it as later pages load. The population
-		// fetch always follows, so there is no cache seed here.
-		ids := opts.relatedIDs
-		if ids == nil {
-			ids = []string{}
-		}
-		rl.SetRelatedIDFilter(ids)
+	case opts.truncated:
+		// "(0+)"/"(N+)": scoped to the IDs the answer names, none included, so
+		// it never renders "all"; for a scanned relation the reapply-checker
+		// extends the scope as later pages load. The population fetch always
+		// follows, so there is no cache seed here.
+		m.ctrl.ScopeDrill(opts.relatedIDs)
 		rl.SetReapplyChecker(opts.reapplyChecker, src)
 	case len(opts.relatedIDs) > 0 && opts.region != "":
 		// Rows read in another Region: the session's cache for the type holds

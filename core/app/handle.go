@@ -800,17 +800,33 @@ func (c *Controller) foldRelatedCheckResultLocked(result messages.RelatedCheckRe
 	})
 	c.applyIntentsLocked(intents)
 
-	c.applyDetailRelatedResultLocked(result.ResourceType, result.Region, result.SourceResourceID, result.DefDisplayName, result.Result.TargetType(),
-		result.Result.EffectiveState(), result.Result.Count(), false, relatedRowErrorText(result.Result), result.Result.Truncated(), result.Result.ResourceIDs(), result.Result.FetchFilter(), result.Result.Region())
+	c.applyDetailRelatedResultLocked(result.ResourceType, result.Region, result.SourceResourceID, relatedRowOf(result.DefDisplayName, result.Result))
+}
+
+// relatedRowOf is the panel row of answer. Enter on it opens what the answer
+// counted and could not settle, and nothing resolves a reference again.
+func relatedRowOf(displayName string, answer resource.RelatedCheckResult) DetailRelatedRow {
+	return DetailRelatedRow{
+		TargetType:  answer.TargetType(),
+		DisplayName: displayName,
+		State:       answer.EffectiveState(),
+		Count:       answer.Count(),
+		Err:         relatedRowErrorText(answer),
+		Truncated:   answer.Truncated(),
+		Scans:       answer.Scans(),
+		ResourceIDs: answer.DrillIDs(),
+		FetchFilter: answer.FetchFilter(),
+		Region:      answer.Region(),
+	}
 }
 
 // mergeDetailRelatedRow updates or appends one RelatedRow in ds, matching by
 // DisplayName and preserving ResourceIDs. The single merge used by every
 // related-result path (result lane, cache replay, batch, async adapter).
-func mergeDetailRelatedRow(ds *DetailState, displayName, targetType string, state domain.RelatedRowState, count int, loading bool, errMsg string, truncated bool, resourceIDs []string, fetchFilter map[string]string, region string) {
+func mergeDetailRelatedRow(ds *DetailState, row DetailRelatedRow) {
 	targetIdx := -1
 	for i := range ds.RelatedRows {
-		if ds.RelatedRows[i].DisplayName == displayName {
+		if ds.RelatedRows[i].DisplayName == row.DisplayName {
 			targetIdx = i
 			break
 		}
@@ -819,11 +835,11 @@ func mergeDetailRelatedRow(ds *DetailState, displayName, targetType string, stat
 	// TargetType ONLY when exactly one row carries that TargetType. Refuse to
 	// bind on ambiguity rather than guess. Production always populates
 	// DefDisplayName; this branch is test-surface only.
-	if targetIdx < 0 && displayName == "" {
+	if targetIdx < 0 && row.DisplayName == "" {
 		matches := 0
 		firstIdx := -1
 		for i := range ds.RelatedRows {
-			if ds.RelatedRows[i].TargetType == targetType {
+			if ds.RelatedRows[i].TargetType == row.TargetType {
 				if firstIdx < 0 {
 					firstIdx = i
 				}
@@ -837,26 +853,9 @@ func mergeDetailRelatedRow(ds *DetailState, displayName, targetType string, stat
 		}
 	}
 	if targetIdx >= 0 {
-		ds.RelatedRows[targetIdx].State = state
-		ds.RelatedRows[targetIdx].Count = count
-		ds.RelatedRows[targetIdx].Loading = loading
-		ds.RelatedRows[targetIdx].Err = errMsg
-		ds.RelatedRows[targetIdx].Truncated = truncated
-		ds.RelatedRows[targetIdx].ResourceIDs = resourceIDs
-		ds.RelatedRows[targetIdx].FetchFilter = fetchFilter
-		ds.RelatedRows[targetIdx].Region = region
+		row.TargetType, row.DisplayName = ds.RelatedRows[targetIdx].TargetType, ds.RelatedRows[targetIdx].DisplayName
+		ds.RelatedRows[targetIdx] = row
 		return
 	}
-	ds.RelatedRows = append(ds.RelatedRows, DetailRelatedRow{
-		TargetType:  targetType,
-		DisplayName: displayName,
-		State:       state,
-		Count:       count,
-		Loading:     loading,
-		Err:         errMsg,
-		Truncated:   truncated,
-		ResourceIDs: resourceIDs,
-		FetchFilter: fetchFilter,
-		Region:      region,
-	})
+	ds.RelatedRows = append(ds.RelatedRows, row)
 }

@@ -56,6 +56,8 @@ type RelatedCheckResult struct {
     region      string            // Region(): the Region the answer was read in, when not the session's
     failure     error             // Failure(): a read that failed beside the answer; never decides the state
     rows        []Resource        // Rows(): the counted rows a by-ID read returned; the runtime adds them to the session
+    unsettled   []string          // Unsettled(): named targets no page read so far shows; DrillIDs() is resourceIDs plus these
+    scans       bool              // Scans(): found by scanning rows, so the checker matches each further page
 }
 ```
 
@@ -110,7 +112,14 @@ count is the rows Enter opens:
 A reference without an account (a bucket name, the VPC of a hosted zone) reads
 as this account's, so one that belongs to another account reads `(0)`. The
 references are a closed set: once every one has a row the count is exact,
-however far the target list was read.
+however far the target list was read. A named target that is on no page read so
+far travels with the answer (`Unsettled()`), and the list Enter opens is scoped
+to `DrillIDs()`, so the page that holds the target shows it. No reference is resolved again. Only for a relation found by scanning rows
+(`Scans()`) does the checker match each further page, with a client set that
+knows the session's account and Region and holds no service client
+(`IdentityIn`), so no call is made. A scan whose match needs a call per row or a
+list of another type finds nothing on a further page;
+`trefScansWithMore` in `tests/unit/tref_probes_test.go` lists those pivots.
 
 ---
 

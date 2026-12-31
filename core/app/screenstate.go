@@ -112,6 +112,10 @@ type ListState struct {
 	AutoOpenSingle  bool                `json:"auto_open_single,omitempty"`
 	RelatedIDSet    map[string]struct{} `json:"related_id_set,omitempty"`
 
+	// openDrill marks the list a lower-bound related row opened: it keeps the
+	// counted rows no page holds (keepCountedRows).
+	openDrill bool
+
 	// reapplyChecker + reapplySource belong to THIS related-list screen: for a
 	// truncated reverse-scan pivot, each loaded page is re-run through the checker
 	// to extend RelatedIDSet with newly matched IDs. Held per-screen (not in a
@@ -252,13 +256,18 @@ type DetailRelatedRow struct {
 	TargetType  string `json:"target_type"`
 	DisplayName string `json:"display_name"`
 	// State classifies how Count should be interpreted; see domain.RelatedRowState.
-	State       domain.RelatedRowState `json:"state,omitempty"`
-	Count       int                    `json:"count"` // authoritative only when State == RelatedResolved
-	Loading     bool                   `json:"loading,omitempty"`
-	Err         string                 `json:"err,omitempty"`
-	Truncated   bool                   `json:"truncated,omitempty"`
-	ResourceIDs []string               `json:"resource_ids,omitempty"`
-	FetchFilter map[string]string      `json:"fetch_filter,omitempty"`
+	State     domain.RelatedRowState `json:"state,omitempty"`
+	Count     int                    `json:"count"` // authoritative only when State == RelatedResolved
+	Loading   bool                   `json:"loading,omitempty"`
+	Err       string                 `json:"err,omitempty"`
+	Truncated bool                   `json:"truncated,omitempty"`
+	// Scans says the relation was found by scanning rows, so each further page
+	// of the target's list has to be matched by the checker.
+	Scans bool `json:"scans,omitempty"`
+	// ResourceIDs are the rows Enter looks for: the counted ones, and with
+	// Truncated also those a page not read yet may hold.
+	ResourceIDs []string          `json:"resource_ids,omitempty"`
+	FetchFilter map[string]string `json:"fetch_filter,omitempty"`
 	// Region is the Region the count was read in, when that is not the
 	// session's. Enter on the row fetches its rows there.
 	Region string `json:"region,omitempty"`

@@ -273,6 +273,28 @@ func (c *Controller) PatchListRelatedIDSet(ids []string) {
 	ls.rowsVersion++
 }
 
+// scopeDrill scopes ls to ids, none included: "(0+)" renders no row, never the
+// full list, until a page that holds one of ids loads.
+func scopeDrill(ls *ListState, ids []string) {
+	ls.RelatedIDSet = make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			ls.RelatedIDSet[id] = struct{}{}
+		}
+	}
+	ls.openDrill = true
+	ls.rowsVersion++
+}
+
+// ScopeDrill applies scopeDrill to the top list screen.
+func (c *Controller) ScopeDrill(ids []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if ls := c.topListState(); ls != nil {
+		scopeDrill(ls, ids)
+	}
+}
+
 // seedRelatedExactRows sets the exact-ID related filter on ls and seeds its rows
 // from the any-lane RowStore subset matching those IDs, so a cache-hit exact
 // filtered list renders immediately — no fetch, no spinner. Returns whether the

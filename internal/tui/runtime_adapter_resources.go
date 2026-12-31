@@ -251,25 +251,7 @@ func (m Model) handleRelatedCheckResult(msg messages.RelatedCheckResult) (tea.Mo
 	flashCmd := m.dispatchDetailOpResultIntents(intents)
 	cmd := m.dispatchTaskRequests(tasks)
 
-	errMsg := ""
-	if err := msg.Result.Err(); err != nil {
-		errMsg = err.Error()
-	}
-	m.ctrl.ApplyDetailRelatedResultIn(
-		msg.ResourceType,
-		msg.Region,
-		msg.SourceResourceID,
-		msg.DefDisplayName,
-		msg.Result.TargetType(),
-		msg.Result.EffectiveState(),
-		msg.Result.Count(),
-		false,
-		errMsg,
-		msg.Result.Truncated(),
-		msg.Result.ResourceIDs(),
-		msg.Result.FetchFilter(),
-		msg.Result.Region(),
-	)
+	m.ctrl.ApplyDetailRelatedResultIn(msg.ResourceType, msg.Region, msg.SourceResourceID, msg.DefDisplayName, msg.Result)
 	return m, tea.Batch(flashCmd, cmd)
 }
 

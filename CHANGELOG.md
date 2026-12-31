@@ -74,6 +74,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - a9s no longer calls `kms:DescribeKey` for a predefined alias
   (`alias/aws/sqs`). On an alias that has no key yet, that call makes AWS KMS
   associate one, and a9s only reads.
+- A related row that reads `(0+)` because its target is on a page not loaded yet
+  shows the target when Load More brings that page. The list stayed empty when
+  the target's name is not on the source's own row, as for the CodeBuild project
+  of a pipeline.
+- The list a related row opens no longer shows a resource of this account that
+  has the same name as the target in another account.
+- A related row with a `+` reports every refused read behind it, as for the node
+  groups of an EKS cluster, the domains of an API, the logging configuration of
+  a CloudFront distribution, the listeners of a load balancer, or a list whose
+  first page came back in part. Many rows showed a `+` and no reason.
 
 ## [3.62.0] - 2026-12-30
 

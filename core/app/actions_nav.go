@@ -282,7 +282,7 @@ func (c *Controller) handleActionSelect(_ Action) (ViewState, []runtime.TaskRequ
 			// is a serialisable value type (no funcs/checker field).
 			var checker resource.RelatedChecker
 			for _, def := range resource.GetRelated(ds.ResourceType) {
-				if def.TargetType == focusedRow.TargetType {
+				if focusedRow.Scans && def.TargetType == focusedRow.TargetType {
 					checker = def.Checker
 					break
 				}
@@ -515,7 +515,7 @@ func (c *Controller) handleActionRelatedSelect(a Action) (ViewState, []runtime.T
 	}
 	var checker resource.RelatedChecker
 	for _, def := range resource.GetRelated(ds.ResourceType) {
-		if def.TargetType == targetRow.TargetType {
+		if targetRow.Scans && def.TargetType == targetRow.TargetType {
 			checker = def.Checker
 			break
 		}

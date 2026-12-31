@@ -135,7 +135,6 @@ func (m Model) handleRelatedNavigate(msg messages.RelatedNavigate) (tea.Model, t
 				pendingFilter:        result.TargetID,
 				relatedIDs:           []string{result.TargetID},
 				autoOpenSingleDetail: true,
-				reapplyChecker:       msg.Checker,
 				region:               result.Region,
 			})
 			fetchCmd := relatedNavigateTasksToCmd(m, msg.TargetType, result, tasks)
@@ -151,7 +150,7 @@ func (m Model) handleRelatedNavigate(msg messages.RelatedNavigate) (tea.Model, t
 		// auto-opens its detail once the fetch lands.
 		opts := relatedListOpts{relatedIDs: result.RelatedIDs, region: result.Region}
 		if result.Truncated {
-			opts.reapplyChecker = msg.Checker
+			opts.truncated, opts.reapplyChecker = true, msg.Checker
 		} else if len(result.RelatedIDs) == 1 {
 			opts.pendingFilter = result.RelatedIDs[0]
 			opts.autoOpenSingleDetail = true

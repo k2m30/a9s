@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -305,6 +306,16 @@ func (c *ServiceClients) InRegion(region string) *ServiceClients {
 	}
 	o.byRegion[region] = other
 	return other
+}
+
+// IdentityIn is a set that knows the session's account and reads as region ("" for
+// the set's own) but holds no service client, for matching rows already
+// loaded: a reference reads as it does for a live check, and no call is made.
+func (c *ServiceClients) IdentityIn(region string) *ServiceClients {
+	if c == nil {
+		return nil
+	}
+	return &ServiceClients{Region: cmp.Or(region, c.Region), identityStore: c.IdentityStore(), pinned: true}
 }
 
 // oneRegion reports whether this set is the whole world it can see: a set

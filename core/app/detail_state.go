@@ -560,24 +560,26 @@ func (c *Controller) ApplyDetailRelated(rows []DetailRelatedRow) {
 // mergeDetailRelatedRow so ResourceIDs are preserved (the controller-owned Enter
 // navigation reads them). No-op when no stacked detail matches.
 func (c *Controller) ApplyDetailRelatedResultForResource(sourceType, sourceID, displayName, targetType string, state domain.RelatedRowState, count int, loading bool, errMsg string, truncated bool, resourceIDs []string, fetchFilter map[string]string, region string) {
-	c.ApplyDetailRelatedResultIn(sourceType, "", sourceID, displayName, targetType, state, count, loading, errMsg, truncated, resourceIDs, fetchFilter, region)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.applyDetailRelatedResultLocked(sourceType, "", sourceID, DetailRelatedRow{TargetType: targetType, DisplayName: displayName, State: state, Count: count, Loading: loading,
+		Err: errMsg, Truncated: truncated, ResourceIDs: resourceIDs, FetchFilter: fetchFilter, Region: region})
 }
 
 // ApplyDetailRelatedResultIn is ApplyDetailRelatedResultForResource for a
-// source read in sourceRegion ("" for the session's); region is the Region
-// the row's count was read in.
-func (c *Controller) ApplyDetailRelatedResultIn(sourceType, sourceRegion, sourceID, displayName, targetType string, state domain.RelatedRowState, count int, loading bool, errMsg string, truncated bool, resourceIDs []string, fetchFilter map[string]string, region string) {
+// source read in sourceRegion ("" for the session's), and the answer itself.
+func (c *Controller) ApplyDetailRelatedResultIn(sourceType, sourceRegion, sourceID, displayName string, answer resource.RelatedCheckResult) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.applyDetailRelatedResultLocked(sourceType, sourceRegion, sourceID, displayName, targetType, state, count, loading, errMsg, truncated, resourceIDs, fetchFilter, region)
+	c.applyDetailRelatedResultLocked(sourceType, sourceRegion, sourceID, relatedRowOf(displayName, answer))
 }
 
 // applyDetailRelatedResultLocked is the one stack-wide merge of a related
 // result into the details showing its source. Callers must hold c.mu (write).
-func (c *Controller) applyDetailRelatedResultLocked(sourceType, sourceRegion, sourceID, displayName, targetType string, state domain.RelatedRowState, count int, loading bool, errMsg string, truncated bool, resourceIDs []string, fetchFilter map[string]string, region string) {
+func (c *Controller) applyDetailRelatedResultLocked(sourceType, sourceRegion, sourceID string, row DetailRelatedRow) {
 	for i := range c.stack {
 		if c.stack[i].ID == runtime.ScreenDetail && c.showsLocked(&c.stack[i], sourceType, sourceRegion, sourceID) {
-			mergeDetailRelatedRow(c.stack[i].State.Detail, displayName, targetType, state, count, loading, errMsg, truncated, resourceIDs, fetchFilter, region)
+			mergeDetailRelatedRow(c.stack[i].State.Detail, row)
 		}
 	}
 }
