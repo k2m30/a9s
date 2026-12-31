@@ -12,7 +12,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	ecspkg "github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
-	"github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk/types"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	smtypes "github.com/aws/aws-sdk-go-v2/service/secretsmanager"
@@ -110,35 +109,19 @@ func checkSecretsEB(ctx context.Context, clients any, res resource.Resource, cac
 		injected := aws.ToString(opt.Namespace) == "aws:elasticbeanstalk:application:environmentsecrets" && secretRefNames(*opt.Value, res, refContext(clients, nil, ""))
 		return injected || textNames(*opt.Value, resolveRef)
 	}
-	for _, got := range readEach(ctx, ebList, func(ctx context.Context, ebRes resource.Resource) (*elasticbeanstalk.DescribeConfigurationSettingsOutput, error) {
+	for _, got := range readEach(ctx, ebList, func(ctx context.Context, ebRes resource.Resource) ([]ebtypes.ConfigurationOptionSetting, error) {
 		eb, ok := assertStruct[ebtypes.EnvironmentDescription](ebRes.RawStruct)
-		if !ok {
+		if !ok || aws.ToString(eb.ApplicationName) == "" || aws.ToString(eb.EnvironmentName) == "" {
 			return nil, errRawStructMissing
 		}
-		appName := ""
-		if eb.ApplicationName != nil {
-			appName = *eb.ApplicationName
-		}
-		envName := ""
-		if eb.EnvironmentName != nil {
-			envName = *eb.EnvironmentName
-		}
-		if appName == "" || envName == "" {
-			return nil, errRawStructMissing
-		}
-		return ebAPI.DescribeConfigurationSettings(ctx, &elasticbeanstalk.DescribeConfigurationSettingsInput{
-			ApplicationName: &appName,
-			EnvironmentName: &envName,
-		})
+		return ebDeployedOptions(ctx, ebAPI, *eb.ApplicationName, *eb.EnvironmentName)
 	}) {
 		if got.err != nil {
 			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
-		if slices.ContainsFunc(got.answer.ConfigurationSettings, func(cfg ebtypes.ConfigurationSettingsDescription) bool {
-			return slices.ContainsFunc(cfg.OptionSettings, namesSecret)
-		}) {
+		if slices.ContainsFunc(got.answer, namesSecret) {
 			ids = append(ids, got.item.ID)
 		}
 	}
@@ -279,32 +262,37 @@ func checkSecretsLogs(ctx context.Context, clients any, res resource.Resource, c
 		return relatedResultTrunc("logs", nil, unreadable(true))
 	}
 
-	defaultLogGroup := "/aws/lambda/" + funcName
-
 	// /aws/lambda/<name> is Lambda's default log group; a function with a
 	// custom LoggingConfig logs elsewhere, so without the function's
 	// configuration the default is a candidate, not a read.
+	candidate := func(err error) resource.RelatedCheckResult {
+		group := namedTargets(ctx, clients, cache, "logs", []string{"/aws/lambda/" + funcName})
+		group.heuristic = true
+		if err != nil {
+			group.gaps = append(group.gaps, failedBeside(err)...)
+		}
+		return relatedAnswer("logs", group)
+	}
 	c, cok := clients.(*ServiceClients)
 	if !cok || c == nil {
-		return heuristicResult("logs", []string{defaultLogGroup}, nil)
+		return candidate(nil)
 	}
 	lambdaAPI, ok := c.Lambda.(LambdaGetFunctionAPI)
 	if !ok {
-		return heuristicResult("logs", []string{defaultLogGroup}, nil)
+		return candidate(nil)
 	}
 
 	out, err := lambdaAPI.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: &rotationARN})
-	// no finding: the row carries the default log group as a candidate.
-	if err != nil || out == nil || out.Configuration == nil {
-		return heuristicResult("logs", []string{defaultLogGroup}, nil)
+	if err == nil && out.Configuration == nil {
+		err = UnusableAnswerErr{Call: "GetFunction", Field: "configuration"}
 	}
-
-	logGroup := defaultLogGroup
-	if out.Configuration.LoggingConfig != nil && out.Configuration.LoggingConfig.LogGroup != nil &&
-		*out.Configuration.LoggingConfig.LogGroup != "" {
-		logGroup = *out.Configuration.LoggingConfig.LogGroup
+	if err != nil {
+		return candidate(err)
 	}
-	return namedRelated(ctx, clients, cache, "logs", []string{logGroup})
+	if out.Configuration.LoggingConfig != nil && aws.ToString(out.Configuration.LoggingConfig.LogGroup) != "" {
+		return namedRelated(ctx, clients, cache, "logs", []string{*out.Configuration.LoggingConfig.LogGroup})
+	}
+	return namedRelated(ctx, clients, cache, "logs", []string{"/aws/lambda/" + funcName})
 }
 
 // checkSecretsRole resolves IAM roles associated with this secret via two paths:

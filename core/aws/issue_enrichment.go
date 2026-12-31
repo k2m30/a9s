@@ -584,6 +584,7 @@ var causeSentences = map[string]string{
 	checkOwnerBlockUnknown:             "Another account owns this bucket, and it is public unless that account's public access block closes it, which this session cannot read. Read the block public access settings from inside the owning account.",
 	checkVersionUnlisted:               "The versions AWS lists for this service do not include the one this resource runs, so a9s cannot say whether it is still supported. Check the service's version support page.",
 	checkLambdaURLModelUndetermined:    "The function's policy grants one of the two actions a URL call may need, and the URL's creation date does not say whether the second is needed. Read the policy in the detail view and judge the URL's access by hand.",
+	checkEBNotDeployed:                 "AWS returned only the settings of a change that is being applied or that failed, or of no running environment, so a9s cannot say which settings this environment runs with. Wait for the environment update to finish, then press Ctrl+R on the list.",
 	checkECRImageNotScanned:            "AWS answered, and the repository's newest image has never been scanned, so its vulnerabilities are not known. Scan the image, or turn on scan on push for the repository.",
 }
 

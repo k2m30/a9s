@@ -64,7 +64,7 @@ type EBFixtures struct {
 
 // NewEBFixtures builds and returns a fully-populated EBFixtures struct.
 var sharedEBFixtures = shared(func() *EBFixtures {
-	return &EBFixtures{
+	fix := &EBFixtures{
 		Environments: buildEBEnvironments(),
 		ConfigurationSettings: map[string][]ebtypes.ConfigurationSettingsDescription{
 			// acme-api/acme-prod-api references prod/database/primary (a
@@ -72,8 +72,9 @@ var sharedEBFixtures = shared(func() *EBFixtures {
 			// resolution syntax in an environment variable.
 			"acme-api/" + ebEnvUnmanaged: {
 				{
-					ApplicationName: aws.String("acme-api"),
-					EnvironmentName: aws.String(ebEnvUnmanaged),
+					ApplicationName:  aws.String("acme-api"),
+					EnvironmentName:  aws.String(ebEnvUnmanaged),
+					DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed,
 					OptionSettings: []ebtypes.ConfigurationOptionSetting{
 						{
 							Namespace:  aws.String("aws:elasticbeanstalk:application:environment"),
@@ -143,6 +144,15 @@ var sharedEBFixtures = shared(func() *EBFixtures {
 			},
 		},
 	}
+	// Every environment has a deployed set, healthy on all three settings where
+	// none is written above.
+	for _, e := range fix.Environments {
+		app, env := aws.ToString(e.ApplicationName), aws.ToString(e.EnvironmentName)
+		if fix.ConfigurationSettings[app+"/"+env] == nil {
+			fix.ConfigurationSettings[app+"/"+env] = ebOptionSet(app, env, "true", "enhanced", "true")
+		}
+	}
+	return fix
 })
 
 func NewEBFixtures() *EBFixtures {
@@ -154,8 +164,9 @@ func NewEBFixtures() *EBFixtures {
 // and is explicitly healthy on the other two.
 func ebOptionSet(app, env, managedActions, healthSystem, streamLogs string) []ebtypes.ConfigurationSettingsDescription {
 	return []ebtypes.ConfigurationSettingsDescription{{
-		ApplicationName: aws.String(app),
-		EnvironmentName: aws.String(env),
+		ApplicationName:  aws.String(app),
+		EnvironmentName:  aws.String(env),
+		DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed,
 		OptionSettings: []ebtypes.ConfigurationOptionSetting{
 			ebManagedActionsOption(managedActions),
 			ebHealthSystemOption(healthSystem),
@@ -307,9 +318,8 @@ func buildEBEnvironments() []ebtypes.EnvironmentDescription {
 			DateCreated:       aws.Time(mustTime("2025-06-01T09:00:00Z")),
 			DateUpdated:       aws.Time(mustTime("2026-06-01T09:00:00Z")),
 		},
-		// The healthy bucket's own row: Green, Ready, and with no
-		// ConfigurationSettings entry, so all three settings read as unknown
-		// and it carries no finding at all.
+		// The healthy bucket's own row: Green, Ready, and healthy on all three
+		// settings, so it carries no finding at all.
 		{
 			EnvironmentName:   aws.String("acme-prod-events"),
 			EnvironmentId:     aws.String("e-acmeprodevents"),

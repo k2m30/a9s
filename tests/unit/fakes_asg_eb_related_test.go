@@ -354,7 +354,7 @@ func (f *fakeEBChecker) DescribeConfigurationSettings(_ context.Context, input *
 	if f.describeConfigSettingsFn != nil {
 		return f.describeConfigSettingsFn(input)
 	}
-	return &elasticbeanstalk.DescribeConfigurationSettingsOutput{}, nil
+	return &elasticbeanstalk.DescribeConfigurationSettingsOutput{ConfigurationSettings: []ebtypes.ConfigurationSettingsDescription{{DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed}}}, nil
 }
 
 func (f *fakeEBChecker) DescribeEnvironmentResources(_ context.Context, input *elasticbeanstalk.DescribeEnvironmentResourcesInput, _ ...func(*elasticbeanstalk.Options)) (*elasticbeanstalk.DescribeEnvironmentResourcesOutput, error) {
@@ -390,7 +390,7 @@ func newFakeEBWithConfigSettings(settings []ebtypes.ConfigurationOptionSetting) 
 		describeConfigSettingsFn: func(_ *elasticbeanstalk.DescribeConfigurationSettingsInput) (*elasticbeanstalk.DescribeConfigurationSettingsOutput, error) {
 			return &elasticbeanstalk.DescribeConfigurationSettingsOutput{
 				ConfigurationSettings: []ebtypes.ConfigurationSettingsDescription{
-					{OptionSettings: settings},
+					{DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed, OptionSettings: settings},
 				},
 			}, nil
 		},

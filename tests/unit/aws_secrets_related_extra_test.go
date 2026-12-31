@@ -140,6 +140,7 @@ func TestRelated_Secrets_EB_MatchByResolveReference(t *testing.T) {
 				return &elasticbeanstalk.DescribeConfigurationSettingsOutput{
 					ConfigurationSettings: []ebtypes.ConfigurationSettingsDescription{
 						{
+							DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed,
 							OptionSettings: []ebtypes.ConfigurationOptionSetting{
 								{
 									Namespace:  aws.String("aws:elasticbeanstalk:application:environment"),
@@ -152,7 +153,7 @@ func TestRelated_Secrets_EB_MatchByResolveReference(t *testing.T) {
 				}, nil
 			}
 			return &elasticbeanstalk.DescribeConfigurationSettingsOutput{
-				ConfigurationSettings: []ebtypes.ConfigurationSettingsDescription{},
+				ConfigurationSettings: []ebtypes.ConfigurationSettingsDescription{{DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed}},
 			}, nil
 		},
 	}

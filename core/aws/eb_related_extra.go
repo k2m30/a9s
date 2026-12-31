@@ -3,9 +3,10 @@
 package aws
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"slices"
-	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
@@ -156,6 +157,28 @@ func checkEbTG(ctx context.Context, clients any, res resource.Resource, cache re
 	return reads.answer("tg", "eb-related: DescribeLoadBalancers", ids, truncated)
 }
 
+// ebRelatedOptions is the settings eb runs with (ebDeployedOptions), for a
+// pivot whose references are among them, and what left them unread. name is
+// the row's, for an environment whose struct names none.
+func ebRelatedOptions(ctx context.Context, clients any, eb ebtypes.EnvironmentDescription, name string) ([]ebtypes.ConfigurationOptionSetting, relatedRead) {
+	application, environment := aws.ToString(eb.ApplicationName), cmp.Or(aws.ToString(eb.EnvironmentName), name)
+	if application == "" || environment == "" {
+		return nil, notRead()
+	}
+	api, ok := serviceClient(clients, func(c *ServiceClients) ElasticBeanstalkAPI { return c.ElasticBeanstalk })
+	if !ok {
+		return nil, unreadBy(errClientMissing)
+	}
+	options, err := ebDeployedOptions(ctx, api, application, environment)
+	switch _, undeployed := errors.AsType[checkErr](err); {
+	case undeployed:
+		return nil, failedBeside(err).place()
+	case err != nil:
+		return nil, unreadBy(err)
+	}
+	return options, relatedRead{}
+}
+
 // checkEbSG resolves security groups configured for this EB environment via configuration settings.
 // elasticbeanstalk:DescribeConfigurationSettings OptionSettings:
 //   - aws:autoscaling:launchconfiguration / SecurityGroups (comma-separated IDs)
@@ -166,62 +189,16 @@ func checkEbSG(ctx context.Context, clients any, res resource.Resource, cache re
 		return NotRead("sg")
 	}
 
-	appName := ""
-	if eb.ApplicationName != nil {
-		appName = *eb.ApplicationName
-	}
-	envName := ""
-	if eb.EnvironmentName != nil {
-		envName = *eb.EnvironmentName
-	}
-	if envName == "" {
-		envName = res.Name
-	}
-	if appName == "" || envName == "" {
-		return keyMissing("sg", "envName")
-	}
-
-	ebAPI, ok := serviceClient(clients, func(c *ServiceClients) ElasticBeanstalkAPI { return c.ElasticBeanstalk })
-	if !ok {
-		return NotRead("sg")
-	}
-
-	cfgOut, err := ebAPI.DescribeConfigurationSettings(ctx, &elasticbeanstalk.DescribeConfigurationSettingsInput{
-		ApplicationName: &appName,
-		EnvironmentName: &envName,
-	})
-	if err != nil {
-		return ReadFailed("sg", err)
+	options, unread := ebRelatedOptions(ctx, clients, eb, res.Name)
+	if unread.gaps.Any() {
+		return relatedAnswer("sg", unread)
 	}
 
 	var ids []string
-	for _, cfg := range cfgOut.ConfigurationSettings {
-		for _, opt := range cfg.OptionSettings {
-			ns := ""
-			if opt.Namespace != nil {
-				ns = *opt.Namespace
-			}
-			name := ""
-			if opt.OptionName != nil {
-				name = *opt.OptionName
-			}
-			val := ""
-			if opt.Value != nil {
-				val = *opt.Value
-			}
-			if val == "" {
-				continue
-			}
-			isSGField := (ns == "aws:autoscaling:launchconfiguration" && name == "SecurityGroups") ||
-				(ns == "aws:elbv2:loadbalancer" && name == "SecurityGroups")
-			if isSGField {
-				for sg := range strings.SplitSeq(val, ",") {
-					sg = strings.TrimSpace(sg)
-					if sg != "" {
-						ids = append(ids, sg)
-					}
-				}
-			}
+	for _, opt := range options {
+		ns := aws.ToString(opt.Namespace)
+		if aws.ToString(opt.OptionName) == "SecurityGroups" && (ns == "aws:autoscaling:launchconfiguration" || ns == "aws:elbv2:loadbalancer") {
+			ids = append(ids, splitCSV(aws.ToString(opt.Value))...)
 		}
 	}
 	return namedRelated(ctx, clients, cache, "sg", ids)
@@ -240,59 +217,21 @@ func checkEbRole(ctx context.Context, clients any, res resource.Resource, cache 
 		return NotRead("role")
 	}
 
-	appName := ""
-	if eb.ApplicationName != nil {
-		appName = *eb.ApplicationName
-	}
-	envName := ""
-	if eb.EnvironmentName != nil {
-		envName = *eb.EnvironmentName
-	}
-	if envName == "" {
-		envName = res.Name
-	}
-	if appName == "" || envName == "" {
-		return keyMissing("role", "envName")
-	}
-
-	ebAPI, ok := serviceClient(clients, func(c *ServiceClients) ElasticBeanstalkAPI { return c.ElasticBeanstalk })
-	if !ok {
-		return NotRead("role")
-	}
-
-	cfgOut, err := ebAPI.DescribeConfigurationSettings(ctx, &elasticbeanstalk.DescribeConfigurationSettingsInput{
-		ApplicationName: &appName,
-		EnvironmentName: &envName,
-	})
-	if err != nil {
-		return ReadFailed("role", err)
+	options, unread := ebRelatedOptions(ctx, clients, eb, res.Name)
+	if unread.gaps.Any() {
+		return relatedAnswer("role", unread)
 	}
 
 	refs := []string{aws.ToString(eb.OperationsRole)}
 	var profiles []string
-	for _, cfg := range cfgOut.ConfigurationSettings {
-		for _, opt := range cfg.OptionSettings {
-			ns := ""
-			if opt.Namespace != nil {
-				ns = *opt.Namespace
-			}
-			name := ""
-			if opt.OptionName != nil {
-				name = *opt.OptionName
-			}
-			val := ""
-			if opt.Value != nil {
-				val = *opt.Value
-			}
-			if val == "" {
-				continue
-			}
-			switch {
-			case ns == "aws:autoscaling:launchconfiguration" && name == "IamInstanceProfile":
-				profiles = append(profiles, val)
-			case ns == "aws:elasticbeanstalk:environment" && name == "ServiceRole":
-				refs = append(refs, val)
-			}
+	for _, opt := range options {
+		ns, name, val := aws.ToString(opt.Namespace), aws.ToString(opt.OptionName), aws.ToString(opt.Value)
+		switch {
+		case val == "":
+		case ns == "aws:autoscaling:launchconfiguration" && name == "IamInstanceProfile":
+			profiles = append(profiles, val)
+		case ns == "aws:elasticbeanstalk:environment" && name == "ServiceRole":
+			refs = append(refs, val)
 		}
 	}
 	roles, read := instanceProfileRoles(ctx, clients, "eb-related: GetInstanceProfile", profiles)

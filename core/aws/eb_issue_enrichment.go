@@ -96,22 +96,10 @@ var ebSignals = []signal{ //nolint:gochecknoglobals // static declaration, read 
 			return ebEnvironmentName(r) != "" && r.Fields["application_name"] != ""
 		},
 		Read: func(ctx context.Context, p SignalPass, r resource.Resource) ([]ebtypes.ConfigurationOptionSetting, error) {
-			api, ok := p.Clients.ElasticBeanstalk.(EBDescribeConfigurationSettingsAPI)
-			if !ok {
+			if p.Clients.ElasticBeanstalk == nil {
 				return nil, nil
 			}
-			out, err := api.DescribeConfigurationSettings(ctx, &elasticbeanstalk.DescribeConfigurationSettingsInput{
-				ApplicationName: aws.String(r.Fields["application_name"]),
-				EnvironmentName: aws.String(ebEnvironmentName(r)),
-			})
-			if err != nil {
-				return nil, err
-			}
-			var options []ebtypes.ConfigurationOptionSetting
-			for _, cs := range out.ConfigurationSettings {
-				options = append(options, cs.OptionSettings...)
-			}
-			return options, nil
+			return ebDeployedOptions(ctx, p.Clients.ElasticBeanstalk, r.Fields["application_name"], ebEnvironmentName(r))
 		},
 		Judge: func(out *IssueEnricherResult, r resource.Resource, options []ebtypes.ConfigurationOptionSetting) error {
 			// An option AWS did not return is unknown. All three settings default

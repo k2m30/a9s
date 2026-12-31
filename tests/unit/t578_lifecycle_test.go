@@ -576,7 +576,7 @@ func (f *t578EBFake) DescribeEnvironmentHealth(_ context.Context, in *elasticbea
 }
 
 func (f *t578EBFake) DescribeConfigurationSettings(_ context.Context, _ *elasticbeanstalk.DescribeConfigurationSettingsInput, _ ...func(*elasticbeanstalk.Options)) (*elasticbeanstalk.DescribeConfigurationSettingsOutput, error) {
-	return &elasticbeanstalk.DescribeConfigurationSettingsOutput{}, nil
+	return &elasticbeanstalk.DescribeConfigurationSettingsOutput{ConfigurationSettings: []ebtypes.ConfigurationSettingsDescription{{DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed}}}, nil
 }
 
 func t578EBEnv(id, name string, status ebtypes.EnvironmentStatus, health ebtypes.EnvironmentHealth) ebtypes.EnvironmentDescription {

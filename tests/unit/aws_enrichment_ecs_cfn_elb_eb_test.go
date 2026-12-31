@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk"
+	ebtypes "github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk/types"
 	elbv2svc "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2"
 	elbtypes "github.com/aws/aws-sdk-go-v2/service/elasticloadbalancingv2/types"
 
@@ -1229,5 +1230,5 @@ func TestEnrichCFNCombined_NilClient_ReturnsEmpty(t *testing.T) {
 // managed-updates, health-reporting and log-streaming posture out of this
 // fake's scenario.
 func (f *fakeEBHealthEnricher) DescribeConfigurationSettings(_ context.Context, _ *elasticbeanstalk.DescribeConfigurationSettingsInput, _ ...func(*elasticbeanstalk.Options)) (*elasticbeanstalk.DescribeConfigurationSettingsOutput, error) {
-	return &elasticbeanstalk.DescribeConfigurationSettingsOutput{}, nil
+	return &elasticbeanstalk.DescribeConfigurationSettingsOutput{ConfigurationSettings: []ebtypes.ConfigurationSettingsDescription{{DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed}}}, nil
 }

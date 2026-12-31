@@ -66,7 +66,7 @@ func (f *t570EB) DescribeConfigurationSettings(ctx context.Context, in *elasticb
 	cp := *out
 	cp.ConfigurationSettings = append([]ebtypes.ConfigurationSettingsDescription(nil), out.ConfigurationSettings...)
 	if len(cp.ConfigurationSettings) == 0 {
-		cp.ConfigurationSettings = []ebtypes.ConfigurationSettingsDescription{{ApplicationName: in.ApplicationName, EnvironmentName: in.EnvironmentName}}
+		cp.ConfigurationSettings = []ebtypes.ConfigurationSettingsDescription{{ApplicationName: in.ApplicationName, EnvironmentName: in.EnvironmentName, DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed}}
 	}
 	cp.ConfigurationSettings[0].OptionSettings = append(append([]ebtypes.ConfigurationOptionSetting(nil), cp.ConfigurationSettings[0].OptionSettings...), f.options...)
 	return &cp, nil

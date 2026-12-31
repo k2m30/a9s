@@ -88,7 +88,7 @@ func TestT9cDev_SecretsEBPivotReadsLiveEnvironmentsOnly(t *testing.T) {
 	fakeEB := &fakeEBChecker{
 		describeConfigSettingsFn: func(in *elasticbeanstalk.DescribeConfigurationSettingsInput) (*elasticbeanstalk.DescribeConfigurationSettingsOutput, error) {
 			asked = append(asked, aws.ToString(in.EnvironmentName))
-			return &elasticbeanstalk.DescribeConfigurationSettingsOutput{}, nil
+			return &elasticbeanstalk.DescribeConfigurationSettingsOutput{ConfigurationSettings: []ebtypes.ConfigurationSettingsDescription{{DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed}}}, nil
 		},
 	}
 	cache := resource.ResourceCache{"eb": resource.ResourceCacheEntry{Resources: []resource.Resource{
@@ -179,7 +179,7 @@ func TestT9cDev_TerminatedEnvironmentPivotsAskNothing(t *testing.T) {
 			},
 			describeConfigSettingsFn: func(*elasticbeanstalk.DescribeConfigurationSettingsInput) (*elasticbeanstalk.DescribeConfigurationSettingsOutput, error) {
 				calls++
-				return &elasticbeanstalk.DescribeConfigurationSettingsOutput{}, nil
+				return &elasticbeanstalk.DescribeConfigurationSettingsOutput{ConfigurationSettings: []ebtypes.ConfigurationSettingsDescription{{DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed}}}, nil
 			},
 		}
 		row := resource.Resource{

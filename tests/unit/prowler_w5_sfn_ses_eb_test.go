@@ -610,9 +610,10 @@ func (f *w5EBFake) DescribeConfigurationSettings(_ context.Context, in *ebsvc.De
 	}
 	return &ebsvc.DescribeConfigurationSettingsOutput{
 		ConfigurationSettings: []ebtypes.ConfigurationSettingsDescription{{
-			ApplicationName: aws.String("acme-storefront"),
-			EnvironmentName: aws.String(env),
-			OptionSettings:  f.options[env],
+			ApplicationName:  aws.String("acme-storefront"),
+			EnvironmentName:  aws.String(env),
+			DeploymentStatus: ebtypes.ConfigurationDeploymentStatusDeployed,
+			OptionSettings:   f.options[env],
 		}},
 	}, nil
 }
