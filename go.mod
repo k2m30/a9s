@@ -59,7 +59,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.6
 	github.com/aws/aws-sdk-go-v2/service/transfer v1.88.6
 	github.com/aws/aws-sdk-go-v2/service/wafv2 v1.91.6
-	github.com/aws/smithy-go v1.33.1
+	github.com/aws/smithy-go v1.34.0
 	github.com/charmbracelet/x/ansi v0.12.4
 	golang.org/x/sync v0.25.0
 	golang.org/x/time v0.16.0
