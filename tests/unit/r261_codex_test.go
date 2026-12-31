@@ -150,7 +150,7 @@ func TestR261Codex_AVPCIsExactOnceItsSubnetsAreRead(t *testing.T) {
 }
 
 // The image's verdict in a detail is that of the scan the detail shows. A scan
-// read in part gives none: the listed one stands, beside what was not read.
+// read in part or still running gives none: the listed one stands.
 func TestR261Codex_ECRImage_VerdictIsOfTheScanShown(t *testing.T) {
 	critical := domain.Finding{Code: awsclient.CodeECRImageCritical, Phrase: "3 critical vulnerabilities", Severity: domain.SevBroken, Source: "wave1"}
 	page := func(sev ecrtypes.FindingSeverity) []ecrtypes.ImageScanFindings {
@@ -165,6 +165,10 @@ func TestR261Codex_ECRImage_VerdictIsOfTheScanShown(t *testing.T) {
 	}{
 		{"a critical image scans clean", []domain.Finding{critical}, r261aScan{status: ecrtypes.ScanStatusComplete, pages: page("LOW")}, nil, "1L"},
 		{"a clean image scans critical", nil, r261aScan{status: ecrtypes.ScanStatusComplete, pages: page("CRITICAL")}, []domain.FindingCode{awsclient.CodeECRImageCritical}, "1C"},
+		// ImageScanFindingsSummary is "A summary of the last completed image
+		// scan" (https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_ImageDetail.html).
+		{"a critical image is being scanned again", []domain.Finding{critical}, r261aScan{status: ecrtypes.ScanStatusInProgress}, []domain.FindingCode{awsclient.CodeECRImageCritical}, "3C"},
+		{"the last scan failed", []domain.Finding{critical}, r261aScan{status: ecrtypes.ScanStatusFailed}, []domain.FindingCode{awsclient.CodeECRImageScanFailed}, ""},
 		{"the scan was not read whole", []domain.Finding{critical}, r261aScan{status: ecrtypes.ScanStatusComplete, endless: true, pages: page("LOW")}, []domain.FindingCode{awsclient.CodeECRImageCritical}, "3C"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -208,18 +212,15 @@ func TestR261Codex_ServicePivotsReadTheSessionsTaskDefinition(t *testing.T) {
 	run := func(target string) string {
 		return trefBadge(checkerByTarget(t, "ecs-svc", target)(context.Background(), clients, src, cache))
 	}
-	targets := []string{"ecr", "secrets", "logs", "role"}
-	before := map[string]string{}
-	for _, target := range targets {
-		before[target] = run(target)
-	}
-	if before["ecr"] != "(1)" {
-		t.Fatalf("ecs-svc → ecr reads %q, want (1)", before["ecr"])
-	}
-	fake.err = errors.New("AccessDeniedException: ecs:DescribeTaskDefinition")
-	for _, target := range targets {
-		if got := run(target); got != before[target] {
-			t.Errorf("ecs-svc → %s reads %q after the refusal, want %q", target, got, before[target])
+	want := map[string]string{"ecr": "(1)", "logs": "(1)", "secrets": "(0)", "role": "(1+)"}
+	check := func(when string) {
+		for target, badge := range want {
+			if got := run(target); got != badge {
+				t.Errorf("ecs-svc → %s reads %q %s, want %q", target, got, when, badge)
+			}
 		}
 	}
+	check("at first")
+	fake.err = errors.New("AccessDeniedException: ecs:DescribeTaskDefinition")
+	check("after the refusal")
 }

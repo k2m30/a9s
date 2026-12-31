@@ -92,7 +92,9 @@ func (r Resource) WithDetail(read Resource) Resource {
 		}
 		if i := slices.Index(out.Findings, f); i >= 0 {
 			out.Findings = slices.Delete(out.Findings, i, i+1)
-			delete(out.AttentionDetails, f.Code)
+			if !slices.ContainsFunc(out.Findings, func(left Finding) bool { return left.Code == f.Code }) {
+				delete(out.AttentionDetails, f.Code)
+			}
 		}
 	}
 	for _, f := range read.Findings {

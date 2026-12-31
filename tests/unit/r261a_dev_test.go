@@ -46,6 +46,17 @@ func TestR261aDev_WithDetailOwnsOnlyWhatTheReadAdded(t *testing.T) {
 	if again := got.AsListed().WithDetail(resource.Resource{RawStruct: "second", Listed: &now, Fields: now.Fields}); len(again.Findings) != 0 || again.Fields["k"] != "listed" || again.RawStruct != "second" {
 		t.Errorf("after a second read that added nothing: %+v", again)
 	}
+	// Two findings may share a code; the facts under it stay while one is left.
+	twin := old
+	twin.Phrase = "listed twice"
+	both := row
+	both.Findings = []domain.Finding{old, twin}
+	both.AttentionDetails = map[domain.FindingCode]domain.AttentionDetail{old.Code: {}}
+	fewer := both
+	fewer.Findings, fewer.Listed = []domain.Finding{twin}, &both
+	if got := both.WithDetail(fewer); len(got.Findings) != 1 || len(got.AttentionDetails) != 1 {
+		t.Errorf("one of two findings of a code taken off: %d finding(s), %d fact(s), want 1 and 1", len(got.Findings), len(got.AttentionDetails))
+	}
 	if now.Fields["k"] != "listed" || row.Fields["check"] != "?" {
 		t.Error("WithDetail wrote into the rows it was given")
 	}

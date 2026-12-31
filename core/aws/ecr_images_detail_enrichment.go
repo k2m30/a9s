@@ -63,6 +63,11 @@ func enrichECRImage(ctx context.Context, clients any, res resource.Resource) (re
 			}),
 		}},
 		row: func(i ECRImageEnriched, r resource.Resource) resource.Resource {
+			// A scan that is still running says nothing yet; what the last
+			// completed one found stands.
+			if cause := ecrScanUnread(i.ImageDetail); cause != "" && cause != checkECRImageScan(string(ecrtypes.ScanStatusFailed)) {
+				return r
+			}
 			judged := convertECRImage(i.ImageDetail, "", repo, resource.FormatExact)
 			r.Fields = maps.Clone(r.Fields)
 			for _, k := range []string{"status", "scan_status", "finding_counts"} {
