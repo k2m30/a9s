@@ -1409,7 +1409,7 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | lambda | s3 | S3 Buckets | yes |
 | lambda | ecr | ECR Repositories | yes |
 | lambda | eni | Network Interfaces | yes |
-| lambda | secrets | Secrets | yes |
+| lambda | secrets | Secrets | no |
 | lambda | ssm | SSM Parameters | yes |
 | asg | ec2 | EC2 Instances | no |
 | asg | tg | Target Groups | no |
