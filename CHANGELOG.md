@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.63.0] - 2026-12-31
+
 ### Added
 
 - The detail of a Glue job shows its arguments, connections, timeout and
@@ -40,8 +42,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The detail of an ECR repository shows its lifecycle policy and its
   repository policy.
 - The detail of a VPC shows whether DNS resolution and DNS host names are on.
+  This needs one more read permission, `ec2:DescribeVpcAttribute`, in
+  `docs/iam-policy.json`.
 - The detail of a CloudTrail trail shows its event selectors and last delivery
-  time.
+  time. This needs one more read permission, `cloudtrail:GetEventSelectors`, in
+  `docs/iam-policy.json`.
 - A detail page shows a text value of several lines, such as user data, on one
   row for each line as written, and copy gives the whole text.
 - The detail of an API Gateway shows its stages with deployment, throttle,
