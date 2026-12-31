@@ -9,6 +9,7 @@ detail_hashes:
   BackupPlanName: cc237aef180a196f
   BackupPlanId: 78db908fba95126e
   BackupPlanArn: 324558e99e348289
+  Rules: 7c1b87dcc05c72a1
   CreationDate: 9de39562d22bb856
   LastExecutionDate: 4f6dbc12ccb8c91b
   VersionId: f377b59e2fdaf2bd
@@ -35,6 +36,7 @@ detail:
   - BackupPlanName
   - BackupPlanId
   - BackupPlanArn
+  - Rules
   - CreationDate
   - LastExecutionDate
   - VersionId

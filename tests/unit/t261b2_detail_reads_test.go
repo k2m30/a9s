@@ -100,3 +100,11 @@ func TestT261_EB_ShowsTheSettingsItRunsWith(t *testing.T) {
 		page.wantShown(t, "OptionSettings", want)
 	}
 }
+
+// ListBackupPlans returns none of the plan's rules.
+func TestT261_Backup_ShowsWhenWhereAndHowLong(t *testing.T) {
+	page, _ := t261b1Open(t, "backup", "33333333-3333-3333-3333-333333333333")
+	for _, want := range []string{"ProdDaily", "cron(0 3 ? * * *)", "acme-prod-vault", "DeleteAfterDays: 35", "DestinationBackupVaultArn"} {
+		page.wantShown(t, "Rules", want)
+	}
+}

@@ -110,6 +110,15 @@ Rules for filling list and detail text:
 
 At 3am, glancing at the list, the operator sees a red plan row reading `<N job(s)> failed in last <N>h` and knows immediately to open the detail view for the error message and to pivot into the `role` and `kms` related panels. All problem rows are self-explanatory in the list — operator can triage without opening detail; detail adds the exact timestamp of the most recent failure so the operator can correlate with CloudTrail.
 
+### 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the plan. List views are never affected.
+
+- AWS API: `GetBackupPlan`
+- Payload: `Rules` (schedule, target vault, lifecycle, copy actions), as AWS returns them
+- Cache: none — an operator watches a changed schedule take effect
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above).

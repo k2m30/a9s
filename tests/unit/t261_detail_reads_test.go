@@ -469,7 +469,6 @@ var t261NoDetailReads = map[string]string{
 	"glue":                   "the list read already returns what the page is for",
 	"athena":                 "the list read already returns what the page is for",
 	"mwaa":                   "the list read already returns what the page is for",
-	"backup":                 "planned by issue #261",
 	"lambda_invocations":     "the row is the parsed report line; its logs are a child view",
 	"lambda_invocation_logs": "a log line has no more data",
 	"asg_activities":         "the list read already returns what the page is for",

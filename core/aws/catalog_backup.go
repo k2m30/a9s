@@ -39,6 +39,8 @@ var backupTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 			"creation_date":  domain.KindTime,
 			"last_execution": domain.KindTime,
 		},
+		ComputedDetailPaths: []string{"Rules"},
+		DetailEnrich:        enrichBackupPlan,
 		Columns: []domain.Column{
 			{Key: "plan_name", Title: "Plan Name", Width: 32},
 			{Key: "status", Title: "Status", Width: 40},

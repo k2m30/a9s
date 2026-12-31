@@ -217,11 +217,17 @@ func buildBackupPlanRules() map[string][]backuptypes.BackupRule {
 		RuleName:              aws.String("Daily"),
 		TargetBackupVaultName: aws.String(BackupDefaultVaultName),
 		ScheduleExpression:    aws.String("cron(0 5 ? * * *)"),
+		Lifecycle:             &backuptypes.Lifecycle{DeleteAfterDays: aws.Int64(14)},
 	}
 	prod := backuptypes.BackupRule{
 		RuleName:              aws.String("ProdDaily"),
 		TargetBackupVaultName: aws.String(BackupProdVaultName),
 		ScheduleExpression:    aws.String("cron(0 3 ? * * *)"),
+		Lifecycle:             &backuptypes.Lifecycle{MoveToColdStorageAfterDays: aws.Int64(7), DeleteAfterDays: aws.Int64(35)},
+		CopyActions: []backuptypes.CopyAction{{
+			DestinationBackupVaultArn: aws.String("arn:aws:backup:us-west-2:123456789012:backup-vault:acme-dr-vault"),
+			Lifecycle:                 &backuptypes.Lifecycle{DeleteAfterDays: aws.Int64(90)},
+		}},
 	}
 	return map[string][]backuptypes.BackupRule{
 		HealthyDailyPlanID:    {daily},
