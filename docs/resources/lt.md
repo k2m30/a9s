@@ -122,11 +122,14 @@ The deprecated-AMI and user-data signals ride the fetcher's `DescribeLaunchTempl
 ### 3.3 Wave 3 — OUT OF SCOPE
 
 - OUT OF SCOPE: version diffing (`$Default` vs `$Latest` — N calls; "read the diff" drill-down).
-- OUT OF SCOPE: UserData decode / secret-scan.
 - OUT OF SCOPE: `IamInstanceProfile`→role resolution (`iam:GetInstanceProfile`).
 - OUT OF SCOPE: `ssm:GetParameter` AMI-reference resolution.
 - OUT OF SCOPE: dedicated `DescribeInstances`-by-tag sweep.
 - OUT OF SCOPE: spot/CPU/placement deep-config analysis.
+
+### 3.4 Detail
+
+The detail, YAML and JSON views show `UserData`, the `$Default` version's user data decoded (base64, then gzip when it is compressed), from the list read. No extra call.
 
 ## 4. Issue Visualization
 

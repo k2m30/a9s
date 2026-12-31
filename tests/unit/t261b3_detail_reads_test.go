@@ -2,6 +2,7 @@ package unit_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -9,6 +10,7 @@ import (
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/demo/fixtures"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -41,4 +43,13 @@ func TestT261_ECRImage_ShowsWhichCVEIsCritical(t *testing.T) {
 	if len(e.ScanFindings) != 50 || e.ScanFindings[0].Name != "CVE-0000-0001" || e.MoreFindings != "11+" {
 		t.Errorf("shown %d, first %+v, more %q; want the 50 worst, critical first, and 11+ more", len(e.ScanFindings), e.ScanFindings[0], e.MoreFindings)
 	}
+}
+
+// The launch template version holds its user data base64-encoded.
+func TestT261_LT_ShowsWhatANewInstanceRunsAtBoot(t *testing.T) {
+	rows := t261Rows(t)["lt"]
+	row := rows[slices.IndexFunc(rows, func(r resource.Resource) bool { return r.ID == fixtures.LTUserDataSecret })]
+	page := t261Open(t, "lt", row)
+	page.wantShown(t, "UserData", "yum install -y amazon-cloudwatch-agent")
+	page.wantShown(t, "UserData", "SERVICE_API_KEY=")
 }

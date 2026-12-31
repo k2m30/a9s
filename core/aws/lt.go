@@ -59,6 +59,9 @@ const (
 type LTRaw struct {
 	Template       ec2types.LaunchTemplate
 	DefaultVersion ec2types.LaunchTemplateVersion
+	// UserData is what a new instance runs at boot, decoded from the version's
+	// LaunchTemplateData.
+	UserData string `json:"UserData,omitempty" yaml:"UserData,omitempty"`
 }
 
 // FetchLaunchTemplatesPage fetches a single page of Launch Templates.
@@ -120,6 +123,9 @@ func ltResource(tpl ec2types.LaunchTemplate, ver ec2types.LaunchTemplateVersion)
 	name := aws.ToString(tpl.LaunchTemplateName)
 
 	raw := &LTRaw{Template: tpl, DefaultVersion: ver}
+	if data := ver.LaunchTemplateData; data != nil && data.UserData != nil {
+		raw.UserData = decodeUserData(*data.UserData)
+	}
 	return resource.Resource{
 		ID:   id,
 		Name: name,

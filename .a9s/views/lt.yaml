@@ -23,6 +23,7 @@ detail_hashes:
   DefaultVersion.LaunchTemplateData.NetworkInterfaces: 5bc0f62446cf0a56
   DefaultVersion.LaunchTemplateData.BlockDeviceMappings: 06554cc58b69bc48
   DefaultVersion.LaunchTemplateData.MetadataOptions: 68efa3e79b874456
+  UserData: fe1837cd5aebd2e0
 list:
   Name:
     key: name
@@ -60,3 +61,4 @@ detail:
   - DefaultVersion.LaunchTemplateData.NetworkInterfaces
   - DefaultVersion.LaunchTemplateData.BlockDeviceMappings
   - DefaultVersion.LaunchTemplateData.MetadataOptions
+  - UserData

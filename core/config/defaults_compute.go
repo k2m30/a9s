@@ -160,6 +160,7 @@ func computeDefaultViews() map[string]ViewDef {
 				{Path: "DefaultVersion.LaunchTemplateData.NetworkInterfaces"},
 				{Path: "DefaultVersion.LaunchTemplateData.BlockDeviceMappings"},
 				{Path: "DefaultVersion.LaunchTemplateData.MetadataOptions"},
+				{Path: "UserData"},
 			},
 		},
 	}

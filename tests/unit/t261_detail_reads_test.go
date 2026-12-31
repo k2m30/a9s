@@ -425,7 +425,7 @@ var t261NoDetailReads = map[string]string{
 	"ebs":                    "a bad volume status is already a finding",
 	"ebs-snap":               "the account share list needs a new call and permission; public sharing is already checked",
 	"ami":                    "the describe answer is full; launch permissions need a new call for a rare question",
-	"lt":                     "planned by issue #261",
+	"lt":                     "the list read holds the user data, which the fetcher decodes",
 	"eks":                    "the list read already returns what the page is for",
 	"ng":                     "the list read already returns what the page is for",
 	"sg":                     "the list read already returns what the page is for",
