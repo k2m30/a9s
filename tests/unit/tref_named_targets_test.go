@@ -414,7 +414,7 @@ func TestTrefMixed_Batch(t *testing.T) {
 	w := newTrefWorld(t, "ebs-snap")
 	w.deleted(gone)
 	w.clients = refClients()
-	w.clients.EC2 = trefEC2{demo.NewServiceClients().EC2.(*fakes.EC2Fake)}
+	w.clients.EC2 = trefEC2{EC2Fake: demo.NewServiceClients().EC2.(*fakes.EC2Fake)}
 	t576WrapClients(w.clients, w.inj)
 	held, def := w.page[0].ID, refRelatedDef(t, "ami", "ebs-snap")
 	for _, tc := range []struct {

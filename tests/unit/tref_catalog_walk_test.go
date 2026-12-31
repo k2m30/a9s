@@ -18,6 +18,7 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
+	"github.com/aws/aws-sdk-go-v2/service/kms"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/catalog"
@@ -123,9 +124,30 @@ func (f trefIAM) GetPolicy(ctx context.Context, in *iam.GetPolicyInput, opts ...
 	return f.IAMFake.GetPolicy(ctx, in, opts...)
 }
 
+// trefKMS answers for no name of a gone key: DescribeKey takes an alias too,
+// and the alias of a deleted key names none.
+type trefKMS struct {
+	*fakes.KMSFake
+	gone func(id string) bool
+}
+
+func (f trefKMS) DescribeKey(ctx context.Context, in *kms.DescribeKeyInput, opts ...func(*kms.Options)) (*kms.DescribeKeyOutput, error) {
+	out, err := f.KMSFake.DescribeKey(ctx, in, opts...)
+	if err == nil && f.gone(aws.ToString(out.KeyMetadata.KeyId)) {
+		return nil, t576APIError("KMS", "DescribeKey", "NotFoundException", "Key '"+aws.ToString(in.KeyId)+"' does not exist")
+	}
+	return out, err
+}
+
 // trefEC2 answers a describe that names IDs with those resources alone, as EC2
-// does; the demo fake answers these three with every resource it has.
-type trefEC2 struct{ *fakes.EC2Fake }
+// does; the demo fake answers these three with every resource it has. A gone
+// resource is in no answer.
+type trefEC2 struct {
+	*fakes.EC2Fake
+	gone func(id string) bool
+}
+
+func (f trefEC2) isGone(id *string) bool { return f.gone != nil && f.gone(aws.ToString(id)) }
 
 func trefKeep[T any](rows []T, asked []string, id func(T) *string) []T {
 	if len(asked) == 0 {
@@ -142,6 +164,7 @@ func (f trefEC2) DescribeInstances(ctx context.Context, in *ec2.DescribeInstance
 	kept := &ec2.DescribeInstancesOutput{NextToken: out.NextToken}
 	for _, r := range out.Reservations {
 		r.Instances = trefKeep(r.Instances, in.InstanceIds, func(i ec2types.Instance) *string { return i.InstanceId })
+		r.Instances = slices.DeleteFunc(slices.Clone(r.Instances), func(i ec2types.Instance) bool { return f.isGone(i.InstanceId) })
 		if len(r.Instances) > 0 {
 			kept.Reservations = append(kept.Reservations, r)
 		}
@@ -161,6 +184,7 @@ func (f trefEC2) DescribeNetworkInterfaces(ctx context.Context, in *ec2.Describe
 	out, err := f.EC2Fake.DescribeNetworkInterfaces(ctx, in, opts...)
 	if err == nil {
 		out.NetworkInterfaces = trefKeep(out.NetworkInterfaces, in.NetworkInterfaceIds, func(e ec2types.NetworkInterface) *string { return e.NetworkInterfaceId })
+		out.NetworkInterfaces = slices.DeleteFunc(slices.Clone(out.NetworkInterfaces), func(e ec2types.NetworkInterface) bool { return f.isGone(e.NetworkInterfaceId) })
 	}
 	return out, err
 }
@@ -172,10 +196,11 @@ func trefAccount(t *testing.T, gone func(id string) bool) *awsclient.ServiceClie
 	clients.SetIAMPolicies(session.NewPolicyStore())
 	iamFake, ok := clients.IAM.(*fakes.IAMFake)
 	ec2Fake, ok2 := clients.EC2.(*fakes.EC2Fake)
-	if !ok || !ok2 {
-		t.Fatalf("demo IAM is a %T and EC2 a %T, want the demo fakes", clients.IAM, clients.EC2)
+	kmsFake, ok3 := clients.KMS.(*fakes.KMSFake)
+	if !ok || !ok2 || !ok3 {
+		t.Fatalf("demo IAM is a %T, EC2 a %T and KMS a %T, want the demo fakes", clients.IAM, clients.EC2, clients.KMS)
 	}
-	clients.IAM, clients.EC2 = trefIAM{iamFake, gone}, trefEC2{ec2Fake}
+	clients.IAM, clients.EC2, clients.KMS = trefIAM{iamFake, gone}, trefEC2{ec2Fake, gone}, trefKMS{kmsFake, gone}
 	t576WrapClients(clients, &t576Injector{fail: trefByIDGone(gone)})
 	return clients
 }
