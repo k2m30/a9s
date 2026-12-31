@@ -7,8 +7,8 @@ description: The qa / dev / acceptance loop protocol every role agent follows - 
 
 Four roles and an orchestrator. The orchestrator (the main session, checklist in the `a9s-orchestrate` skill) writes the spec, dispatches, rules and lands; it writes no code and no tests beyond its fast path.
 
-- **a9s-qa** writes the failing test for every spec row before the implementer exists in the worktree: from the spec, the given/when/then stories and the failure scenario, never from the implementation. Its tests define done for each row; its rules are in `a9s-qa.md`. QA has no verify round; dev runs the suite itself.
-- **a9s-dev** is the implementer: makes every QA test pass with the smallest correct change, adds its own edge-case probes (`checked:`), and runs the whole suite itself until green — one round per task in the common case, another only after an acceptance REJECT or a facilitator ruling. Dev never edits, inverts or deletes a test QA wrote for this task; when one encodes a wrong expectation, dev logs it with evidence and the orchestrator has QA rewrite it.
+- **a9s-qa** writes the failing test for every spec row before the implementer exists in the worktree: from the spec, the given/when/then stories and the failure scenario, never from the implementation. Its tests define done for each row; its rules are in `a9s-qa.md`. QA has no verify round; dev runs the tests itself.
+- **a9s-dev** is the implementer: makes every QA test pass with the smallest correct change, adds its own edge-case probes (`checked:`), and runs the tests its change can break until green — one round per task in the common case, another only after an acceptance REJECT or a facilitator ruling. Dev never edits, inverts or deletes a test QA wrote for this task; when one encodes a wrong expectation, dev logs it with evidence and the orchestrator has QA rewrite it.
 - **a9s-facilitator** is called on `OFF`, `LOOP` or `BLOCKED`, and whenever a task passes round 3. On round 3 its first ruling is spec growth: every row added after dispatch that has no operator-observable witness is struck. It rules; it never codes. A dev `DONE` at round 4 or later without a facilitator ruling in the log is refused.
 - **a9s-acceptance** is the skeptical end user. It sees the finished tree, not the log, and accepts or rejects with evidence.
 
@@ -42,7 +42,7 @@ Append one entry per round, never edit earlier entries:
 - changed: core/aws/sqs_issue_enrichment.go:41-88 (policy verdict via iampolicy.Evaluate), core/demo/fixtures/sqs.go:120 (PublicQueueName witness)
 - red: tests/unit/sqs_public_policy_test.go (3 tests, red output pasted below before the fix)
 - checked: empty policy → no finding; policy with Deny only → no finding; two statements, second public → finding once
-- gates: task tests EXIT=0 (14 tests) · make test EXIT=0 · make lint EXIT=0
+- gates: task tests EXIT=0 (14 tests) · type tests EXIT=0 (31 tests) · lint of changed packages EXIT=0
 - deferred: core/aws/sqs.go:77 — Deleting queues still reach the posture pass — not this batch's row
 - simplified: 4f1a9c2..HEAD — dropped the per-queue result struct (one map suffices), kept the cap guard (it is the read-only bound)
 ```
@@ -78,7 +78,8 @@ Your final output goes to the orchestrator. Start a round only on the orchestrat
 - **A sweep is its command and its output.** A claim of "every site" carries the exact grep and its full output in the log, with a verdict per line.
 - **A deletion is a hypothesis.** "Dead", "unreachable", "nothing calls it" is proven by grepping the symbol across every caller and running the gates on the deletion, not by reasoning from the path you were editing.
 - **No `git stash`.** All worktrees share one stash; prove red with `git diff > TASKDIR/x.patch` and `git apply -R`. Stage named paths, never `git add -A` or `git add .`. A PreToolUse hook refuses both.
-- **Report what you ran.** Gate results in the log are the exit lines from runs after the last edit; `DONE` needs green `make test` and `make lint`.
+- **Report what you ran.** Gate results in the log are the exit lines from runs after the last edit; `DONE` needs green task tests, green tests of the types and functions the round changed (`go test ./tests/unit/ -run '<names>'` and the changed packages), and `golangci-lint run` on the changed packages.
+- **Run what the change can break.** Before a run, name what it can catch that is not already proven; no answer, no run. `make test`, `make lint`, `make test-race`, integration, the smokes and the gate are never run in a round: the orchestrator runs the gate once, for everything that lands together. A change to a mechanism many types share is covered by its catalog-walk test, not by the whole suite.
 - **Commits stay local in the worktree;** the orchestrator integrates.
 
 ## One agent in a worktree at a time

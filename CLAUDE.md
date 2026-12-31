@@ -4,7 +4,8 @@ Process: `docs/development-process.md` (stages, gates). Team loop: `.claude/skil
 
 ## Gates
 
-- Before a push: `make ready-to-push` green, read from its captured output.
+- While working: only the tests of the resource type or the part you changed, by name. The whole suite is not run per change, per commit or per agent round.
+- Before a push: `make ready-to-push` green, once for everything that is pushed together, read from its captured output.
 - Before a tag: `make ready-to-release PROFILE=<readonly-profile> REGION=<region>` on top of a green `make ready-to-push`, plus the tag reviews below. The steps are in the `a9s-release` skill.
 - Docs-only change (`*.md`, `docs/`, `website/`, `specs/`, `.claude/`): `make mdlint` only.
 - Read a gate's result from its captured output and exit code (`make X > gate.txt 2>&1; echo EXIT=$? >> gate.txt`, with the file under the task folder). Read the whole log for a failure; do not truncate it.
@@ -42,7 +43,7 @@ Applies to every defect: one you found, one a review reported, one a test caught
 - Other: `a9s-bt-v2` (Bubble Tea v2 patterns), `a9s-demo-gif`, `a9s-linkedin-post`.
 - Agents: `a9s-qa`, `a9s-dev`, `a9s-acceptance`, `a9s-facilitator` (the loop roles); `a9s-devops` (AWS practitioner advice); `a9s-consistency-checker` (code and docs drift, before a tag).
 
-Behaviour changes run as the team loop: `a9s-qa` writes red tests from the spec, blind to the code; `a9s-dev` makes them pass and runs the suite itself; `a9s-acceptance` checks the finished tree. Dev does not edit the tests QA wrote for the task. One agent works in a worktree at a time. One-liners, comments and docs are done directly in the main session. Use `Explore` for a read-only survey that would pull dozens of files into this session.
+Behaviour changes run as the team loop: `a9s-qa` writes red tests from the spec, blind to the code; `a9s-dev` makes them pass and runs the tests its change can break; `a9s-acceptance` checks the finished tree. Dev does not edit the tests QA wrote for the task. One agent works in a worktree at a time. One-liners, comments and docs are done directly in the main session. Use `Explore` for a read-only survey that would pull dozens of files into this session.
 
 ## Working rules
 

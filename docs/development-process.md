@@ -20,7 +20,7 @@ Surviving subagents and their write boundaries:
 | Subagent | Writes to | Use for |
 |---|---|---|
 | `a9s-qa` | `tests/` | The red test per spec row before dev starts, blind to the implementation; never production code |
-| `a9s-dev` | `core/`, `internal/`, `cmd/`, `.a9s/`, `scripts/`, its own probe tests under `tests/`, generated docs | The implementer: makes QA's tests pass, probes its own edge cases, runs the suite itself; never edits a QA test |
+| `a9s-dev` | `core/`, `internal/`, `cmd/`, `.a9s/`, `scripts/`, its own probe tests under `tests/`, generated docs | The implementer: makes QA's tests pass, probes its own edge cases, runs the tests its change can break; never edits a QA test |
 | `a9s-facilitator` | `TASKDIR/spec.md`, `TASKDIR/log.md` | Binding ruling on `OFF` / `LOOP` / `BLOCKED`, and at round 3 on spec growth |
 | `a9s-acceptance` | `TASKDIR/` | Skeptical end-user acceptance on rendered surfaces, docs and gates |
 | `a9s-qa-stories` | Nothing (read-only) | Given/when/then stories from the design spec, zero source knowledge |
@@ -92,7 +92,7 @@ Every unit of work goes through these stages. Stages 2, 4, 6.5 may be **skipped*
 
 - **Trigger**: spec published (size ≥ M) or scoped task (`XS`/`S`).
 - **Tools**: `a9s-qa-stories` (given/when/then, zero source knowledge), `a9s-qa` (the failing Go test per spec row, red output pasted in the round log).
-- **Action**: `a9s-qa` writes the behavioural test for each spec row from the spec and the stories, blind to the implementation, runs it red and commits it before `a9s-dev` enters the worktree. Dev makes them pass and runs the suite itself; there is no QA verify round.
+- **Action**: `a9s-qa` writes the behavioural test for each spec row from the spec and the stories, blind to the implementation, runs it red and commits it before `a9s-dev` enters the worktree. Dev makes them pass and runs the tests its change can break; there is no QA verify round.
 - **Exit**: failing tests committed.
 - **Anti-pattern**: a test written after the fix and never seen red. The round log carries the red output; a test with no red output proves nothing.
 
@@ -101,7 +101,7 @@ Every unit of work goes through these stages. Stages 2, 4, 6.5 may be **skipped*
 - **Trigger**: Stage 3 tests landed and red.
 - **Tools**: `a9s-dev` (Go production code, fixtures via the `a9s-create-demo-fixture` skill, catalog, generated docs).
 - **Action**: make the failing tests pass. Touch only files in scope. Rebuild the binary (`make build`) after every change.
-- **Exit**: tests pass; `make build`, `make test` and `make lint` green locally from captured output (the long gates are Stage 6's).
+- **Exit**: the task's tests and the tests of the types and functions changed pass; `make build` and `golangci-lint run` on the changed packages are green, from captured output. The whole suite and the long gates are Stage 6's, once per push.
 - **Anti-pattern**: a fix without its red test in the same commit. Editing files outside scope. Adding spec rows mid-task for siblings that belong on the backlog. Two agents in one worktree at once.
 
 ### Stage 5 — Review
