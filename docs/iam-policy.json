@@ -190,6 +190,7 @@
         "iam:ListUserPolicies",
         "iam:ListUsers",
         "kafka:DescribeClusterV2",
+        "kafka:GetBootstrapBrokers",
         "kafka:ListClustersV2",
         "kafka:ListKafkaVersions",
         "kafka:ListScramSecrets",

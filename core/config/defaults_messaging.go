@@ -45,7 +45,7 @@ func messagingDefaultViews() map[string]ViewDef {
 		"msk": {
 			Detail: []DetailField{
 				{Path: "ClusterName"}, {Path: "ClusterArn"}, {Path: "ClusterType"}, {Path: "State"},
-				{Path: "CurrentVersion"}, {Path: "CreationTime"}, {Path: "Provisioned"}, {Path: "Serverless"},
+				{Path: "CurrentVersion"}, {Path: "CreationTime"}, {Path: "BootstrapBrokers"}, {Path: "Provisioned"}, {Path: "Serverless"},
 				{Path: "Tags"},
 			},
 		},

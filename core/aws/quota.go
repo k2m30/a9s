@@ -259,7 +259,7 @@ var operationsWithoutQuota = []string{ //nolint:gochecknoglobals // static list 
 	"iam.ListAttachedUserPolicies", "iam.ListEntitiesForPolicy", "iam.ListGroupPolicies", "iam.ListGroups",
 	"iam.ListGroupsForUser", "iam.ListInstanceProfilesForRole", "iam.ListMFADevices", "iam.ListPolicies",
 	"iam.ListRolePolicies", "iam.ListRoles", "iam.ListUserPolicies", "iam.ListUsers",
-	"kafka.DescribeClusterV2", "kafka.ListClustersV2", "kafka.ListKafkaVersions", "kafka.ListScramSecrets",
+	"kafka.DescribeClusterV2", "kafka.GetBootstrapBrokers", "kafka.ListClustersV2", "kafka.ListKafkaVersions", "kafka.ListScramSecrets",
 	// AWS documents 5 per second for each stream; a bucket is per account.
 	"kinesis.ListStreamConsumers",
 	"mwaa.GetEnvironment", "mwaa.ListEnvironments",

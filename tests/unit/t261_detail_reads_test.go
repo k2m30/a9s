@@ -454,7 +454,6 @@ var t261NoDetailReads = map[string]string{
 	"sqs":                    "the list read already returns what the page is for",
 	"eb-rule":                "the list read already returns what the page is for",
 	"kinesis":                "planned by issue #261",
-	"msk":                    "planned by issue #261",
 	"ssm":                    "the value is the artifact, and explicit reveal shows it",
 	"kms":                    "planned by issue #261",
 	"apigw":                  "planned by issue #261",

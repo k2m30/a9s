@@ -569,11 +569,13 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "state", Title: "Status", Width: 14},
 			{Key: "version", Title: "Version", Width: 14},
 		},
-		Color:          colorAnyFindingOrHealthy,
-		StateEnum:      enumValues[kafkatypes.ClusterState](),
-		NormalStates:   []string{string(kafkatypes.ClusterStateActive)},
-		UnknownState:   CodeMSKUnrecognisedState,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.MSK} }),
+		ComputedDetailPaths: []string{"BootstrapBrokers"},
+		DetailEnrich:        enrichMSK,
+		Color:               colorAnyFindingOrHealthy,
+		StateEnum:           enumValues[kafkatypes.ClusterState](),
+		NormalStates:        []string{string(kafkatypes.ClusterStateActive)},
+		UnknownState:        CodeMSKUnrecognisedState,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.MSK} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchMSKClustersPage(ctx, c.MSK, continuationToken)
 		}),

@@ -3346,6 +3346,17 @@ func (w t576MSK) DescribeClusterV2(ctx context.Context, in *kafka.DescribeCluste
 	return res, err
 }
 
+func (w t576MSK) GetBootstrapBrokers(ctx context.Context, in *kafka.GetBootstrapBrokersInput, o ...func(*kafka.Options)) (*kafka.GetBootstrapBrokersOutput, error) {
+	if err := w.inj.before("MSK", "GetBootstrapBrokers", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		GetBootstrapBrokers(context.Context, *kafka.GetBootstrapBrokersInput, ...func(*kafka.Options)) (*kafka.GetBootstrapBrokersOutput, error)
+	}).GetBootstrapBrokers(ctx, in, o...)
+	w.inj.after("MSK", "GetBootstrapBrokers", in, res)
+	return res, err
+}
+
 func (w t576MSK) ListClustersV2(ctx context.Context, in *kafka.ListClustersV2Input, o ...func(*kafka.Options)) (*kafka.ListClustersV2Output, error) {
 	if err := w.inj.before("MSK", "ListClustersV2", in); err != nil {
 		return nil, err

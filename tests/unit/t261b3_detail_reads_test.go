@@ -81,3 +81,11 @@ func TestT261_DDB_ShowsRestoreWindowAndWhoHasAccess(t *testing.T) {
 	shared, _ := t261b1Open(t, "ddb", fixtures.DDBCrossAccountPolicyID)
 	shared.wantShown(t, "Policy", "arn:aws:iam::210987654321:root")
 }
+
+// ListClustersV2 returns no broker address.
+func TestT261_MSK_ShowsWhichAddressAClientUses(t *testing.T) {
+	page, _ := t261b1Open(t, "msk", "acme-events-prod")
+	for _, want := range []string{"BootstrapBrokerStringSaslScram: b-1.acmeeventsprod", ":9096", "BootstrapBrokerStringTls: b-1.acmeeventsprod", ":9094"} {
+		page.wantShown(t, "BootstrapBrokers", want)
+	}
+}

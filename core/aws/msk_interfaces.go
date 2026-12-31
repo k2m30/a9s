@@ -30,6 +30,12 @@ type KafkaListKafkaVersionsAPI interface {
 	ListKafkaVersions(ctx context.Context, params *kafka.ListKafkaVersionsInput, optFns ...func(*kafka.Options)) (*kafka.ListKafkaVersionsOutput, error)
 }
 
+// MSKGetBootstrapBrokersAPI defines the interface for the Kafka
+// GetBootstrapBrokers operation, read by the MSK cluster detail.
+type MSKGetBootstrapBrokersAPI interface {
+	GetBootstrapBrokers(ctx context.Context, params *kafka.GetBootstrapBrokersInput, optFns ...func(*kafka.Options)) (*kafka.GetBootstrapBrokersOutput, error)
+}
+
 // MSKAPI is the aggregate interface covering all MSK operations used by a9s fetchers.
 // *kafka.Client structurally satisfies this interface.
 type MSKAPI interface {

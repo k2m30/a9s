@@ -5,6 +5,7 @@ package fakes
 import (
 	"context"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/kafka"
 	kafkatypes "github.com/aws/aws-sdk-go-v2/service/kafka/types"
 
@@ -41,6 +42,23 @@ func (f *MSKFake) DescribeClusterV2(_ context.Context, input *kafka.DescribeClus
 	return nil, &kafkatypes.NotFoundException{
 		Message: notFoundMessage("Cluster", *input.ClusterArn),
 	}
+}
+
+// GetBootstrapBrokers answers the cluster's broker strings.
+func (f *MSKFake) GetBootstrapBrokers(_ context.Context, input *kafka.GetBootstrapBrokersInput, _ ...func(*kafka.Options)) (*kafka.GetBootstrapBrokersOutput, error) {
+	arn := aws.ToString(input.ClusterArn)
+	for _, cluster := range f.fix.Clusters {
+		if aws.ToString(cluster.ClusterArn) != arn {
+			continue
+		}
+		if out, ok := f.fix.BootstrapBrokers[arn]; ok {
+			return out, nil
+		}
+		return &kafka.GetBootstrapBrokersOutput{
+			BootstrapBrokerStringTls: aws.String("b-1." + aws.ToString(cluster.ClusterName) + ".q7x2ab.c3.kafka.us-east-1.amazonaws.com:9094"),
+		}, nil
+	}
+	return nil, &kafkatypes.NotFoundException{Message: notFoundMessage("Cluster", arn)}
 }
 
 // ListKafkaVersions returns the fixture's Kafka versions and their status,

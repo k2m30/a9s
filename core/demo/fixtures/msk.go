@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/kafka"
 	kafkatypes "github.com/aws/aws-sdk-go-v2/service/kafka/types"
 )
 
@@ -34,6 +35,9 @@ type MSKFixtures struct {
 	// KafkaVersions is what kafka:ListKafkaVersions reports: the Apache
 	// Kafka versions MSK supports, with their status.
 	KafkaVersions []kafkatypes.KafkaVersion
+	// BootstrapBrokers maps cluster ARN to what kafka:GetBootstrapBrokers
+	// answers. A cluster absent from the map answers its TLS string alone.
+	BootstrapBrokers map[string]*kafka.GetBootstrapBrokersOutput
 }
 
 func mustParseMSKTime(s string) time.Time {
@@ -41,9 +45,21 @@ func mustParseMSKTime(s string) time.Time {
 	return t
 }
 
+// mskBrokers is the broker string of a two-broker cluster on one port.
+func mskBrokers(cluster, port string) string {
+	host := "." + cluster + ".q7x2ab.c3.kafka.us-east-1.amazonaws.com:" + port
+	return "b-1" + host + ",b-2" + host
+}
+
 // NewMSKFixtures constructs MSKFixtures from the canonical demo data.
 var sharedMSKFixtures = shared(func() *MSKFixtures {
 	return &MSKFixtures{
+		BootstrapBrokers: map[string]*kafka.GetBootstrapBrokersOutput{
+			"arn:aws:kafka:us-east-1:123456789012:cluster/acme-events-prod/a1b2c3d4": {
+				BootstrapBrokerStringSaslScram: aws.String(mskBrokers("acmeeventsprod", "9096")),
+				BootstrapBrokerStringTls:       aws.String(mskBrokers("acmeeventsprod", "9094")),
+			},
+		},
 		Clusters: []kafkatypes.Cluster{
 			{
 				ClusterName:    aws.String("acme-events-prod"),

@@ -163,6 +163,15 @@ Per-broker runtime state is not on any read-only AWS action: `ListNodes` returns
 - OUT OF SCOPE: CloudWatch `UnderReplicatedPartitions` (replication lag / broker-replacement symptom).
 - OUT OF SCOPE: CloudWatch `KafkaDataLogsDiskUsed` (broker disk-fill warning).
 
+### 3.4 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the cluster's broker addresses. List views are never affected.
+
+- AWS API: `GetBootstrapBrokers`
+- Payload: `BootstrapBrokers`, every non-empty broker string of the answer under the name AWS gives it
+- Cache: none — a broker change moves the addresses
+- Failure: a flash message; the row shows `not read: <cause>`
+
 ## 4. Issue Visualization
 
 Every signal from §3 lands on the surfaces S1–S5 that `docs/attention-signals.md § Visualization Surfaces` defines; that section is where the wave→surface mapping lives.
