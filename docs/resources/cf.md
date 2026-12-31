@@ -137,6 +137,15 @@ Transcribed from `docs/attention-signals.md § Signals § DNS & CDN` row `cf`.
 - OUT OF SCOPE: CloudWatch `5xxErrorRate` / `TotalErrorRate` metric-based attention.
 - OUT OF SCOPE: Origin-deleted cross-check (detecting that an origin bucket / ALB / custom origin referenced by the distribution no longer exists).
 
+### 3.4 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the distribution's config. List views are never affected.
+
+- AWS API: `GetDistributionConfig`
+- Payload: `DefaultRootObject` and `Logging`, as AWS returns them. `CustomErrorResponses` and `OriginGroups` come from the list read
+- Cache: none — the config changes while the operator works
+- Failure: a flash message; the rows show `not read: <cause>`
+
 ## 4. Issue Visualization
 
 Every signal from §3 lands on the surfaces S1–S5 that `docs/attention-signals.md § Visualization Surfaces` defines; that section is where the wave→surface mapping lives.

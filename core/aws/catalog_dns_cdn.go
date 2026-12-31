@@ -116,11 +116,13 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 			{Key: "aliases", Title: "Aliases", Width: 30},
 			{Key: "price_class", Title: "Price Class", Width: 16},
 		},
-		Color:          colorAnyFindingOrHealthy,
-		StateEnum:      cfStatuses,
-		NormalStates:   []string{"Deployed"},
-		UnknownState:   cfCodeUnrecognisedStatus,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.CloudFront} }),
+		ComputedDetailPaths: []string{"DefaultRootObject", "Logging"},
+		DetailEnrich:        enrichCloudFront,
+		Color:               colorAnyFindingOrHealthy,
+		StateEnum:           cfStatuses,
+		NormalStates:        []string{"Deployed"},
+		UnknownState:        cfCodeUnrecognisedStatus,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.CloudFront} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCloudFrontDistributionsPage(ctx, c.CloudFront, continuationToken)
 		}),

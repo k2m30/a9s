@@ -53,3 +53,13 @@ func TestT261_LT_ShowsWhatANewInstanceRunsAtBoot(t *testing.T) {
 	page.wantShown(t, "UserData", "yum install -y amazon-cloudwatch-agent")
 	page.wantShown(t, "UserData", "SERVICE_API_KEY=")
 }
+
+// ListDistributions returns neither the default root object nor the logging
+// setting; its summary holds the error pages and the origin groups.
+func TestT261_CF_ShowsWhatExplainsAnAnswer(t *testing.T) {
+	page, _ := t261b1Open(t, "cf", "E1A2B3C4D5E6F7")
+	page.wantShown(t, "DefaultRootObject", "index.html")
+	page.wantShown(t, "Logging", "a9s-demo-logs")
+	page.wantShown(t, "CustomErrorResponses", "/errors/403.html")
+	page.wantShown(t, "OriginGroups", "static-with-fallback")
+}

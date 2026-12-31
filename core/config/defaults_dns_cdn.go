@@ -13,7 +13,8 @@ func dnsCdnDefaultViews() map[string]ViewDef {
 		"cf": {
 			Detail: []DetailField{
 				{Path: "Id"}, {Path: "DomainName"}, {Path: "Status"}, {Path: "Enabled"}, {Path: "Comment"},
-				{Path: "ARN"}, {Path: "Aliases.Items", Label: "Aliases"}, {Path: "Origins"}, {Path: "PriceClass"}, {Path: "HttpVersion"},
+				{Path: "ARN"}, {Path: "Aliases.Items", Label: "Aliases"}, {Path: "Origins"}, {Path: "OriginGroups"}, {Path: "CustomErrorResponses"},
+				{Path: "DefaultRootObject"}, {Path: "Logging"}, {Path: "PriceClass"}, {Path: "HttpVersion"},
 				{Path: "LastModifiedTime"}, {Path: "DefaultCacheBehavior"},
 			},
 		},

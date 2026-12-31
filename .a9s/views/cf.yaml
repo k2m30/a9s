@@ -17,6 +17,10 @@ detail_hashes:
   ARN: 55343400ae662083
   Aliases.Items: 874210eb3db7ea4b
   Origins: 93183ce7297fbefb
+  OriginGroups: c0519de0defd8f32
+  CustomErrorResponses: 0a85b54a188a75e4
+  DefaultRootObject: 5f870f88f0fb9e53
+  Logging: 07dac774719438ac
   PriceClass: 3920b40fd6276baf
   HttpVersion: 3fa0a8a448b9b041
   LastModifiedTime: 8e21b564a0432727
@@ -56,6 +60,10 @@ detail:
   - ARN
   - { path: Aliases.Items, label: Aliases }
   - Origins
+  - OriginGroups
+  - CustomErrorResponses
+  - DefaultRootObject
+  - Logging
   - PriceClass
   - HttpVersion
   - LastModifiedTime

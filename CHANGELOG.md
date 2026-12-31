@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of a CloudFront distribution shows its default root object, access
+  logging, custom error pages and origin groups.
 - The detail of a launch template shows the user data its default version runs
   at boot, decoded.
 - The detail of an ECR image names the 50 worst vulnerabilities of its scan,

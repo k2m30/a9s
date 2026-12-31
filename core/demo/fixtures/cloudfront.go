@@ -61,6 +61,31 @@ var sharedCloudFrontFixtures = shared(func() *CloudFrontFixtures {
 						},
 					},
 				},
+				OriginGroups: &cftypes.OriginGroups{
+					Quantity: aws.Int32(1),
+					Items: []cftypes.OriginGroup{{
+						Id: aws.String("static-with-fallback"),
+						FailoverCriteria: &cftypes.OriginGroupFailoverCriteria{
+							StatusCodes: &cftypes.StatusCodes{Quantity: aws.Int32(2), Items: []int32{500, 503}},
+						},
+						Members: &cftypes.OriginGroupMembers{
+							Quantity: aws.Int32(2),
+							Items: []cftypes.OriginGroupMember{
+								{OriginId: aws.String("s3-static-assets")},
+								{OriginId: aws.String("alb-api-backend")},
+							},
+						},
+					}},
+				},
+				CustomErrorResponses: &cftypes.CustomErrorResponses{
+					Quantity: aws.Int32(1),
+					Items: []cftypes.CustomErrorResponse{{
+						ErrorCode:          aws.Int32(403),
+						ResponseCode:       aws.String("404"),
+						ResponsePagePath:   aws.String("/errors/403.html"),
+						ErrorCachingMinTTL: aws.Int64(10),
+					}},
+				},
 				// LambdaFunctionAssociations — required for the lambda:cf
 				// related-panel pivot (checkLambdaCF). Lambda@Edge
 				// always references a published version; api-gateway-authorizer
