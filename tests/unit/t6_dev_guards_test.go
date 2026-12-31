@@ -90,7 +90,7 @@ func TestT6Dev_EnricherCutsGoThroughTheHelpers(t *testing.T) {
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 		Dir:  filepath.Join("..", ".."),
 	}
-	pkgs, err := packages.Load(cfg, "./core/aws")
+	pkgs, err := loadPackagesOnce(cfg, "./core/aws")
 	if err != nil || len(pkgs) != 1 || len(pkgs[0].Errors) > 0 {
 		t.Fatalf("load core/aws: %v %v", err, pkgs)
 	}
@@ -225,7 +225,7 @@ func t6DevLoadApp(t *testing.T) []*packages.Package {
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 		Dir:  filepath.Join("..", ".."),
 	}
-	pkgs, err := packages.Load(cfg, "./core/app/...", "./core/runtime/...", "./core/web/...", "./internal/...", "./cmd/...")
+	pkgs, err := loadPackagesOnce(cfg, "./core/app/...", "./core/runtime/...", "./core/web/...", "./internal/...", "./cmd/...")
 	if err != nil {
 		t.Fatal(err)
 	}

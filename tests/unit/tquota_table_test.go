@@ -249,7 +249,7 @@ func TestTquota_OnDemandRowCheckGoesAheadOfTheBackgroundPass(t *testing.T) {
 // change of the deadline cannot make the backstop the one that fires.
 func TestTquota_WebBackstopOutlastsTheBackgroundPass(t *testing.T) {
 	pkgs, err := unit.LoadPackagesOnce(&packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 		Dir:  filepath.Join("..", ".."),
 	}, "./core/web")
 	if err != nil || len(pkgs) != 1 || len(pkgs[0].Errors) > 0 {

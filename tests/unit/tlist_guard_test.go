@@ -1,7 +1,9 @@
 package unit
 
 import (
+	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
 	"go/types"
 	"maps"
@@ -467,25 +469,11 @@ func probeParallel(ctx context.Context, api SQSGetQueueAttributesAPI, urls []str
 // A call per item goes through the one parallel reader; a loop sends its calls
 // one after another only when an answer decides what is asked next.
 func TestTlist_NoCallPerItemInALoop(t *testing.T) {
-	probes, err := filepath.Abs("../../core/aws/zz_tlist_probes.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fset := token.NewFileSet()
-	pkgs, err := packages.Load(&packages.Config{
-		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps,
-		Fset: fset, Dir: "../..", Overlay: map[string][]byte{probes: []byte(serialProbes)},
-	}, "./core/aws")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(pkgs) != 1 || len(pkgs[0].Errors) > 0 {
-		t.Fatalf("core/aws did not load: %v", pkgs[0].Errors)
-	}
+	pkg := withProbes(t, serialProbes)
 
 	var probed []string
 	unused := maps.Clone(serialWalks)
-	for _, r := range newSerialReads(pkgs[0]).loops(fset) {
+	for _, r := range newSerialReads(pkg).loops(pkg.Fset) {
 		if strings.HasPrefix(r.fn, "probe") {
 			probed = append(probed, r.fn)
 			continue
@@ -502,4 +490,47 @@ func TestTlist_NoCallPerItemInALoop(t *testing.T) {
 	if want := []string{"probeCallback", "probeClosure", "probeDirect", "probeEach", "probeField", "probeIndexed"}; !slices.Equal(probed, want) {
 		t.Errorf("the guard sees the loops of %v, want %v", probed, want)
 	}
+}
+
+// withProbes is core/aws with one more file in it. packages.Config.Overlay does
+// the same, but it makes the loader type-check every dependency from source,
+// which takes gigabytes under -race.
+func withProbes(t *testing.T, src string) *packages.Package {
+	t.Helper()
+	pkgs, err := loadPackagesOnce(&packages.Config{
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
+		Dir:  filepath.Join("..", ".."),
+	}, pagingGuardAWSPkg)
+	if err != nil || len(pkgs) != 1 || len(pkgs[0].Errors) > 0 {
+		t.Fatalf("core/aws did not load: %v %v", err, pkgs)
+	}
+	pkg := *pkgs[0]
+	probes, err := parser.ParseFile(pkg.Fset, "zz_tlist_probes.go", src, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imported := map[string]*types.Package{"unsafe": types.Unsafe}
+	for _, p := range pkg.Types.Imports() {
+		imported[p.Path()] = p
+	}
+	pkg.Syntax = append(slices.Clone(pkg.Syntax), probes)
+	pkg.TypesInfo = &types.Info{
+		Types: map[ast.Expr]types.TypeAndValue{}, Instances: map[*ast.Ident]types.Instance{},
+		Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+		Implicits: map[ast.Node]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
+	conf := types.Config{Importer: importedPackages(imported)}
+	if pkg.Types, err = conf.Check(pkg.PkgPath, pkg.Fset, pkg.Syntax, pkg.TypesInfo); err != nil {
+		t.Fatal(err)
+	}
+	return &pkg
+}
+
+type importedPackages map[string]*types.Package
+
+func (m importedPackages) Import(path string) (*types.Package, error) {
+	if p := m[path]; p != nil {
+		return p, nil
+	}
+	return nil, fmt.Errorf("core/aws does not import %s", path)
 }
