@@ -113,6 +113,10 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 		{"athena", "acme-analytics", map[string][]string{
 			"Configuration": {"analytics-results/", "10737418240", "EncryptionOption"},
 		}},
+		{"mwaa", "prod-airflow-etl", map[string][]string{
+			"NetworkConfiguration":        {"subnet-", "sg-"},
+			"AirflowConfigurationOptions": {"core.parallelism", "64"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]

@@ -189,6 +189,7 @@ var sharedMWAAFixtures = shared(func() *MWAAFixtures {
 		"6f3a9c1e2b4d4e8f91a37d5c8e2f4b6a")
 	etl.Schedulers = aws.Int32(2)
 	etl.WeeklyMaintenanceWindowStart = aws.String("WED:22:30")
+	etl.AirflowConfigurationOptions = map[string]string{"core.parallelism": "64", "celery.worker_autoscale": "10,4"}
 	envs[ProdAirflowEtlID] = etl
 
 	// Healthy silence row: WebserverLogs disabled (a

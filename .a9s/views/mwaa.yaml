@@ -32,6 +32,8 @@ detail_hashes:
   LoggingConfiguration: bc12eea9ae7be786
   CreatedAt: ac4f44b9064dcc14
   LastUpdate: 5abec777c4bced1b
+  NetworkConfiguration: e603be1ac0897e06
+  AirflowConfigurationOptions: ca08406399af0110
 list:
   Name:
     key: name
@@ -82,3 +84,5 @@ detail:
   - LoggingConfiguration
   - CreatedAt
   - LastUpdate
+  - NetworkConfiguration
+  - AirflowConfigurationOptions

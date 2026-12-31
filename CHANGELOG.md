@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of an Airflow environment shows its network and Airflow options.
 - The detail of an Athena workgroup shows its configuration.
 - The detail of a Redshift cluster shows its pending changes, parameter groups
   and security groups.

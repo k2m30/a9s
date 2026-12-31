@@ -209,6 +209,10 @@ Notes:
 
 At 3am every problem row names its cause in the Status column — `pending: awaiting VPC endpoints`, `rolling back: update failed`, `last update failed`, `webserver public` — so the operator can triage without opening detail. The one nuance that needs the detail view is the failed-update error message itself (`LastUpdate.Error.ErrorMessage`), which is too long for the list and lives in S5.
 
+## 4.2 Detail Page
+
+The detail also shows `NetworkConfiguration` and `AirflowConfigurationOptions` from `GetEnvironment`. No new read.
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above).
