@@ -193,7 +193,10 @@ test.describe("presentation doctrine — web parity (demo fixtures)", () => {
     ).toBeVisible();
 
     const detail = page.locator(".detail-main");
-    await expect(detail).toContainText("public access block incomplete");
+    await expect(
+      detail.getByText(/public access block incomplete/i),
+      "a finding's phrase is one line, printed once",
+    ).toHaveText(["~ Public access block incomplete"]);
     await expect(
       detail,
       "the Attention block must carry the operator cause sentence, not just the phrase",
