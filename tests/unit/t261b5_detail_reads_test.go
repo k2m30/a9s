@@ -110,6 +110,9 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 		{"redshift", "acme-warehouse", map[string][]string{
 			"VpcSecurityGroups": {"active"},
 		}},
+		{"athena", "acme-analytics", map[string][]string{
+			"Configuration": {"analytics-results/", "10737418240", "EncryptionOption"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]

@@ -11,6 +11,7 @@ detail_hashes:
   Description: 170fb1f14fe6d129
   EngineVersion: fa03e131c10745b7
   CreationTime: 74875c541e4b7e5e
+  Configuration: 03e121917759bcb1
 list:
   Workgroup:
     key: workgroup_name
@@ -34,3 +35,4 @@ detail:
   - Description
   - EngineVersion
   - CreationTime
+  - Configuration

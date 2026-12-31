@@ -135,6 +135,10 @@ Rules for filling list and detail text:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? All problem rows are self-explanatory in the list — a yellow row reading `disabled` tells the operator the workgroup is admin-off, and a yellow row reading `result encryption not set` names the exposure and where to fix it. The two governance settings are two rows rather than one merged phrase, because a workgroup that enforces its settings can still leave result encryption to the bucket default, and a merged cell could name only the first. Operator can triage without opening detail.
 
+## 4.2 Detail Page
+
+The detail also shows `Configuration`, held from `GetWorkGroup`: where results go, how they are encrypted and with which limit. No new read.
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above).

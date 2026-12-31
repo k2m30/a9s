@@ -23,7 +23,7 @@ func dataDefaultViews() map[string]ViewDef {
 		"athena": {
 			Detail: []DetailField{
 				{Path: "Name"}, {Path: "State"}, {Path: "Description"},
-				{Path: "EngineVersion"}, {Path: "CreationTime"},
+				{Path: "EngineVersion"}, {Path: "CreationTime"}, {Path: "Configuration"},
 			},
 		},
 		"mwaa": {
