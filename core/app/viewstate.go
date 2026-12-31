@@ -245,6 +245,8 @@ type FieldRow struct {
 	IsHeader bool `json:"is_header,omitempty"`
 	// IsSubField is true for indented sub-field items (indent via subFieldIndent).
 	IsSubField bool `json:"is_sub_field,omitempty"`
+	// Text is fieldpath.FieldItem.Text, which copy reads.
+	Text string `json:"-"`
 	// IsSpacer is true for blank separator lines — rendered as "".
 	IsSpacer bool `json:"is_spacer,omitempty"`
 	// IsNavigable is true for navigable (hyperlink-style) fields.

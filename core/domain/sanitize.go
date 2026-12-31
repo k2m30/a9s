@@ -55,6 +55,19 @@ func Sanitize(s string) string {
 	return b.String()
 }
 
+// sanitizeText is Sanitize for a value the detail shows on its own lines: the
+// line breaks stay, and a tab in such a value is the four columns it indents by.
+func sanitizeText(s string) string {
+	if !strings.Contains(s, "\n") {
+		return Sanitize(s)
+	}
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		lines[i] = Sanitize(strings.ReplaceAll(strings.TrimSuffix(line, "\r"), "\t", "    "))
+	}
+	return strings.Join(lines, "\n")
+}
+
 // needsSanitizing reports whether s holds anything Sanitize would change: a
 // control rune, or a C1 control written as the raw 8-bit byte that is not
 // valid UTF-8 on its own. A continuation byte inside a CJK rune is neither,
@@ -185,7 +198,8 @@ func sequenceLen(s string, r rune, size int) int {
 // of them, nearly always) is returned as it came, at the cost of one scan per
 // string and no allocation at all.
 //
-// RawStruct is cleaned too, string leaf by string leaf. It is not a
+// RawStruct is cleaned too, string leaf by string leaf, keeping the line breaks
+// of a value of several lines (sanitizeText). It is not a
 // presentation copy of Fields: a configured Path column and the generic detail
 // projection read it directly, so an alarm description that never reaches
 // Fields still reaches a painter. Cleaning it here is what lets every reader
@@ -304,7 +318,7 @@ func hasHostileString(v reflect.Value, depth int) bool {
 	}
 	switch v.Kind() {
 	case reflect.String:
-		return Sanitize(v.String()) != v.String()
+		return sanitizeText(v.String()) != v.String()
 	case reflect.Pointer, reflect.Interface:
 		return !v.IsNil() && hasHostileString(v.Elem(), depth+1)
 	case reflect.Struct:
@@ -321,7 +335,7 @@ func hasHostileString(v reflect.Value, depth int) bool {
 		}
 	case reflect.Map:
 		for _, key := range v.MapKeys() {
-			if hasHostileString(key, depth+1) || hasHostileString(v.MapIndex(key), depth+1) {
+			if (key.Kind() == reflect.String && Sanitize(key.String()) != key.String()) || hasHostileString(v.MapIndex(key), depth+1) {
 				return true
 			}
 		}
@@ -339,7 +353,7 @@ func copyClean(dst, src reflect.Value, depth int) {
 	}
 	switch src.Kind() {
 	case reflect.String:
-		dst.SetString(Sanitize(src.String()))
+		dst.SetString(sanitizeText(src.String()))
 	case reflect.Pointer:
 		if src.IsNil() {
 			return
@@ -379,7 +393,11 @@ func copyClean(dst, src reflect.Value, depth int) {
 		dst.Set(reflect.MakeMapWithSize(src.Type(), src.Len()))
 		for _, key := range src.MapKeys() {
 			cleanKey := reflect.New(key.Type()).Elem()
-			copyClean(cleanKey, key, depth+1)
+			if key.Kind() == reflect.String {
+				cleanKey.SetString(Sanitize(key.String()))
+			} else {
+				copyClean(cleanKey, key, depth+1)
+			}
 			cleanVal := reflect.New(src.Type().Elem()).Elem()
 			copyClean(cleanVal, src.MapIndex(key), depth+1)
 			dst.SetMapIndex(cleanKey, cleanVal)

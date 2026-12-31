@@ -12,7 +12,7 @@
           <div class="field-row header{{if and (eq $i $.FieldCursor) (not $.RelatedFocused)}} field-cursor{{end}}">{{$f.Key}}</div>
         {{else if $f.IsSubField}}
           <div class="field-row sub{{if $f.IsNavigable}} field-navigable{{end}}{{if and (eq $i $.FieldCursor) (not $.RelatedFocused)}} field-cursor{{end}}" data-fidx="{{$i}}"{{if $f.IsNavigable}} onclick="clickField({{$i}})"{{end}}>
-            {{if eq $f.Key $f.Value}}
+            {{if or (not $f.Key) (eq $f.Key $f.Value)}}
             {{/* label-less pre-formatted line (Key==Value) — render once, like the TUI */}}
             <span class="field-value">{{$f.Value}}</span>
             {{else}}

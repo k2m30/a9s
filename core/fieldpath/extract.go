@@ -199,7 +199,8 @@ func ExtractFirstListScalar(obj any, dotPath string) string {
 	if !isScalar(current) {
 		return ""
 	}
-	return FormatValue(current)
+	// A scalar is one cell: a value of several lines reads as one.
+	return strings.ReplaceAll(strings.TrimRight(FormatValue(current), "\n"), "\n", " ")
 }
 
 // ExtractSubtree extracts a value and returns it as a formatted string (scalar)
@@ -738,6 +739,9 @@ type FieldItem struct {
 	NavID string // Navigation ID override — used by ct-events Principal rows where the display Value is the
 	// full ARN but navigation needs the bare name. Inert when empty.
 	IsSpacer bool // when true, render as a blank line; all other fields ignored.
+	// Text is the whole value a row of a several-line text is a part of, which
+	// copy hands over from any of its rows.
+	Text string
 }
 
 // ToSnakeCase converts PascalCase to snake_case: "InstanceId" → "instance_id".
@@ -775,6 +779,9 @@ func ToSnakeCase(s string) string {
 //   - Emit one header FieldItem{Path: path, Key: path, IsHeader: true, Value: ""}
 //   - Then one sub-field FieldItem per line: {Path: path, Key: lineContent, IsSubField: true, IndentLevel: 1}
 //
+// A string value AWS holds on several lines is one FieldItem that keeps them;
+// the detail splits it into rows.
+//
 // For scalar values:
 //   - Emit one FieldItem{Path: path, Key: path, Value: value}
 //
@@ -793,6 +800,7 @@ func ExtractFieldList(obj any, fields map[string]string, paths []string, navigab
 		val := ""
 		nonScalarFromObj := false
 		nonScalarFromFields := false
+		asWritten := false
 		if obj == nil && len(fields) > 0 {
 			for k, v := range fields {
 				if strings.EqualFold(k, path) {
@@ -825,6 +833,7 @@ func ExtractFieldList(obj any, fields map[string]string, paths []string, navigab
 						rv = rv.Elem()
 					}
 					nonScalarFromObj = !isScalar(rv)
+					asWritten = rv.Kind() == reflect.String && rv.String() == val
 				}
 			}
 		}
@@ -844,7 +853,7 @@ func ExtractFieldList(obj any, fields map[string]string, paths []string, navigab
 		}
 
 		// Multi-line (or non-scalar single-line YAML) → header + sub-fields.
-		if strings.Contains(val, "\n") || (nonScalarFromObj && val != "-") || (nonScalarFromFields && val != "-") {
+		if (!asWritten && strings.Contains(val, "\n")) || (nonScalarFromObj && val != "-") || (nonScalarFromFields && val != "-") {
 			items = append(items, FieldItem{
 				Path:     path,
 				Key:      path,
@@ -857,9 +866,6 @@ func ExtractFieldList(obj any, fields map[string]string, paths []string, navigab
 				lines = []string{val}
 			}
 			for _, line := range lines {
-				if line == "" {
-					continue
-				}
 				leading := len(line) - len(strings.TrimLeft(line, " "))
 				level := leading/2 + 1 // 1 = first-level sub-field, 2 = nested, etc.
 				items = append(items, FieldItem{

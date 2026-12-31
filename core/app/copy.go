@@ -93,8 +93,12 @@ func (c *Controller) copyContentDetail() (string, string) {
 		if val == "" {
 			val = item.Key
 		}
+		if item.Text != "" {
+			val = item.Text
+		}
 		if val != "" {
-			return val, "Copied: " + val
+			label, _, _ := strings.Cut(val, "\n")
+			return val, "Copied: " + label
 		}
 	}
 	content := ResourceText(runtime.ScreenYAML, ds.Resource)

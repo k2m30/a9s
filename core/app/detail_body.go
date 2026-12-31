@@ -412,10 +412,29 @@ func sectionsToFieldItemsDetail(sections []domain.Section, td *resource.Resource
 					}
 				}
 			}
-			items = append(items, domainItemToFieldItemDetail(it, sec.Title))
+			items = append(items, textRows(domainItemToFieldItemDetail(it, sec.Title))...)
 		}
 	}
 	return items
+}
+
+// textRows is fi as the rows that paint it: itself, or, for a value of several
+// lines, fi over one row for each line as written.
+func textRows(fi fieldpath.FieldItem) []fieldpath.FieldItem {
+	text := strings.TrimRight(fi.Value, "\n")
+	if !strings.Contains(text, "\n") {
+		return []fieldpath.FieldItem{fi}
+	}
+	head := fi
+	head.Value, head.Text, head.IsHeader = "", text, !fi.IsSubField
+	rows := []fieldpath.FieldItem{head}
+	for line := range strings.SplitSeq(text, "\n") {
+		rows = append(rows, fieldpath.FieldItem{
+			Path: fi.Path, Value: line, Text: text, ColorTier: fi.ColorTier,
+			IsSubField: true, IndentLevel: fi.IndentLevel + 1,
+		})
+	}
+	return rows
 }
 
 // detailHumanizes reports whether a nested detail row reads in words: the
@@ -800,6 +819,7 @@ func fieldItemsToFieldRows(items []fieldpath.FieldItem) []FieldRow {
 			IndentLevel: item.IndentLevel,
 			ColorTier:   item.ColorTier,
 			Path:        item.Path,
+			Text:        item.Text,
 		})
 	}
 	return rows

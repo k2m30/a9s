@@ -143,6 +143,7 @@ body { background: var(--bg); color: var(--fg); height: 100vh; overflow: hidden;
 .field-row.field-cursor { background: var(--sel); box-shadow: inset 2px 0 0 var(--accent); }
 .field-key   { min-width: 200px; color: var(--dim); flex-shrink: 0; }
 .field-value { color: var(--fg); word-break: break-all; }
+.field-row.sub .field-value { white-space: pre-wrap; }
 .field-navigable .field-value { color: var(--accent); text-decoration: underline; cursor: pointer; }
 
 /* text */
