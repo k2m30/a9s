@@ -46,11 +46,13 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{Key: "last_changed", Title: "Last Changed", Width: 18},
 			{Key: "rotation_enabled", Title: "Rotation", Width: 10},
 		},
-		Color:          colorAnyFindingOrHealthy,
-		StateEnum:      []string{secretsStateActive, secretsStateDeleted},
-		NormalStates:   []string{secretsStateActive},
-		UnknownState:   CodeSecretStateUnrecognised,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.SecretsManager} }),
+		ComputedDetailPaths: []string{"ResourcePolicy"},
+		DetailEnrich:        enrichSecret,
+		Color:               colorAnyFindingOrHealthy,
+		StateEnum:           []string{secretsStateActive, secretsStateDeleted},
+		NormalStates:        []string{secretsStateActive},
+		UnknownState:        CodeSecretStateUnrecognised,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.SecretsManager} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchSecretsPage(ctx, c.SecretsManager, continuationToken)
 		}),

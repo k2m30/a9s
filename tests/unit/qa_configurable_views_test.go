@@ -1,6 +1,7 @@
 package unit_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	smtypes "github.com/aws/aws-sdk-go-v2/service/secretsmanager/types"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/config"
 	"github.com/k2m30/a9s/v3/core/demo"
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -936,8 +938,13 @@ func TestQA_DetailViewPaths_Secrets(t *testing.T) {
 	secret := realisticSecretListEntry()
 	vd := config.DefaultViewDef("secrets")
 
+	// A path the type's detail read fills is not on the listed entry.
+	computed := catalog.FindAny("secrets").ComputedDetailPaths
 	for _, df := range vd.Detail {
 		path := df.String()
+		if slices.Contains(computed, path) {
+			continue
+		}
 		t.Run(path, func(t *testing.T) {
 			result := fieldpath.ExtractSubtree(secret, path)
 			if result == "" {

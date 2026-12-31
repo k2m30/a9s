@@ -159,6 +159,15 @@ One bullet per distinct signal.
 
 `docs/attention-signals.md § Not yet implemented` lists the `DescribeSecret` stuck-`AWSPENDING` read for `secrets`. No further out-of-scope signals are defined for this resource.
 
+### 3.4 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads who else may read the secret. The value is never read by it. List views are never affected.
+
+- AWS API: `GetResourcePolicy`
+- Payload: `ResourcePolicy`, as AWS returns it
+- Cache: none — the operator changes a policy and looks again
+- Failure: a flash message; the row shows `not read: <cause>`. A secret with no policy shows `-`
+
 ## 4. Issue Visualization
 
 Every signal from §3 lands on the surfaces S1–S5 that `docs/attention-signals.md § Visualization Surfaces` defines; that section is where the wave→surface mapping lives.

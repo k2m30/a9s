@@ -9,7 +9,7 @@ func secretsDefaultViews() map[string]ViewDef {
 				{Path: "Name"}, {Path: "Description"}, {Path: "LastAccessedDate"}, {Path: "LastChangedDate"},
 				{Path: "RotationEnabled"}, {Path: "ARN"}, {Path: "KmsKeyId"},
 				{Path: "CreatedDate"}, {Path: "LastRotatedDate"}, {Path: "RotationLambdaARN"},
-				{Path: "RotationRules"}, {Path: "PrimaryRegion"}, {Path: "Tags"},
+				{Path: "RotationRules"}, {Path: "PrimaryRegion"}, {Path: "ResourcePolicy"}, {Path: "Tags"},
 			},
 		},
 		"ssm": {

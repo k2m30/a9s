@@ -63,3 +63,11 @@ func TestT261_CF_ShowsWhatExplainsAnAnswer(t *testing.T) {
 	page.wantShown(t, "CustomErrorResponses", "/errors/403.html")
 	page.wantShown(t, "OriginGroups", "static-with-fallback")
 }
+
+// ListSecrets says nothing about the secret's resource policy.
+func TestT261_Secrets_ShowsWhoElseCanRead(t *testing.T) {
+	page, _ := t261b1Open(t, "secrets", fixtures.SecretCrossAccountPolicy)
+	for _, want := range []string{"arn:aws:iam::210987654321:role/acme-analytics-reader", "secretsmanager:GetSecretValue"} {
+		page.wantShown(t, "ResourcePolicy", want)
+	}
+}

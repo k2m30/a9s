@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of a Secrets Manager secret shows its resource policy, never its
+  value.
 - The detail of a CloudFront distribution shows its default root object, access
   logging, custom error pages and origin groups.
 - The detail of a launch template shows the user data its default version runs
