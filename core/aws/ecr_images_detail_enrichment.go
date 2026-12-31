@@ -8,18 +8,14 @@ import (
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
 // ecrFindingsShown is how many scan findings the detail lists, worst first;
-// ecrFindingsPage is the most AWS answers in one page.
-const (
-	ecrFindingsShown = 50
-	ecrFindingsPage  = 1000
-)
+// MoreFindings counts the rest.
+const ecrFindingsShown = 50
 
 // ECRScanFinding is what one finding says about a vulnerability: Name, Uri and
 // the package Attributes under basic scanning, the rest under enhanced.
@@ -50,23 +46,18 @@ func enrichECRImage(ctx context.Context, clients any, res resource.Resource) (re
 			return firstID("image has no digest", i.ImageDigest)
 		},
 		reads: []detailRead[ECRImageEnriched]{{
-			op: "DescribeImageScanFindings", members: []string{"ScanFindings", "MoreFindings"}, absent: []string{"ScanNotFoundException"},
+			op: "DescribeImageScanFindings", members: []string{"ImageScanStatus", "ImageScanFindingsSummary", "ScanFindings", "MoreFindings"}, absent: []string{"ScanNotFoundException"},
 			read: readWith(func(c *ServiceClients) any { return c.ECR }, func(ctx context.Context, api ECRDescribeImageScanFindingsAPI, id string, i *ECRImageEnriched) error {
-				all, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ECRScanFinding, *string, error) {
-					out, err := api.DescribeImageScanFindings(ctx, &ecr.DescribeImageScanFindingsInput{
-						RepositoryName: &repo, ImageId: &ecrtypes.ImageIdentifier{ImageDigest: &id}, MaxResults: aws.Int32(ecrFindingsPage), NextToken: token,
-					})
-					if err != nil {
-						return nil, nil, err
-					}
-					// no finding: an image whose scan has not finished has no findings yet.
-					if out.ImageScanFindings == nil {
-						return nil, out.NextToken, nil
-					}
-					return ecrFindingRows(*out.ImageScanFindings), out.NextToken, nil
-				})
-				i.ScanFindings, i.MoreFindings = worstECRFindings(all, !complete)
-				_, err = detailWalk(all, complete, err)
+				scan, complete, err := readECRScan(ctx, api, repo, id)
+				i.ImageScanStatus = cmp.Or(scan.status, i.ImageScanStatus)
+				// The page prints the counts as exact, so it shows none of a
+				// scan read in part.
+				i.ImageScanFindingsSummary = nil
+				if complete && err == nil {
+					i.ImageScanFindingsSummary = scan.summary
+				}
+				i.ScanFindings, i.MoreFindings = worstECRFindings(scan.findings, !complete)
+				_, err = detailWalk(scan.findings, complete, err)
 				return err
 			}),
 		}},
@@ -94,10 +85,8 @@ func ecrFindingRows(page ecrtypes.ImageScanFindings) []ECRScanFinding {
 // many more there are: a lower bound when not every page was read.
 func worstECRFindings(all []ECRScanFinding, truncated bool) ([]ECRScanFinding, string) {
 	rank := func(f ECRScanFinding) int {
-		for i, s := range ecrSeverities {
-			if s.key == f.Severity {
-				return i
-			}
+		if i := slices.IndexFunc(ecrSeverities, func(s ecrSeverity) bool { return s.key == f.Severity }); i >= 0 {
+			return i
 		}
 		return len(ecrSeverities)
 	}

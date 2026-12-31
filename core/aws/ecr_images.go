@@ -182,65 +182,72 @@ func ecrImageFromToken(token string) (ecrtypes.ImageDetail, error) {
 	return ecrtypes.ImageDetail{ImagePushedAt: &t, ImageDigest: &digest}, nil
 }
 
-// ecrReadScanResults fills img's scan status and severity summary from
-// DescribeImageScanFindings: under Basic Scanning DescribeImages leaves both
-// empty. The counts are tallied from findings and enhancedFindings on every
+// ecrScan is what one walk of an image's scan answered.
+type ecrScan struct {
+	status *ecrtypes.ImageScanStatus
+	// summary counts findings by severity; nil while the scan holds none.
+	summary  *ecrtypes.ImageScanFindingsSummary
+	findings []ECRScanFinding
+}
+
+// readECRScan is the one reader of an image's scan: its status, its findings
+// of either scan type and their counts, from one walk of
+// DescribeImageScanFindings. The counts are tallied from the findings of every
 // page, since API_ImageScanFindings does not say whether its
 // findingSeverityCounts covers the scan or the page it rides on
 // (https://docs.aws.amazon.com/AmazonECR/latest/APIReference/API_ImageScanFindings.html).
 // complete is false when the walk stopped short of its last page, so the counts
-// are a lower bound. An image that already carries a summary is left as it is,
-// and so is one never scanned (ScanNotFoundException). A nil api is a client
-// that predates the call and reads nothing.
-func ecrReadScanResults(ctx context.Context, api ECRDescribeImageScanFindingsAPI, repo string, img *ecrtypes.ImageDetail) (complete bool, err error) {
-	if img.ImageScanFindingsSummary != nil || api == nil {
-		return true, nil
-	}
-	var status *ecrtypes.ImageScanStatus
-	var summary *ecrtypes.ImageScanFindingsSummary
-	severities, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]string, *string, error) {
+// are a lower bound.
+func readECRScan(ctx context.Context, api ECRDescribeImageScanFindingsAPI, repo, digest string) (scan ecrScan, complete bool, err error) {
+	scan.findings, complete, err = PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ECRScanFinding, *string, error) {
 		out, callErr := api.DescribeImageScanFindings(ctx, &ecr.DescribeImageScanFindingsInput{
-			RepositoryName: aws.String(repo),
-			ImageId:        &ecrtypes.ImageIdentifier{ImageDigest: img.ImageDigest},
+			RepositoryName: &repo,
+			ImageId:        &ecrtypes.ImageIdentifier{ImageDigest: &digest},
 			MaxResults:     aws.Int32(ecrPageSize),
 			NextToken:      token,
 		})
 		if callErr != nil {
 			return nil, nil, callErr
 		}
-		status = out.ImageScanStatus
+		scan.status = out.ImageScanStatus
 		f := out.ImageScanFindings
+		// no finding: an image whose scan has not finished has no findings yet.
 		if f == nil {
 			return nil, out.NextToken, nil
 		}
-		summary = &ecrtypes.ImageScanFindingsSummary{
+		scan.summary = &ecrtypes.ImageScanFindingsSummary{
 			ImageScanCompletedAt:         f.ImageScanCompletedAt,
 			VulnerabilitySourceUpdatedAt: f.VulnerabilitySourceUpdatedAt,
 		}
-		var sevs []string
-		for _, finding := range f.Findings {
-			sevs = append(sevs, string(finding.Severity))
-		}
-		for _, finding := range f.EnhancedFindings {
-			sevs = append(sevs, aws.ToString(finding.Severity))
-		}
-		return sevs, out.NextToken, nil
+		return ecrFindingRows(*f), out.NextToken, nil
 	})
+	if scan.summary != nil {
+		scan.summary.FindingSeverityCounts = map[string]int32{}
+		for _, f := range scan.findings {
+			if f.Severity != "" {
+				scan.summary.FindingSeverityCounts[f.Severity]++
+			}
+		}
+	}
+	return scan, complete, err
+}
+
+// ecrReadScanResults fills img's scan status and severity summary from its
+// scan (readECRScan): under Basic Scanning DescribeImages leaves both empty.
+// complete is false when the counts are a lower bound. An image that already
+// carries a summary is left as it is, and so is one never scanned
+// (ScanNotFoundException). A nil api is a client that predates the call and
+// reads nothing.
+func ecrReadScanResults(ctx context.Context, api ECRDescribeImageScanFindingsAPI, repo string, img *ecrtypes.ImageDetail) (complete bool, err error) {
+	if img.ImageScanFindingsSummary != nil || api == nil {
+		return true, nil
+	}
+	scan, complete, err := readECRScan(ctx, api, repo, aws.ToString(img.ImageDigest))
 	if _, notScanned := errors.AsType[*ecrtypes.ScanNotFoundException](err); notScanned {
 		return true, nil
 	}
-	if status != nil {
-		img.ImageScanStatus = status
-	}
-	if summary != nil {
-		summary.FindingSeverityCounts = map[string]int32{}
-		for _, sev := range severities {
-			if sev != "" {
-				summary.FindingSeverityCounts[sev]++
-			}
-		}
-		img.ImageScanFindingsSummary = summary
-	}
+	img.ImageScanStatus = cmp.Or(scan.status, img.ImageScanStatus)
+	img.ImageScanFindingsSummary = scan.summary
 	return complete, err
 }
 
@@ -402,11 +409,10 @@ func computeImageStatus(img ecrtypes.ImageDetail) string {
 	return ""
 }
 
+type ecrSeverity struct{ key, abbr string }
+
 // ecrSeverities is the basic-scan severities, worst first.
-var ecrSeverities = []struct { //nolint:gochecknoglobals // static order
-	key  string
-	abbr string
-}{
+var ecrSeverities = []ecrSeverity{ //nolint:gochecknoglobals // static order
 	{"CRITICAL", "C"},
 	{"HIGH", "H"},
 	{"MEDIUM", "M"},
