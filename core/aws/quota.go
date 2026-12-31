@@ -72,7 +72,7 @@ var requestQuotas = slices.Concat( //nolint:gochecknoglobals // static table of 
 	bucketEach("CloudFormation", 10, undocumentedBurst, docsURL+"general/latest/gr/cfn.html",
 		"cloudformation.DescribeStacks", "cloudformation.DescribeStackEvents", "cloudformation.GetTemplate",
 		"cloudformation.ListStackResources"),
-	bucketEach("CloudTrail", 10, undocumentedBurst, docsURL+"general/latest/gr/ct.html", "cloudtrail.DescribeTrails", "cloudtrail.GetTrailStatus"),
+	bucketEach("CloudTrail", 10, undocumentedBurst, docsURL+"general/latest/gr/ct.html", "cloudtrail.DescribeTrails", "cloudtrail.GetEventSelectors", "cloudtrail.GetTrailStatus"),
 	bucketEach("CloudTrail", 2, undocumentedBurst, docsURL+"general/latest/gr/ct.html", "cloudtrail.LookupEvents"),
 	bucketEach("CloudWatch", 9, undocumentedBurst, docsURL+"AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html", "cloudwatch.DescribeAlarms"),
 	bucketEach("CloudWatch", 20, undocumentedBurst, docsURL+"AmazonCloudWatch/latest/monitoring/cloudwatch_limits.html", "cloudwatch.DescribeAlarmHistory"),

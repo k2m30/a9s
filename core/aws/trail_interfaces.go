@@ -14,6 +14,11 @@ type CloudTrailDescribeTrailsAPI interface {
 	GetTrailStatus(ctx context.Context, params *cloudtrail.GetTrailStatusInput, optFns ...func(*cloudtrail.Options)) (*cloudtrail.GetTrailStatusOutput, error)
 }
 
+// CloudTrailGetEventSelectorsAPI reads which events a trail records.
+type CloudTrailGetEventSelectorsAPI interface {
+	GetEventSelectors(ctx context.Context, params *cloudtrail.GetEventSelectorsInput, optFns ...func(*cloudtrail.Options)) (*cloudtrail.GetEventSelectorsOutput, error)
+}
+
 // CloudTrailLookupEventsAPI defines the interface for the CloudTrail LookupEvents operation.
 type CloudTrailLookupEventsAPI interface {
 	LookupEvents(ctx context.Context, params *cloudtrail.LookupEventsInput, optFns ...func(*cloudtrail.Options)) (*cloudtrail.LookupEventsOutput, error)

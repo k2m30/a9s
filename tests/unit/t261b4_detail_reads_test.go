@@ -1,0 +1,26 @@
+package unit_test
+
+import (
+	"testing"
+
+	"github.com/k2m30/a9s/v3/core/resource"
+)
+
+// DescribeTrails says nothing about which events a trail records; object reads
+// are data events, named by its event selectors.
+func TestT261_Trail_ShowsWhichEventsItRecords(t *testing.T) {
+	mgmt, _ := t261b1Open(t, "trail", "acme-management-trail")
+	mgmt.wantShown(t, "EventSelectors", "IncludeManagementEvents: Yes")
+	data, _ := t261b1Open(t, "trail", "data-events-trail")
+	for _, want := range []string{"AWS::S3::Object", "arn:aws:s3:::data-pipeline-logs/", "ReadWriteType: All"} {
+		data.wantShown(t, "EventSelectors", want)
+	}
+	advanced, _ := t261b1Open(t, "trail", "security-audit-trail")
+	advanced.wantShown(t, "AdvancedEventSelectors", "eventCategory")
+}
+
+// The background check reads the last delivery time into the row's fields.
+func TestT261_Trail_ShowsItsLastDelivery(t *testing.T) {
+	row := resource.Resource{ID: "t", Type: "trail", Fields: map[string]string{"latest_delivery_time": "2026-03-04T05:06:00Z"}}
+	t261Open(t, "trail", row).wantShown(t, "latest_delivery_time", "2026-03-04 05:06")
+}

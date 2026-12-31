@@ -19,7 +19,10 @@ detail_hashes:
   CloudWatchLogsRoleArn: 787be930844bb110
   SnsTopicARN: c20d2d5920f6956e
   "key:is_logging": e9f940400866a67f
+  "key:latest_delivery_time": 6160ec80518de836
   "key:latest_delivery_error": fd028eaec926c193
+  EventSelectors: fce58adee02013a7
+  AdvancedEventSelectors: 02e053828736bf2c
 list:
   Trail Name:
     key: trail_name
@@ -51,4 +54,7 @@ detail:
   - CloudWatchLogsRoleArn
   - SnsTopicARN
   - { key: is_logging, label: Logging }
+  - { key: latest_delivery_time, label: Latest Delivery }
   - { key: latest_delivery_error, label: Latest Delivery Error }
+  - EventSelectors
+  - AdvancedEventSelectors

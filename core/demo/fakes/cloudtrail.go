@@ -42,6 +42,21 @@ func (f *CloudTrailFake) GetTrailStatus(_ context.Context, input *cloudtrail.Get
 	return &cloudtrail.GetTrailStatusOutput{IsLogging: aws.Bool(true)}, nil
 }
 
+func (f *CloudTrailFake) GetEventSelectors(_ context.Context, input *cloudtrail.GetEventSelectorsInput, _ ...func(*cloudtrail.Options)) (*cloudtrail.GetEventSelectorsOutput, error) {
+	name := aws.ToString(input.TrailName)
+	if !f.hasTrail(name) {
+		return nil, &cloudtrailtypes.TrailNotFoundException{
+			Message: notFoundMessage("Trail", name),
+		}
+	}
+	out, ok := f.fix.EventSelectors[name]
+	if !ok {
+		out.EventSelectors = []cloudtrailtypes.EventSelector{{ReadWriteType: cloudtrailtypes.ReadWriteTypeAll, IncludeManagementEvents: aws.Bool(true)}}
+	}
+	out.TrailARN = input.TrailName
+	return &out, nil
+}
+
 func (f *CloudTrailFake) LookupEvents(_ context.Context, input *cloudtrail.LookupEventsInput, _ ...func(*cloudtrail.Options)) (*cloudtrail.LookupEventsOutput, error) {
 	if len(input.LookupAttributes) == 0 {
 		return &cloudtrail.LookupEventsOutput{Events: f.fix.Events}, nil

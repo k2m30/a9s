@@ -111,7 +111,16 @@ One bullet per distinct signal.
   - **State bucket**: Warning.
   - **How obtained**: read on the type's bounded Wave 2 pass, which the catalog registers for this type. Trails that deliver to one bucket share one `GetBucketLogging` read in a pass.
 
-### 3.3 Wave 3 — OUT OF SCOPE
+### 3.3 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads which events the trail records. List views are never affected.
+
+- AWS API: `GetEventSelectors`, from the trail's home Region
+- Payload: the trail's event selectors or advanced event selectors, as AWS returns them. The last delivery time on the page is the one the Wave 2 check reads
+- Cache: none — selectors change without a change to the trail row
+- Failure: a flash message; the row shows `not read: <cause>`
+
+### 3.4 Wave 3 — OUT OF SCOPE
 
 - OUT OF SCOPE: `LookupEvents` absence detection.
 

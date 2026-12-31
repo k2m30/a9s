@@ -42,15 +42,19 @@ const CtEventPathedUserTarget = "evt-0a1b2c3d4e5f60014"
 type CloudTrailFixtures struct {
 	Trails      []cloudtrailtypes.Trail
 	TrailStatus map[string]cloudtrail.GetTrailStatusOutput
-	Events      []cloudtrailtypes.Event
+	// EventSelectors is keyed by trail ARN; a trail with no entry records
+	// management events only.
+	EventSelectors map[string]cloudtrail.GetEventSelectorsOutput
+	Events         []cloudtrailtypes.Event
 }
 
 // NewCloudTrailFixtures builds and returns a fully-populated CloudTrailFixtures struct.
 var sharedCloudTrailFixtures = shared(func() *CloudTrailFixtures {
 	return &CloudTrailFixtures{
-		Trails:      buildCTTrails(),
-		TrailStatus: buildCTTrailStatus(),
-		Events:      buildCTEvents(),
+		Trails:         buildCTTrails(),
+		TrailStatus:    buildCTTrailStatus(),
+		EventSelectors: buildCTEventSelectors(),
+		Events:         buildCTEvents(),
 	}
 })
 
@@ -64,7 +68,8 @@ func NewCloudTrailFixtures() *CloudTrailFixtures {
 func buildCTTrailStatus() map[string]cloudtrail.GetTrailStatusOutput {
 	return map[string]cloudtrail.GetTrailStatusOutput{
 		"arn:aws:cloudtrail:us-east-1:123456789012:trail/acme-management-trail": {
-			IsLogging: aws.Bool(true),
+			IsLogging:          aws.Bool(true),
+			LatestDeliveryTime: aws.Time(time.Now().UTC().Add(-4 * time.Minute)),
 		},
 		"arn:aws:cloudtrail:us-east-1:123456789012:trail/data-events-trail": {
 			IsLogging:           aws.Bool(true),
@@ -86,6 +91,31 @@ func buildCTTrailStatus() map[string]cloudtrail.GetTrailStatusOutput {
 		"arn:aws:cloudtrail:us-east-1:123456789012:trail/acme-stale-delivery-trail": {
 			IsLogging:          aws.Bool(true),
 			LatestDeliveryTime: aws.Time(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)),
+		},
+	}
+}
+
+func buildCTEventSelectors() map[string]cloudtrail.GetEventSelectorsOutput {
+	return map[string]cloudtrail.GetEventSelectorsOutput{
+		"arn:aws:cloudtrail:us-east-1:123456789012:trail/data-events-trail": {
+			EventSelectors: []cloudtrailtypes.EventSelector{{
+				ReadWriteType:           cloudtrailtypes.ReadWriteTypeAll,
+				IncludeManagementEvents: aws.Bool(true),
+				DataResources: []cloudtrailtypes.DataResource{{
+					Type:   aws.String("AWS::S3::Object"),
+					Values: []string{"arn:aws:s3:::data-pipeline-logs/"},
+				}},
+			}},
+		},
+		"arn:aws:cloudtrail:us-east-1:123456789012:trail/security-audit-trail": {
+			AdvancedEventSelectors: []cloudtrailtypes.AdvancedEventSelector{{
+				Name: aws.String("S3 object writes"),
+				FieldSelectors: []cloudtrailtypes.AdvancedFieldSelector{
+					{Field: aws.String("eventCategory"), Equals: []string{"Data"}},
+					{Field: aws.String("resources.type"), Equals: []string{"AWS::S3::Object"}},
+					{Field: aws.String("readOnly"), Equals: []string{"false"}},
+				},
+			}},
 		},
 	}
 }

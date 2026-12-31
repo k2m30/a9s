@@ -448,7 +448,6 @@ var t261NoDetailReads = map[string]string{
 	"dbc-snap":               "planned by issue #261",
 	"alarm":                  "the list read already returns what the page is for",
 	"logs":                   "planned by issue #261",
-	"trail":                  "planned by issue #261",
 	"ct-events":              "the list read already returns what the page is for",
 	"sqs":                    "the list read already returns what the page is for",
 	"eb-rule":                "the list read already returns what the page is for",

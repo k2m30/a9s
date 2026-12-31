@@ -3046,6 +3046,17 @@ func (w t576CloudTrail) DescribeTrails(ctx context.Context, in *cloudtrail.Descr
 	return res, err
 }
 
+func (w t576CloudTrail) GetEventSelectors(ctx context.Context, in *cloudtrail.GetEventSelectorsInput, o ...func(*cloudtrail.Options)) (*cloudtrail.GetEventSelectorsOutput, error) {
+	if err := w.inj.before("CloudTrail", "GetEventSelectors", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		GetEventSelectors(context.Context, *cloudtrail.GetEventSelectorsInput, ...func(*cloudtrail.Options)) (*cloudtrail.GetEventSelectorsOutput, error)
+	}).GetEventSelectors(ctx, in, o...)
+	w.inj.after("CloudTrail", "GetEventSelectors", in, res)
+	return res, err
+}
+
 func (w t576CloudTrail) GetTrailStatus(ctx context.Context, in *cloudtrail.GetTrailStatusInput, o ...func(*cloudtrail.Options)) (*cloudtrail.GetTrailStatusOutput, error) {
 	if err := w.inj.before("CloudTrail", "GetTrailStatus", in); err != nil {
 		return nil, err

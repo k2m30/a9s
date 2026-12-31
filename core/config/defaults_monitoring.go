@@ -31,7 +31,9 @@ func monitoringDefaultViews() map[string]ViewDef {
 				{Path: "KmsKeyId"}, {Path: "CloudWatchLogsLogGroupArn"},
 				{Path: "CloudWatchLogsRoleArn"}, {Path: "SnsTopicARN"},
 				{Key: "is_logging", Label: "Logging"},
+				{Key: "latest_delivery_time", Label: "Latest Delivery"},
 				{Key: "latest_delivery_error", Label: "Latest Delivery Error"},
+				{Path: "EventSelectors"}, {Path: "AdvancedEventSelectors"},
 			},
 		},
 		"alarm_history": {

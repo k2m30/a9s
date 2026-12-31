@@ -193,8 +193,10 @@ var monitoringTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 			{Key: "home_region", Title: "Home Region", Width: 16},
 			{Key: "multi_region", Title: "Multi-Region", Width: 14},
 		},
-		Color:          colorAnyFindingOrHealthy,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.CloudTrail} }),
+		ComputedDetailPaths: []string{"EventSelectors", "AdvancedEventSelectors"},
+		DetailEnrich:        enrichTrailDetail,
+		Color:               colorAnyFindingOrHealthy,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.CloudTrail} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			resources, err := FetchCloudTrailTrails(ctx, c.CloudTrail)
 			if err != nil {

@@ -47,6 +47,7 @@
         "cloudfront:ListDistributions",
         "cloudfront:ListDistributionsByWebACLId",
         "cloudtrail:DescribeTrails",
+        "cloudtrail:GetEventSelectors",
         "cloudtrail:GetTrailStatus",
         "cloudtrail:LookupEvents",
         "cloudwatch:DescribeAlarmHistory",
