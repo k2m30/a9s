@@ -13,6 +13,10 @@ detail_hashes:
   DesiredStatus: c0e9f69cb97b0982
   "key:health": 657d984667481ec8
   TaskDefinitionArn: 048e1607ec1a33be
+  ContainerDefinitions: eb73760b99c0a7b6
+  TaskRoleArn: eba35ace52ac0261
+  ExecutionRoleArn: f3f81a2a0dcd9b24
+  Volumes: 970456cd71c154a6
   StartedAt: 20b2b2ef41fef75c
   StoppedAt: 503ede778d8a26ce
   StoppedReason: a04ddd1618e0b88c
@@ -53,6 +57,10 @@ detail:
   - DesiredStatus
   - { key: health, label: HealthStatus }
   - TaskDefinitionArn
+  - ContainerDefinitions
+  - TaskRoleArn
+  - ExecutionRoleArn
+  - Volumes
   - StartedAt
   - StoppedAt
   - StoppedReason

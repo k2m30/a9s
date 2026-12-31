@@ -88,7 +88,8 @@ func computeDefaultViews() map[string]ViewDef {
 		"ecs_tasks": {
 			Detail: []DetailField{
 				{Path: "TaskArn"}, {Path: "ClusterArn"}, {Path: "LastStatus"}, {Path: "DesiredStatus"},
-				{Key: "health", Label: "HealthStatus"}, {Path: "TaskDefinitionArn"}, {Path: "StartedAt"}, {Path: "StoppedAt"},
+				{Key: "health", Label: "HealthStatus"}, {Path: "TaskDefinitionArn"}, {Path: "ContainerDefinitions"},
+				{Path: "TaskRoleArn"}, {Path: "ExecutionRoleArn"}, {Path: "Volumes"}, {Path: "StartedAt"}, {Path: "StoppedAt"},
 				{Path: "StoppedReason"}, {Path: "StopCode"}, {Path: "LaunchType"}, {Path: "PlatformVersion"},
 				{Path: "Cpu"}, {Path: "Memory"}, {Path: "Group"}, {Path: "StartedBy"},
 				{Path: "Containers"}, {Path: "Attachments"}, {Path: "Tags"},

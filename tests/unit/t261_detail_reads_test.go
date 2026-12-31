@@ -484,7 +484,6 @@ var t261NoDetailReads = map[string]string{
 	"lambda_invocation_logs": "a log line has no more data",
 	"asg_activities":         "the list read already returns what the page is for",
 	"ecr_images":             "planned by issue #261",
-	"ecs_tasks":              "planned by issue #261",
 	"ecs_svc_events":         "the event is id, time and message only",
 	"ecs_svc_logs":           "a log line has no more data",
 	"elb_listeners":          "the list read already returns what the page is for",

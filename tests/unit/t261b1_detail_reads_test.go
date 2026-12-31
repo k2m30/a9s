@@ -74,3 +74,12 @@ func TestT261_ECSTask_ShowsWhatAStoppedTaskWasToldToRun(t *testing.T) {
 	}
 	page.wantShown(t, "TaskRoleArn", "acme-lambda-execution")
 }
+
+// The same task reached from its service answers the same question.
+func TestT261_ECSServiceTasks_ShowsWhatAStoppedTaskWasToldToRun(t *testing.T) {
+	page, _ := t261b1Open(t, "ecs_tasks", t261b1StoppedTask)
+	for _, want := range []string{"acme/api-service:latest", "server.js", "curl -f", "8080", "/ecs/api-gateway"} {
+		page.wantShown(t, "ContainerDefinitions", want)
+	}
+	page.wantShown(t, "TaskRoleArn", "acme-lambda-execution")
+}

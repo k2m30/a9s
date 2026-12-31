@@ -248,6 +248,8 @@ Opening the detail, YAML, or JSON view reads the task definition the service run
 - Cache: one answer per revision per session, because a revision never changes. A refusal is not kept: the next open or Ctrl+R asks again
 - Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 
+A task of the Service Tasks child view reads the revision it runs (`Task.TaskDefinitionArn`) and shows the same containers, roles and volumes, with the same cache.
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above): CloudWatch CPU/Memory p99 per service.

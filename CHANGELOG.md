@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The detail of an ECS task shows what it was told to run, from its task
   definition revision: containers, task and execution roles and volumes. A
   stopped task shows it too.
+- The same for a task opened from its ECS service.
 
 ### Changed
 

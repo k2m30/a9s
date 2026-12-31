@@ -312,6 +312,7 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchEcsSvcTasks(ctx, c.ECS, c.ECS, ecsTaskDefinitions(c), parentCtx["cluster"], parentCtx["service_name"], continuationToken)
 		}),
+		DetailEnrich: enrichEcsTask,
 		Findings: slices.Concat(ecsTaskFindingDefs, []catalog.FindingDef{
 			ecsTaskStopCodeFailedDef,
 			DetailsDeniedFindingDef("ecs_tasks", ""),
