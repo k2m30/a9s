@@ -56,3 +56,12 @@ func TestT261_Kinesis_ShowsShardsAndRetention(t *testing.T) {
 	page.wantShown(t, "EncryptionType", "kms")
 	page.wantShown(t, "KeyId", "a1b2c3d4-5678-90ab-cdef-111111111111")
 }
+
+// ListRepositories returns neither where a repository takes packages from nor
+// who may read them.
+func TestT261_CodeArtifact_ShowsWhereAPackageComesFrom(t *testing.T) {
+	page, _ := t261b1Open(t, "codeartifact", "acme-artifacts/acme-npm")
+	page.wantShown(t, "Upstreams", "acme-pypi")
+	page.wantShown(t, "ExternalConnections", "public:npmjs")
+	page.wantShown(t, "PermissionsPolicy", "codeartifact:ReadFromRepository")
+}

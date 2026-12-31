@@ -45,9 +45,20 @@ func (f *CodeArtifactFake) GetRepositoryPermissionsPolicy(_ context.Context, inp
 	return &codeartifact.GetRepositoryPermissionsPolicyOutput{Policy: policy}, nil
 }
 
-// DescribeRepository returns an empty repository.
-func (f *CodeArtifactFake) DescribeRepository(_ context.Context, _ *codeartifact.DescribeRepositoryInput, _ ...func(*codeartifact.Options)) (*codeartifact.DescribeRepositoryOutput, error) {
-	return &codeartifact.DescribeRepositoryOutput{}, nil
+// DescribeRepository returns the listed repository's description.
+func (f *CodeArtifactFake) DescribeRepository(_ context.Context, input *codeartifact.DescribeRepositoryInput, _ ...func(*codeartifact.Options)) (*codeartifact.DescribeRepositoryOutput, error) {
+	name := aws.ToString(input.Repository)
+	for _, r := range f.fix.Repositories {
+		if aws.ToString(r.Name) != name || aws.ToString(r.DomainName) != aws.ToString(input.Domain) {
+			continue
+		}
+		return &codeartifact.DescribeRepositoryOutput{Repository: &codeartifacttypes.RepositoryDescription{
+			Name: r.Name, Arn: r.Arn, DomainName: r.DomainName, DomainOwner: r.DomainOwner,
+			Description: r.Description, AdministratorAccount: r.AdministratorAccount, CreatedTime: r.CreatedTime,
+			Upstreams: f.fix.Upstreams[name], ExternalConnections: f.fix.ExternalConnections[name],
+		}}, nil
+	}
+	return nil, &codeartifacttypes.ResourceNotFoundException{Message: notFoundMessage("Repository", name)}
 }
 
 // GetDomainPermissionsPolicy is a no-op stub satisfying CodeArtifactGetDomainPermissionsPolicyAPI.

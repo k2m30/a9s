@@ -110,20 +110,13 @@ var codeartifactSignals = []signal{ //nolint:gochecknoglobals // static declarat
 			if p.Clients.CodeArtifact == nil {
 				return codeartifactPolicy{}, nil
 			}
-			out, err := p.Clients.CodeArtifact.GetRepositoryPermissionsPolicy(ctx, &codeartifact.GetRepositoryPermissionsPolicyInput{
-				Domain:      aws.String(r.Fields["domain_name"]),
-				DomainOwner: codeartifactDomainOwner(r),
-				Repository:  aws.String(r.Fields["repo_name"]),
-			})
-			if _, ok := errors.AsType[*codeartifacttypes.ResourceNotFoundException](err); ok {
-				return codeartifactPolicy{read: true}, nil
-			}
+			document, found, err := codeartifactPermissionsPolicy(ctx, p.Clients.CodeArtifact, r.Fields["domain_name"], codeartifactDomainOwner(r), r.Fields["repo_name"])
 			if err != nil {
 				return codeartifactPolicy{}, err
 			}
-			a := codeartifactPolicy{read: true, found: true, ownAccount: accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore())}
-			if out != nil && out.Policy != nil {
-				a.document = aws.ToString(out.Policy.Document)
+			a := codeartifactPolicy{read: true, found: found, document: document}
+			if found {
+				a.ownAccount = accountIDFromClients(ctx, p.Clients, p.Clients.IdentityStore())
 			}
 			return a, nil
 		},
@@ -140,6 +133,27 @@ var codeartifactSignals = []signal{ //nolint:gochecknoglobals // static declarat
 			return nil
 		},
 	},
+}
+
+// codeartifactPermissionsPolicy returns the repository's policy document; found
+// is false when the repository has none, which AWS answers as
+// ResourceNotFoundException.
+func codeartifactPermissionsPolicy(ctx context.Context, api CodeArtifactGetRepositoryPermissionsPolicyAPI, domainName string, owner *string, repo string) (document string, found bool, err error) {
+	out, err := api.GetRepositoryPermissionsPolicy(ctx, &codeartifact.GetRepositoryPermissionsPolicyInput{
+		Domain:      aws.String(domainName),
+		DomainOwner: owner,
+		Repository:  aws.String(repo),
+	})
+	if _, ok := errors.AsType[*codeartifacttypes.ResourceNotFoundException](err); ok {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if out != nil && out.Policy != nil {
+		document = aws.ToString(out.Policy.Document)
+	}
+	return document, true, nil
 }
 
 func codeartifactDomainOwner(r resource.Resource) *string {

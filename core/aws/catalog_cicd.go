@@ -381,8 +381,10 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{Key: "description", Title: "Description", Width: 30},
 			{Key: "domain_owner", Title: "Owner", Width: 14},
 		},
-		Color:          colorCodeArtifact,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.CodeArtifact} }),
+		ComputedDetailPaths: []string{"Upstreams", "ExternalConnections", "PermissionsPolicy"},
+		DetailEnrich:        enrichCodeArtifact,
+		Color:               colorCodeArtifact,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.CodeArtifact} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchCodeArtifactReposPage(ctx, c.CodeArtifact, continuationToken)
 		}),

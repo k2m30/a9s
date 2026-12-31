@@ -78,7 +78,16 @@ repository's checks went unrun; the refusal is reported.
   - **API call**: same `GetRepositoryPermissionsPolicy` call as above (a policy-not-found response yields this finding); no added cost.
   - **Cost shape**: per-resource.
 
-### 3.3 Wave 3 — OUT OF SCOPE
+### 3.3 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads where the repository takes packages from and who may read them. List views are never affected.
+
+- AWS API: `DescribeRepository`, `GetRepositoryPermissionsPolicy`
+- Payload: upstreams, external connections and the permissions policy, as AWS returns them. A repository with no policy shows `-`
+- Cache: none — each can be changed at any time
+- Failure: a flash message; the row shows `not read: <cause>`
+
+### 3.4 Wave 3 — OUT OF SCOPE
 
 From `docs/attention-signals.md § Not yet implemented`; the `GetRepositoryPermissionsPolicy` analysis originally listed there is now an implemented Wave 2 signal (see §3.2).
 

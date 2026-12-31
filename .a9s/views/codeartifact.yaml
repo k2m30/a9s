@@ -14,6 +14,9 @@ detail_hashes:
   Description: 170fb1f14fe6d129
   AdministratorAccount: ba5b5a3e63a36912
   CreatedTime: ff6a8050019eb8c5
+  Upstreams: a23e3d3afd9585c5
+  ExternalConnections: 4d8579a6b3c99116
+  PermissionsPolicy: 8aaa41bb026f2bbe
 list:
   Repository:
     key: repo_name
@@ -42,3 +45,6 @@ detail:
   - Description
   - AdministratorAccount
   - CreatedTime
+  - Upstreams
+  - ExternalConnections
+  - PermissionsPolicy

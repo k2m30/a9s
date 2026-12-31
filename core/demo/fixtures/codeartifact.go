@@ -23,6 +23,10 @@ type CodeArtifactFixtures struct {
 	// policy" — "~"); a policy document containing "Principal":"*" surfaces
 	// as "repository policy open to anyone" ("!").
 	PermissionsPolicies map[string]*codeartifacttypes.ResourcePolicy
+	// Upstreams and ExternalConnections map a repository name to what
+	// DescribeRepository answers beyond its summary.
+	Upstreams           map[string][]codeartifacttypes.UpstreamRepositoryInfo
+	ExternalConnections map[string][]codeartifacttypes.RepositoryExternalConnectionInfo
 }
 
 // CodeArtifactCrossAccountPolicy is the repository whose permissions policy
@@ -104,6 +108,16 @@ var sharedCodeArtifactFixtures = shared(func() *CodeArtifactFixtures {
 		// "!" check fires. acme-pypi and acme-maven have no entry, so
 		// GetRepositoryPermissionsPolicy returns ResourceNotFoundException and
 		// the "no permissions policy" "~" check fires for them instead.
+		Upstreams: map[string][]codeartifacttypes.UpstreamRepositoryInfo{
+			"acme-npm": {{RepositoryName: aws.String("acme-pypi")}},
+		},
+		ExternalConnections: map[string][]codeartifacttypes.RepositoryExternalConnectionInfo{
+			"acme-npm": {{
+				ExternalConnectionName: aws.String("public:npmjs"),
+				PackageFormat:          codeartifacttypes.PackageFormatNpm,
+				Status:                 codeartifacttypes.ExternalConnectionStatusAvailable,
+			}},
+		},
 		PermissionsPolicies: map[string]*codeartifacttypes.ResourcePolicy{
 			"acme-npm": {
 				ResourceArn: aws.String("arn:aws:codeartifact:us-east-1:123456789012:repository/acme-artifacts/acme-npm"),

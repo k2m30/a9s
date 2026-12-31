@@ -42,6 +42,7 @@ func cicdDefaultViews() map[string]ViewDef {
 			Detail: []DetailField{
 				{Path: "Name"}, {Path: "DomainName"}, {Path: "DomainOwner"}, {Path: "Arn"},
 				{Path: "Description"}, {Path: "AdministratorAccount"}, {Path: "CreatedTime"},
+				{Path: "Upstreams"}, {Path: "ExternalConnections"}, {Path: "PermissionsPolicy"},
 			},
 		},
 		"cb_builds": {
