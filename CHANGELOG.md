@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The detail of an ECS service shows what its deployment runs: the containers
   of its task definition with image, command, health check, ports and log
   configuration, the task and execution roles, CPU, memory and volumes.
+- The detail of an ECS task shows what it was told to run, from its task
+  definition revision: containers, task and execution roles and volumes. A
+  stopped task shows it too.
 
 ### Changed
 

@@ -62,3 +62,15 @@ func TestT261_ECSService_ShowsWhatItsTaskDefinitionRuns(t *testing.T) {
 	page.wantShown(t, "TaskRoleArn", "acme-lambda-execution")
 	page.wantShown(t, "ExecutionRoleArn", "acme-ci-deploy-role")
 }
+
+const t261b1StoppedTask = "a1b2c3d4e5f6a1b2c3d4e5f6"
+
+// A stopped task was told to run what its own revision says.
+func TestT261_ECSTask_ShowsWhatAStoppedTaskWasToldToRun(t *testing.T) {
+	page, _ := t261b1Open(t, "ecs-task", t261b1StoppedTask)
+	page.wantShown(t, "LastStatus", "stopped")
+	for _, want := range []string{"acme/api-service:latest", "server.js", "curl -f", "8080", "/ecs/api-gateway"} {
+		page.wantShown(t, "ContainerDefinitions", want)
+	}
+	page.wantShown(t, "TaskRoleArn", "acme-lambda-execution")
+}

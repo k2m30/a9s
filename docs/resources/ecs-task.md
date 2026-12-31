@@ -255,6 +255,15 @@ Rules for filling list and detail text:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes for every non-healthy state: a red row reads `task failed` or `unhealthy` (the service's task drill states the failure as the stop reason in plain words), so the operator can triage from the list alone; detail is only needed when they want the specific container name and its `Reason` text. A task stopped for no fault greys out to `stopped (task exited)`, and the transitional words (`provisioning`, `pending`, `activating`, `deactivating`, `stopping`, `deprovisioning`) stand on their own — the implementation never shows a bare state word without its cause where a cause exists.
 
+## 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the task definition revision the task runs. List views are never affected.
+
+- AWS API: `DescribeTaskDefinition` of `Task.TaskDefinitionArn`
+- Payload: the container definitions (image, command, health check, ports, log configuration, environment as AWS returns it), the task role, the execution role and volumes (the task already states its own CPU and memory)
+- Cache: one answer per revision per session, because a revision never changes. A refusal is not kept: the next open or Ctrl+R asks again
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above) — cross-cluster outlier detection.

@@ -503,6 +503,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Navigable: []domain.NavigableField{
 			{FieldPath: "ClusterArn", TargetType: "ecs"},
 		},
+		DetailEnrich: enrichEcsTask,
 		Findings: slices.Concat(ecsTaskFindingDefs, []catalog.FindingDef{
 			{Code: ecsTaskCodeTaskFailed, Phrase: "task failed", Severity: domain.SevBroken, Source: "wave2", AppliesIn: ecsTaskStopCodeFailedDef.AppliesIn, Detail: "This task ended in a failure rather than a clean stop, so the work it was doing did not complete. Read its containers' exit codes and stopped reasons to see which one went and why."},
 			{Code: ecsTaskCodePrivileged, Phrase: "privileged container", Severity: domain.SevBroken, Source: "wave2", Detail: "A container in this task runs privileged, so it holds the host's full device and kernel-capability set and a container escape becomes a host compromise. Drop the privileged flag and grant only the specific Linux capabilities the workload needs."},
