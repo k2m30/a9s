@@ -358,7 +358,9 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 		if p.DetailCtx == nil {
 			return nil, fmt.Errorf("ExecuteTask %s: nil DetailCtx", req.Key.Kind)
 		}
-		readCtx, cancel := context.WithTimeout(ctx, detailReadTimeout)
+		pairCtx, release := p.Op.under(ctx)
+		defer release()
+		readCtx, cancel := context.WithTimeout(pairCtx, detailReadTimeout)
 		defer cancel()
 		readCtx, leave := p.Op.Places.Enter(readCtx)
 		defer leave()
@@ -385,7 +387,9 @@ func (c *Core) ExecuteTaskAt(ctx context.Context, req TaskRequest, snap Dispatch
 			msg.Uninspected, msg.Check = true, awsclient.CheckCap
 			return msg, nil
 		}
-		checkCtx, leave := p.Op.Places.Enter(awsclient.WithDetailOp(ctx, p.Op.ID))
+		pairCtx, release := p.Op.under(ctx)
+		defer release()
+		checkCtx, leave := p.Op.Places.Enter(awsclient.WithDetailOp(pairCtx, p.Op.ID))
 		defer leave()
 		r := c.probeEnrichmentRows(checkCtx, p.Op.Clients, p.Op.ResourceType, []resource.Resource{row}, true, p.Marks)
 		// An account-wide enricher answers for rows it was not asked about;
@@ -909,6 +913,7 @@ func (c *Core) runRelatedCheckers(
 		Region:           op.Region,
 		Results:          results,
 		OperationID:      op.ID,
+		Pass:             op.Pass,
 	}
 }
 
@@ -926,31 +931,30 @@ func (c *Core) runRelatedCheckers(
 // detail, row check and other checkers (core/aws/coalesce.go). The
 // check is an item of op.Places, the limit the operation's reads share.
 func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.ResourceCache, mainCacheKeys map[string]struct{}, def resource.RelatedDef) (result messages.RelatedCheckResult) {
-	defer func() {
-		if r := recover(); r != nil {
-			result = messages.RelatedCheckResult{
-				ResourceType:     op.ResourceType,
-				SourceResourceID: op.Resource.ID,
-				Region:           op.Region,
-				DefDisplayName:   def.DisplayName,
-				Result:           awsclient.ReadFailed(def.TargetType, fmt.Errorf("checker panicked: %v", r)),
-				OperationID:      op.ID,
-			}
-		}
-	}()
-
-	if def.Checker == nil {
-		// No checker: unknown state so the row shows "?" not 0.
+	answer := func(res resource.RelatedCheckResult) messages.RelatedCheckResult {
 		return messages.RelatedCheckResult{
 			ResourceType:     op.ResourceType,
 			SourceResourceID: op.Resource.ID,
 			Region:           op.Region,
 			DefDisplayName:   def.DisplayName,
-			Result:           awsclient.NotRead(def.TargetType),
+			Result:           res,
 			OperationID:      op.ID,
+			Pass:             op.Pass,
 		}
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			result = answer(awsclient.ReadFailed(def.TargetType, fmt.Errorf("checker panicked: %v", r)))
+		}
+	}()
 
+	if def.Checker == nil {
+		// No checker: unknown state so the row shows "?" not 0.
+		return answer(awsclient.NotRead(def.TargetType))
+	}
+
+	ctx, release := op.under(ctx)
+	defer release()
 	checkCtx, cancel := context.WithTimeout(awsclient.WithDetailPass(awsclient.WithDetailOp(ctx, op.ID), op.Pass), RelatedCheckerTimeout)
 	defer cancel()
 	checkCtx, leave := op.Places.Enter(checkCtx)
@@ -963,6 +967,7 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 		localCache, mainCacheKeys = resource.ResourceCache{}, nil
 	}
 	var cachedPages map[string]resource.ResourceCacheEntry
+	var targetErr error
 	if def.NeedsTargetCache {
 		if _, inMain := mainCacheKeys[def.TargetType]; !inMain {
 			if resource.GetPaginatedFetcher(def.TargetType) != nil {
@@ -970,6 +975,8 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 				switch {
 				case ok:
 					// A partially-visible target cache beats an unknown "?" row.
+					// What the read left out is reported with the count.
+					targetErr = err
 					enriched := make(resource.ResourceCache, len(localCache)+1)
 					maps.Copy(enriched, localCache)
 					enriched[def.TargetType] = entry
@@ -987,14 +994,7 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 					// check" — a denied ListX must not read as "none". Report
 					// the failed call directly, as FetchRelatedTarget's
 					// callers do, instead of letting the checker guess.
-					return messages.RelatedCheckResult{
-						ResourceType:     op.ResourceType,
-						SourceResourceID: op.Resource.ID,
-						Region:           op.Region,
-						DefDisplayName:   def.DisplayName,
-						Result:           awsclient.ReadFailed(def.TargetType, err),
-						OperationID:      op.ID,
-					}
+					return answer(awsclient.ReadFailed(def.TargetType, err))
 				}
 			}
 		}
@@ -1041,17 +1041,9 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 		}
 	}
 
-	return messages.RelatedCheckResult{
-		ResourceType:       op.ResourceType,
-		SourceResourceID:   op.Resource.ID,
-		Region:             op.Region,
-		DefDisplayName:     def.DisplayName,
-		Result:             checkResult,
-		OperationID:        op.ID,
-		CachedPages:        cachedPages,
-		LazyAddedResources: lazyAdded,
-		LazyAddError:       lazyAddError,
-	}
+	result = answer(checkResult)
+	result.CachedPages, result.LazyAddedResources, result.LazyAddError = cachedPages, lazyAdded, awsclient.JoinAggregates(targetErr, lazyAddError)
+	return result
 }
 
 // splitScope splits a "type/id" TaskKey.Scope into its two components.

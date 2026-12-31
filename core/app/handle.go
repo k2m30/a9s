@@ -177,13 +177,9 @@ func (c *Controller) Handle(ev runtime.Event) (ViewState, []runtime.TaskRequest)
 
 	// messages.RelatedCheckResult is the TUI's per-def progressive-rendering
 	// counterpart to RelatedCheckBatch — both lanes fold through the same
-	// method, gated by the same OperationID acceptance check.
+	// method.
 	if res, ok := ev.(messages.RelatedCheckResult); ok {
-		accepted := !messages.IsStale(res, c.core)
-		c.traceFoldAcceptance("RelatedCheckResult", res.OperationID, accepted)
-		if accepted {
-			c.foldRelatedCheckResultLocked(res)
-		}
+		c.foldRelatedCheckResultLocked(res)
 	}
 
 	// messages.EnrichDetailResult delivers a completed on-demand
@@ -785,9 +781,14 @@ func (c *Controller) handleRelatedCheckBatch(batch messages.RelatedCheckBatch) {
 // checker in flight can complete after the user has navigated to another
 // detail. Shared by the TUI's per-def RelatedCheckResult messages and the
 // headless executor's RelatedCheckBatch, so the two lanes cannot diverge.
-// Callers must hold c.mu (write) and have already applied the OperationID
-// acceptance check (messages.IsStale) — this method applies unconditionally.
+// An answer Core.AcceptRelatedAnswer refuses changes nothing. Callers must hold
+// c.mu (write).
 func (c *Controller) foldRelatedCheckResultLocked(result messages.RelatedCheckResult) {
+	accepted := c.core.AcceptRelatedAnswer(result)
+	c.traceFoldAcceptance("RelatedCheckResult", result.OperationID, accepted)
+	if !accepted {
+		return
+	}
 	intents, _ := c.core.HandleRelatedCheckResult(runtime.RelatedCheckResultEvent{
 		ResourceType:       result.ResourceType,
 		SourceResourceID:   result.SourceResourceID,

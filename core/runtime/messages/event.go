@@ -294,6 +294,10 @@ type RelatedCheckResult struct {
 	// zero OperationID only ever originates from a synthetic/unstamped
 	// construction, never a real detail operation.
 	OperationID domain.Gen
+	// Pass is the core/runtime.DetailOperation.Pass of the check. A re-check
+	// keeps the operation's ID, so Core.AcceptRelatedAnswer orders its answers
+	// and an earlier pass's by it.
+	Pass uint64
 	// CachedPages contains full top-level resource pages fetched from AWS on a
 	// cold cache miss, keyed by target resource short name. Non-nil only when
 	// the NeedsTargetCache prefetch executed a live fetch (i.e., target was
@@ -311,9 +315,10 @@ type RelatedCheckResult struct {
 	// marked IsTruncated=true so the next top-level navigation still fetches
 	// the full list authoritatively. Nil when no lazy-add occurred.
 	LazyAddedResources map[string][]resource.Resource
-	// LazyAddError is non-nil when FetchByIDs partially or fully failed during
-	// the lazy-add path. The partial results (if any) are still present in
-	// LazyAddedResources. The app handler converts this into a Flash so
+	// LazyAddError is a read of target rows that failed beside the answer:
+	// FetchByIDs, partially or fully, during the lazy-add path, or part of the
+	// target's list (CachedPages holds the rows that came back). The partial
+	// results (if any) are still present in LazyAddedResources. The app handler converts this into a Flash so
 	// operators see a visible error rather than a silent skip.
 	LazyAddError error
 }
@@ -337,6 +342,8 @@ type RelatedCheckBatch struct {
 	Region      string
 	Results     []RelatedCheckResult
 	OperationID domain.Gen
+	// Pass is the pass every one of Results carries.
+	Pass uint64
 }
 
 func (RelatedCheckBatch) isEvent()               {}

@@ -30,6 +30,7 @@
 package session
 
 import (
+	"context"
 	"maps"
 	"sync"
 	"time"
@@ -385,6 +386,12 @@ type Session struct {
 	// global row set for every other consumer.
 	FilteredRows *FilteredRowsLRU
 
+	// PairCtx ends when the session leaves its profile and Region: Rotate ends
+	// it and starts the next one's. The reads of an open detail run under it
+	// in every host (core/runtime.DetailOperation).
+	PairCtx context.Context
+	endPair context.CancelFunc
+
 	// DetailOpGen is both the dispatch counter and the current value for
 	// core/runtime.DetailOperation — the single identity a detail view's
 	// open/refresh lifecycle carries. core/runtime.Core.BeginDetailOperation
@@ -400,6 +407,9 @@ type Session struct {
 	// DetailOpPass is the latest related re-check pass of that operation
 	// (core/runtime.DetailOperation.Pass), 0 before its first re-check.
 	DetailOpPass uint64
+	// RelatedAnswered is the pass that last answered each related def of that
+	// operation, by display name (core/runtime.Core.AcceptRelatedAnswer).
+	RelatedAnswered map[string]uint64
 	// DetailOpPlaces is the limit every read of that operation shares, its
 	// re-check passes included (core/runtime.DetailOperation.Places).
 	DetailOpPlaces awsclient.CallPlaces
@@ -518,8 +528,16 @@ func New() *Session {
 		DetailEnrichDone:         make(map[string]bool),
 		DetailDocCache:           &awsclient.DetailDocCache{},
 	}
+	s.beginPair()
 	s.resetClientStores()
 	return s
+}
+
+func (s *Session) beginPair() {
+	if s.endPair != nil {
+		s.endPair()
+	}
+	s.PairCtx, s.endPair = context.WithCancel(context.Background())
 }
 
 // CurrentPair returns the live Profile/Region pair while holding pairMu, so a
@@ -998,13 +1016,14 @@ func (s *Session) EnrichmentRowsForget(rt string) {
 // for UI shell state (header flash, view stack pop, menu availability reset)
 // — this method touches only Session-owned fields.
 func (s *Session) Rotate() {
+	s.beginPair()
 	s.RelatedCache.Clear()
 	s.FilteredRows.Clear()
 	s.AvailabilityGen.Bump()
 	s.EnrichmentGen.Bump()
 	s.ConnectGen.Bump()
 	s.DetailOpGen.Bump()
-	s.DetailOpKey, s.DetailOpPass, s.DetailOpPlaces = "", 0, nil
+	s.DetailOpKey, s.DetailOpPass, s.DetailOpPlaces, s.RelatedAnswered = "", 0, nil, nil
 	s.PendingDetailRefresh = make(map[string]domain.Gen)
 	s.DetailEnrichDone = make(map[string]bool)
 

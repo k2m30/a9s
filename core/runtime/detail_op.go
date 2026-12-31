@@ -3,12 +3,14 @@
 package runtime
 
 import (
+	"context"
 	"maps"
 	"slices"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
+	"github.com/k2m30/a9s/v3/core/runtime/messages"
 	"github.com/k2m30/a9s/v3/core/session"
 	"github.com/k2m30/a9s/v3/core/trace"
 )
@@ -53,6 +55,25 @@ type DetailOperation struct {
 	// row check, and its related checkers in every pass each run as an item of
 	// it, so EnrichmentParallelism calls are out however many of them run.
 	Places awsclient.CallPlaces
+	// pair is the session's PairCtx when the operation began.
+	pair context.Context
+}
+
+// under is ctx that also ends with op's profile and Region, for a read op
+// makes: after a switch its answer is refused, and it would only take from the
+// old account's quota. The returned func releases it.
+func (op DetailOperation) under(ctx context.Context) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	if op.pair == nil {
+		return ctx, cancel
+	}
+	stop := context.AfterFunc(op.pair, cancel)
+	// AfterFunc runs cancel later, on its own goroutine: a read queued past the
+	// switch must find its context ended.
+	if op.pair.Err() != nil {
+		cancel()
+	}
+	return ctx, func() { stop(); cancel() }
 }
 
 // BeginDetailOperation starts a new DetailOperation for resourceType/res,
@@ -169,6 +190,7 @@ func (c *Core) detailOperation(resourceType string, res resource.Resource, regio
 		Region:       region,
 		Clients:      clients,
 		Refresh:      refresh,
+		pair:         c.session.PairCtx,
 	}
 }
 
@@ -176,6 +198,7 @@ func (c *Core) detailOperation(resourceType string, res resource.Resource, regio
 func (c *Core) beginOperation(op *DetailOperation) {
 	op.ID, op.Places = c.session.DetailOpGen.Bump(), awsclient.NewCallPlaces()
 	c.session.DetailOpKey, c.session.DetailOpPass, c.session.DetailOpPlaces = op.key(), 0, op.Places
+	c.session.RelatedAnswered = map[string]uint64{}
 }
 
 func (op DetailOperation) key() string {
@@ -237,6 +260,20 @@ func (c *Core) RecheckDetail(resourceType string, res resource.Resource, region 
 		tasks = append(tasks, op.relatedCheckTask())
 	}
 	return tasks
+}
+
+// AcceptRelatedAnswer is the one admission of a related answer, for both
+// lanes: it refuses the answer of an operation that is no longer the active
+// one, and the answer of a pass older than the one that last answered the same
+// def. An earlier pass's answer to a def no newer one has answered is taken.
+func (c *Core) AcceptRelatedAnswer(msg messages.RelatedCheckResult) bool {
+	if messages.IsStale(msg, c) || msg.Pass < c.session.RelatedAnswered[msg.DefDisplayName] {
+		return false
+	}
+	if c.session.RelatedAnswered != nil {
+		c.session.RelatedAnswered[msg.DefDisplayName] = msg.Pass
+	}
+	return true
 }
 
 // ActiveDetailOp returns the session's current detail-operation ID — the

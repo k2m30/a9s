@@ -233,7 +233,7 @@ func (m Model) handleEnrichDetailResult(msg messages.EnrichDetailResult) (tea.Mo
 // the merge itself has one implementation regardless of which caller reaches
 // it.
 func (m Model) handleRelatedCheckResult(msg messages.RelatedCheckResult) (tea.Model, tea.Cmd) {
-	if messages.IsStale(msg, m.core) {
+	if !m.core.AcceptRelatedAnswer(msg) {
 		return m, nil
 	}
 	intents, tasks := m.core.HandleRelatedCheckResult(runtime.RelatedCheckResultEvent{
