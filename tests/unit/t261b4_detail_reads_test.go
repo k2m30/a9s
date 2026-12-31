@@ -74,3 +74,12 @@ func TestT261_DBISnap_ShowsWhoCanRestore(t *testing.T) {
 	shared, _ := t261b1Open(t, "dbi-snap", fixtures.ResourceIDDBISnapID)
 	shared.wantShown(t, "RestorableBy", "210987654321")
 }
+
+// The dbc-snap list holds Aurora and DocumentDB snapshots, and each is asked
+// about through its own API.
+func TestT261_DBCSnap_ShowsWhoCanRestore(t *testing.T) {
+	aurora, _ := t261b1Open(t, "dbc-snap", fixtures.DBCSnapPublic)
+	aurora.wantShown(t, "RestorableBy", "all")
+	docdb, _ := t261b1Open(t, "dbc-snap", fixtures.DocDBSharedSnapID)
+	docdb.wantShown(t, "RestorableBy", "210987654321")
+}

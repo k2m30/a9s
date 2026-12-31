@@ -24,6 +24,7 @@ detail_hashes:
   KmsKeyId: 63690001b224e625
   StorageType: 8725cde9d093063e
   PercentProgress: af832b87afb6c608
+  RestorableBy: 80887dff3059a1a9
   SourceDBClusterSnapshotArn: ac307ab5b2eca3ed
   AvailabilityZones: 6e756300e4e860aa
 list:
@@ -66,5 +67,6 @@ detail:
   - KmsKeyId
   - StorageType
   - PercentProgress
+  - RestorableBy
   - SourceDBClusterSnapshotArn
   - AvailabilityZones

@@ -10,6 +10,9 @@ import (
 	docdbtypes "github.com/aws/aws-sdk-go-v2/service/docdb/types"
 )
 
+// DocDBSharedSnapID is the DocumentDB snapshot shared with one account.
+const DocDBSharedSnapID = "pre-upgrade-dbc-snap"
+
 // DBCFixtures holds all DocumentDB cluster domain objects served by the fake.
 type DBCFixtures struct {
 	// DBClusters is the full list returned by DescribeDBClusters.
@@ -294,9 +297,9 @@ func buildDBCSnapshots() []docdbtypes.DBClusterSnapshot {
 		},
 		// Manual pre-upgrade snapshot for warn-dbc-modifying.
 		{
-			DBClusterSnapshotIdentifier: aws.String("pre-upgrade-dbc-snap"),
+			DBClusterSnapshotIdentifier: aws.String(DocDBSharedSnapID),
 			DBClusterIdentifier:         aws.String("warn-dbc-modifying"),
-			DBClusterSnapshotArn:        aws.String("arn:aws:rds:us-east-1:123456789012:cluster-snapshot:pre-upgrade-dbc-snap"),
+			DBClusterSnapshotArn:        aws.String("arn:aws:rds:us-east-1:123456789012:cluster-snapshot:" + DocDBSharedSnapID),
 			Status:                      aws.String("available"),
 			Engine:                      aws.String("docdb"),
 			EngineVersion:               aws.String("4.0.0"),

@@ -18,6 +18,7 @@ var SnapshotRestoreValues = map[string][]string{
 	DBCSnapPublic:       {"all"},
 	DBISnapPublic:       {"all"},
 	ResourceIDDBISnapID: {"210987654321"},
+	DocDBSharedSnapID:   {"210987654321"},
 }
 
 type RDSFixtures struct {

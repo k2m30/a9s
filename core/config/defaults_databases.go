@@ -101,7 +101,7 @@ func databasesDefaultViews() map[string]ViewDef {
 				{Path: "SnapshotType"}, {Path: "SnapshotCreateTime"}, {Path: "ClusterCreateTime"},
 				{Path: "MasterUsername"}, {Path: "Port"}, {Path: "VpcId"},
 				{Path: "StorageEncrypted"}, {Path: "KmsKeyId"}, {Path: "StorageType"},
-				{Path: "PercentProgress"}, {Path: "SourceDBClusterSnapshotArn"},
+				{Path: "PercentProgress"}, {Path: "RestorableBy"}, {Path: "SourceDBClusterSnapshotArn"},
 				{Path: "AvailabilityZones"},
 			},
 		},

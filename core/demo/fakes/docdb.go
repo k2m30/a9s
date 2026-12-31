@@ -97,8 +97,7 @@ func (f *DocDBFake) DescribePendingMaintenanceActions(_ context.Context, _ *docd
 }
 
 // DescribeDBClusterSnapshotAttributes reports the restore grant on a
-// DocumentDB cluster snapshot. Every DocumentDB fixture snapshot is private;
-// the public dbc-snap row is the Aurora-side snapshot.
+// DocumentDB cluster snapshot.
 func (f *DocDBFake) DescribeDBClusterSnapshotAttributes(_ context.Context, in *docdb.DescribeDBClusterSnapshotAttributesInput, _ ...func(*docdb.Options)) (*docdb.DescribeDBClusterSnapshotAttributesOutput, error) {
 	id := ""
 	if in != nil && in.DBClusterSnapshotIdentifier != nil {
@@ -109,7 +108,8 @@ func (f *DocDBFake) DescribeDBClusterSnapshotAttributes(_ context.Context, in *d
 		DBClusterSnapshotAttributesResult: &docdbtypes.DBClusterSnapshotAttributesResult{
 			DBClusterSnapshotIdentifier: &id,
 			DBClusterSnapshotAttributes: []docdbtypes.DBClusterSnapshotAttribute{{
-				AttributeName: &name,
+				AttributeName:   &name,
+				AttributeValues: fixtures.SnapshotRestoreValues[id],
 			}},
 		},
 	}, nil

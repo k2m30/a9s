@@ -795,13 +795,15 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "snapshot_create_time", Title: "Created", Width: 22},
 			{Key: "storage_type", Title: "Storage", Width: 10},
 		},
-		Color:          colorDBCSnap,
-		StateEnum:      snapStatuses,
-		NormalStates:   snapNormalStates,
-		UnknownState:   CodeDBCSnapUnrecognised,
-		Kind:           dbcSnapKind,
-		Kinds:          snapKinds,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.RDS, c.DocDB} }),
+		ComputedDetailPaths: []string{"RestorableBy"},
+		DetailEnrich:        enrichDBCSnap,
+		Color:               colorDBCSnap,
+		StateEnum:           snapStatuses,
+		NormalStates:        snapNormalStates,
+		UnknownState:        CodeDBCSnapUnrecognised,
+		Kind:                dbcSnapKind,
+		Kinds:               snapKinds,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.RDS, c.DocDB} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			if rdsTok, ok2 := strings.CutPrefix(continuationToken, "rds:"); ok2 {
 				result, err := FetchRDSDBClusterSnapshotsPage(ctx, c.RDS, rdsTok)
