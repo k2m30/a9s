@@ -78,8 +78,8 @@ func TestDetailKeyWidth_MeasuredInColumnsNotRunes(t *testing.T) {
 		"instance_id": "i-0123456789abcdef0",
 		wideKey:       "tokyo",
 	}, 200)
-	if body.KeyWidth != 25 {
-		t.Errorf("KeyWidth is %d, want 25 — the 24 columns %q paints plus its colon; a rune count would have given 13 and left the floor of 22", body.KeyWidth, wideKey)
+	if body.KeyWidth != 26 {
+		t.Errorf("KeyWidth is %d, want 26 — the 24 columns %q paints, its colon and a space; a rune count would have given 13 and left the floor of 22", body.KeyWidth, wideKey)
 	}
 }
 

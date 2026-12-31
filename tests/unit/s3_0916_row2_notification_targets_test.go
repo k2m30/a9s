@@ -134,7 +134,7 @@ func TestS3_0916_Row2_PivotsListEveryTarget(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.target, func(t *testing.T) {
-			got := checkerByTarget(t, "s3", c.target)(context.Background(), nil, r, resource.ResourceCache{})
+			got := checkerByTarget(t, "s3", c.target)(context.Background(), nil, r, withRows(resource.ResourceCache{}, c.target, c.want...))
 			if got.State() != domain.RelatedResolved {
 				t.Fatalf("State = %v, want RelatedResolved", got.State())
 			}

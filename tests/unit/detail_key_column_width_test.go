@@ -71,9 +71,9 @@ func TestDetailKeyColumn_IsMeasuredNotCounted(t *testing.T) {
 		t.Errorf("the two values start at columns %d and %d; every row shares one key column",
 			starts[wideKey], starts["Status"])
 	}
-	// One column of indent, then the key column: the widest key plus its colon,
+	// One column of indent, then the key column: the widest key, its colon and a space,
 	// never narrower than the floor.
-	want := 1 + max(detailKeyFloor, text.Width(wideKey)+1)
+	want := 1 + max(detailKeyFloor, text.Width(wideKey)+2)
 	if got := starts[wideKey]; got != want {
 		t.Errorf("the value starts at column %d; the widest key paints %d columns, so the value belongs at %d",
 			got, text.Width(wideKey), want)

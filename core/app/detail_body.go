@@ -860,7 +860,7 @@ func buildDetailRelatedBlocks(ds *DetailState) []RelatedBlock {
 const detailKeyFloor = 22
 
 // DetailKeyWidth returns the width the key column of a detail body reserves:
-// the widest top-level key plus its colon, raised to detailKeyFloor, and then
+// the widest top-level key plus its colon and a space, raised to detailKeyFloor, and then
 // capped at two fifths of the viewport. The cap is applied last and wins, so
 // below a 55-column viewport the result is under the floor — 20 columns give
 // 8, 40 give 16. That order is deliberate: a field name wider than the
@@ -882,7 +882,7 @@ func DetailKeyWidth(fields []FieldRow, viewport int) int {
 		if f.IsHeader || f.IsSubField {
 			continue
 		}
-		w = max(w, domain.Width(f.Key)+1)
+		w = max(w, domain.Width(f.Key)+2)
 	}
 	if viewport > 0 {
 		return min(w, viewport*2/5)

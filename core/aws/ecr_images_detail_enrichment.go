@@ -89,7 +89,8 @@ func worstECRFindings(page ecrtypes.ImageScanFindings, truncated bool) ([]ECRSca
 		return len(ecrSeverities)
 	}
 	slices.SortStableFunc(all, func(x, y ECRScanFinding) int { return cmp.Compare(rank(x), rank(y)) })
-	rest := max(len(all)-ecrFindingsShown, 0)
+	shown := min(len(all), ecrFindingsShown)
+	rest := len(all) - shown
 	more := ""
 	switch {
 	case truncated:
@@ -97,5 +98,5 @@ func worstECRFindings(page ecrtypes.ImageScanFindings, truncated bool) ([]ECRSca
 	case rest > 0:
 		more = resource.FormatExact(rest)
 	}
-	return all[:len(all)-rest], more
+	return all[:shown], more
 }
