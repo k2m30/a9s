@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	ecspkg "github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/elasticbeanstalk/types"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -199,19 +198,14 @@ func checkSecretsECSTask(ctx context.Context, clients any, res resource.Resource
 		if taskDefARN == "" {
 			return nil, errRawStructMissing
 		}
-		tdOut, err := ecsAPI.DescribeTaskDefinition(ctx, &ecspkg.DescribeTaskDefinitionInput{
-			TaskDefinition: &taskDefARN,
-		})
+		def, err := readTaskDefinition(ctx, ecsAPI, taskDefARN)
 		// "Task definition does not exist" (ClientException) is definitive
 		// absence, not a real failure — skip without aggregating. Every
 		// other error (AccessDenied, Throttling, transient) aggregates.
 		if ErrCodeIs(err, "ClientException") {
 			return nil, nil
 		}
-		if err != nil {
-			return nil, err
-		}
-		return tdOut.TaskDefinition, nil
+		return def, err
 	}) {
 		if got.err != nil {
 			reads.fail(got.item.ID, got.err)

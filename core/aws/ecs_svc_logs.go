@@ -10,7 +10,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 
-	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -54,21 +53,19 @@ func FetchEcsSvcLogs(
 	cluster, serviceName, taskDefinition string,
 	continuationToken string,
 ) (resource.FetchResult, error) {
-	tdOutput, err := taskDefAPI.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{
-		TaskDefinition: &taskDefinition,
-	})
+	def, err := readTaskDefinition(ctx, taskDefAPI, taskDefinition)
 	if err != nil {
-		return resource.FetchResult{}, fmt.Errorf("describing task definition for %s: %w", serviceName, err)
+		return resource.FetchResult{}, fmt.Errorf("reading the logs of %s: %w", serviceName, err)
 	}
 
-	if tdOutput.TaskDefinition == nil || len(tdOutput.TaskDefinition.ContainerDefinitions) == 0 {
+	if len(def.ContainerDefinitions) == 0 {
 		return resource.FetchResult{}, fmt.Errorf("no containers in task definition for %s", serviceName)
 	}
 
 	type sourceKey struct{ region, group, streamPrefix string }
 	var sources []logSource
 	seen := map[sourceKey]bool{}
-	for _, container := range tdOutput.TaskDefinition.ContainerDefinitions {
+	for _, container := range def.ContainerDefinitions {
 		if container.LogConfiguration == nil || container.LogConfiguration.LogDriver != ecstypes.LogDriverAwslogs {
 			continue
 		}

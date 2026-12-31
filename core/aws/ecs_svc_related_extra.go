@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	eventbridgetypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
@@ -75,8 +74,7 @@ func checkECSSvcSubnet(ctx context.Context, clients any, res resource.Resource, 
 	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
-// checkECSSvcVPC derives the VPC from the service's subnets. Pattern C:
-// look up each subnet in the subnet cache and collect VpcIds.
+// checkECSSvcVPC returns the VPCs that host the service's subnets.
 func checkECSSvcVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ecstypes.Service](res.RawStruct)
 	if !ok {
@@ -89,24 +87,7 @@ func checkECSSvcVPC(ctx context.Context, clients any, res resource.Resource, cac
 	if len(subnetIDs) == 0 {
 		return foundNone("vpc", "subnetIDs")
 	}
-	subnetList, truncated, err := relatedResourcesFor(ctx, clients, cache, "subnet")
-	if err != nil {
-		return ReadFailed("vpc", err)
-	}
-	if subnetList == nil {
-		return NotRead("vpc")
-	}
-	wanted := make(map[string]struct{}, len(subnetIDs))
-	for _, s := range subnetIDs {
-		wanted[s] = struct{}{}
-	}
-	var refs []string
-	for _, sRes := range subnetList {
-		if _, ok := wanted[sRes.ID]; ok {
-			refs = append(refs, sRes.Fields["vpc_id"])
-		}
-	}
-	return alsoRead(namedRelated(ctx, clients, cache, "vpc", refs), relatedRead{gaps: truncated})
+	return subnetVPCs(ctx, clients, cache, subnetIDs)
 }
 
 // checkECSSvcEbRule counts the eb-rule rows whose event pattern matches an
@@ -146,8 +127,8 @@ func checkECSSvcEbRule(ctx context.Context, clients any, res resource.Resource, 
 }
 
 // checkECSSvcECR resolves ECR repositories used by this ECS service.
-// Pattern A: calls ecs:DescribeTaskDefinition for the service's current task
-// definition and reads the ECR repositories of ContainerDefinitions[].Image.
+// Pattern A: takes the service's current task definition (ecsTaskDefinition)
+// and reads the ECR repositories of ContainerDefinitions[].Image.
 // NeedsTargetCache: false.
 func checkECSSvcECR(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ecstypes.Service](res.RawStruct)
@@ -159,26 +140,13 @@ func checkECSSvcECR(ctx context.Context, clients any, res resource.Resource, cac
 		return foundNone("ecr", "raw.TaskDefinition")
 	}
 
-	c, ok := clients.(*ServiceClients)
-	if !ok || c == nil || c.ECS == nil {
-		return NotRead("ecr")
-	}
-	api, ok := c.ECS.(ECSDescribeTaskDefinitionAPI)
-	if !ok {
-		return NotRead("ecr")
-	}
-
-	out, err := api.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{
-		TaskDefinition: &taskDefARN,
-	})
-	// The related panel's error result carries the refusal to the pivot.
-	// no finding: this arm already answers with it.
-	if err != nil || out.TaskDefinition == nil {
-		return ReadFailed("ecr", err)
+	def, err := ecsTaskDefinition(ctx, clients, taskDefARN)
+	if err != nil {
+		return relatedAnswer("ecr", unreadBy(err))
 	}
 
 	var images []string
-	for _, cd := range out.TaskDefinition.ContainerDefinitions {
+	for _, cd := range def.ContainerDefinitions {
 		if image := aws.ToString(cd.Image); image != "" {
 			images = append(images, image)
 		}
@@ -187,7 +155,7 @@ func checkECSSvcECR(ctx context.Context, clients any, res resource.Resource, cac
 }
 
 // checkECSSvcSecrets resolves Secrets Manager secrets referenced by this ECS service.
-// Pattern A: calls ecs:DescribeTaskDefinition and inspects
+// Pattern A: takes the task definition (ecsTaskDefinition) and inspects
 // ContainerDefinitions[].Secrets[].ValueFrom for secretsmanager ARNs, plus
 // ContainerDefinitions[].RepositoryCredentials.CredentialsParameter.
 // NeedsTargetCache: false.
@@ -201,26 +169,12 @@ func checkECSSvcSecrets(ctx context.Context, clients any, res resource.Resource,
 		return foundNone("secrets", "raw.TaskDefinition")
 	}
 
-	c, ok := clients.(*ServiceClients)
-	if !ok || c == nil || c.ECS == nil {
-		return NotRead("secrets")
-	}
-	api, ok := c.ECS.(ECSDescribeTaskDefinitionAPI)
-	if !ok {
-		return NotRead("secrets")
+	def, err := ecsTaskDefinition(ctx, clients, taskDefARN)
+	if err != nil {
+		return relatedAnswer("secrets", unreadBy(err))
 	}
 
-	out, err := api.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{
-		TaskDefinition: &taskDefARN,
-	})
-	// As in checkECSSvcECR above, the pivot is told the call refused rather
-	// than shown a count.
-	// no finding: this arm already answers with the error result.
-	if err != nil || out.TaskDefinition == nil {
-		return ReadFailed("secrets", err)
-	}
-
-	refs, _ := ecsSecretRefs(out.TaskDefinition)
+	refs, _ := ecsSecretRefs(def)
 	return namedRelated(ctx, clients, cache, "secrets", refs)
 }
 

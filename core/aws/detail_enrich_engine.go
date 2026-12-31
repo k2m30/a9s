@@ -46,6 +46,11 @@ type detailEnrichSpec[E any] struct {
 	// reads are the AWS reads of the detail. They run in parallel under the
 	// operation's one limit, and one that fails leaves the others shown.
 	reads []detailRead[E]
+
+	// row, when set, is res with the fields and findings its list derives from
+	// what the reads read again. A read that failed or answered in part leaves
+	// the listed ones.
+	row func(item E, res resource.Resource) resource.Resource
 }
 
 // detailRead is one read of a detail and the members of E it fills.
@@ -223,6 +228,9 @@ func (spec detailEnrichSpec[E]) enrich(ctx context.Context, dctx *DetailEnrichme
 		res = whole
 	} else {
 		res.RawStruct = item
+	}
+	if spec.row != nil && len(errs) == 0 {
+		res = spec.row(item, res)
 	}
 	res.NotRead, res.ReadInPart = notRead, readInPart
 	switch len(errs) {

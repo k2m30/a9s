@@ -9,9 +9,11 @@ package aws
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
@@ -323,6 +325,22 @@ func checkLambdaENI(ctx context.Context, clients any, res resource.Resource, cac
 	return relatedResultTrunc("eni", ids, truncated)
 }
 
+// lambdaEnv is the function's environment variables, and what Lambda could not
+// answer of them: Environment.Error is "Error messages for environment
+// variables that couldn't be applied"
+// (https://docs.aws.amazon.com/lambda/latest/api/API_EnvironmentResponse.html),
+// so without them nothing says the function names no target.
+func lambdaEnv(fn lambdatypes.FunctionConfiguration) (map[string]string, relatedRead) {
+	env := fn.Environment
+	switch {
+	case env == nil:
+		return nil, relatedRead{}
+	case env.Error == nil:
+		return env.Variables, relatedRead{}
+	}
+	return env.Variables, unreadBy(fmt.Errorf("environment variables of %s: %s: %s", aws.ToString(fn.FunctionName), aws.ToString(env.Error.ErrorCode), aws.ToString(env.Error.Message)))
+}
+
 // checkLambdaSecrets scans this Lambda's environment-variable values for
 // references to secrets-manager secret ARNs. FunctionConfiguration.Environment.Variables
 // is a map[string]string; we search values for a Secrets Manager ARN.
@@ -331,16 +349,14 @@ func checkLambdaSecrets(ctx context.Context, clients any, res resource.Resource,
 	if !ok {
 		return NotRead("secrets")
 	}
-	if fn.Environment == nil || len(fn.Environment.Variables) == 0 {
-		return foundNone("secrets", "fn.Environment.Variables")
-	}
+	vars, unread := lambdaEnv(fn)
 	var arns []string
-	for _, v := range fn.Environment.Variables {
+	for _, v := range vars {
 		if isSecret(v) {
 			arns = append(arns, v)
 		}
 	}
-	return namedByRegion(ctx, clients, cache, "secrets", arns)
+	return alsoRead(namedByRegion(ctx, clients, cache, "secrets", arns), unread)
 }
 
 // checkLambdaSSM scans Lambda's environment-variable values for SSM parameter
@@ -351,17 +367,15 @@ func checkLambdaSSM(ctx context.Context, clients any, res resource.Resource, cac
 	if !ok {
 		return NotRead("ssm")
 	}
-	if fn.Environment == nil || len(fn.Environment.Variables) == 0 {
-		return foundNone("ssm", "fn.Environment.Variables")
-	}
+	vars, unread := lambdaEnv(fn)
 	candidates := make(map[string]struct{})
-	for _, v := range fn.Environment.Variables {
+	for _, v := range vars {
 		if strings.HasPrefix(v, "/") {
 			candidates[v] = struct{}{}
 		}
 	}
 	if len(candidates) == 0 {
-		return foundNone("ssm", "candidates")
+		return alsoRead(foundNone("ssm", "candidates"), unread)
 	}
 	ssmList, truncated, err := relatedResourcesFor(ctx, clients, cache, "ssm")
 	if err != nil {
@@ -380,7 +394,7 @@ func checkLambdaSSM(ctx context.Context, clients any, res resource.Resource, cac
 			ids = append(ids, pRes.ID)
 		}
 	}
-	return relatedResultTrunc("ssm", ids, truncated)
+	return alsoRead(relatedResultTrunc("ssm", ids, truncated), unread)
 }
 
 var _ = cwtypes.MetricAlarm{}

@@ -12,7 +12,6 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
-	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
@@ -229,22 +228,17 @@ func ecsSecretRefs(def *ecstypes.TaskDefinition) (secrets, params []string) {
 	return secrets, params
 }
 
-// ecsTaskDefinition reads one task definition. errClientMissing stands for a
-// session with no ECS client, which read nothing.
+// ecsTaskDefinition is ecsTaskDefinitionOf for an open detail, its rows and
+// its own read alike: a refusal the session keeps from before is asked again.
+// errClientMissing stands for a session with no ECS client, which read
+// nothing.
 func ecsTaskDefinition(ctx context.Context, clients any, taskDefARN string) (*ecstypes.TaskDefinition, error) {
 	c, ok := clients.(*ServiceClients)
-	if !ok || c == nil || c.ECS == nil || taskDefARN == "" {
+	if !ok || c == nil || taskDefARN == "" {
 		return nil, errClientMissing
 	}
-	api, ok := c.ECS.(ECSDescribeTaskDefinitionAPI)
-	if !ok {
-		return nil, errClientMissing
-	}
-	out, err := api.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{TaskDefinition: &taskDefARN})
-	if err != nil {
-		return nil, err
-	}
-	return out.TaskDefinition, nil
+	forgetRefusedSetting[*ecstypes.TaskDefinition](c, ecsTaskDefinitionKey(taskDefARN))
+	return ecsTaskDefinitionOf(ctx, c, taskDefARN)
 }
 
 // alarmIDsByDimension is the resource→alarm pivot of every type an alarm can

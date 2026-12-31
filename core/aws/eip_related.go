@@ -155,7 +155,8 @@ func eipENIID(res resource.Resource) string {
 // eipMatchingECSTask scans the already-loaded ecs-task cache for the task
 // whose Attachments[].Details carries this ENI's networkInterfaceId
 // (Pattern C — zero extra API calls, cache join only). Returns the matching
-// task Resource and why the ecs-task list was not read whole.
+// task Resource and why the ecs-task list was not read whole, which for a task
+// found is only the failure to report beside it.
 func eipMatchingECSTask(ctx context.Context, clients any, cache resource.ResourceCache, eniID string) (resource.Resource, gaps, error) {
 	taskList, truncated, err := relatedResourcesFor(ctx, clients, cache, "ecs-task")
 	if err != nil {
@@ -169,7 +170,7 @@ func eipMatchingECSTask(ctx context.Context, clients any, cache resource.Resourc
 		for _, att := range task.Attachments {
 			for _, d := range att.Details {
 				if d.Name != nil && *d.Name == "networkInterfaceId" && d.Value != nil && *d.Value == eniID {
-					return taskRes, truncated, nil
+					return taskRes, aside(truncated.failure()), nil
 				}
 			}
 		}
@@ -192,7 +193,7 @@ func checkEIPECSTask(ctx context.Context, clients any, res resource.Resource, ca
 	if taskRes.ID == "" {
 		return unreadZero(res, relatedResultTrunc("ecs-task", nil, truncated))
 	}
-	return unreadZero(res, relatedResultTrunc("ecs-task", []string{taskRes.ID}, nil))
+	return unreadZero(res, relatedResultTrunc("ecs-task", []string{taskRes.ID}, truncated))
 }
 
 // checkEIPECSSvc reports the ECS service whose task currently holds this EIP,
@@ -212,13 +213,13 @@ func checkEIPECSSvc(ctx context.Context, clients any, res resource.Resource, cac
 	}
 	task, ok := assertStruct[ecstypes.Task](taskRes.RawStruct)
 	if !ok {
-		return unreadZero(res, foundNone("ecs-svc", "task.Group"))
+		return alsoRead(unreadZero(res, foundNone("ecs-svc", "task.Group")), relatedRead{gaps: truncated})
 	}
 	ref, ofService := ecsSvcRefFromTask(taskRes, task)
 	if !ofService {
-		return unreadZero(res, foundNone("ecs-svc", "task.Group"))
+		return alsoRead(unreadZero(res, foundNone("ecs-svc", "task.Group")), relatedRead{gaps: truncated})
 	}
-	return unreadZero(res, relatedAnswer("ecs-svc", heldTargets(clients, cache, "ecs-svc", []string{ref})))
+	return unreadZero(res, relatedAnswer("ecs-svc", joinReads(heldTargets(clients, cache, "ecs-svc", []string{ref}), relatedRead{gaps: truncated})))
 }
 
 // checkEIPECS reports the ECS cluster whose task currently holds this EIP,
@@ -238,7 +239,7 @@ func checkEIPECS(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 	task, ok := assertStruct[ecstypes.Task](taskRes.RawStruct)
 	if !ok || task.ClusterArn == nil || *task.ClusterArn == "" {
-		return unreadZero(res, foundNone("ecs", "task.ClusterArn"))
+		return alsoRead(unreadZero(res, foundNone("ecs", "task.ClusterArn")), relatedRead{gaps: truncated})
 	}
-	return unreadZero(res, relatedAnswer("ecs", heldTargets(clients, cache, "ecs", []string{*task.ClusterArn})))
+	return unreadZero(res, relatedAnswer("ecs", joinReads(heldTargets(clients, cache, "ecs", []string{*task.ClusterArn}), relatedRead{gaps: truncated})))
 }

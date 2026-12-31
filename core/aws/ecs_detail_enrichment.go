@@ -94,8 +94,7 @@ func taskDefinitionRead[E any](members []string, fill func(*E, *ecstypes.TaskDef
 			if arn == "" {
 				return nil
 			}
-			forgetRefusedSetting[*ecstypes.TaskDefinition](c, ecsTaskDefinitionKey(arn))
-			td, err := ecsTaskDefinitionOf(ctx, c, arn)
+			td, err := ecsTaskDefinition(ctx, c, arn)
 			if err == nil {
 				fill(item, td)
 			}

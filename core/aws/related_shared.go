@@ -314,6 +314,34 @@ func namedByRegion(ctx context.Context, clients any, cache resource.ResourceCach
 	return regionalAnswer(clients, target, namedReads(ctx, clients, cache, target, refsByRegion(refs, "")))
 }
 
+// subnetVPCs is the vpc answer of a resource that names its subnets and no
+// VPC: the VPC of each, read off its row in the subnet list. A subnet the list
+// may hold on a page nobody read is a VPC unread.
+func subnetVPCs(ctx context.Context, clients any, cache resource.ResourceCache, subnets []string) resource.RelatedCheckResult {
+	list, truncated, err := relatedResourcesFor(ctx, clients, cache, "subnet")
+	if err != nil {
+		return ReadFailed("vpc", err)
+	}
+	if list == nil {
+		return NotRead("vpc")
+	}
+	var vpcs []string
+	var unread gaps
+	open := aside(truncated.failure())
+	for _, want := range subnets {
+		i := slices.IndexFunc(list, func(r resource.Resource) bool { return r.ID == want })
+		switch {
+		case i < 0:
+			open = truncated.place().gaps
+		case list[i].Fields["vpc_id"] == "":
+			unread = notRead().gaps
+		default:
+			vpcs = append(vpcs, list[i].Fields["vpc_id"])
+		}
+	}
+	return relatedAnswer("vpc", joinReads(namedTargets(ctx, clients, cache, "vpc", vpcs), relatedRead{gaps: slices.Concat(open, unread)}))
+}
+
 // ownedTargets is namedTargets for IDs AWS answers with beside the account that
 // owns each, by ID: one of another account may be shared with this one and have
 // a row, and without a row it exists all the same, which makes the count a

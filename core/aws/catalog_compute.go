@@ -593,7 +593,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{TargetType: "s3", DisplayName: "S3 Buckets", Checker: checkLambdaS3, NeedsTargetCache: true, Truncated: true, Mirror: true},
 			{TargetType: "ecr", DisplayName: "ECR Repositories", Checker: checkLambdaECR, NeedsTargetCache: true, Truncated: true, Mirror: true},
 			{TargetType: "eni", DisplayName: "Network Interfaces", Checker: checkLambdaENI, NeedsTargetCache: true, Truncated: true, Mirror: true},
-			{TargetType: "secrets", DisplayName: "Secrets", Checker: checkLambdaSecrets, NeedsTargetCache: true, Truncated: true, Distinct: "the secret ARNs in FunctionConfiguration.Environment.Variables"},
+			{TargetType: "secrets", DisplayName: "Secrets", Checker: checkLambdaSecrets, Truncated: true, Distinct: "the secret ARNs in FunctionConfiguration.Environment.Variables"},
 			{TargetType: "ssm", DisplayName: "SSM Parameters", Checker: checkLambdaSSM, NeedsTargetCache: true, Truncated: true},
 		},
 		Wave2:        IssueEnricher{Priority: 100, Signals: lambdaSignals},

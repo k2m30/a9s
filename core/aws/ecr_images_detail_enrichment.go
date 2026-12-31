@@ -5,6 +5,7 @@ package aws
 import (
 	"cmp"
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -61,6 +62,14 @@ func enrichECRImage(ctx context.Context, clients any, res resource.Resource) (re
 				return err
 			}),
 		}},
+		row: func(i ECRImageEnriched, r resource.Resource) resource.Resource {
+			judged := convertECRImage(i.ImageDetail, "", repo, resource.FormatExact)
+			r.Fields = maps.Clone(r.Fields)
+			for _, k := range []string{"status", "scan_status", "finding_counts"} {
+				r.Fields[k] = judged.Fields[k]
+			}
+			return rebuiltWave1(r, judged.Findings...)
+		},
 	})
 }
 

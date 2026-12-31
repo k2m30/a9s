@@ -184,7 +184,8 @@ func TestRelated_MSK_VPC_FoundViaSubnetCache(t *testing.T) {
 		},
 	}
 	subnetRes := resource.Resource{
-		ID: "subnet-aaa111",
+		ID:     "subnet-aaa111",
+		Fields: map[string]string{"vpc_id": "vpc-kafkavpc001"},
 		RawStruct: ec2types.Subnet{
 			SubnetId: aws.String("subnet-aaa111"),
 			VpcId:    aws.String("vpc-kafkavpc001"),

@@ -5,11 +5,9 @@ package aws
 
 import (
 	"context"
-	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
-	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	"github.com/aws/aws-sdk-go-v2/service/kafka"
 	kafkatypes "github.com/aws/aws-sdk-go-v2/service/kafka/types"
 
@@ -111,9 +109,7 @@ func checkMSKSubnet(ctx context.Context, clients any, res resource.Resource, cac
 	return namedRelated(ctx, clients, cache, "subnet", subnets)
 }
 
-// checkMSKVPC returns the VPCs that host the cluster's subnets, read off each
-// subnet's VpcId in the subnet list. A subnet the list may hold on a page
-// nobody read is a VPC unread.
+// checkMSKVPC returns the VPCs that host the cluster's subnets.
 func checkMSKVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[kafkatypes.Cluster](res.RawStruct)
 	if !ok {
@@ -124,30 +120,7 @@ func checkMSKVPC(ctx context.Context, clients any, res resource.Resource, cache 
 		return foundNone("vpc", "the cluster's subnets")
 	}
 
-	subnetList, truncated, err := relatedResourcesFor(ctx, clients, cache, "subnet")
-	if err != nil {
-		return ReadFailed("vpc", err)
-	}
-	if subnetList == nil {
-		return NotRead("vpc")
-	}
-
-	var vpcs []string
-	var unread gaps
-	for _, want := range subnets {
-		i := slices.IndexFunc(subnetList, func(r resource.Resource) bool { return r.ID == want })
-		if i < 0 {
-			unread = append(unread, truncated.place().gaps...)
-			continue
-		}
-		sn, snOk := assertStruct[ec2types.Subnet](subnetList[i].RawStruct)
-		if !snOk || aws.ToString(sn.VpcId) == "" {
-			unread = append(unread, notRead().gaps...)
-			continue
-		}
-		vpcs = append(vpcs, *sn.VpcId)
-	}
-	return relatedAnswer("vpc", joinReads(namedTargets(ctx, clients, cache, "vpc", vpcs), relatedRead{gaps: unread}))
+	return subnetVPCs(ctx, clients, cache, subnets)
 }
 
 // checkMSKLogs resolves the CloudWatch log group configured for broker

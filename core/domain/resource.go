@@ -65,7 +65,8 @@ func (r Resource) AsListed() Resource {
 // WithDetail is the listed row r with what the detail read behind read added
 // to the row it started from (read.Listed, r itself when read names none): the
 // struct, what was not read, and the fields and findings that row did not
-// have. What a background check wrote on r since that read began stands.
+// have, without the findings of that row the read took off it. What a
+// background check wrote on r since that read began stands.
 func (r Resource) WithDetail(read Resource) Resource {
 	from := r
 	if read.Listed != nil {
@@ -85,6 +86,15 @@ func (r Resource) WithDetail(read Resource) Resource {
 		out.Fields[k] = v
 	}
 	out.Findings, out.AttentionDetails = slices.Clone(r.Findings), maps.Clone(r.AttentionDetails)
+	for _, f := range from.Findings {
+		if slices.Contains(read.Findings, f) {
+			continue
+		}
+		if i := slices.Index(out.Findings, f); i >= 0 {
+			out.Findings = slices.Delete(out.Findings, i, i+1)
+			delete(out.AttentionDetails, f.Code)
+		}
+	}
 	for _, f := range read.Findings {
 		if slices.Contains(from.Findings, f) {
 			continue

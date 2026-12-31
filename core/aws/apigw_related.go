@@ -239,6 +239,7 @@ func checkApigwACM(ctx context.Context, clients any, res resource.Resource, cach
 	walk := pagedRead(true, err)
 	var refs []string
 	var failures []Failure
+	var beside gaps
 	domains = slices.DeleteFunc(domains, func(d apigwtypes.DomainName) bool { return d.DomainName == nil })
 	for _, got := range readEach(ctx, domains, func(ctx context.Context, d apigwtypes.DomainName) (domainAPIs, error) {
 		return apigwDomainAPIs(ctx, c, *d.DomainName, d.RoutingMode), nil
@@ -252,6 +253,8 @@ func checkApigwACM(ctx context.Context, clients any, res resource.Resource, cach
 			complete = complete && !mapped.gaps.Any()
 			continue
 		}
+		// One place that names the API is enough to count the domain.
+		beside = append(beside, aside(mapped.gaps.failure())...)
 		for _, dcfg := range d.DomainNameConfigurations {
 			if dcfg.CertificateArn != nil && *dcfg.CertificateArn != "" {
 				refs = append(refs, *dcfg.CertificateArn)
@@ -259,7 +262,7 @@ func checkApigwACM(ctx context.Context, clients any, res resource.Resource, cach
 		}
 	}
 	certs := namedTargets(ctx, clients, cache, "acm", refs)
-	return relatedAnswer("acm", joinReads(certs, relatedRead{gaps: slices.Concat(itemGaps("apigw-related: GetApiMappings", failures, len(domains), gapCall), shortWalk(complete))}, walk))
+	return relatedAnswer("acm", joinReads(certs, relatedRead{gaps: slices.Concat(itemGaps("apigw-related: GetApiMappings", failures, len(domains), gapCall), shortWalk(complete), beside)}, walk))
 }
 
 // domainAPIs is what a read of the APIs a custom domain sends traffic to

@@ -36,6 +36,7 @@ var r261bAttested = map[string]string{
 func r261bForget(clients *awsclient.ServiceClients) {
 	clients.SetIAMPolicies(session.NewPolicyStore())
 	clients.SetRuleSets(session.NewRuleSetStore())
+	clients.SetExposureSettings(awsclient.NewExposureSettingsStore())
 }
 
 // Every pivot of every catalog type counts the rows Enter opens and nothing
