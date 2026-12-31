@@ -27,6 +27,8 @@ detail_hashes:
   VpcSecurityGroups: 12d003d493563edd
   BackupRetentionPeriod: db31923947e337ed
   PreferredMaintenanceWindow: b63338bef49c9730
+  PendingModifiedValues: f626f4fbcb6b3c15
+  DBParameterGroups: 9642f76af434da77
   PreferredBackupWindow: 6df03b19e1e79ebb
   DeletionProtection: 39fd7d08321280db
   MasterUsername: 6d06a268017f9d6a
@@ -75,6 +77,8 @@ detail:
   - VpcSecurityGroups
   - BackupRetentionPeriod
   - PreferredMaintenanceWindow
+  - PendingModifiedValues
+  - DBParameterGroups
   - PreferredBackupWindow
   - DeletionProtection
   - MasterUsername

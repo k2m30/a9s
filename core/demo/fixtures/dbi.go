@@ -274,6 +274,9 @@ func buildDBIInstances() []rdstypes.DBInstance {
 	modifying.PendingModifiedValues = &rdstypes.PendingModifiedValues{
 		DBInstanceClass: aws.String("db.r6g.xlarge"),
 	}
+	modifying.DBParameterGroups = []rdstypes.DBParameterGroupStatus{
+		{DBParameterGroupName: aws.String("acme-postgres16"), ParameterApplyStatus: aws.String("pending-reboot")},
+	}
 	modifying.TagList = []rdstypes.Tag{
 		{Key: aws.String("Environment"), Value: aws.String("staging")},
 	}

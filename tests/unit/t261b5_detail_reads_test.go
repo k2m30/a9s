@@ -93,6 +93,10 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 		{"alarm", "rds-prod-dbi-1-cpu", map[string][]string{
 			"ExtendedStatistic": {"p99"},
 		}},
+		{"dbi", "staging-dbi-modifying", map[string][]string{
+			"PendingModifiedValues": {"db.r6g.xlarge"},
+			"DBParameterGroups":     {"acme-postgres16", "pending-reboot"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]

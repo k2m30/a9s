@@ -299,6 +299,10 @@ Rules for filling list and detail text:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Mostly yes — the failure statuses (`storage-full`, `encryption key unavailable`) are already self-describing in S4 and the configuration warnings (`no automated backups`, `public endpoint`, `unencrypted storage`, `deletion protection off`) name the exact policy miss without jargon. The one gap is the transitional bucket: `<transitional status>` tells the operator the instance is busy but not what is being modified, because the first non-empty key of `PendingModifiedValues` is not part of the phrase.
 
+## 4.2 Detail Page
+
+The detail also shows `PendingModifiedValues` and `DBParameterGroups` from `DescribeDBInstances`: what changes at the next window. No read.
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above).

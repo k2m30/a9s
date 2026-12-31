@@ -11,7 +11,7 @@ func databasesDefaultViews() map[string]ViewDef {
 				{Path: "AllocatedStorage"}, {Path: "StorageType"}, {Path: "Iops"}, {Path: "StorageEncrypted"},
 				{Path: "KmsKeyId"}, {Path: "AvailabilityZone"}, {Path: "PubliclyAccessible"},
 				{Path: "DBSubnetGroup"}, {Path: "VpcSecurityGroups"}, {Path: "BackupRetentionPeriod"},
-				{Path: "PreferredMaintenanceWindow"}, {Path: "PreferredBackupWindow"},
+				{Path: "PreferredMaintenanceWindow"}, {Path: "PendingModifiedValues"}, {Path: "DBParameterGroups"}, {Path: "PreferredBackupWindow"},
 				{Path: "DeletionProtection"}, {Path: "MasterUsername"},
 				{Path: "PerformanceInsightsEnabled"}, {Path: "TagList"},
 			},
