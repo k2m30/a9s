@@ -150,7 +150,7 @@ The `sfn_executions` child view reads each execution on its own.
 
 - AWS API: `DescribeExecution`
 - Payload: error, cause, input, output (JSON rendered as structured YAML) and redrive status, as AWS returns them
-- Express: no call for an express execution that no Map Run dispatched, which `DescribeExecution` does not answer
+- Express: no call for an express execution (its ARN has the resource part `express:`, a standard one's `execution:`) that no Map Run dispatched, which `DescribeExecution` does not answer
 - Cache: none — a running execution changes while it is watched
 - Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 

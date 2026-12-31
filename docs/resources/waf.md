@@ -115,7 +115,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 Opening the detail, YAML, or JSON view reads the web ACL. List views are never affected.
 
 - AWS API: `GetWebACL`, in the scope of the ACL
-- Payload: `DefaultAction` and `Rules` in priority order, as AWS returns them
+- Payload: `DefaultAction`, `Rules` in priority order, and the rule groups a Firewall Manager policy runs before and after them, `PreProcessFirewallManagerRuleGroups` and `PostProcessFirewallManagerRuleGroups` ([API_WebACL](https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html)), as AWS returns them
 - Cache: none — an operator watches a changed rule take effect
 - Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 

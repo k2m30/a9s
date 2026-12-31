@@ -243,7 +243,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 
 Opening the detail, YAML, or JSON view reads the task definition the service runs. List views are never affected.
 
-- AWS API: `DescribeTaskDefinition` of `Service.TaskDefinition`
+- AWS API: `DescribeTaskDefinition` of `Service.TaskDefinition`. A service with an `EXTERNAL` deployment controller names none ([API_CreateService](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_CreateService.html)); its definition is the one of its `PRIMARY` task set, and with no such task set nothing is read
 - Payload: the container definitions (image, command, health check, ports, log configuration, environment as AWS returns it), the task role, the execution role, CPU, memory and volumes
 - Cache: one answer per revision per session, because a revision never changes. A refusal is not kept: the next open or Ctrl+R asks again
 - Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown

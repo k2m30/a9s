@@ -204,7 +204,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 
 Opening the detail, YAML, or JSON view reads the mount targets and the policy. List views are never affected.
 
-- AWS API: `DescribeMountTargets` (one page), `DescribeFileSystemPolicy`
+- AWS API: `DescribeMountTargets` (every page up to the page cap; a list that stopped early shows what was read, and Attention reads `not inspected: <cause>`), `DescribeFileSystemPolicy`
 - Payload: mount targets (zone, subnet, address, state) and the policy (JSON rendered as structured YAML), as AWS returns them
 - `PolicyNotFound` is AWS's answer for a file system with no policy; the row reads `-`
 - Cache: none — an operator watches a new mount target come up

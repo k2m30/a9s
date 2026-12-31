@@ -64,7 +64,7 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `alarm`,
 ### `role`
 
 - **Why related**: The environment's EC2 instance profile and service role — the IAM identities that calls out to AWS APIs on the environment's behalf. Broken permissions here show up as environment health drops.
-- **How discovered**: DescribeConfigurationSettings OptionSettings: aws:autoscaling:launchconfiguration/IamInstanceProfile → GetInstanceProfile roles; aws:elasticbeanstalk:environment/ServiceRole; and `EnvironmentDescription.OperationsRole` ([API_EnvironmentDescription](https://docs.aws.amazon.com/elasticbeanstalk/latest/api/API_EnvironmentDescription.html)).
+- **How discovered**: DescribeConfigurationSettings OptionSettings of the deployed set: aws:autoscaling:launchconfiguration/IamInstanceProfile → GetInstanceProfile roles; aws:elasticbeanstalk:environment/ServiceRole; and `EnvironmentDescription.OperationsRole` ([API_EnvironmentDescription](https://docs.aws.amazon.com/elasticbeanstalk/latest/api/API_EnvironmentDescription.html)).
 - **Count shown**: yes.
 
 ### `s3`
@@ -76,7 +76,7 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `alarm`,
 ### `sg`
 
 - **Why related**: Security groups attached to the EC2 fleet and the load balancer; governs exposure, ingress, and egress.
-- **How discovered**: Call `DescribeConfigurationSettings` and read `OptionSettings[]` where `Namespace=aws:autoscaling:launchconfiguration` `OptionName=SecurityGroups` and `Namespace=aws:elbv2:loadbalancer` `OptionName=SecurityGroups`.
+- **How discovered**: Call `DescribeConfigurationSettings` and read `OptionSettings[]` of the deployed set where `Namespace=aws:autoscaling:launchconfiguration` `OptionName=SecurityGroups` and `Namespace=aws:elbv2:loadbalancer` `OptionName=SecurityGroups`.
 - **Count shown**: unknown.
 
 ### `tg`
@@ -205,7 +205,8 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 Opening the detail, YAML, or JSON view reads the environment's settings. List views are never affected.
 
 - AWS API: `DescribeConfigurationSettings`
-- Payload: the deployed option settings, by namespace and option, values as AWS returns them; an option with no value is left out
+- Payload: the option settings of the set with `DeploymentStatus` `deployed`, by namespace and option, values as AWS returns them; an option with no value is left out. An option set for several resources, and every option of a scheduled action, reads `<ResourceName>/<option>`
+- A draft of a change, or a set of no running environment, is not what runs: with no deployed set the row reads `not read: no deployed configuration`, the three posture checks read `not inspected`, and the `role`, `sg` and `secrets` → `eb` pivots are unknown with that reason. An answer with no set at all is what a role without access gets ([API_DescribeConfigurationSettings](https://docs.aws.amazon.com/elasticbeanstalk/latest/api/API_DescribeConfigurationSettings.html)), and each of them reports it as an unusable answer
 - Cache: none — an operator watches a changed setting take effect
 - Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 

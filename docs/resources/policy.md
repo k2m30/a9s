@@ -111,7 +111,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (IAM Access Advisor unused-permission analysis).
-- Inline policies on users/groups/roles — this resource type is **managed policies only**. Inline policies are attributes of their parent entity, not standalone `policy` rows; they surface (if at all) on the parent entity's detail view. — a9s-devops: not worth it as a top-level row because inline policies have no standalone ARN, can't be listed account-wide in one call, and their blast radius is already constrained to the single parent entity.
+- Inline policies on users and roles — attributes of their parent entity, not standalone `policy` rows. A group's inline policies are rows of this type (`policy_type` `inline`, listed with `ListGroupPolicies`), because the `iam-group` → `policy` pivot counts them; the detail of one shows its document from `GetGroupPolicy`.
 - Public-accessibility / cross-account-usable-policy checks (e.g. policies granting access to `"Principal":"*"` in trust docs) — those live on `role` trust policies, not on managed-policy documents. — a9s-devops: managed policies do not have trust policies; only roles do.
 - Any UI element not listed in §4 — e.g. new columns, new icons, new views, new key bindings.
 - Any write operation. a9s is read-only by design (`architecture.md` §"What is a9s?").
@@ -130,7 +130,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - AWS-managed ARN prefix `arn:aws:iam::aws:policy/` distinguishes AWS-managed from customer-managed — `AWS SDK Go v2 — service/iam/types.Policy § Arn` (value shape documented on the linked [ARNs] reference); also matches `ListPolicies` `Scope` parameter semantics (`AWS` vs `Local`).
 - Discovery of attached entities via `ListEntitiesForPolicy` (single call returns `PolicyGroups`, `PolicyUsers`, `PolicyRoles`) — `a9s-devops (2026-04-20): possible=yes, worth=yes. The Policy list response only carries AttachmentCount (a count, not a list); blast-radius is the canonical IAM-review question when opening a policy, so one bounded call per detail-open is clearly worth it.`
 - Counts shown for `iam-group`, `iam-user`, `role` pivots — `a9s-devops (2026-04-20): possible=yes, worth=yes. "How many users/groups/roles does this policy touch?" is the first question during a least-privilege review; the ListEntitiesForPolicy response already contains the lists so deriving counts is free.`
-- Inline policies excluded from `policy` resource type (§5) — `a9s-devops (2026-04-20): possible=no as a standalone row (no standalone ARN, no account-wide list), worth=no at top level (blast radius already constrained to single parent entity). Surface on parent entity detail only.`
+- Inline policies of users and roles excluded from `policy` resource type (§5) — `a9s-devops (2026-04-20): possible=no as a standalone row (no standalone ARN, no account-wide list), worth=no at top level (blast radius already constrained to single parent entity). Surface on parent entity detail only.`
 - Managed policies have no trust-policy wildcard check (§5) — `a9s-devops (2026-04-20): possible=no — managed policies do not have trust policies; AssumeRole-wildcard checks live on role resource type, not here.`
 
 <!-- BEGIN GENERATED: header -->

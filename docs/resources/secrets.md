@@ -52,7 +52,7 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `cb`, `c
 ### `eb`
 
 - **Why related**: Elastic Beanstalk environments inject secrets via configuration placeholders — operators want to find every environment whose runtime config references the secret.
-- **How discovered**: Reverse-scan: elasticbeanstalk:DescribeConfigurationSettings OptionSettings[].Value contains `{{resolve:secretsmanager:<ARN>`, or an `aws:elasticbeanstalk:application:environmentsecrets` option names this secret ([AWSHowTo.secrets.env-vars](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.secrets.env-vars.html)).
+- **How discovered**: Reverse-scan: elasticbeanstalk:DescribeConfigurationSettings OptionSettings[].Value of the deployed set contains `{{resolve:secretsmanager:<ARN>`, or an `aws:elasticbeanstalk:application:environmentsecrets` option names this secret ([AWSHowTo.secrets.env-vars](https://docs.aws.amazon.com/elasticbeanstalk/latest/dg/AWSHowTo.secrets.env-vars.html)).
 - **Count shown**: yes.
 
 ### `ecs-task`
@@ -77,7 +77,7 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `cb`, `c
 
 - **Why related**: When rotation is broken, the first thing an operator opens is the rotation Lambda's log group.
 - **How discovered**: Resolve `RotationLambdaARN` → `lambda:GetFunction` → `FunctionConfiguration.LoggingConfig.LogGroup`, or the default `/aws/lambda/<name>` when it is unset.
-- **Count shown**: yes when the function's configuration was read; when `GetFunction` did not answer, the default name is a candidate (heuristic coverage) and the row renders blank.
+- **Count shown**: yes when the function's configuration was read; when `GetFunction` did not answer, the default group is a candidate (heuristic coverage) that counts only when it exists, and the refused call is reported.
 
 ### `role`
 

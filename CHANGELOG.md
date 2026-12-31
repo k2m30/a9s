@@ -128,6 +128,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Ctrl+R on a detail keeps the findings and columns a background check found
+  after the detail opened, and does not bring back what a check cleared.
+- A Transfer agreement shows a certificate warning once, and drops it on Ctrl+R
+  after the certificate is renewed. It also says when a profile or certificate
+  was not read.
+- A detail value that a refresh could not read says so instead of showing the
+  value of the earlier read.
+- The settings, posture checks and related rows of a Beanstalk environment use
+  the deployed configuration only, never a pending or failed change, and an
+  answer AWS leaves empty for a role without access is reported.
+- A Beanstalk environment with several scheduled actions shows the settings of
+  each.
+- API stages and EFS mount targets read only in part are marked as such.
+- The detail of a group's inline policy shows its document.
+- The detail of an ECS service with an external deployment controller shows the
+  containers of its primary task set.
+- The detail of a web ACL shows the Firewall Manager rule groups.
+- A standard Step Functions execution of a state machine named `express` shows
+  its input and output.
+- The detail of an ECR image shows the status, counts and findings of the same
+  scan.
+- A slow related check no longer replaces the count of a newer one, and a
+  related list read in part reports its error.
+- A switch of profile or Region stops the reads of the open detail.
+- The web detail prints each Attention heading once.
+- Copy of a value of several lines keeps its last line breaks.
 - a9s no longer calls `kms:DescribeKey` for a predefined alias
   (`alias/aws/sqs`). On an alias that has no key yet, that call makes AWS KMS
   associate one, and a9s only reads.

@@ -136,10 +136,10 @@ Whether a caller is checked is read off each method's or route's `AuthorizationT
 
 Opening the detail, YAML, or JSON view reads the API's stages. List views are never affected.
 
-- AWS API: `GetStages` (API Gateway for a REST API, API Gateway V2 for an HTTP or WebSocket API, one page)
+- AWS API: `GetStages` (API Gateway for a REST API, API Gateway V2 for an HTTP or WebSocket API, every page up to the page cap)
 - Payload: each stage's name, deployment, throttle, access log settings and variables, and for an HTTP API its last deployment status, as AWS returns them
 - Cache: none — a deployment moves a stage
-- Failure: a flash message; the row shows `not read: <cause>`. A further page is reported
+- Failure: a flash message; the row shows `not read: <cause>`. A list that stopped before its last page shows the stages read, and Attention reads `not inspected: <cause>`
 
 ## 4. Issue Visualization
 
