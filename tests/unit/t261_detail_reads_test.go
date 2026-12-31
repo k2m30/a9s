@@ -421,7 +421,6 @@ func TestT261_TransferAgreement_OneProfileDenied(t *testing.T) {
 // t261NoDetailReads is every type whose detail makes no read of its own, with
 // the reason, or the issue that plans one.
 var t261NoDetailReads = map[string]string{
-	"ecs-svc":                "planned by issue #261",
 	"ecs":                    "the full describe is on the page; services and instances are related rows",
 	"ecs-task":               "planned by issue #261",
 	"asg":                    "planned by issue #261",

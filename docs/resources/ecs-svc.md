@@ -239,6 +239,15 @@ Rules for filling list and detail text:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every red row carries a specific cause in the Status column (`no tasks running`, `not running its desired tasks`, `inactive (service deleted)`), and a yellow one reads `running below desired count` or `draining`, so the on-call engineer can triage (capacity vs. health-check vs. scheduler) directly from the list; the detail pane is only needed to read the full event message and pivot to `tg` / `ecs-task` / `logs`.
 
+## 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the task definition the service runs. List views are never affected.
+
+- AWS API: `DescribeTaskDefinition` of `Service.TaskDefinition`
+- Payload: the container definitions (image, command, health check, ports, log configuration, environment as AWS returns it), the task role, the execution role, CPU, memory and volumes
+- Cache: one answer per revision per session, because a revision never changes. A refusal is not kept: the next open or Ctrl+R asks again
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above): CloudWatch CPU/Memory p99 per service.

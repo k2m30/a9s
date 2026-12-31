@@ -16,6 +16,12 @@ detail_hashes:
   PendingCount: 0427cc609c61cf90
   LaunchType: 1cfe1b77b39d6a9e
   TaskDefinition: a8f436a9efe14727
+  ContainerDefinitions: eb73760b99c0a7b6
+  TaskRoleArn: eba35ace52ac0261
+  ExecutionRoleArn: f3f81a2a0dcd9b24
+  Cpu: 6625cb98c3401e38
+  Memory: dca81b0753d0c851
+  Volumes: 970456cd71c154a6
   DeploymentConfiguration: a45323e4a24c474a
   Deployments: d0a21841b6495eea
   NetworkConfiguration: e603be1ac0897e06
@@ -57,6 +63,12 @@ detail:
   - PendingCount
   - LaunchType
   - TaskDefinition
+  - ContainerDefinitions
+  - TaskRoleArn
+  - ExecutionRoleArn
+  - Cpu
+  - Memory
+  - Volumes
   - DeploymentConfiguration
   - Deployments
   - NetworkConfiguration

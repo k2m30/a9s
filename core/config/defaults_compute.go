@@ -28,7 +28,8 @@ func computeDefaultViews() map[string]ViewDef {
 			Detail: []DetailField{
 				{Path: "ServiceName"}, {Path: "ServiceArn"}, {Path: "ClusterArn"}, {Path: "Status"},
 				{Path: "DesiredCount"}, {Path: "RunningCount"}, {Path: "PendingCount"}, {Path: "LaunchType"},
-				{Path: "TaskDefinition"}, {Path: "DeploymentConfiguration"}, {Path: "Deployments"},
+				{Path: "TaskDefinition"}, {Path: "ContainerDefinitions"}, {Path: "TaskRoleArn"}, {Path: "ExecutionRoleArn"},
+				{Path: "Cpu"}, {Path: "Memory"}, {Path: "Volumes"}, {Path: "DeploymentConfiguration"}, {Path: "Deployments"},
 				{Path: "NetworkConfiguration"}, {Path: "LoadBalancers"}, {Path: "Events"},
 				{Path: "PlatformVersion"}, {Path: "SchedulingStrategy"}, {Path: "EnableExecuteCommand"},
 				{Path: "RoleArn"}, {Path: "CreatedAt"}, {Path: "Tags"},

@@ -370,6 +370,7 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{FieldPath: "NetworkConfiguration.AwsvpcConfiguration.SecurityGroups", TargetType: "sg"},
 			{FieldPath: "LoadBalancers.TargetGroupArn", TargetType: "tg"},
 		},
+		DetailEnrich: enrichEcsSvc,
 		Findings: []catalog.FindingDef{
 			{Code: CodeECSSvcStateInactive, Phrase: "inactive (service deleted)", Severity: domain.SevBroken, Source: "wave1", Detail: "The service has been deleted and only its record remains, so it runs nothing and will never place a task again. Recreate it if the workload is still needed; otherwise remove whatever still points at it.", States: []string{"INACTIVE"}, Class: catalog.LifecycleEnded, SeverityDeviates: true},
 			{Code: CodeECSSvcStateDraining, Phrase: "draining", Severity: domain.SevWarn, Source: "wave1", Detail: "The service is being wound down and its tasks are being deregistered from their load balancer, so it carries less traffic each minute. Confirm the replacement is already serving before the last task goes.", States: []string{"DRAINING"}, Class: catalog.LifecycleTearingDown},

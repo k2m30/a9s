@@ -112,6 +112,17 @@ func readSetting[T any](ctx context.Context, c *ServiceClients, key string, read
 	return v, err
 }
 
+// forgetRefusedSetting drops a kept failure of key, so the next reader asks
+// AWS again.
+func forgetRefusedSetting[T any](c *ServiceClients, key string) {
+	s := c.ExposureSettings()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.reads[key]; ok && r.done && r.answer.(settingAnswer[T]).err != nil {
+		delete(s.reads, key)
+	}
+}
+
 // settingKept reports whether a setting read's outcome holds for the session:
 // an answer, a refusal AWS gave (isAWSRefusal), or an error of a9s's own. An
 // AWS call that failed any other way (a throttle, a server fault, a transport

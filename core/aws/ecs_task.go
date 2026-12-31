@@ -261,12 +261,14 @@ func readTaskDefinition(ctx context.Context, api ECSDescribeTaskDefinitionAPI, a
 	return out.TaskDefinition, nil
 }
 
+func ecsTaskDefinitionKey(arn string) string { return "ecs-task-definition/" + arn }
+
 // ecsTaskDefinitionOf is the session's one DescribeTaskDefinition of a
 // revision: a revision ARN is immutable, so the read the list load makes for
 // the join answers the Wave 2 posture too, and a refused read marks every
 // task on the revision with the same cause.
 func ecsTaskDefinitionOf(ctx context.Context, c *ServiceClients, arn string) (*ecstypes.TaskDefinition, error) {
-	return readSetting(ctx, c, "ecs-task-definition/"+arn, func(ctx context.Context) (*ecstypes.TaskDefinition, error) {
+	return readSetting(ctx, c, ecsTaskDefinitionKey(arn), func(ctx context.Context) (*ecstypes.TaskDefinition, error) {
 		if c.ECS == nil {
 			return nil, errClientMissing
 		}

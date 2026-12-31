@@ -1003,6 +1003,13 @@ func buildECSTaskDefinitions() map[string]*ecstypes.TaskDefinition {
 					PortMappings: []ecstypes.PortMapping{
 						{ContainerPort: aws.Int32(8080), Protocol: ecstypes.TransportProtocolTcp},
 					},
+					Command: []string{"node", "server.js"},
+					HealthCheck: &ecstypes.HealthCheck{
+						Command:  []string{"CMD-SHELL", "curl -f http://localhost:8080/health || exit 1"},
+						Interval: aws.Int32(30),
+						Retries:  aws.Int32(3),
+						Timeout:  aws.Int32(5),
+					},
 					// Secrets — required for the ecs-task:secrets and
 					// ecs-task:ssm related-panel pivots. DB_PASSWORD
 					// injects the "password" JSON key of the Secrets Manager
