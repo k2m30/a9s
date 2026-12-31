@@ -142,6 +142,15 @@ Opening the detail, YAML, or JSON view of an image reads its scan findings. List
 - Cache: none — a rescan changes the answer
 - Failure: a flash message; the rows show `not read: <cause>`. An image never scanned shows neither row
 
+### 3.5 On-Demand Detail Enrichment (`ecr`)
+
+Opening the detail, YAML, or JSON view reads the repository's two policy documents. List views are never affected.
+
+- AWS API: `GetLifecyclePolicy`, `GetRepositoryPolicy`
+- Payload: the lifecycle policy and the repository policy, as AWS returns them. A repository with none shows `-`
+- Cache: none — each document can be changed at any time
+- Failure: a flash message; the row shows `not read: <cause>`
+
 ## 4. Issue Visualization
 
 Every signal from §3 lands on the surfaces S1–S5 that `docs/attention-signals.md § Visualization Surfaces` defines; that section is where the wave→surface mapping lives.

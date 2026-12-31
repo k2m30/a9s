@@ -454,7 +454,6 @@ var t261NoDetailReads = map[string]string{
 	"ssm":                    "the value is the artifact, and explicit reveal shows it",
 	"iam-group":              "members are a child view and policies are a related row that opens each document",
 	"cb":                     "the list read already returns what the page is for",
-	"ecr":                    "planned by issue #261",
 	"codeartifact":           "planned by issue #261",
 	"glue":                   "the list read already returns what the page is for",
 	"athena":                 "the list read already returns what the page is for",

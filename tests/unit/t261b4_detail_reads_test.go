@@ -34,3 +34,13 @@ func TestT261_VPC_ShowsWhetherPrivateDNSNamesResolve(t *testing.T) {
 	staging.wantShown(t, "EnableDnsSupport", "Yes")
 	staging.wantShown(t, "EnableDnsHostnames", "No")
 }
+
+// DescribeRepositories returns neither document: the lifecycle policy says why
+// an image expired, the repository policy who else can pull.
+func TestT261_ECR_ShowsWhyAnImageWentAndWhoCanPull(t *testing.T) {
+	page, _ := t261b1Open(t, "ecr", "acme/api-service")
+	page.wantShown(t, "LifecyclePolicy", "expire")
+	for _, want := range []string{"ecr:BatchGetImage", "role/acme-ci-deploy-role"} {
+		page.wantShown(t, "RepositoryPolicy", want)
+	}
+}

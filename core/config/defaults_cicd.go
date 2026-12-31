@@ -35,6 +35,7 @@ func cicdDefaultViews() map[string]ViewDef {
 				{Path: "RepositoryName"}, {Path: "RepositoryUri"}, {Path: "RepositoryArn"},
 				{Path: "RegistryId"}, {Path: "ImageTagMutability"}, {Path: "ImageScanningConfiguration"},
 				{Path: "EncryptionConfiguration"}, {Path: "CreatedAt"},
+				{Path: "LifecyclePolicy"}, {Path: "RepositoryPolicy"},
 			},
 		},
 		"codeartifact": {

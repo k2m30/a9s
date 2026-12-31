@@ -18,6 +18,8 @@ detail_hashes:
   ImageScanningConfiguration: fa21a729bfcce2fd
   EncryptionConfiguration: 93009138ebb91dd4
   CreatedAt: ac4f44b9064dcc14
+  LifecyclePolicy: ebe15d3cad8795bc
+  RepositoryPolicy: 869446f68fd10f47
 list:
   Repository:
     key: repository_name
@@ -56,3 +58,5 @@ detail:
   - ImageScanningConfiguration
   - EncryptionConfiguration
   - CreatedAt
+  - LifecyclePolicy
+  - RepositoryPolicy

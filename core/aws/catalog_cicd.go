@@ -294,8 +294,10 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			ContextKeys:    map[string]string{"repository_name": "ID", "repository_uri": "uri"},
 			DisplayNameKey: "repository_name",
 		}},
-		Color:          colorECR,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.ECR} }),
+		ComputedDetailPaths: []string{"LifecyclePolicy", "RepositoryPolicy"},
+		DetailEnrich:        enrichECR,
+		Color:               colorECR,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.ECR} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchECRRepositoriesPage(ctx, c.ECR, continuationToken)
 		}),
