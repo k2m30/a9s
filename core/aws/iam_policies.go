@@ -181,7 +181,11 @@ func getAWSManagedPolicy(ctx context.Context, api IAMGetPolicyAPI, partition, re
 		}
 		out, err := api.GetPolicy(ctx, &iam.GetPolicyInput{PolicyArn: aws.String(arn)})
 		if err != nil {
-			lastErr = err
+			// A path that holds no such policy does not answer for one that
+			// could not be read.
+			if lastErr == nil || !IsNotFoundErr(err) {
+				lastErr = err
+			}
 			continue
 		}
 		if out != nil && out.Policy != nil {

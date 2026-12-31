@@ -167,6 +167,8 @@ type Failure struct {
 	// rather than any one item's: the call that would have returned the page
 	// failed, so there is no resource on it to name. Zero for an item.
 	Page int
+	// Gone says the item does not exist: AWS answered, and holds no row of it.
+	Gone bool
 }
 
 // FailedCall records a per-item call that failed with err.
@@ -193,7 +195,7 @@ func FailedCallInRegion(id string, err error, region string) Failure {
 		opErr.OperationName != "" && !strings.Contains(cause, opErr.OperationName) {
 		cause = opErr.OperationName + ": " + cause
 	}
-	return Failure{ID: id, Class: ErrClass(err), Cause: cause}
+	return Failure{ID: id, Class: ErrClass(err), Cause: cause, Gone: IsNotFoundErr(err)}
 }
 
 // FailedOnPage records a paged walk stopped by a failed page. The page never
@@ -242,6 +244,36 @@ type failuresErr struct {
 }
 
 func (e failuresErr) Unwrap() error { return e.error }
+
+// readFailure is what of err, returned beside the rows of a by-ID read, is a
+// failed read: nil when err only names IDs AWS says do not exist. unread
+// reports whether the read of id is among what failed; an ID with neither a
+// row nor a failed read has no row.
+func readFailure(err error) (failure error, unread func(id string) bool) {
+	var failed []Failure
+	opaque := false
+	var walk func(err error)
+	walk = func(err error) {
+		switch e := err.(type) {
+		case nil:
+		case failuresErr:
+			failed = append(failed, slices.DeleteFunc(slices.Clone(e.failures), func(f Failure) bool { return f.Gone })...)
+		case interface{ Unwrap() []error }:
+			for _, inner := range e.Unwrap() {
+				walk(inner)
+			}
+		default:
+			opaque = true
+		}
+	}
+	walk(err)
+	if !opaque && len(failed) == 0 {
+		err = nil
+	}
+	return err, func(id string) bool {
+		return opaque || slices.ContainsFunc(failed, func(f Failure) bool { return f.ID == id })
+	}
+}
 
 // isPhrased reports whether err is a composite AggregateFailures has already
 // phrased. Its words are the failure line — the class it carries is for a
@@ -787,6 +819,10 @@ func AggregateMissing(opName string, missingIDs []string, total int) error {
 	if len(missingIDs) == 0 {
 		return nil
 	}
-	return fmt.Errorf("%s: %d of %d IDs not found in response: %s",
-		opName, len(missingIDs), total, strings.Join(missingIDs, ", "))
+	gone := make([]Failure, len(missingIDs))
+	for i, id := range missingIDs {
+		gone[i] = Failure{ID: id, Gone: true}
+	}
+	return failuresErr{failures: gone, error: fmt.Errorf("%s: %d of %d IDs not found in response: %s",
+		opName, len(missingIDs), total, strings.Join(missingIDs, ", "))}
 }
