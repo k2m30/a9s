@@ -347,15 +347,15 @@ ec2 — COMPUTE. Status key: `state` — the stored value the column sorts by an
 | ng | EKS Node Groups | yes |
 | cfn | CloudFormation Stacks | yes |
 | eip | Elastic IPs | yes |
-| ebs | EBS Volumes | yes |
+| ebs | EBS Volumes | no |
 | ebs-snap | EBS Snapshots | yes |
 | ct-events | CloudTrail Events | no |
-| sg | Security Groups | yes |
-| vpc | VPC | yes |
+| sg | Security Groups | no |
+| vpc | VPC | no |
 | role | IAM Role | yes |
 | ami | AMI | no |
 | eni | Network Interfaces | no |
-| subnet | Subnet | yes |
+| subnet | Subnet | no |
 | kms | KMS Keys | yes |
 | logs | Log Groups | yes |
 | backup | Backup Plans | yes |

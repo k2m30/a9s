@@ -168,12 +168,12 @@ rtb — NETWORKING. Status key: `state` — the column naming it is the status c
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
 | subnet | Subnets | yes |
-| nat | NAT Gateways | yes |
-| igw | Internet Gateways | yes |
+| nat | NAT Gateways | no |
+| igw | Internet Gateways | no |
 | cfn | CloudFormation | yes |
-| vpc | VPC | yes |
+| vpc | VPC | no |
 | eni | Network Interfaces | no |
-| tgw | Transit Gateways | yes |
+| tgw | Transit Gateways | no |
 | vpce | VPC Endpoints | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

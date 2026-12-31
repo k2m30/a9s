@@ -161,6 +161,6 @@ waf — SECURITY & IAM. Status key: `state` — the column naming it is the stat
 | apigw | API Gateways | no |
 | cf | CloudFront | yes |
 | alarm | CloudWatch Alarms | yes |
-| logs | Log Groups | yes |
+| logs | Log Groups | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

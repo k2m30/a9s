@@ -966,16 +966,13 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 		localCache, mainCacheKeys = resource.ResourceCache{}, nil
 	}
 	var cachedPages map[string]resource.ResourceCacheEntry
-	var lazyAddError error
 	if def.NeedsTargetCache {
 		if _, inMain := mainCacheKeys[def.TargetType]; !inMain {
 			if resource.GetPaginatedFetcher(def.TargetType) != nil {
 				entry, ok, err := prefetchFirstPage(checkCtx, op.Clients, def.TargetType)
 				switch {
 				case ok:
-					// A partially-visible target cache beats an unknown "?" row,
-					// and what the page lacks is reported beside it.
-					lazyAddError = err
+					// A partially-visible target cache beats an unknown "?" row.
 					enriched := make(resource.ResourceCache, len(localCache)+1)
 					maps.Copy(enriched, localCache)
 					enriched[def.TargetType] = entry
@@ -1028,6 +1025,7 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 	// "FetchByIDs failed" header error at detail open.
 	// Rows of another Region are no rows of the session's lists.
 	var lazyAdded map[string][]resource.Resource
+	var lazyAddError error
 	if op.ResourceType != "ct-events" && checkResult.Region() == "" && len(checkResult.ResourceIDs()) > 0 {
 		if ff := resource.GetFetchByIDs(def.TargetType); ff != nil {
 			missing := slices.DeleteFunc(MissingFromCache(localCache, def.TargetType, checkResult.ResourceIDs()), func(id string) bool {
@@ -1036,7 +1034,7 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 			if len(missing) > 0 {
 				rows, fetchErr := ff(checkCtx, op.Clients, missing)
 				if fetchErr != nil && !errors.Is(fetchErr, domain.ErrClientMissing) {
-					lazyAddError = errors.Join(lazyAddError, fetchErr)
+					lazyAddError = fetchErr
 				}
 				extra = append(extra, rows...)
 			}

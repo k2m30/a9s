@@ -149,7 +149,7 @@ igw — NETWORKING. Status key: `state` — the stored value the column sorts by
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| vpc | VPCs | yes |
+| vpc | VPCs | no |
 | rtb | Route Tables | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

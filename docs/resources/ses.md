@@ -207,8 +207,8 @@ ses — MESSAGING. Status key: `status` — the stored value the column sorts by
 | --- | --- | --- |
 | r53 | Route 53 (DNS) | yes |
 | eb-rule | EventBridge Rules | yes |
-| lambda | Lambda Functions | yes |
-| s3 | S3 Buckets | yes |
-| sns | SNS Topics | yes |
+| lambda | Lambda Functions | no |
+| s3 | S3 Buckets | no |
+| sns | SNS Topics | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

@@ -66,8 +66,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   exists. A Lambda function whose role was deleted, or a snapshot whose volume
   was deleted, reads a dimmed `(0)`; it read `(1)` and Enter opened an empty
   list. A target that could not be read keeps the `+` and its error.
-- The related panel reads the first page of a list it needs when that list was
-  not loaded yet, so a row that was blank or counted a name now has its count.
+- When a resource names a target whose list is not loaded yet, the related panel
+  reads the first page of that list to see whether the target exists.
 
 ### Fixed
 

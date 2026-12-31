@@ -690,15 +690,15 @@ func TestRelated_Redis_CtEvents_ElastiCacheSourceAloneDoesNotMatch(t *testing.T)
 func TestRelated_Redis_Registration_KMSVPCNoTargetCache(t *testing.T) {
 	wantNeedsCache := map[string]bool{
 		"alarm":     true,
-		"cfn":       true,
+		"cfn":       false,
 		"ct-events": false,
 		"kms":       false,
-		"logs":      true,
+		"logs":      false,
 		"secrets":   true,
-		"sg":        true,
-		"sns":       true,
-		"subnet":    true,
-		"vpc":       true,
+		"sg":        false,
+		"sns":       false,
+		"subnet":    false,
+		"vpc":       false,
 	}
 
 	defs := resource.GetRelated("redis")

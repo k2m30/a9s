@@ -241,14 +241,14 @@ elb — NETWORKING. Status key: `state` — the stored value the column sorts by
 | --- | --- | --- |
 | tg | Target Groups | yes |
 | alarm | CW Alarms | yes |
-| sg | Security Groups | yes |
-| vpc | VPC | yes |
-| cfn | CloudFormation | yes |
+| sg | Security Groups | no |
+| vpc | VPC | no |
+| cfn | CloudFormation | no |
 | acm | ACM Certificates | yes |
 | cf | CloudFront | yes |
 | eni | Network Interfaces | yes |
-| s3 | S3 Buckets | yes |
-| subnet | Subnets | yes |
+| s3 | S3 Buckets | no |
+| subnet | Subnets | no |
 | waf | WAF Web ACLs | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

@@ -261,12 +261,12 @@ opensearch — DATABASES & STORAGE. Status key: `status` — the stored value th
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
 | alarm | CW Alarms | yes |
-| logs | Log Groups | yes |
-| sg | Security Groups | yes |
-| vpc | VPC | yes |
+| logs | Log Groups | no |
+| sg | Security Groups | no |
+| vpc | VPC | no |
 | kms | KMS Key | no |
 | cfn | CloudFormation | yes |
-| subnet | Subnets | yes |
+| subnet | Subnets | no |
 | acm | ACM Certificates | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

@@ -188,11 +188,11 @@ eni — NETWORKING. Status key: `status` — the stored value the column sorts b
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
 | ec2 | EC2 Instances | no |
-| sg | Security Groups | yes |
-| eip | Elastic IPs | yes |
-| vpc | VPC | yes |
-| subnet | Subnet | yes |
-| elb | Load Balancers | yes |
+| sg | Security Groups | no |
+| eip | Elastic IPs | no |
+| vpc | VPC | no |
+| subnet | Subnet | no |
+| elb | Load Balancers | no |
 | lambda | Lambda Functions | yes |
 | nat | NAT Gateways | yes |
 | vpce | VPC Endpoints | yes |

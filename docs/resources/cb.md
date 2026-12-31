@@ -257,14 +257,14 @@ cb — CI/CD. Status key: `last_build` — the stored value the column sorts by 
 | logs | Log Groups | yes |
 | role | IAM Roles | no |
 | pipeline | CodePipelines | yes |
-| sg | Security Groups | yes |
-| subnet | Subnets | yes |
-| vpc | VPC | yes |
+| sg | Security Groups | no |
+| subnet | Subnets | no |
+| vpc | VPC | no |
 | kms | KMS Key | no |
 | alarm | CloudWatch Alarms | yes |
 | ecr | ECR Repositories | yes |
 | s3 | S3 Buckets | yes |
-| secrets | Secrets Manager | yes |
-| ssm | SSM Parameters | yes |
+| secrets | Secrets Manager | no |
+| ssm | SSM Parameters | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

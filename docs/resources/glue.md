@@ -225,8 +225,8 @@ glue — DATA & ANALYTICS. Status key: `state` — the column naming it is the s
 | alarm | CW Alarms | yes |
 | logs | Log Groups | yes |
 | cfn | CloudFormation Stacks | yes |
-| s3 | S3 (script bucket) | yes |
+| s3 | S3 (script bucket) | no |
 | kms | KMS Key | no |
-| secrets | Secrets Manager | yes |
+| secrets | Secrets Manager | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

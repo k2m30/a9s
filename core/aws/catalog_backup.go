@@ -60,7 +60,7 @@ var backupTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 		Related: []domain.RelatedDef{
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkBackupRole, Truncated: true},
 			{TargetType: "kms", DisplayName: "KMS Keys", Checker: checkBackupKMS},
-			{TargetType: "sns", DisplayName: "SNS Topics", Checker: checkBackupSNS, NeedsTargetCache: true, Truncated: true},
+			{TargetType: "sns", DisplayName: "SNS Topics", Checker: checkBackupSNS, Truncated: true},
 			{TargetType: "ct-events", DisplayName: "CloudTrail Events", Checker: ctEventsCheckerFor("backup")},
 		},
 		IssueEnricherFieldKeys: signalFields(backupSignals...),

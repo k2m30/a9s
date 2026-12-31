@@ -254,7 +254,7 @@ ddb — DATABASES & STORAGE. Status key: `status` — the stored value the colum
 | kms | KMS Key | no |
 | alarm | CloudWatch Alarms | yes |
 | lambda | Lambda Functions | yes |
-| kinesis | Kinesis Streams | yes |
+| kinesis | Kinesis Streams | no |
 | backup | Backup Plans | yes |
 | vpce | VPC Endpoints | yes |
 | ct-events | CloudTrail Events | no |

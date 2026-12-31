@@ -269,9 +269,9 @@ eb — MESSAGING. Status key: `status` — the stored value the column sorts by 
 | asg | Auto Scaling Groups | yes |
 | ec2 | EC2 Instances | yes |
 | alarm | CloudWatch Alarms | yes |
-| elb | Load Balancers | yes |
+| elb | Load Balancers | no |
 | tg | Target Groups | yes |
-| sg | Security Groups | yes |
+| sg | Security Groups | no |
 | role | IAM Role | yes |
 | s3 | S3 Buckets | yes |
 | ct-events | CloudTrail Events | no |

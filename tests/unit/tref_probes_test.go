@@ -3,11 +3,14 @@ package unit_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"go/ast"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	elasticachetypes "github.com/aws/aws-sdk-go-v2/service/elasticache/types"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
@@ -154,5 +157,59 @@ func TestTrefDev_DrillKeepsTheCountedRowNoPageHolds(t *testing.T) {
 	handlePage(c, messages.ResourcesLoaded{ResourceType: "kms", Resources: w.page[1:2], Provenance: messages.FetchProvenanceFilteredList})
 	if rows := c.Snapshot().Body.List.Rows; len(rows) != 2 {
 		t.Errorf("the drill shows %d row(s), want the 2 counted", len(rows))
+	}
+}
+
+// A source that names nothing of the target proves it by itself: no read is
+// made, so a caller refused the target's list has no error to see.
+func TestTrefDev_SourceThatNamesNothingMakesNoRead(t *testing.T) {
+	bare := trefLambda(func(*lambdatypes.FunctionConfiguration) {})
+	cluster := resource.Resource{ID: "acme-sessions", Name: "acme-sessions", Type: "redis", Fields: map[string]string{},
+		RawStruct: elasticachetypes.ReplicationGroup{ReplicationGroupId: aws.String("acme-sessions")}}
+	for _, tc := range []struct {
+		src    resource.Resource
+		target string
+	}{{bare, "sg"}, {bare, "subnet"}, {cluster, "logs"}} {
+		for _, denied := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s to %s, denied=%v", tc.src.Type, tc.target, denied), func(t *testing.T) {
+				w := newTrefWorld(t, tc.target)
+				if denied {
+					w.listErr = errors.New("AccessDenied: the list")
+				}
+				got := trefRun(w.clients, "", tc.src, refRelatedDef(t, tc.src.Type, tc.target), resource.ResourceCache{})
+				trefWantRow(t, got, "(0)")
+				if err := trefReported(got); err != nil || w.reads() != 0 {
+					t.Errorf("reported %v after %d read(s) of the list, want neither", err, w.reads())
+				}
+			})
+		}
+	}
+}
+
+// The startup probe's list is the type's list: a detail opened over it answers
+// from it. The runtime hands it to a check without its key among the lists
+// that were fetched in full.
+func TestTrefDev_ProbedListIsNotReadAgain(t *testing.T) {
+	for _, tc := range trefCases() {
+		for _, present := range []bool{true, false} {
+			if tc.byID && !present {
+				continue
+			}
+			t.Run(fmt.Sprintf("%s, present=%v", tc.name, present), func(t *testing.T) {
+				w := newTrefWorld(t, tc.target)
+				id, badge, ids := tc.gone, "(0)", []string(nil)
+				if present {
+					id = w.page[0].ID
+					badge, ids = "(1)", []string{id}
+				}
+				src := tc.src(id)
+				op := runtime.DetailOperation{ID: domain.Gen(1_000_000 + trefOpID.Add(1)), ResourceType: src.Type, Resource: src, Clients: w.clients}
+				got := runtime.RunRelatedDef(context.Background(), op, w.loaded(), nil, tc.def(t))
+				trefWantRow(t, got, badge, ids...)
+				if w.reads() != 0 {
+					t.Errorf("the %s list was read %d time(s), want 0", tc.target, w.reads())
+				}
+			})
+		}
 	}
 }

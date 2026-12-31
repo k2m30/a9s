@@ -824,9 +824,6 @@ func TestAllReverseScanCheckers_TruncatedEmptyCacheReturnsTruncated(t *testing.T
 	}
 }
 
-// namedByUnreadSource is the reason of a pivot whose target the source names.
-const namedByUnreadSource = "reads the reference to its target out of the source's SDK struct or a live call, and the harness has neither"
-
 // reverseScanExpectsUnknown names the checkers this harness cannot put on the
 // truncated-scan path, with the reason for each. Most read a list OTHER than
 // their target type, and the harness seeds only the target entry — so the join
@@ -836,37 +833,7 @@ const namedByUnreadSource = "reads the reference to its target out of the source
 // pages for a lower bound to be over, so Unknown is the honest answer and the
 // truncation rule has nothing to apply to.
 var reverseScanExpectsUnknown = map[string]string{
-	"asg→elb":          namedByUnreadSource,
-	"asg→subnet":       namedByUnreadSource,
-	"backup→sns":       namedByUnreadSource,
-	"dynamo→kinesis":   namedByUnreadSource,
-	"eb→elb":           namedByUnreadSource,
-	"eb→s3":            namedByUnreadSource,
-	"eb→sg":            namedByUnreadSource,
-	"ecs-svc→ecs":      namedByUnreadSource,
-	"ecs-svc→secrets":  namedByUnreadSource,
-	"elb→cfn":          namedByUnreadSource,
-	"elb→s3":           namedByUnreadSource,
-	"igw→vpc":          namedByUnreadSource,
-	"lambda→sqs":       namedByUnreadSource,
-	"nat→eip":          namedByUnreadSource,
-	"nat→subnet":       namedByUnreadSource,
-	"nat→vpc":          namedByUnreadSource,
-	"pipeline→s3":      namedByUnreadSource,
-	"s3→s3":            namedByUnreadSource,
-	"secrets→sns":      namedByUnreadSource,
-	"sfn→lambda":       namedByUnreadSource,
-	"sfn→logs":         namedByUnreadSource,
-	"sg→cfn":           namedByUnreadSource,
-	"sg→sg":            namedByUnreadSource,
-	"subnet→cfn":       namedByUnreadSource,
-	"vpce→logs":        namedByUnreadSource,
-	"vpce→rtb":         namedByUnreadSource,
-	"vpce→sg":          namedByUnreadSource,
-	"vpce→subnet":      namedByUnreadSource,
-	"vpc→cfn":          namedByUnreadSource,
 	"ec2→ebs-snap":     "reads the ami list to find the snapshots the instance's image was registered from",
-	"lambda→sns":       "reads the sns-subscription list to find the topics that answer",
 	"efs→vpc":          "reads the eni list to find the mount targets whose VPC answers",
 	"ecs-svc→elb":      "reads the tg list to find the load balancers the service's target groups belong to",
 	"ecs-svc→vpc":      "reads the subnet list to find the VPC the service's awsvpc subnets sit in",

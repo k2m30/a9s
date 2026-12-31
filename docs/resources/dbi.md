@@ -373,15 +373,15 @@ dbi — DATABASES & STORAGE. Status key: `status` — the stored value the colum
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| sg | Security Groups | yes |
+| sg | Security Groups | no |
 | kms | KMS Key | no |
-| subnet | Subnets | yes |
+| subnet | Subnets | no |
 | alarm | CloudWatch Alarms | yes |
 | dbi-snap | DB Instance Snapshots | yes |
 | logs | Log Groups | yes |
-| vpc | VPC | yes |
+| vpc | VPC | no |
 | secrets | Secrets Manager | yes |
-| dbc | RDS Clusters | yes |
+| dbc | RDS Clusters | no |
 | role | IAM Roles | no |
 | eni | Network Interfaces | yes |
 | ct-events | CloudTrail Events | no |

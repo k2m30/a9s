@@ -173,8 +173,8 @@ eip — NETWORKING. Status key: `status` — the stored value the column sorts b
 | ec2 | EC2 Instances | no |
 | eni | Network Interfaces | no |
 | nat | NAT Gateways | yes |
-| asg | Auto Scaling Groups | yes |
-| cfn | CloudFormation | yes |
+| asg | Auto Scaling Groups | no |
+| cfn | CloudFormation | no |
 | ecs | ECS Clusters | yes |
 | ecs-svc | ECS Services | yes |
 | ecs-task | ECS Tasks | yes |

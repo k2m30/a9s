@@ -200,7 +200,7 @@ lt — COMPUTE. Status key: `status` — the column naming it is the status colu
 | ec2 | EC2 Instances | yes |
 | kms | KMS Key | no |
 | ng | EKS Node Groups | yes |
-| sg | Security Groups | yes |
-| subnet | Subnets | yes |
+| sg | Security Groups | no |
+| subnet | Subnets | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

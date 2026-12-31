@@ -215,7 +215,7 @@ vpc — NETWORKING. Status key: `state` — the stored value the column sorts by
 | igw | Internet Gateways | yes |
 | rtb | Route Tables | yes |
 | vpce | VPC Endpoints | yes |
-| cfn | CloudFormation | yes |
+| cfn | CloudFormation | no |
 | eni | Network Interfaces | yes |
 | tgw | Transit Gateways | yes |
 | ct-events | CloudTrail Events | no |

@@ -197,15 +197,15 @@ pipeline — CI/CD. Status key: `last_status` — the stored value the column so
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| cb | CodeBuild Projects | yes |
+| cb | CodeBuild Projects | no |
 | role | IAM Roles | no |
-| cfn | CloudFormation | yes |
+| cfn | CloudFormation | no |
 | eb-rule | EventBridge Rules | yes |
-| ecr | ECR Repositories | yes |
-| ecs-svc | ECS Services | yes |
+| ecr | ECR Repositories | no |
+| ecs-svc | ECS Services | no |
 | kms | KMS Key | no |
-| lambda | Lambda Functions | yes |
-| s3 | S3 Buckets (artifacts) | yes |
-| sns | SNS Topics | yes |
+| lambda | Lambda Functions | no |
+| s3 | S3 Buckets (artifacts) | no |
+| sns | SNS Topics | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

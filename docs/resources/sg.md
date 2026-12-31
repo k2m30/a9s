@@ -187,12 +187,12 @@ sg — NETWORKING. Status key: `risk_summary` — the column naming it is the st
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| vpc | VPC | yes |
+| vpc | VPC | no |
 | ec2 | EC2 Instances | yes |
 | eni | Network Interfaces | yes |
 | elb | Load Balancers | yes |
 | lambda | Lambda Functions | yes |
-| cfn | CloudFormation | yes |
+| cfn | CloudFormation | no |
 | sg | Referenced SGs | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

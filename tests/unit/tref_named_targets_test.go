@@ -444,8 +444,8 @@ func TestTrefControl_ExistingTargetIsCounted(t *testing.T) {
 		if err := trefReported(got); err != nil {
 			t.Errorf("reported %v, want nothing", err)
 		}
-		if _, kept := got.CachedPages[tc.target]; !list && !tc.byID && !kept {
-			t.Errorf("the %s page read for the row is not kept for the session", tc.target)
+		if len(got.CachedPages) != 0 {
+			t.Errorf("the %s page read for the row is kept for the session, want it left to the probes", tc.target)
 		}
 		if list && (w.reads() != 0 || w.calls("GetRole")+w.calls("DescribeImages") != 0) {
 			t.Errorf("the loaded %s list holds %s and AWS was asked for it again", tc.target, id)

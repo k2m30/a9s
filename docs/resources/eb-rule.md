@@ -189,7 +189,7 @@ eb-rule — MESSAGING. Status key: `state` — the stored value the column sorts
 | lambda | Lambda (targets) | yes |
 | logs | Log Groups (targets) | yes |
 | sfn | Step Functions (targets) | yes |
-| sns | SNS (targets) | yes |
-| sqs | SQS (targets) | yes |
+| sns | SNS (targets) | no |
+| sqs | SQS (targets) | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

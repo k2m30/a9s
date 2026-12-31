@@ -237,7 +237,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 - Wave-1 shard-level signals — a9s-devops (2026-04-23): cluster-mode-enabled Redis operators need shard ID + per-node AZ when a shard transitions. Data is free on the list response. Implemented as a shard-aware §4 phrase on multi-shard RGs; single-shard RGs preserve the existing phrase for UX stability.
 - Wave-3 CloudTrail-failover rationale — a9s-devops (2026-04-23): `LookupEvents` 2 TPS rate limit makes per-row Wave-2 lookup too slow on medium+ accounts; bulk-lookup per list fetch is technically possible but adds a second time budget and duplicates functionality already reachable via the `ct-events` related-panel pivot.
 - Tightened CT-events checker match — review finding P2-2 (2026-04-23): the `ResourceName` match must be exact equality (not substring) to avoid overmatching similarly named groups (`prod-redis` vs `prod-redis-sessions`); the `EventSource == "elasticache.amazonaws.com"` fallback must be removed because it matches ElastiCache activity for every RG on the account.
-- KMS and VPC checkers: `checkRedisKMS` reads `KmsKeyId` from the list response and counts the key when a by-ID read or the session's list has it. `checkRedisVPC` takes `VpcId` from the subnet-group chain and counts the VPC when it is in the VPC list, so that list is read first.
+- KMS and VPC checkers: `checkRedisKMS` reads `KmsKeyId` from the list response and counts the key when a by-ID read or the session's list has it. `checkRedisVPC` takes `VpcId` from the subnet-group chain and counts the VPC when it is in the VPC list, whose first page is read when no list is held.
 - Per-target reasoning (alarm, cfn, ct-events, kms, logs, secrets, sg, sns, subnet, vpc) — `docs/related-resources.md` § `redis`.
 - Wave 1 signals and state buckets — `docs/attention-signals.md § Signals § DATABASES & STORAGE` row `redis`.
 - Wave 3 out-of-scope metrics — `docs/attention-signals.md § Not yet implemented`.
@@ -296,5 +296,5 @@ redis — DATABASES & STORAGE. Status key: `status` — the stored value the col
 | sg | Security Groups | yes |
 | sns | SNS Topics | yes |
 | subnet | Subnets | yes |
-| vpc | VPC | yes |
+| vpc | VPC | no |
 <!-- END GENERATED: related -->

@@ -309,14 +309,14 @@ dbc — DATABASES & STORAGE. Status key: `status` — the stored value the colum
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| sg | Security Groups | yes |
+| sg | Security Groups | no |
 | alarm | CloudWatch Alarms | yes |
 | logs | Log Groups | yes |
 | kms | KMS Key | no |
 | secrets | Secrets Manager | yes |
 | dbi | RDS Instances | yes |
 | dbc-snap | DB Cluster Snapshots | yes |
-| subnet | Subnets | yes |
-| vpc | VPC | yes |
+| subnet | Subnets | no |
+| vpc | VPC | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->
