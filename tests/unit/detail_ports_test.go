@@ -1249,22 +1249,25 @@ func wave3AttentionPhraseRowColorTier(t *testing.T, body *app.DetailBody, phrase
 	return rows[0].ColorTier
 }
 
-// Test_AttentionColorCap_BrokenSeverity_CapsToWarnOnHealthyBucket pins
-// the cap direction: a SevBroken finding ("!" tier) on a resource whose
-// color bucket is Healthy (dbc status "") must render capped to "~".
-func Test_AttentionColorCap_BrokenSeverity_CapsToWarnOnHealthyBucket(t *testing.T) {
-	res := resource.Resource{ID: "dbc-cap-healthy", Fields: map[string]string{"status": ""}}
-	c := newDetailController(t, res, "dbc")
-	c.ApplyDetailFinding(&domain.Finding{
-		Code: "dbc.test-broken", Phrase: "encryption key unreachable", Severity: domain.SevBroken, Source: "wave2:test",
-	}, nil)
-
-	body := c.Snapshot().Body.Detail
-	if body == nil {
-		t.Fatal("Body.Detail is nil")
+// Test_AttentionColorCap_FollowsTheRowTheFindingLandsOn: a Broken finding that
+// lands on an open detail turns its list row Broken, and the detail colours
+// the finding as that row does, the same as when it opens on the row after.
+func Test_AttentionColorCap_FollowsTheRowTheFindingLandsOn(t *testing.T) {
+	res := resource.Resource{ID: "dbc-cap-healthy", Type: "dbc", Fields: map[string]string{"status": ""}}
+	f := domain.Finding{Code: "dbc.test-broken", Phrase: "encryption key unreachable", Severity: domain.SevBroken, Source: "wave2:test"}
+	after := res
+	after.Findings = []domain.Finding{f}
+	if got := resource.FindResourceType("dbc").ResolveColor(after); got != resource.ColorBroken {
+		t.Fatalf("precondition: the list row with the finding is coloured %v, want Broken", got)
 	}
-	if got := wave3AttentionPhraseRowColorTier(t, body, "encryption key unreachable"); got != "~" {
-		t.Errorf("ColorTier = %q, want %q (Broken-severity finding on a Healthy-bucket dbc must cap to ~)", got, "~")
+
+	landed := newDetailController(t, res, "dbc")
+	landed.ApplyDetailFinding(&f, nil)
+	opened := newDetailController(t, after, "dbc")
+	for name, c := range map[string]*app.Controller{"landed on the open detail": landed, "opened after it": opened} {
+		if got := wave3AttentionPhraseRowColorTier(t, c.Snapshot().Body.Detail, "encryption key unreachable"); got != "!" {
+			t.Errorf("%s: ColorTier = %q, want %q", name, got, "!")
+		}
 	}
 }
 

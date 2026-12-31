@@ -210,7 +210,7 @@ func foldWave2(
 		// an enricher can neither spell its own short name wrong nor spell it
 		// two ways at two call sites. "wave2:<short>" is the form the readers
 		// test for (Finding.IsWave2Sourced, and app_enrich_fold's
-		// primaryWave2Finding / wave2FindingsByID / stripWave2).
+		// wave2FindingsByID / stripWave2).
 		f.Source = "wave2:" + td.ShortName
 		r.Findings = append(r.Findings, f)
 		// Each Finding gets its OWN AttentionDetail by its Code — a resource

@@ -5,7 +5,7 @@
 //
 // It lives in the package because the Source is internal state: no rendered
 // surface shows it, and the readers that branch on it
-// (domain.Finding.IsWave2Sourced, primaryWave2Finding, stripWave2) read it
+// (domain.Finding.IsWave2Sourced, stripWave2) read it
 // straight off the finding.
 package app
 
@@ -66,7 +66,7 @@ func TestDetailWave2Source_StampedOnAFindingWithoutProvenance(t *testing.T) {
 		t.Fatal("no detail state")
 	}
 	var got string
-	for _, f := range ds.Findings {
+	for _, f := range ds.Resource.Findings {
 		if f.Code == domain.FindingCode("ec2.tui5-probe") {
 			got = f.Source
 		}

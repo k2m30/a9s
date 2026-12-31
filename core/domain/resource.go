@@ -5,7 +5,10 @@
 // All types declared here are stable contracts shared across layers.
 package domain
 
-import "maps"
+import (
+	"maps"
+	"slices"
+)
 
 // Resource represents a single AWS resource instance.
 // core/resource re-exports this via a type alias.
@@ -41,6 +44,60 @@ type Resource struct {
 	// NotRead is the RawStruct members a detail read failed to fill, each with
 	// the cause, so the detail can tell them from members with no value.
 	NotRead map[string]string
+	// ReadInPart is the causes of the detail reads that answered in part: what
+	// they returned is shown, and the page says that there may be more.
+	ReadInPart []string
+	// Listed is the row a detail read started from, as the list returned it
+	// and the background checks judged it since. nil on a row no detail read
+	// has added to. Everything else in this Resource is Listed with what that
+	// one read added (WithDetail).
+	Listed *Resource
+}
+
+// AsListed is r without what a detail read added.
+func (r Resource) AsListed() Resource {
+	if r.Listed != nil {
+		return *r.Listed
+	}
+	return r
+}
+
+// WithDetail is the listed row r with what the detail read behind read added
+// to the row it started from (read.Listed, r itself when read names none): the
+// struct, what was not read, and the fields and findings that row did not
+// have. What a background check wrote on r since that read began stands.
+func (r Resource) WithDetail(read Resource) Resource {
+	from := r
+	if read.Listed != nil {
+		from = *read.Listed
+	}
+	out := r
+	out.Listed = &r
+	out.RawStruct, out.NotRead, out.ReadInPart = read.RawStruct, read.NotRead, read.ReadInPart
+	out.Fields = maps.Clone(r.Fields)
+	for k, v := range read.Fields {
+		if had, ok := from.Fields[k]; ok && had == v {
+			continue
+		}
+		if out.Fields == nil {
+			out.Fields = map[string]string{}
+		}
+		out.Fields[k] = v
+	}
+	out.Findings, out.AttentionDetails = slices.Clone(r.Findings), maps.Clone(r.AttentionDetails)
+	for _, f := range read.Findings {
+		if slices.Contains(from.Findings, f) {
+			continue
+		}
+		out.Findings = append(out.Findings, f)
+		if ad, ok := read.AttentionDetails[f.Code]; ok {
+			if out.AttentionDetails == nil {
+				out.AttentionDetails = map[FindingCode]AttentionDetail{}
+			}
+			out.AttentionDetails[f.Code] = ad
+		}
+	}
+	return out
 }
 
 // Clone returns a deep copy of r's reference-typed fields — Fields,
@@ -64,7 +121,9 @@ type Resource struct {
 // that has already been handed across a boundary), and every consumer of it
 // (core/fieldpath reflection, json.Marshal, related-checker type assertions)
 // only reads through it. Aliasing a read-only allocation is safe; cloning it
-// would just be an unreachable-benefit allocation on every row.
+// would just be an unreachable-benefit allocation on every row. Listed is
+// aliased for the same reason: WithDetail builds a new one, and nothing writes
+// through it.
 func (r Resource) Clone() Resource {
 	if r.Fields != nil {
 		fields := make(map[string]string, len(r.Fields))
@@ -92,5 +151,6 @@ func (r Resource) Clone() Resource {
 		r.Parent = maps.Clone(r.Parent)
 	}
 	r.NotRead = maps.Clone(r.NotRead)
+	r.ReadInPart = slices.Clone(r.ReadInPart)
 	return r
 }

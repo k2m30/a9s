@@ -551,7 +551,7 @@ func TestT7a_NotInspectedRowLooksLikeAWave1NotInspectedRow(t *testing.T) {
 					if strings.Contains(joined, t7aGenericSentence) {
 						t.Errorf("%s detail gives the generic cause: %v", row.ResourceID, entries)
 					}
-					if !strings.Contains(joined, domain.NotInspectedPhrase+": ") {
+					if !strings.Contains(strings.ToLower(joined), domain.NotInspectedPhrase+": ") {
 						t.Errorf("%s detail names no cause for its mark: %v", row.ResourceID, entries)
 					}
 				case len(r.Findings) == 0:

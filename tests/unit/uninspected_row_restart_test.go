@@ -148,7 +148,7 @@ func TestUninspectedRow_MarkSurvivesRestart(t *testing.T) {
 	}
 	entries := attentionEntries(t, ctrl2, rows[0])
 	want := domain.NotInspectedPhrase + ": " + uninspectedCheck
-	if !strings.Contains(strings.Join(entries, " "), want) {
+	if !strings.Contains(strings.ToLower(strings.Join(entries, " ")), strings.ToLower(want)) {
 		t.Errorf("straight after a restart the refused row's Attention block reads %v, want an entry %q", entries, want)
 	}
 }

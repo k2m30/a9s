@@ -11,16 +11,6 @@ package tui
 // a row may carry several independently-evaluated wave2 findings, and both
 // helpers carry every one of them through unreduced into
 // Controller.ApplyEnrichmentState's plural storage layer.
-//
-// The web/headless lane's on-demand detail-enrichment fold lives in core/app
-// (Controller.foldEnrichDetailResultLocked, reached via Controller.Handle)
-// and calls its own copy of primaryWave2Finding (core/app/detail_state.go) —
-// core/app cannot import internal/tui, so the two copies cannot share code.
-// The TUI's own runtime_adapter_resources.go's handleEnrichDetailResult calls
-// Core.HandleEnrichDetailResult directly (not Controller.Handle) so a flash
-// on enrichment error applies synchronously within one Update() call, then
-// calls primaryWave2Finding below before folding into detail state via
-// ctrl.ApplyDetailEnrichmentIn.
 
 import (
 	"strings"
@@ -28,31 +18,6 @@ import (
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
-
-// primaryWave2Finding extracts the WORST-severity wave2 Finding (and its
-// companion AttentionDetail, if present) from r.Findings / r.AttentionDetails.
-// Both return values are nil when no wave2 finding is present (detail view
-// shows no Attention section).
-func primaryWave2Finding(r resource.Resource) (*domain.Finding, *domain.AttentionDetail) {
-	var wave2 []domain.Finding
-	for _, f := range r.Findings {
-		if strings.HasPrefix(f.Source, "wave2:") {
-			wave2 = append(wave2, f)
-		}
-	}
-	if len(wave2) == 0 {
-		return nil, nil
-	}
-	finding := domain.WorstSeverityFinding(wave2)
-	var ad *domain.AttentionDetail
-	if r.AttentionDetails != nil {
-		if got, ok := r.AttentionDetails[finding.Code]; ok && len(got.Rows) > 0 {
-			adVal := got
-			ad = &adVal
-		}
-	}
-	return &finding, ad
-}
 
 // wave2FindingsByID rebuilds a per-resource, slice-valued domain.Finding map
 // from wave2 entries in the supplied resource slice (emitting the

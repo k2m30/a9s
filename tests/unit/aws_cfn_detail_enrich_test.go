@@ -440,6 +440,8 @@ func TestEnrichCfn_SecondCall_UsesCacheNotAPI(t *testing.T) {
 	}
 }
 
+// A refresh is handed the row an earlier read enriched, and reads from the
+// listed row under it.
 func TestEnrichCfn_StackEnrichedRawStruct_Accepted(t *testing.T) {
 	fake := &enrichCfnFake{
 		getTemplateFn: func(_ *cloudformation.GetTemplateInput) (*cloudformation.GetTemplateOutput, error) {
@@ -455,6 +457,7 @@ func TestEnrichCfn_StackEnrichedRawStruct_Accepted(t *testing.T) {
 			TemplateBody: "stale-previous-body",
 		},
 	}
+	res.Listed = &resource.Resource{ID: res.ID, RawStruct: res.RawStruct.(awsclient.StackEnriched).Stack}
 
 	got, err := enricher(context.Background(), makeCfnCtx(fake, &awsclient.DetailDocCache{}), res)
 	if err != nil {

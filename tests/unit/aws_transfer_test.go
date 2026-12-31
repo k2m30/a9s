@@ -629,7 +629,7 @@ func TestTransferAgreementDetailEnrich_As2IdVisibleInRenderedDetail(t *testing.T
 // An ACTIVE agreement opens with no findings; enrichment then adds an
 // "expired" (Broken) and an "expires in <N>d" (Warning) cert finding, both
 // with Source "wave1". Both reach the open detail's Attention block, Broken
-// first, through the same ApplyDetailEnrichmentForResource call
+// first, through the same ApplyDetailEnrichmentIn call
 // handleEnrichDetailResult makes.
 func TestTransferAgreementDetailEnrich_BothCertFindingsReachOpenDetailAttention(t *testing.T) {
 	childShortName := transferAgreementsChildShortName(t)
@@ -663,13 +663,11 @@ func TestTransferAgreementDetailEnrich_BothCertFindingsReachOpenDetailAttention(
 	})
 	ctrl.EnsureDetailState(agreement, childShortName)
 
-	// primaryWave2Finding yields (nil, nil) for this resource;
-	// handleEnrichDetailResult passes that through.
-	ctrl.ApplyDetailEnrichmentForResource(childShortName, agreement.ID, enriched, nil, nil)
+	ctrl.ApplyDetailEnrichmentIn(childShortName, "", agreement.ID, enriched)
 
 	snap := ctrl.Snapshot()
 	if snap.Body.Detail == nil {
-		t.Fatal("Body.Detail is nil after ApplyDetailEnrichmentForResource")
+		t.Fatal("Body.Detail is nil after ApplyDetailEnrichmentIn")
 	}
 
 	var attentionText []string

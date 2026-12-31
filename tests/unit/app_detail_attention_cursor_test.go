@@ -9,6 +9,7 @@
 package unit_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/k2m30/a9s/v3/core/app"
@@ -239,6 +240,12 @@ func openDetailWithSweptRow(t *testing.T, row resource.Resource) (*app.Controlle
 	return c, core
 }
 
+// isAttentionEntry reports whether row is the Attention line of phrase: its
+// severity glyph and the phrase, capitalised.
+func isAttentionEntry(row app.FieldRow, phrase string) bool {
+	return row.Path == "Attention" && strings.EqualFold(strings.TrimLeft(row.Value, "!~ "), phrase)
+}
+
 // seekAttentionEntry walks the cursor down until it lands on the Attention
 // entry whose line reads phrase, and returns the index it stopped at.
 func seekAttentionEntry(t *testing.T, c *app.Controller, phrase string) int {
@@ -249,7 +256,7 @@ func seekAttentionEntry(t *testing.T, c *app.Controller, phrase string) int {
 		if body == nil {
 			t.Fatal("precondition: Body.Detail is nil")
 		}
-		if row := fieldRowAt(t, body, body.FieldCursor); row.Path == "Attention" && row.Key == phrase {
+		if row := fieldRowAt(t, body, body.FieldCursor); isAttentionEntry(row, phrase) {
 			return body.FieldCursor
 		}
 		c.Apply(app.Action{Kind: app.ActionMoveDown})
@@ -304,7 +311,7 @@ func TestApplyDetailFinding_CursorFollowsItsAttentionEntry(t *testing.T) {
 
 	after := c.Snapshot().Body.Detail
 	postRow := fieldRowAt(t, after, after.FieldCursor)
-	if postRow.Path != "Attention" || postRow.Key != secondPhrase {
+	if !isAttentionEntry(postRow, secondPhrase) {
 		t.Errorf(
 			"the cursor left the entry the operator was reading when a new finding arrived above it:\n"+
 				"  before: FieldCursor=%d Key=%q\n"+
@@ -346,7 +353,7 @@ func TestApplyDetailFinding_CursorFollowsItsEntryWhenTheBlockOnlyReorders(t *tes
 		t.Fatalf("fixture no longer holds the block length constant (%d then %d) — the reorder-only case is what this pins", beforeLen, len(after.Fields))
 	}
 	postRow := fieldRowAt(t, after, after.FieldCursor)
-	if postRow.Path != "Attention" || postRow.Key != secondPhrase {
+	if !isAttentionEntry(postRow, secondPhrase) {
 		t.Errorf(
 			"the block reordered without changing length and the cursor kept its index instead of its entry:\n"+
 				"  before: FieldCursor=%d Key=%q\n"+

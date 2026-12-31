@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // coverage_live_gaps_whitebox_test.go — white-box tests for
-// primaryWave2Finding and saveThemeConfigCmd. Both are unexported, so they
-// are tested directly from
-// package tui rather than through the full renderer stack.
+// saveThemeConfigCmd, which is unexported.
 package tui
 
 import (
@@ -12,68 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/k2m30/a9s/v3/core/domain"
-	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime"
 	"github.com/k2m30/a9s/v3/core/runtime/messages"
 )
-
-// ---------------------------------------------------------------------------
-// primaryWave2Finding (app_enrich_fold.go)
-// ---------------------------------------------------------------------------
-
-func TestLiveGap_PrimaryWave2Finding_NoWave2Findings_ReturnsNilNil(t *testing.T) {
-	r := resource.Resource{
-		Findings: []domain.Finding{
-			{Code: "ec2.state", Phrase: "running", Severity: domain.SevOK, Source: "wave1"},
-		},
-	}
-	f, ad := primaryWave2Finding(r)
-	if f != nil || ad != nil {
-		t.Errorf("primaryWave2Finding() = (%v, %v), want (nil, nil) when Findings has no wave2 entries", f, ad)
-	}
-}
-
-func TestLiveGap_PrimaryWave2Finding_PicksWorstSeverityAmongMultipleWave2(t *testing.T) {
-	r := resource.Resource{
-		Findings: []domain.Finding{
-			{Code: "ec2.state", Phrase: "running", Severity: domain.SevOK, Source: "wave1"},
-			{Code: "ec2.warn", Phrase: "degraded", Severity: domain.SevWarn, Source: "wave2:ec2"},
-			{Code: "ec2.broken", Phrase: "impaired", Severity: domain.SevBroken, Source: "wave2:ec2"},
-		},
-		AttentionDetails: map[domain.FindingCode]domain.AttentionDetail{
-			"ec2.broken": {Rows: []domain.DetailRow{{Label: "Action", Value: "reboot"}}},
-		},
-	}
-	f, ad := primaryWave2Finding(r)
-	if f == nil {
-		t.Fatal("primaryWave2Finding() finding = nil, want the worst-severity wave2 finding")
-	}
-	if f.Code != "ec2.broken" {
-		t.Errorf("primaryWave2Finding() finding.Code = %q, want %q (SevBroken beats SevWarn)", f.Code, "ec2.broken")
-	}
-	if ad == nil || len(ad.Rows) != 1 || ad.Rows[0].Value != "reboot" {
-		t.Errorf("primaryWave2Finding() AttentionDetail = %+v, want a single row with Value=%q", ad, "reboot")
-	}
-}
-
-func TestLiveGap_PrimaryWave2Finding_AttentionDetailWithEmptyRows_ReturnsNilDetail(t *testing.T) {
-	r := resource.Resource{
-		Findings: []domain.Finding{
-			{Code: "ec2.x", Phrase: "impaired", Severity: domain.SevBroken, Source: "wave2:ec2"},
-		},
-		AttentionDetails: map[domain.FindingCode]domain.AttentionDetail{
-			"ec2.x": {Rows: nil},
-		},
-	}
-	f, ad := primaryWave2Finding(r)
-	if f == nil {
-		t.Fatal("primaryWave2Finding() finding = nil, want the wave2 finding")
-	}
-	if ad != nil {
-		t.Errorf("primaryWave2Finding() AttentionDetail = %+v, want nil when the matching AttentionDetail has no Rows", ad)
-	}
-}
 
 // ---------------------------------------------------------------------------
 // saveThemeConfigCmd (screens.go)

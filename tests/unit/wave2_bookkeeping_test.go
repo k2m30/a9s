@@ -242,10 +242,10 @@ func TestUninspectedRowWithProvenFinding_ListBadgeAndDetailAgree(t *testing.T) {
 		}
 	}
 	joined := strings.Join(attention, " | ")
-	if !strings.Contains(joined, phrase) {
+	if !strings.Contains(strings.ToLower(joined), phrase) {
 		t.Errorf("detail Attention lacks the finding %q: %v", phrase, attention)
 	}
-	if want := domain.NotInspectedPhrase + ": ListTagsForResource"; !strings.Contains(joined, want) {
+	if want := domain.NotInspectedPhrase + ": ListTagsForResource"; !strings.Contains(strings.ToLower(joined), strings.ToLower(want)) {
 		t.Errorf("detail Attention lacks the mark %q beside the finding: %v", want, attention)
 	}
 	phraseLines := 0

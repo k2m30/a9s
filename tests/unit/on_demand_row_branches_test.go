@@ -287,7 +287,7 @@ func TestOnDemandAnswer_KeepsItsAttentionDetailsThroughAStaleSweep(t *testing.T)
 
 	entries := topAttentionEntries(t, c)
 	joined := strings.Join(entries, " ")
-	if !strings.Contains(joined, onDemandPhrase()) {
+	if !strings.Contains(strings.ToLower(joined), strings.ToLower(onDemandPhrase())) {
 		t.Errorf("after a stale sweep the Attention block reads %v, want the finding %q", entries, onDemandPhrase())
 	}
 	if !strings.Contains(joined, supportValue) {

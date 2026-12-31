@@ -282,7 +282,7 @@ func TestCxr_FindingsAndMarksAreLookedUpByRegion(t *testing.T) {
 				t.Errorf("list title %q carries an issue badge: %v, want %v", title, got, tc.inherits)
 			}
 			entries := strings.Join(cxrOpenDetail(t, ctrl, "ingest"), " | ")
-			if got := strings.Contains(entries, domain.NotInspectedPhrase); got != tc.inherits {
+			if got := strings.Contains(strings.ToLower(entries), domain.NotInspectedPhrase); got != tc.inherits {
 				t.Errorf("ingest detail Attention %q shows the session's mark: %v, want %v", entries, got, tc.inherits)
 			}
 		})

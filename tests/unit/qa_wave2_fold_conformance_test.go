@@ -35,6 +35,7 @@ var wave2FoldExempt = map[string]string{
 	"cx_enrichers_bench_test.go:TestCX_BackupCoverageFromHeldPlansOfAnIncompleteList":         "the subject is the coverage signal's mark and Answered entry beside its finding, which a fold consumes",
 	"cx_enrichers_test.go:TestCX_BackupJobCountsFromACutWalkAreLowerBounds":                   "the subject is the counts a cut walk writes into the phrase, the status field and the supporting rows of one pass",
 	"t12_backlog_test.go:TestT12_LambdaDeadLetterVerdictFollowsTheStateRead":                  "the subject is the per-signal marks a sweep and the on-demand row check return, which a fold consumes",
+	"r261a_refresh_test.go:TestR261a_Refresh_KeepsWhatTheBackgroundCheckFound":                "it asks which types have an enricher and runs none; the attention rows it indexes are the listed row's it opens",
 }
 
 // TestWave2FoldConformance_BenchHelpersFoldBeforeReading walks every test file

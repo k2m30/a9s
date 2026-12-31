@@ -59,7 +59,7 @@ func TestDetailCursor_ContentFieldFollowsItsOwnRowWhenTheFieldsChange(t *testing
 		enriched.Fields[k] = v
 	}
 	enriched.Fields["aaa_head"] = "an extra field the enricher found"
-	c.ApplyDetailEnrichmentForResource("ec2", row.ID, enriched, nil, nil)
+	c.ApplyDetailEnrichmentIn("ec2", "", row.ID, enriched)
 
 	after := c.Snapshot().Body.Detail
 	moved := -1
@@ -109,7 +109,7 @@ func TestDetailCursor_TwoEntriesOfOneCodeAreTwoRows(t *testing.T) {
 
 	after := c.Snapshot().Body.Detail
 	postRow := fieldRowAt(t, after, after.FieldCursor)
-	if postRow.Key != secondPhrase {
+	if !isAttentionEntry(postRow, secondPhrase) {
 		t.Errorf(
 			"the cursor moved from the second entry of a code to another row when a finding arrived above them:\n"+
 				"  before: FieldCursor=%d Key=%q\n"+
@@ -146,7 +146,7 @@ func identicalDetailRow(id string) resource.Resource {
 func attentionLineAfter(t *testing.T, body *app.DetailBody, phrase string) int {
 	t.Helper()
 	for i, f := range body.Fields {
-		if f.Path == "Attention" && f.Key == phrase {
+		if isAttentionEntry(f, phrase) {
 			if i+1 >= len(body.Fields) || body.Fields[i+1].Path != "Attention" {
 				t.Fatalf("the entry %q has no Detail line under it", phrase)
 			}
@@ -293,7 +293,7 @@ func TestDetailCursor_SameCodeEntriesKeepTheirIdentityWhenSeverityReorders(t *te
 
 	after := c.Snapshot().Body.Detail
 	postRow := fieldRowAt(t, after, after.FieldCursor)
-	if postRow.Key != second {
+	if !isAttentionEntry(postRow, second) {
 		t.Errorf(
 			"the two entries of one code exchanged identities when the second outranked the first:\n"+
 				"  before: FieldCursor=%d Key=%q\n"+

@@ -5,7 +5,6 @@ package app
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -181,20 +180,6 @@ func (c *Controller) buildDetailFieldItems(ds *DetailState) detailItems {
 		td = resource.GetChildType(ds.ResourceType)
 	}
 
-	// Inject findings from DetailState into the resource for the projector.
-	// This mirrors what the TUI does: m.res.Findings carries the live data.
-	// ds.Findings holds the unified finding set (wave-1 seeded at creation +
-	// wave-2 merged by applyFindingToState), so a straight assignment is correct.
-	if len(ds.Findings) > 0 {
-		r.Findings = ds.Findings
-	}
-	if len(ds.AttentionDetails) > 0 {
-		if r.AttentionDetails == nil {
-			r.AttentionDetails = make(map[domain.FindingCode]domain.AttentionDetail, len(ds.AttentionDetails))
-		}
-		maps.Copy(r.AttentionDetails, ds.AttentionDetails)
-	}
-
 	generic := projection.GenericWithConfig(vc)
 
 	var proj domain.DetailProjector
@@ -349,11 +334,21 @@ func notInspectedEntry(check string, width int) attentionEntry {
 		primary += ": " + check
 	}
 	return attentionEntry{
-		tier:          attentionTier(domain.NotInspectedSeverity),
-		code:          "not-inspected",
-		primary:       primary,
-		detailLines:   wrapSentence(awsclient.NotInspectedSentence(check), width),
-		splitKeyValue: true,
+		tier:        attentionTier(domain.NotInspectedSeverity),
+		code:        "not-inspected",
+		primary:     primary,
+		detailLines: wrapSentence(awsclient.NotInspectedSentence(check), width),
+	}
+}
+
+// readInPartEntry is the Attention entry of a detail read that answered in
+// part (resource.Resource.ReadInPart).
+func readInPartEntry(cause string, width int) attentionEntry {
+	return attentionEntry{
+		tier:        attentionTier(domain.NotInspectedSeverity),
+		code:        "read-in-part",
+		primary:     domain.NotInspectedPhrase + ": " + cause,
+		detailLines: wrapSentence("This page was read in part, so it can lack items and warnings that AWS holds. Ctrl+R reads it again.", width),
 	}
 }
 
@@ -419,18 +414,19 @@ func sectionsToFieldItemsDetail(sections []domain.Section, td *resource.Resource
 }
 
 // textRows is fi as the rows that paint it: itself, or, for a value of several
-// lines, fi over one row for each line as written.
+// lines, fi over one row for each line as written. The line breaks that end
+// the value are in what a copy gives and paint no rows.
 func textRows(fi fieldpath.FieldItem) []fieldpath.FieldItem {
 	text := strings.TrimRight(fi.Value, "\n")
 	if !strings.Contains(text, "\n") {
 		return []fieldpath.FieldItem{fi}
 	}
 	head := fi
-	head.Value, head.Text, head.IsHeader = "", text, !fi.IsSubField
+	head.Value, head.Text, head.IsHeader = "", fi.Value, !fi.IsSubField
 	rows := []fieldpath.FieldItem{head}
 	for line := range strings.SplitSeq(text, "\n") {
 		rows = append(rows, fieldpath.FieldItem{
-			Path: fi.Path, Value: line, Text: text, ColorTier: fi.ColorTier,
+			Path: fi.Path, Value: line, Text: fi.Value, ColorTier: fi.ColorTier,
 			IsSubField: true, IndentLevel: fi.IndentLevel + 1,
 		})
 	}
@@ -577,9 +573,8 @@ type attentionEntry struct {
 	// detailLines is the operator sentence (Finding.Detail) already
 	// wrapped to the panel, one rendered line per element; empty ⇒
 	// Phrase-only, no extra line.
-	detailLines   []string
-	rows          []domain.DetailRow
-	splitKeyValue bool
+	detailLines []string
+	rows        []domain.DetailRow
 }
 
 // bare reports whether this entry renders as a Phrase-only line with no
@@ -639,23 +634,20 @@ func wrapSentence(s string, width int) []string {
 // (warning), stable otherwise — the SAME order both the renderer and the
 // prepend-count calculation must observe, so they extract from this one
 // function rather than deriving the order independently in two places.
-func buildAttentionEntries(findings []domain.Finding, attentionDetails map[domain.FindingCode]domain.AttentionDetail, width int, notInspected bool, check string) []attentionEntry {
+func buildAttentionEntries(r resource.Resource, width int, notInspected bool, check string) []attentionEntry {
 	var entries []attentionEntry
 	if notInspected {
 		entries = append(entries, notInspectedEntry(check, width))
 	}
-	for _, f := range findings {
+	for _, cause := range r.ReadInPart {
+		entries = append(entries, readInPartEntry(cause, width))
+	}
+	for _, f := range r.Findings {
 		if !f.Severity.IsIssue() {
 			continue
 		}
 		tier := attentionTier(f.Severity)
-		var rows []domain.DetailRow
-		if attentionDetails != nil {
-			if det, ok := attentionDetails[f.Code]; ok {
-				rows = append([]domain.DetailRow(nil), det.Rows...)
-			}
-		}
-		entries = append(entries, attentionEntry{tier: tier, code: string(f.Code), primary: f.Phrase, detailLines: wrapSentence(f.Detail, width), rows: rows, splitKeyValue: true})
+		entries = append(entries, attentionEntry{tier: tier, code: string(f.Code), primary: f.Phrase, detailLines: wrapSentence(f.Detail, width), rows: r.AttentionDetails[f.Code].Rows})
 	}
 	if len(entries) == 0 {
 		return entries
@@ -679,7 +671,7 @@ func buildAttentionEntries(findings []domain.Finding, attentionDetails map[domai
 // place the block is built: the renderer paints the rows it returns. Returns
 // nil, nil when there is nothing to attend to.
 func buildAttentionSectionDetail(ds *DetailState, td *resource.ResourceTypeDef, notInspected bool, check string) ([]fieldpath.FieldItem, []string) {
-	entries := buildAttentionEntries(ds.Findings, ds.AttentionDetails, ds.ViewportWidth, notInspected, check)
+	entries := buildAttentionEntries(ds.Resource, ds.ViewportWidth, notInspected, check)
 	if len(entries) == 0 {
 		return nil, nil
 	}
@@ -725,18 +717,12 @@ func buildAttentionSectionDetail(ds *DetailState, td *resource.ResourceTypeDef, 
 		displayPhrase := capitalizeFirstDetail(e.primary)
 		line := glyph + " " + displayPhrase
 		entryColor := capTierToRowBucketDetail(e.tier, rowBucket)
-		itemKey := line
-		itemValue := line
-		if e.splitKeyValue {
-			itemKey = e.primary
-			itemValue = line
-		}
 		stem := "attention:" + e.code
 		emit(fieldpath.FieldItem{
 			IsSubField:  true,
 			IndentLevel: 1,
-			Key:         itemKey,
-			Value:       itemValue,
+			Key:         line,
+			Value:       line,
 			Path:        "Attention",
 			ColorTier:   entryColor,
 		}, stem)

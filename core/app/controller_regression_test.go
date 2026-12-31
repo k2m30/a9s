@@ -196,10 +196,10 @@ func attentionFieldRows(body *app.DetailBody) []app.FieldRow {
 	return out
 }
 
-// TestApplyDetailEnrichmentForResource_UpdatesDetailFields verifies that
-// ApplyDetailEnrichmentForResource replaces ds.Resource with the enriched
+// TestApplyDetailEnrichmentIn_UpdatesDetailFields verifies that
+// ApplyDetailEnrichmentIn replaces ds.Resource with the enriched
 // resource so the detail body projects the enriched fields.
-func TestApplyDetailEnrichmentForResource_UpdatesDetailFields(t *testing.T) {
+func TestApplyDetailEnrichmentIn_UpdatesDetailFields(t *testing.T) {
 	baseRes := resource.Resource{
 		ID:   "i-0aaa111111111111a",
 		Name: "web-server",
@@ -233,7 +233,8 @@ func TestApplyDetailEnrichmentForResource_UpdatesDetailFields(t *testing.T) {
 		t.Fatal("precondition: Body.Detail is nil")
 	}
 
-	c.ApplyDetailEnrichmentForResource("ec2", baseRes.ID, enrichedRes, finding, nil)
+	enrichedRes.Findings = []domain.Finding{*finding}
+	c.ApplyDetailEnrichmentIn("ec2", "", baseRes.ID, enrichedRes)
 
 	vs2 := c.Snapshot()
 	if vs2.Body.Detail == nil {
@@ -248,13 +249,13 @@ func TestApplyDetailEnrichmentForResource_UpdatesDetailFields(t *testing.T) {
 		}
 	}
 	if !enrichedValueFound {
-		t.Errorf("Fix4: enriched value 'web-role' / key 'iam_profile_arn' not found in Detail.Fields — ds.Resource was not replaced by ApplyDetailEnrichmentForResource")
+		t.Errorf("Fix4: enriched value 'web-role' / key 'iam_profile_arn' not found in Detail.Fields — ds.Resource was not replaced by ApplyDetailEnrichmentIn")
 	}
 }
 
-// TestApplyDetailEnrichmentForResource_TargetsStackedDetail verifies that
+// TestApplyDetailEnrichmentIn_TargetsStackedDetail verifies that
 // enrichment reaches a detail screen stacked beneath the active screen.
-func TestApplyDetailEnrichmentForResource_TargetsStackedDetail(t *testing.T) {
+func TestApplyDetailEnrichmentIn_TargetsStackedDetail(t *testing.T) {
 	resA := resource.Resource{
 		ID:   "i-0aaa111111111111a",
 		Name: "instance-A",
@@ -301,7 +302,8 @@ func TestApplyDetailEnrichmentForResource_TargetsStackedDetail(t *testing.T) {
 		Source:   "wave2:test",
 	}
 
-	c.ApplyDetailEnrichmentForResource("ec2", resA.ID, enrichedA, finding, nil)
+	enrichedA.Findings = []domain.Finding{*finding}
+	c.ApplyDetailEnrichmentIn("ec2", "", resA.ID, enrichedA)
 
 	c.Apply(app.Action{Kind: app.ActionBack})
 
@@ -318,7 +320,7 @@ func TestApplyDetailEnrichmentForResource_TargetsStackedDetail(t *testing.T) {
 		}
 	}
 	if !enrichedValueFound {
-		t.Errorf("Fix4 stacked: enriched value 'role-for-A' not found in resA detail Fields after pop — ApplyDetailEnrichmentForResource did not update the stacked detail")
+		t.Errorf("Fix4 stacked: enriched value 'role-for-A' not found in resA detail Fields after pop — ApplyDetailEnrichmentIn did not update the stacked detail")
 	}
 }
 
@@ -420,10 +422,10 @@ func TestApplyDetailFindingForResource_SecondApplyReplacesFirst(t *testing.T) {
 	firstFound := false
 	secondFound := false
 	for _, row := range attn {
-		if strings.Contains(row.Value, "first enrichment") || strings.Contains(row.Key, "first enrichment") {
+		if strings.Contains(strings.ToLower(row.Value), "first enrichment") {
 			firstFound = true
 		}
-		if strings.Contains(row.Value, "second enrichment") || strings.Contains(row.Key, "second enrichment") {
+		if strings.Contains(strings.ToLower(row.Value), "second enrichment") {
 			secondFound = true
 		}
 	}
@@ -494,7 +496,7 @@ func TestApplyDetailFindingForResource_ResourceFieldsPreserved(t *testing.T) {
 // its Key or Value.
 func attentionContains(body *app.DetailBody, substr string) bool {
 	for _, f := range attentionFieldRows(body) {
-		if strings.Contains(f.Value, substr) || strings.Contains(f.Key, substr) {
+		if strings.Contains(strings.ToLower(f.Value), substr) {
 			return true
 		}
 	}

@@ -298,6 +298,8 @@ func TestEnrichSfn_IntBeyondUint64InDefinition_StaysJSONNumber(t *testing.T) {
 	}
 }
 
+// A refresh is handed the row an earlier read enriched, and reads from the
+// listed row under it.
 func TestEnrichSfn_StateMachineEnrichedRawStruct_Accepted(t *testing.T) {
 	fake := &enrichSfnFake{
 		describeFn: func(_ *sfn.DescribeStateMachineInput) (*sfn.DescribeStateMachineOutput, error) {
@@ -313,6 +315,7 @@ func TestEnrichSfn_StateMachineEnrichedRawStruct_Accepted(t *testing.T) {
 			Status:               sfntypes.StateMachineStatusDeleting,
 		},
 	}
+	res.Listed = &resource.Resource{ID: res.ID, RawStruct: res.RawStruct.(awsclient.StateMachineEnriched).StateMachineListItem}
 
 	got, err := enricher(context.Background(), makeSfnCtx(fake, &awsclient.DetailDocCache{}), res)
 	if err != nil {

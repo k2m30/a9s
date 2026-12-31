@@ -5,7 +5,6 @@ package app
 import (
 	"cmp"
 	"maps"
-	"strings"
 
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
@@ -134,19 +133,7 @@ func (c *Controller) ensureDetailState(res resource.Resource, resourceType strin
 	// detail screen without a list page ever holding it.
 	res = res.Sanitized()
 	if top.State.Detail == nil {
-		ds := &DetailState{
-			Resource:     res,
-			ResourceType: resourceType,
-			// Seed Findings with the resource's own (wave-1, fetcher-emitted)
-			// findings so the Attention section shows them. Wave-2
-			// enrichment findings are merged in later by applyFindingToState,
-			// which strips only prior wave-2 entries and preserves these.
-			Findings: append([]domain.Finding(nil), res.Findings...),
-		}
-		if len(res.AttentionDetails) > 0 {
-			ds.AttentionDetails = maps.Clone(res.AttentionDetails)
-		}
-		top.State.Detail = ds
+		top.State.Detail = &DetailState{Resource: res, ResourceType: resourceType}
 	}
 }
 
@@ -180,8 +167,8 @@ func (c *Controller) ApplyDetailFinding(f *domain.Finding, ad *domain.AttentionD
 
 // singleFindingSlice converts a single *domain.Finding into the
 // []domain.Finding slice applyFindingToState's plural contract needs, for
-// callers (ApplyDetailFinding, applyDetailFindingForResource,
-// ApplyDetailEnrichmentForResource) that carry one finding. Returns nil
+// callers (ApplyDetailFinding, applyDetailFindingForResource) that carry one
+// finding. Returns nil
 // (clear-only) for a nil finding or an empty Phrase.
 func singleFindingSlice(f *domain.Finding) []domain.Finding {
 	if f == nil || f.Phrase == "" {
@@ -247,10 +234,12 @@ func (c *Controller) applyDetailFieldUpdates(resourceType, region string, update
 		if len(fields) == 0 {
 			continue
 		}
-		merged := make(map[string]string, len(ds.Resource.Fields)+len(fields))
-		maps.Copy(merged, ds.Resource.Fields)
+		listed := ds.Resource.AsListed()
+		merged := make(map[string]string, len(listed.Fields)+len(fields))
+		maps.Copy(merged, listed.Fields)
 		maps.Copy(merged, fields)
-		ds.Resource.Fields = merged
+		listed.Fields = merged
+		ds.relist(listed)
 	}
 }
 
@@ -274,97 +263,51 @@ func (c *Controller) clearDetailFindingsForType(resourceType, region string) {
 	}
 }
 
-// ApplyDetailEnrichmentForResource applies a completed detail-enrichment result
-// to the detail screen(s) whose resource matches (resourceType, resourceID),
-// even when stacked beneath the active screen. It replaces ds.Resource with the
-// enriched resource — detail enrichers (e.g. IAM policy/role-policy) put the
-// fetched document into RawStruct, so without this the field projection and
-// subsequent YAML/JSON opens keep showing the pre-enrichment resource — and then
-// applies the wave-2 finding. No-op when no stacked detail matches.
-func (c *Controller) ApplyDetailEnrichmentForResource(resourceType, resourceID string, enriched resource.Resource, f *domain.Finding, ad *domain.AttentionDetail) {
-	c.ApplyDetailEnrichmentIn(resourceType, "", resourceID, enriched, f, ad)
+// relist puts listed in place of the listed row under ds's resource; what the
+// detail read added stays on it.
+func (ds *DetailState) relist(listed resource.Resource) {
+	if ds.Resource.Listed != nil {
+		listed = listed.WithDetail(ds.Resource)
+	}
+	ds.Resource = listed
 }
 
-// ApplyDetailEnrichmentIn is ApplyDetailEnrichmentForResource for a resource
-// read in region ("" for the session's).
-func (c *Controller) ApplyDetailEnrichmentIn(resourceType, region, resourceID string, enriched resource.Resource, f *domain.Finding, ad *domain.AttentionDetail) {
+// ApplyDetailEnrichmentIn puts the answer of a detail read on every stacked
+// detail of the resource (resourceType, resourceID) read in region ("" for the
+// session's): it takes the place of what the previous detail read added, on
+// the listed row as the screen holds it now (resource.Resource.WithDetail).
+// No-op when no stacked detail matches.
+func (c *Controller) ApplyDetailEnrichmentIn(resourceType, region, resourceID string, enriched resource.Resource) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.applyDetailEnrichmentForResourceLocked(resourceType, region, resourceID, enriched, f, ad)
+	c.applyDetailEnrichmentLocked(resourceType, region, resourceID, enriched)
 }
 
-// applyDetailEnrichmentForResourceLocked is the lock-free implementation of
-// ApplyDetailEnrichmentForResource, shared with foldEnrichDetailResultLocked
-// (both already run under c.mu). Callers must hold c.mu (write).
-func (c *Controller) applyDetailEnrichmentForResourceLocked(resourceType, region, resourceID string, enriched resource.Resource, f *domain.Finding, ad *domain.AttentionDetail) {
+// applyDetailEnrichmentLocked is the lock-free implementation of
+// ApplyDetailEnrichmentIn. Callers must hold c.mu (write).
+func (c *Controller) applyDetailEnrichmentLocked(resourceType, region, resourceID string, enriched resource.Resource) {
 	// The detail enricher's own read of AWS: one resource, so the boundary is
 	// affordable here under the lock, unlike a page of rows.
 	enriched = enriched.Sanitized()
-	// Every issue-severity finding the enricher found
-	// must reach ds.Findings, not just the caller-folded (f, ad) pair —
-	// primaryWave2Finding only recognizes "wave2:"-sourced findings and folds
-	// them to a single worst-severity one, so a wave1-sourced finding set an
-	// on-demand DetailEnrich computes (e.g. transfer_children.go's
-	// cert-expiry checks) would otherwise never reach an already-open
-	// detail. applyFindingToState already re-tags every non-"wave2:" finding
-	// with wave2SourceUnattributed before appending, and sorts Broken before
-	// Warning when the Attention block renders — both reused unchanged here.
-	fallbackFindings := singleFindingSlice(f)
-	attentionDetails := singleAttentionDetailMap(f, ad)
-	if len(enriched.AttentionDetails) > 0 {
-		attentionDetails = enriched.AttentionDetails
-	}
 	for i := range c.stack {
 		if c.stack[i].ID != runtime.ScreenDetail || !c.showsLocked(&c.stack[i], resourceType, region, resourceID) {
 			continue
 		}
 		ds := c.stack[i].State.Detail
-		findings := fallbackFindings
-		if len(enriched.Findings) > 0 {
-			// Some DetailEnrichers (enrichPolicy/enrichRolePolicy) pass the
-			// resource's own wave1 Findings through unchanged in
-			// enriched.Findings — filter those back out, or the
-			// strip-then-append cycle below would re-append and retag a
-			// duplicate of an already-seeded finding on every enrichment
-			// cycle (e.g. a policy's orphan/unattached finding, re-opened
-			// each time the detail re-enriches).
-			findings = newlyReportedFindings(ds.Findings, enriched.Findings)
-		}
-		ds.Resource = enriched
-		c.applyFindingToState(ds, findings, attentionDetails)
+		ds.Resource = ds.Resource.AsListed().WithDetail(enriched)
+		c.relocateCursor(ds)
 	}
 }
 
-// primaryWave2Finding extracts the WORST-severity wave2 Finding (and its
-// companion AttentionDetail, if present) from r.Findings / r.AttentionDetails
-// for wiring into applyDetailEnrichmentForResourceLocked, whose signature
-// carries exactly one Finding + one AttentionDetail. Both return values are
-// nil when no wave2 finding is present (detail view shows no Attention
-// section).
-//
-// This duplicates internal/tui/app_enrich_fold.go's identical helper rather
-// than sharing it: core/app cannot import internal/tui (wrong layering
-// direction — the TUI adapter imports core/app, not the reverse). Both
-// copies must stay in sync if this logic ever changes.
-func primaryWave2Finding(r resource.Resource) (*domain.Finding, *domain.AttentionDetail) {
-	var wave2 []domain.Finding
-	for _, f := range r.Findings {
-		if strings.HasPrefix(f.Source, "wave2:") {
-			wave2 = append(wave2, f)
-		}
-	}
-	if len(wave2) == 0 {
-		return nil, nil
-	}
-	finding := domain.WorstSeverityFinding(wave2)
-	var ad *domain.AttentionDetail
-	if r.AttentionDetails != nil {
-		if got, ok := r.AttentionDetails[finding.Code]; ok && len(got.Rows) > 0 {
-			adVal := got
-			ad = &adVal
-		}
-	}
-	return &finding, ad
+// relocateCursor keeps the cursor on the row the operator is reading, wherever
+// a change of ds's resource put it. The row is named rather than numbered: a
+// more severe finding sorts above the ones already there, so the index moves
+// even though the row does not. The name was recorded from the body the
+// operator is looking at (cursorLayout), so it holds on every path that
+// rebuilds the block, including the sweep's, where the session truncated-ID
+// set has already moved and no reconstruction of the old block can be trusted.
+func (c *Controller) relocateCursor(ds *DetailState) {
+	ds.FieldCursor = relocateDetailCursor(ds.cursorLayout, ds.FieldCursor, c.buildDetailFieldItems(ds))
 }
 
 // FoldEnrichDetailResult folds a completed on-demand detail-enrichment
@@ -400,8 +343,7 @@ func (c *Controller) foldEnrichDetailResultLocked(msg messages.EnrichDetailResul
 	if !domain.DetailResultApplies(msg.Err) {
 		return intents, tasks
 	}
-	ef, ad := primaryWave2Finding(msg.EnrichedRes)
-	c.applyDetailEnrichmentForResourceLocked(msg.ResourceType, msg.Region, msg.ResourceID, msg.EnrichedRes, ef, ad)
+	c.applyDetailEnrichmentLocked(msg.ResourceType, msg.Region, msg.ResourceID, msg.EnrichedRes)
 	c.regenerateTextScreenLocked(msg.ResourceType, msg.Region, msg.ResourceID, msg.EnrichedRes, nil)
 	return intents, tasks
 }
@@ -411,7 +353,7 @@ func (c *Controller) foldEnrichDetailResultLocked(msg messages.EnrichDetailResul
 // for each screen showing (resourceType, region, resourceID) —
 // not just the top one. Mirrors the stack-wide matching every sibling fold
 // in this file uses (applyDetailFindingsForResource,
-// clearDetailFindingsForType, applyDetailEnrichmentForResourceLocked): open
+// clearDetailFindingsForType, applyDetailEnrichmentLocked): open
 // YAML, then open JSON on top of it — a newer detail operation begins,
 // invalidating the YAML operation's own in-flight enrich result, so only the
 // JSON operation's result ever folds. Both screens describe the SAME
@@ -456,84 +398,40 @@ func (c *Controller) RegenerateTextScreens(resourceType, region, resourceID stri
 	c.regenerateTextScreenLocked(resourceType, region, resourceID, enriched, colour)
 }
 
-// newlyReportedFindings returns the subset of candidates whose Code is not
-// already present among current's non-"wave2:"-tagged ("seed") entries — the
-// pre-enrichment resource's own wave1 findings, which applyFindingToState's
-// strip-then-append cycle always keeps untouched across repeated calls.
-func newlyReportedFindings(current, candidates []domain.Finding) []domain.Finding {
-	seedCodes := make(map[domain.FindingCode]bool, len(current))
-	for _, fi := range current {
-		if !strings.HasPrefix(string(fi.Source), "wave2:") {
-			seedCodes[fi.Code] = true
-		}
-	}
-	out := make([]domain.Finding, 0, len(candidates))
-	for _, fi := range candidates {
-		if !seedCodes[fi.Code] {
-			out = append(out, fi)
-		}
-	}
-	return out
-}
-
-// applyFindingToState merges (or clears, when findings is empty) wave-2
-// enrichment findings on the given DetailState, adjusting FieldCursor for the
-// change in the attention-prepend size. Strips every prior wave-2 finding
-// FIRST, then appends the ENTIRE findings slice — a multi-condition resource's
-// Attention block must show every independently-evaluated finding, not just
-// one, so callers pass the full per-resource slice rather than looping this
-// method once per finding (which would strip the previous iteration's
-// just-appended entry). Callers must hold c.mu (write).
+// applyFindingToState puts a background check's findings, all of them, in
+// place of the ones an earlier check left on ds's listed row, with their
+// attention rows; none clears them. What the detail read added is not a
+// background check's and stays. Callers must hold c.mu (write).
 func (c *Controller) applyFindingToState(ds *DetailState, findings []domain.Finding, attentionDetails map[domain.FindingCode]domain.AttentionDetail) {
-	// The row the cursor is reading, named rather than numbered: the block is
-	// about to be rebuilt and a more severe finding sorts above the ones
-	// already there, so the index moves even though the row does not. The name
-	// was recorded from the body the operator is looking at, so it holds on
-	// every path that rebuilds the block — including the sweep's, where the
-	// session truncated-ID set has already moved and no reconstruction of the
-	// old block can be trusted.
-	was := ds.cursorLayout
-
 	findings = domain.SanitizedFindings(findings)
 	attentionDetails = domain.SanitizedAttentionDetails(attentionDetails)
 
-	// Strip prior wave-2 findings: a second result for this resource replaces
-	// the first rather than accumulating beside it.
-	if len(ds.Findings) > 0 {
-		kept := ds.Findings[:0:0]
-		for _, fi := range ds.Findings {
-			if strings.HasPrefix(string(fi.Source), "wave2:") {
-				if ds.AttentionDetails != nil {
-					delete(ds.AttentionDetails, fi.Code)
-				}
-				continue
-			}
-			kept = append(kept, fi)
+	listed := ds.Resource.AsListed()
+	details := map[domain.FindingCode]domain.AttentionDetail{}
+	maps.Copy(details, listed.AttentionDetails)
+	var kept []domain.Finding
+	for _, fi := range listed.Findings {
+		if fi.IsWave2Sourced() {
+			delete(details, fi.Code)
+			continue
 		}
-		ds.Findings = kept
+		kept = append(kept, fi)
 	}
-
 	for _, f := range findings {
 		if f.Phrase == "" {
 			continue
 		}
-		finding := f
-		if !strings.HasPrefix(string(finding.Source), "wave2:") {
-			finding.Source = wave2SourceUnattributed
+		if !f.IsWave2Sourced() {
+			f.Source = wave2SourceUnattributed
 		}
-		ds.Findings = append(ds.Findings, finding)
-		if ad, ok := attentionDetails[finding.Code]; ok && len(ad.Rows) > 0 {
-			if ds.AttentionDetails == nil {
-				ds.AttentionDetails = make(map[domain.FindingCode]domain.AttentionDetail, 1)
-			}
-			ds.AttentionDetails[finding.Code] = ad
+		kept = append(kept, f)
+		if ad, ok := attentionDetails[f.Code]; ok && len(ad.Rows) > 0 {
+			details[f.Code] = ad
 		}
 	}
-
-	// Keep the cursor on the row the operator was reading, wherever the
-	// rebuild put it — an Attention entry a more severe finding sorted down,
-	// or a content field the block pushed along, by the one rule.
-	ds.FieldCursor = relocateDetailCursor(was, ds.FieldCursor, c.buildDetailFieldItems(ds))
+	listed.Findings, listed.AttentionDetails = kept, details
+	ds.relist(listed)
+	c.relocateCursor(ds)
 }
 
 // ApplyDetailRelated replaces the RelatedRows slice on the top detail screen's

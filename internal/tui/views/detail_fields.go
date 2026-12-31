@@ -91,13 +91,6 @@ func (m DetailModel) renderFromFieldList(keyW int) string {
 				// projection.buildItems).
 				// General sub-fields have Key == Value (raw YAML line).
 				if item.Key != item.Value {
-					// Attention phrase rows (IndentLevel == 1) collapse to value-only on
-					// the cursor row too — consistent with the non-cursor branch.
-					// AttentionDetails rows (IndentLevel == 3) keep Key: Value labels.
-					if item.Path == "Attention" && item.IndentLevel == 1 {
-						line = indent + item.Value
-						break
-					}
 					line = indent + item.Key + ": " + item.Value
 					break
 				}
@@ -140,20 +133,6 @@ func (m DetailModel) renderFromFieldList(keyW int) string {
 				}
 				// Injected sub-fields with separate Key/Value (e.g., EC2 status checks).
 				if item.Key != item.Value {
-					// Attention phrase rows (IndentLevel == 1) use splitKeyValue:
-					// Key = raw phrase, Value = glyph + capitalized phrase. Only the
-					// Value is painted — the short form fits the viewport without
-					// truncation. IndentLevel == 1 distinguishes phrase rows from
-					// AttentionDetails rows (IndentLevel == 3) which must always render
-					// as Key: Value to preserve their labels (e.g. "Action: reboot").
-					if item.Path == "Attention" && item.IndentLevel == 1 {
-						val := item.Value
-						if item.ColorTier != "" {
-							val = styles.TierColorStyle(item.ColorTier).Render(val)
-						}
-						line = subFieldIndent(item.IndentLevel) + val
-						break
-					}
 					val := item.Value
 					if item.ColorTier != "" {
 						val = styles.TierColorStyle(item.ColorTier).Render(val)

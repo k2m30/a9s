@@ -172,6 +172,7 @@ func (spec detailEnrichSpec[E]) enrich(ctx context.Context, dctx *DetailEnrichme
 
 	fetchCtx := context.WithValue(WithDetailOp(ctx, dctx.OpID), detailPolicyDocsKey{}, dctx.PolicyDocs)
 	notRead := map[string]string{}
+	var readInPart []string
 	var errs []error
 	for reads := spec.reads; len(reads) > 0; {
 		n := len(reads)
@@ -195,6 +196,13 @@ func (spec detailEnrichSpec[E]) enrich(ctx context.Context, dctx *DetailEnrichme
 				continue
 			case err == nil || partial:
 				item = takeMembers(item, got.answer, members)
+				if partial {
+					cause := CauseInRegion(err, dctx.Clients.Region)
+					if _, named := errors.AsType[failuresErr](err); !named && !strings.Contains(cause, r.op) {
+						cause = r.op + ": " + cause
+					}
+					readInPart = append(readInPart, cause)
+				}
 			default:
 				for _, name := range members {
 					if reflect.ValueOf(item).FieldByName(name).IsZero() {
@@ -216,7 +224,7 @@ func (spec detailEnrichSpec[E]) enrich(ctx context.Context, dctx *DetailEnrichme
 	} else {
 		res.RawStruct = item
 	}
-	res.NotRead = notRead
+	res.NotRead, res.ReadInPart = notRead, readInPart
 	switch len(errs) {
 	case 0:
 		return res, nil
@@ -232,9 +240,8 @@ func (spec detailEnrichSpec[E]) enrich(ctx context.Context, dctx *DetailEnrichme
 	return res, domain.PartialDetailErr{Err: errors.New(strings.Join(distinct(causes), "; "))}
 }
 
-// detailItem is res as the list returned it, in E: a re-enrichment (detail,
-// YAML and JSON each ask for one) is handed the E an earlier one attached, and
-// the members that one added are dropped.
+// detailItem is the listed row res in E, with the members the reads add empty.
+// The registration hands every enricher a listed row (bindTypes).
 func detailItem[E any](res resource.Resource) (item E, ok bool) {
 	if whole, is := any(res).(E); is {
 		return whole, true
@@ -245,9 +252,6 @@ func detailItem[E any](res resource.Resource) (item E, ok bool) {
 		return item, ok
 	}
 	raw := reflect.ValueOf(res.RawStruct)
-	if raw.Type() == dst.Type() {
-		raw = raw.Field(0)
-	}
 	if raw.Type() != dst.Field(0).Type() {
 		return item, false
 	}

@@ -47,7 +47,7 @@ func TestT261_DetailShowsAScriptOnItsLines(t *testing.T) {
 	}
 
 	// The cursor walks every line, and copy on the header or on a line gives the script.
-	whole := strings.Join(want, "\n")
+	whole := strings.Join(want, "\n") + "\n"
 	visited := 0
 	for range 200 {
 		body := page.ctrl.Snapshot().Body.Detail

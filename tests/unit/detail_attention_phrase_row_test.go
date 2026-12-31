@@ -46,7 +46,7 @@ func TestDetailAttention_PhraseRowIsPaintedOnceInItsDisplayForm(t *testing.T) {
 
 	var display string
 	for _, f := range body.Fields {
-		if f.Path == "Attention" && f.IndentLevel == 1 && f.Key == rawPhrase {
+		if f.IndentLevel == 1 && f.Path == "Attention" && strings.EqualFold(strings.TrimLeft(f.Value, "!~ "), rawPhrase) {
 			display = f.Value
 			break
 		}

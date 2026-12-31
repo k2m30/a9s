@@ -217,13 +217,6 @@ func (m Model) handleNavigate(msg messages.Navigate) (tea.Model, tea.Cmd) {
 		// Initialise related rows from registered defs so the controller body
 		// shows loading state immediately (mirrors newRightColumn on SetSize).
 		m.ctrl.InitDetailRelatedRows(result.ResolvedType)
-		// EnsureDetailState above seeds ds.Findings/ds.AttentionDetails from
-		// result.Resource.Findings/AttentionDetails verbatim (a freshly-pushed
-		// ScreenDetail always hits ensureDetailState's non-nil branch),
-		// carrying every wave-2 finding ApplyWave2ToRow appended — a resource
-		// can have more than one independently-evaluated condition.
-		// primaryWave2Finding surfaces only the WORST-severity one, so applying
-		// it here would strip the rest down to that single entry.
 		// Create a transient detail model only to configure the controller state
 		// (SetNavProvider seeds navigable-field data into the ctrl).
 		d := views.NewDetailWithCtrl(*result.Resource, result.ResolvedType, m.viewConfig, m.keys, m.ctrl)

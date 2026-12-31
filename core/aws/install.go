@@ -118,12 +118,14 @@ func bindTypes(types []catalog.ResourceTypeDef) []catalog.ResourceTypeDef {
 		}
 		if enrich := td.DetailEnrich; enrich != nil {
 			td.DetailEnrich = func(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
-				before := slices.Clone(res.Findings)
-				out, err := enrich(ctx, clients, res)
+				listed := res.AsListed()
+				out, err := enrich(ctx, clients, listed)
 				if !domain.DetailResultApplies(err) {
 					return out, err
 				}
-				return rebindEnriched(short, before, out), err
+				out = rebindEnriched(short, listed.Findings, out)
+				out.Listed = &listed
+				return out, err
 			}
 		}
 	}

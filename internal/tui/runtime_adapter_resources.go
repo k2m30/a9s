@@ -213,9 +213,7 @@ func (m Model) handleEnrichDetailResult(msg messages.EnrichDetailResult) (tea.Mo
 		return m, tea.Batch(flashCmd, coreCmd)
 	}
 
-	ef, ad := primaryWave2Finding(msg.EnrichedRes)
-	m.ctrl.ApplyDetailEnrichmentIn(msg.ResourceType, msg.Region, msg.ResourceID, msg.EnrichedRes, ef, ad)
-
+	m.ctrl.ApplyDetailEnrichmentIn(msg.ResourceType, msg.Region, msg.ResourceID, msg.EnrichedRes)
 	m.ctrl.RegenerateTextScreens(msg.ResourceType, msg.Region, msg.ResourceID, msg.EnrichedRes, views.ColourText)
 	return m, tea.Batch(flashCmd, coreCmd)
 }

@@ -443,6 +443,8 @@ func TestEnrichEc2_EmptyUserDataValue_EmptyString(t *testing.T) {
 	}
 }
 
+// A refresh is handed the row an earlier read enriched, and reads from the
+// listed row under it.
 func TestEnrichEc2_InstanceEnrichedRawStruct_Accepted(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte(ec2TestUserDataPlain))
 	fake := &enrichEc2Fake{
@@ -461,6 +463,7 @@ func TestEnrichEc2_InstanceEnrichedRawStruct_Accepted(t *testing.T) {
 			UserData: "stale-previous-userdata",
 		},
 	}
+	res.Listed = &resource.Resource{ID: res.ID, RawStruct: res.RawStruct.(awsclient.InstanceEnriched).Instance}
 
 	got, err := enricher(context.Background(), makeEc2Ctx(fake), res)
 	if err != nil {

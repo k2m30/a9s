@@ -352,6 +352,8 @@ func TestEnrichPolicy_CacheMiss_SecondCallUsesCacheNotAPI(t *testing.T) {
 	}
 }
 
+// A refresh is handed the row an earlier read enriched, and reads from the
+// listed row under it.
 func TestEnrichPolicy_PolicyEnrichedRawStruct_Accepted(t *testing.T) {
 	const policyArn = "arn:aws:iam::123456789012:policy/already-enriched"
 	docJSON := `{"Version":"2012-10-17","Statement":[]}`
@@ -382,6 +384,7 @@ func TestEnrichPolicy_PolicyEnrichedRawStruct_Accepted(t *testing.T) {
 			},
 		},
 	}
+	res.Listed = &resource.Resource{ID: res.ID, RawStruct: res.RawStruct.(awsclient.PolicyEnriched).Policy}
 
 	got, err := enricher(context.Background(), ctx, res)
 	if err != nil {

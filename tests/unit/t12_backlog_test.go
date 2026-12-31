@@ -327,9 +327,9 @@ func t12TaskListRow(t *testing.T, fake t12ECSFake, id string) t12Verdict {
 // verdict is what a lane says about the task's termination: failed, not
 // inspected with its cause, or nothing.
 func (v t12Verdict) verdict() string {
-	joined := strings.Join(v.attention, " ")
+	joined := strings.ToLower(strings.Join(v.attention, " "))
 	switch {
-	case strings.Contains(joined, domain.NotInspectedPhrase+": ecs:DescribeTaskDefinition denied"):
+	case strings.Contains(joined, strings.ToLower(domain.NotInspectedPhrase+": ecs:DescribeTaskDefinition denied")):
 		return "not inspected: ecs:DescribeTaskDefinition denied"
 	case v.color == "broken":
 		return "failed"

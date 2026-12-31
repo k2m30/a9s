@@ -125,7 +125,7 @@ func TestCappedRow_DetailOpenRunsItsChecks(t *testing.T) {
 
 	entries := topAttentionEntries(t, c)
 	joined := strings.Join(entries, " ")
-	if !strings.Contains(joined, onDemandPhrase()) {
+	if !strings.Contains(strings.ToLower(joined), strings.ToLower(onDemandPhrase())) {
 		t.Errorf("the opened row's Attention block reads %v, want the finding %q the on-demand check found", entries, onDemandPhrase())
 	}
 	if strings.Contains(strings.ToLower(joined), domain.NotInspectedPhrase) {
@@ -357,7 +357,7 @@ func TestCappedRow_OnDemandRefusalNamesTheCall(t *testing.T) {
 	want := domain.NotInspectedPhrase + ": " + uninspectedCheck
 	entries := topAttentionEntries(t, c)
 	joined := strings.Join(entries, " ")
-	if !strings.Contains(joined, want) {
+	if !strings.Contains(strings.ToLower(joined), strings.ToLower(want)) {
 		t.Errorf("a row whose on-demand check was refused reads %v, want %q — the refusal names the call, not the cap", entries, want)
 	}
 	if got := c.GetListEnrichmentFindings("ec2")[rows[0].ID]; len(got) != 1 {

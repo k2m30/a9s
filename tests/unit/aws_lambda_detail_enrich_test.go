@@ -251,6 +251,8 @@ func TestEnrichLambda_FallsBackToArn_WhenNameEmpty(t *testing.T) {
 	}
 }
 
+// A refresh is handed the row an earlier read enriched, and reads from the
+// listed row under it.
 func TestEnrichLambda_FunctionEnrichedRawStruct_Accepted(t *testing.T) {
 	fake := &enrichLambdaFake{
 		getFunctionFn: func(_ *lambda.GetFunctionInput) (*lambda.GetFunctionOutput, error) {
@@ -270,6 +272,7 @@ func TestEnrichLambda_FunctionEnrichedRawStruct_Accepted(t *testing.T) {
 			FunctionConfiguration: makeLambdaCfg(lambdaTestName, lambdaTestArn),
 		},
 	}
+	res.Listed = &resource.Resource{ID: res.ID, RawStruct: res.RawStruct.(awsclient.FunctionEnriched).FunctionConfiguration}
 
 	got, err := enricher(context.Background(), makeLambdaCtx(fake), res)
 	if err != nil {

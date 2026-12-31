@@ -195,6 +195,8 @@ func TestEnrichSns_MalformedJSONLookingAttribute_KeptAsRawString(t *testing.T) {
 	}
 }
 
+// A refresh is handed the row an earlier read enriched, and reads from the
+// listed row under it.
 func TestEnrichSns_TopicEnrichedRawStruct_Accepted(t *testing.T) {
 	fake := &enrichSnsFake{
 		getAttrsFn: func(_ *sns.GetTopicAttributesInput) (*sns.GetTopicAttributesOutput, error) {
@@ -212,6 +214,7 @@ func TestEnrichSns_TopicEnrichedRawStruct_Accepted(t *testing.T) {
 			Attributes: map[string]any{"DisplayName": "stale-previous-name"},
 		},
 	}
+	res.Listed = &resource.Resource{ID: res.ID, RawStruct: res.RawStruct.(awsclient.TopicEnriched).Topic}
 
 	got, err := enricher(context.Background(), makeSnsCtx(fake), res)
 	if err != nil {

@@ -224,16 +224,14 @@ type DetailState struct {
 	RelatedFilter       string `json:"related_filter,omitempty"`
 	RelatedFilterActive bool   `json:"related_filter_active,omitempty"`
 
-	// Per-screen data: set once at push via EnsureDetailState, updated by enrichment.
+	// Resource is what the screen shows: the row it was opened on, as the
+	// background checks have judged it since, with what the last detail read
+	// added (Resource.Listed is the row without it).
 	Resource resource.Resource `json:"resource,omitzero"`
 	// ResourceType is the canonical short name (e.g. "ec2", "rds").
 	ResourceType string `json:"resource_type,omitempty"`
 	// RelatedRows holds the resolved related-panel rows (populated by ApplyDetailRelated).
 	RelatedRows []DetailRelatedRow `json:"related_rows,omitempty"`
-	// Findings holds wave-2 enrichment findings for this resource (set by ApplyDetailFinding).
-	Findings []domain.Finding `json:"findings,omitempty"`
-	// AttentionDetails holds per-finding detail rows (set by ApplyDetailFinding).
-	AttentionDetails map[domain.FindingCode]domain.AttentionDetail `json:"attention_details,omitempty"`
 	// cursorLayout is what the LAST BUILD of the body — the one the operator
 	// is looking at — observed about the row under the cursor and the size of
 	// the Attention block it was indexed against. snapshot() is the only writer,
@@ -242,7 +240,7 @@ type DetailState struct {
 	// identity recorded here.
 	//
 	// Recorded rather than recomputed: the block depends on more than
-	// ds.Findings — the "not inspected" entry comes from the session
+	// the findings — the "not inspected" entry comes from the session
 	// truncated-ID set, which the runtime writes before the controller applies
 	// the intent — so anything derived later describes a layout that was never
 	// on screen. Unexported, and so never serialised: it is a record of what a
@@ -281,7 +279,7 @@ type DetailRelatedRow struct {
 // mirroring DetailState.Resource. GetTextResource reads it directly instead
 // of re-resolving through the row cache, so a y/J toggle (or any other
 // GetTextResource caller) sees enriched fields even when no Detail screen is
-// on the stack to have received them via ApplyDetailEnrichmentForResource.
+// on the stack to have received them via ApplyDetailEnrichmentIn.
 type TextState struct {
 	Lines        []string          `json:"lines,omitempty"`
 	Search       string            `json:"search,omitempty"`

@@ -238,7 +238,7 @@ func TestUninspectedRow_DetailAttentionCarriesNotInspected(t *testing.T) {
 	// screen.
 	joined := strings.Join(attention, " ")
 	want := domain.NotInspectedPhrase + ": " + uninspectedCheck
-	if !strings.Contains(joined, want) {
+	if !strings.Contains(strings.ToLower(joined), strings.ToLower(want)) {
 		t.Errorf("the Attention entry reads %v, want one entry %q — the row reached the detail view "+
 			"without the check that refused, so the operator is told a check failed and not which",
 			attention, want)

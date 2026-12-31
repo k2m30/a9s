@@ -218,6 +218,14 @@ func (r Resource) Sanitized() Resource {
 	r.AttentionDetails = SanitizedAttentionDetails(r.AttentionDetails)
 	r.RawStruct = SanitizedRawStruct(r.RawStruct)
 	r.NotRead = sanitizedFields(r.NotRead)
+	r.ReadInPart = slices.Clone(r.ReadInPart)
+	for i, cause := range r.ReadInPart {
+		r.ReadInPart[i] = Sanitize(cause)
+	}
+	if r.Listed != nil {
+		listed := r.Listed.Sanitized()
+		r.Listed = &listed
+	}
 	return r
 }
 
@@ -240,7 +248,9 @@ func (r Resource) NeedsSanitizing() bool {
 			return true
 		}
 	}
-	return findingsDirty(r.Findings) ||
+	return anyDirty(r.ReadInPart...) ||
+		(r.Listed != nil && r.Listed.NeedsSanitizing()) ||
+		findingsDirty(r.Findings) ||
 		attentionDirty(r.AttentionDetails) ||
 		(r.RawStruct != nil && hasHostileString(reflect.ValueOf(r.RawStruct), 0))
 }
@@ -306,8 +316,22 @@ func SanitizedRawStruct(v any) any {
 	if !hasHostileString(src, 0) {
 		return v
 	}
+	return copied(src, sanitizeText, Sanitize)
+}
+
+// DeepCopy returns a copy of v that shares nothing reachable through its
+// exported fields.
+func DeepCopy(v any) any {
+	if v == nil {
+		return nil
+	}
+	same := func(s string) string { return s }
+	return copied(reflect.ValueOf(v), same, same)
+}
+
+func copied(src reflect.Value, leaf, key func(string) string) any {
 	dst := reflect.New(src.Type()).Elem()
-	copyClean(dst, src, 0)
+	copyInto(dst, src, 0, leaf, key)
 	return dst.Interface()
 }
 
@@ -343,35 +367,35 @@ func hasHostileString(v reflect.Value, depth int) bool {
 	return false
 }
 
-// copyClean writes src into the addressable dst with every string leaf
-// sanitised. An unexported field is copied as it stands by the struct
+// copyInto writes src into the addressable dst with every string leaf as leaf
+// makes it and every string map key as key does. An unexported field is copied as it stands by the struct
 // assignment below and never visited: the AWS types carry only serde markers
 // there, and reflect could not write to it anyway.
-func copyClean(dst, src reflect.Value, depth int) {
+func copyInto(dst, src reflect.Value, depth int, leaf, key func(string) string) {
 	if depth > maxRawStructDepth || !src.IsValid() {
 		return
 	}
 	switch src.Kind() {
 	case reflect.String:
-		dst.SetString(sanitizeText(src.String()))
+		dst.SetString(leaf(src.String()))
 	case reflect.Pointer:
 		if src.IsNil() {
 			return
 		}
 		dst.Set(reflect.New(src.Type().Elem()))
-		copyClean(dst.Elem(), src.Elem(), depth+1)
+		copyInto(dst.Elem(), src.Elem(), depth+1, leaf, key)
 	case reflect.Interface:
 		if src.IsNil() {
 			return
 		}
 		inner := reflect.New(src.Elem().Type()).Elem()
-		copyClean(inner, src.Elem(), depth+1)
+		copyInto(inner, src.Elem(), depth+1, leaf, key)
 		dst.Set(inner)
 	case reflect.Struct:
 		dst.Set(src)
 		for i := range src.NumField() {
 			if src.Type().Field(i).IsExported() {
-				copyClean(dst.Field(i), src.Field(i), depth+1)
+				copyInto(dst.Field(i), src.Field(i), depth+1, leaf, key)
 			}
 		}
 	case reflect.Slice:
@@ -380,26 +404,26 @@ func copyClean(dst, src reflect.Value, depth int) {
 		}
 		dst.Set(reflect.MakeSlice(src.Type(), src.Len(), src.Len()))
 		for i := range src.Len() {
-			copyClean(dst.Index(i), src.Index(i), depth+1)
+			copyInto(dst.Index(i), src.Index(i), depth+1, leaf, key)
 		}
 	case reflect.Array:
 		for i := range src.Len() {
-			copyClean(dst.Index(i), src.Index(i), depth+1)
+			copyInto(dst.Index(i), src.Index(i), depth+1, leaf, key)
 		}
 	case reflect.Map:
 		if src.IsNil() {
 			return
 		}
 		dst.Set(reflect.MakeMapWithSize(src.Type(), src.Len()))
-		for _, key := range src.MapKeys() {
-			cleanKey := reflect.New(key.Type()).Elem()
-			if key.Kind() == reflect.String {
-				cleanKey.SetString(Sanitize(key.String()))
+		for _, k := range src.MapKeys() {
+			cleanKey := reflect.New(k.Type()).Elem()
+			if k.Kind() == reflect.String {
+				cleanKey.SetString(key(k.String()))
 			} else {
-				copyClean(cleanKey, key, depth+1)
+				copyInto(cleanKey, k, depth+1, leaf, key)
 			}
 			cleanVal := reflect.New(src.Type().Elem()).Elem()
-			copyClean(cleanVal, src.MapIndex(key), depth+1)
+			copyInto(cleanVal, src.MapIndex(k), depth+1, leaf, key)
 			dst.SetMapIndex(cleanKey, cleanVal)
 		}
 	default:

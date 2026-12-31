@@ -432,6 +432,8 @@ func TestEnrichS3_ClientWithoutBucketAPIs_ReturnsError(t *testing.T) {
 	}
 }
 
+// A refresh is handed the row an earlier read enriched, and reads from the
+// listed row under it.
 func TestEnrichS3_BucketEnrichedRawStruct_Accepted(t *testing.T) {
 	enricher := s3Enricher(t)
 
@@ -442,6 +444,7 @@ func TestEnrichS3_BucketEnrichedRawStruct_Accepted(t *testing.T) {
 			Policy: "stale-previous-policy",
 		},
 	}
+	res.Listed = &resource.Resource{ID: res.ID, RawStruct: res.RawStruct.(awsclient.BucketEnriched).Bucket}
 
 	got, err := enricher(context.Background(), makeS3Ctx(fullS3Fake()), res)
 	if err != nil {

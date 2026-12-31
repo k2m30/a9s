@@ -55,11 +55,9 @@ func TestDetailRowIdentities_AreUniqueAcrossEveryDemoFixture(t *testing.T) {
 		for _, res := range page.Resources {
 			walked++
 			ds := &DetailState{
-				Resource:         res,
-				ResourceType:     short,
-				Findings:         res.Findings,
-				AttentionDetails: res.AttentionDetails,
-				ViewportWidth:    120,
+				Resource:      res,
+				ResourceType:  short,
+				ViewportWidth: 120,
 			}
 			built := c.buildDetailFieldItems(ds)
 			rows += len(built.items)

@@ -276,7 +276,7 @@ func TestT9bDev_DetailRowsRenderOnceInDeclaredOrder(t *testing.T) {
 			twice := false
 			switch {
 			case r.IsSubField:
-				if r.Key != "" && r.Key != r.Value && !(r.Path == "Attention" && r.IndentLevel == 1) {
+				if r.Key != "" && r.Key != r.Value {
 					label := t9bDevRenderedLabel(r.Key)
 					twice = strings.Contains(r.Key, ": ") && label != "" && t9bDevRenderedLabel(r.Value) == label
 				}
