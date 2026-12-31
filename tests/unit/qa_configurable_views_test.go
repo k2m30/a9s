@@ -717,6 +717,9 @@ func TestQA_DetailViewPaths_Redis(t *testing.T) {
 
 	for _, df := range vd.Detail {
 		path := df.String()
+		if filledByDetailRead("redis", path) {
+			continue
+		}
 		t.Run(path, func(t *testing.T) {
 			result := fieldpath.ExtractSubtree(rg, path)
 			if result == "" {
@@ -938,11 +941,9 @@ func TestQA_DetailViewPaths_Secrets(t *testing.T) {
 	secret := realisticSecretListEntry()
 	vd := config.DefaultViewDef("secrets")
 
-	// A path the type's detail read fills is not on the listed entry.
-	computed := catalog.FindAny("secrets").ComputedDetailPaths
 	for _, df := range vd.Detail {
 		path := df.String()
-		if slices.Contains(computed, path) {
+		if filledByDetailRead("secrets", path) {
 			continue
 		}
 		t.Run(path, func(t *testing.T) {
@@ -1126,4 +1127,10 @@ func TestQA_Secrets_MinimalFields(t *testing.T) {
 	if got := fieldpath.ExtractSubtree(secret, "Tags"); got != "" && got != "null" {
 		t.Errorf("expected empty or null for nil Tags, got %q", got)
 	}
+}
+
+// filledByDetailRead reports whether the type's detail read fills path, which
+// its listed SDK struct therefore does not carry.
+func filledByDetailRead(typ, path string) bool {
+	return slices.Contains(catalog.FindAny(typ).ComputedDetailPaths, path)
 }

@@ -89,3 +89,11 @@ func TestT261_MSK_ShowsWhichAddressAClientUses(t *testing.T) {
 		page.wantShown(t, "BootstrapBrokers", want)
 	}
 }
+
+// A replication group carries no engine version and no parameter group; its
+// member clusters do.
+func TestT261_Redis_ShowsWhatItRuns(t *testing.T) {
+	page, _ := t261b1Open(t, "redis", fixtures.ProdRedisID)
+	page.wantShown(t, "EngineVersion", "7.1")
+	page.wantShown(t, "CacheParameterGroup", "default.redis7")
+}

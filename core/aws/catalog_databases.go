@@ -268,11 +268,13 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			{Key: "nodes", Title: "Nodes", Width: 8},
 			{Key: "endpoint", Title: "Endpoint", Width: 40},
 		},
-		Color:          colorRedis,
-		StateEnum:      redisReplicationGroupStatuses,
-		NormalStates:   []string{"available"},
-		UnknownState:   CodeRedisUnrecognisedStatus,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.ElastiCache} }),
+		ComputedDetailPaths: []string{"EngineVersion", "CacheParameterGroup", "PreferredMaintenanceWindow", "CacheSubnetGroupName", "SecurityGroups"},
+		DetailEnrich:        enrichRedis,
+		Color:               colorRedis,
+		StateEnum:           redisReplicationGroupStatuses,
+		NormalStates:        []string{"available"},
+		UnknownState:        CodeRedisUnrecognisedStatus,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.ElastiCache} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchRedisPage(ctx, c.ElastiCache, continuationToken)
 		}),

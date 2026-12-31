@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of a Redis replication group shows the engine version, parameter
+  group, maintenance window, subnet group and security groups of its first
+  member cluster.
 - The detail of an MSK cluster shows the broker addresses a client connects to.
   This needs one more read permission, `kafka:GetBootstrapBrokers`, in
   `docs/iam-policy.json`.

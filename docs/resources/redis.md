@@ -178,6 +178,15 @@ No Wave 2 signals.
   - a9s-devops (2026-04-23): possible=yes (Option B bulk-lookup), worth=no at list level. The Wave-1 `shard <ng-id>: modifying` phrase plus the per-node AZ visibility in the detail view already tells the operator "a shard is transitioning and here's where it lives" — which is what they need to decide the next action. Adding CloudTrail on top without solving rate-limit discipline invites regressions on medium+ accounts. Operators wanting exact event timestamps drill into `ct-events` from detail.
 - OUT OF SCOPE: per-shard replication lag (`NodeGroup` does not expose it; only CloudWatch does — already listed above).
 
+### 3.4 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the group's first member cluster. List views are never affected.
+
+- AWS API: `DescribeCacheClusters` of `MemberClusters[0]`
+- Payload: `EngineVersion`, `CacheParameterGroup`, `PreferredMaintenanceWindow`, `CacheSubnetGroupName` and `SecurityGroups`, as AWS returns them
+- Cache: none
+- Failure: a flash message; the rows show `not read: <cause>`. A group with no member shows `-`
+
 ## 4. Issue Visualization
 
 Every signal from §3 lands on the surfaces S1–S5 that `docs/attention-signals.md § Visualization Surfaces` defines; that section is where the wave→surface mapping lives.

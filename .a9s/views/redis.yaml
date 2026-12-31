@@ -13,6 +13,11 @@ detail_hashes:
   Status: 37925f95190b7a7e
   CacheNodeType: a45082ac228a8c06
   MemberClusters: 33931a9086e1ebc1
+  EngineVersion: fa03e131c10745b7
+  CacheParameterGroup: 1e26d104d4e19a6c
+  PreferredMaintenanceWindow: b63338bef49c9730
+  CacheSubnetGroupName: 0b1ce5a648c403c0
+  SecurityGroups: 4e041b64b75f6550
   ConfigurationEndpoint: be7c1add596f95b5
   MultiAZ: e22621ddef6af0e2
   AutomaticFailover: f7207126445f3ae4
@@ -48,6 +53,11 @@ detail:
   - Status
   - CacheNodeType
   - MemberClusters
+  - EngineVersion
+  - CacheParameterGroup
+  - PreferredMaintenanceWindow
+  - CacheSubnetGroupName
+  - SecurityGroups
   - ConfigurationEndpoint
   - MultiAZ
   - AutomaticFailover

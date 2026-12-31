@@ -24,10 +24,13 @@ func databasesDefaultViews() map[string]ViewDef {
 		},
 		"redis": {
 			// Each row is one ReplicationGroup from DescribeReplicationGroups;
-			// engine_version lives on CacheCluster, not on ReplicationGroup.
+			// engine_version lives on CacheCluster, not on ReplicationGroup: the detail
+			// read fills it.
 			Detail: []DetailField{
 				{Path: "ReplicationGroupId"}, {Path: "ARN"}, {Path: "Description"}, {Path: "Engine"},
 				{Path: "Status"}, {Path: "CacheNodeType"}, {Path: "MemberClusters"},
+				{Path: "EngineVersion"}, {Path: "CacheParameterGroup"}, {Path: "PreferredMaintenanceWindow"},
+				{Path: "CacheSubnetGroupName"}, {Path: "SecurityGroups"},
 				{Path: "ConfigurationEndpoint"}, {Path: "MultiAZ"}, {Path: "AutomaticFailover"},
 				{Path: "KmsKeyId"}, {Path: "AtRestEncryptionEnabled"}, {Path: "TransitEncryptionEnabled"},
 				{Path: "AuthTokenEnabled"}, {Path: "SnapshotRetentionLimit"}, {Path: "SnapshotWindow"},

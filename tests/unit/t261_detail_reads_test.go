@@ -441,7 +441,6 @@ var t261NoDetailReads = map[string]string{
 	"transfer":               "the list read already returns what the page is for",
 	"vpc-peer":               "the list read already returns what the page is for",
 	"dbi":                    "the list read already returns what the page is for",
-	"redis":                  "planned by issue #261",
 	"dbc":                    "the list read already returns what the page is for",
 	"opensearch":             "the list read already returns what the page is for",
 	"redshift":               "the list read already returns what the page is for",
