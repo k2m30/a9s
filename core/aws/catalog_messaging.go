@@ -94,7 +94,8 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchSFNExecutions(ctx, c.SFN, parentCtx, continuationToken)
 		}),
-		DetailEnrich: enrichSfnExecution,
+		ComputedDetailPaths: []string{"Error", "Cause", "Input", "Output", "RedriveStatus"},
+		DetailEnrich:        enrichSfnExecution,
 		Findings: []catalog.FindingDef{
 			{Code: CodeSFNExecutionFailed, Phrase: "failed", Severity: domain.SevBroken, Source: "wave1", Detail: "The execution ended in a failure, so the workflow it represents did not complete and any compensating steps after the failing state never ran. Open the execution history for the state that threw, and its error and cause fields.", States: []string{string(sfntypes.ExecutionStatusFailed)}, Class: catalog.LifecycleFailedLive},
 			{Code: CodeSFNExecutionTimedOut, Phrase: "timed out", Severity: domain.SevBroken, Source: "wave1", Detail: "The execution exceeded its timeout and was ended part-way, leaving the workflow in whatever partial state it had reached. Find the state that hung — usually a task waiting on a service with no timeout of its own — and check whether the work it started needs undoing.", States: []string{string(sfntypes.ExecutionStatusTimedOut)}, Class: catalog.LifecycleFailedLive},
@@ -156,7 +157,8 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchSNSTopicSubscriptions(ctx, c.SNS, parentCtx["topic_arn"], continuationToken)
 		}),
-		DetailEnrich: enrichSnsSub,
+		ComputedDetailPaths: []string{"FilterPolicy", "FilterPolicyScope", "RawMessageDelivery", "RedrivePolicy"},
+		DetailEnrich:        enrichSnsSub,
 		// Same codes the sns-sub top-level type registers (sns_sub.go) — a
 		// subscription is pending/deleted regardless of whether it was
 		// listed via ListSubscriptions or ListSubscriptionsByTopic.
@@ -343,7 +345,8 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Navigable: []domain.NavigableField{
 			{FieldPath: "TopicArn", TargetType: "sns"},
 		},
-		DetailEnrich: enrichSnsSub,
+		ComputedDetailPaths: []string{"FilterPolicy", "FilterPolicyScope", "RawMessageDelivery", "RedrivePolicy"},
+		DetailEnrich:        enrichSnsSub,
 		Findings: []catalog.FindingDef{
 			{Code: CodeSNSSubPendingConfirmation, Phrase: "endpoint has not confirmed the subscription", Severity: domain.SevWarn, Source: "wave1", Detail: "The subscription exists but the endpoint never confirmed it, so it receives nothing while the topic looks correctly wired. Resend the confirmation and have the endpoint accept it, or delete the subscription if it was a mistake."},
 			{Code: CodeSNSSubDeleted, Phrase: "endpoint deleted", Severity: domain.SevDim, Source: "wave1"},
