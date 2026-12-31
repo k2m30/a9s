@@ -6,7 +6,6 @@ package aws
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"slices"
 
@@ -16,14 +15,14 @@ import (
 
 // relatedResourcesFor returns the resource list for target from cache or by
 // fetching the first page via the registered paginated fetcher.
-func relatedResourcesFor(ctx context.Context, clients any, cache resource.ResourceCache, target string) ([]resource.Resource, bool, error) {
+func relatedResourcesFor(ctx context.Context, clients any, cache resource.ResourceCache, target string) ([]resource.Resource, gaps, error) {
 	return FetchRelatedTarget(ctx, clients, cache, target)
 }
 
 // relatedListIn is relatedResourcesFor for a target that lives in region
 // rather than in the session's own: the list as read there, and the reference
 // context its ARNs are to be read against.
-func relatedListIn(ctx context.Context, clients any, cache resource.ResourceCache, target, region string) ([]resource.Resource, domain.RefContext, bool, error) {
+func relatedListIn(ctx context.Context, clients any, cache resource.ResourceCache, target, region string) ([]resource.Resource, domain.RefContext, gaps, error) {
 	clients = clientsIn(clients, region)
 	list, truncated, err := relatedResourcesFor(ctx, clients, cache, target)
 	rc := refContext(clients, cache, target)
@@ -78,7 +77,7 @@ func FirstPage(ctx context.Context, clients any, target string) (resource.FetchR
 // readListIn reads target's list in region and hands it to match, which
 // reports what it found there. A list that could not be read is a place not
 // read, and a failed read is its failure.
-func readListIn(ctx context.Context, clients any, cache resource.ResourceCache, target, region string, match func(list []resource.Resource, rc domain.RefContext, truncated bool) relatedRead) relatedRead {
+func readListIn(ctx context.Context, clients any, cache resource.ResourceCache, target, region string, match func(list []resource.Resource, rc domain.RefContext, truncated gaps) relatedRead) relatedRead {
 	list, rc, truncated, err := relatedListIn(ctx, clients, cache, target, region)
 	if list == nil {
 		return unreadBy(err)
@@ -97,7 +96,7 @@ func answerIn(clients any, target, region string, r relatedRead) resource.Relate
 // Region: the answer is the first Region's, the clients' own first, that found
 // anything, and what any other Region found or could not read makes it a
 // lower bound. When no Region found anything the answer is every Region's
-// read joined, drilled into the first that could not be read.
+// read joined, drilled into the first that was not read whole.
 func regionalAnswer(clients any, target string, reads map[string]relatedRead) resource.RelatedCheckResult {
 	own := ""
 	if c, ok := clients.(*ServiceClients); ok && c != nil {
@@ -121,15 +120,16 @@ func regionalAnswer(clients any, target string, reads map[string]relatedRead) re
 		for i, region := range regions {
 			all[i] = merged[region]
 		}
-		pick := regions[max(0, slices.IndexFunc(regions, func(region string) bool { return merged[region].unread }))]
-		return inRegion(clients, pick, relatedAnswer(target, joinReads(all...)))
+		pick := regions[max(0, slices.IndexFunc(regions, func(region string) bool { return merged[region].gaps.Any() }))]
+		joined := joinReads(all...)
+		joined.unsettled = merged[pick].unsettled
+		return inRegion(clients, pick, relatedAnswer(target, joined))
 	}
 	pick := regions[found]
 	r := merged[pick]
 	for _, region := range regions {
-		if other := merged[region]; region != pick {
-			r.partial = r.partial || len(other.ids) > 0 || other.partial || other.unread
-			r.failure = errors.Join(r.failure, other.failure)
+		if other := merged[region]; region != pick && (len(other.ids) > 0 || other.gaps.Any()) {
+			r.gaps = append(r.gaps, gap{reason: gapElsewhere, err: other.gaps.failure()})
 		}
 	}
 	return inRegion(clients, pick, relatedAnswer(target, r))
@@ -146,13 +146,13 @@ func regionalAnswer(clients any, target string, reads map[string]relatedRead) re
 func associatedTargets(clients any, cache resource.ResourceCache, target string, refs []string) relatedRead {
 	rc := refContext(clients, cache, target)
 	list, truncated, held := cachedRelatedList(cache, target)
-	settled := held && !truncated && !elsewhere(clients) && resource.GetFetchByIDs(target) == nil
+	settled := held && !truncated.Any() && !elsewhere(clients) && resource.GetFetchByIDs(target) == nil
 	var out relatedRead
 	for _, ref := range nonEmpty(refs...) {
 		id, ok := resource.ResolveRef(target, ref, rc)
 		switch {
 		case !ok:
-			out.partial = true
+			out.gaps = append(out.gaps, unreadable(true)...)
 		case settled && !slices.ContainsFunc(list, func(r resource.Resource) bool { return r.ID == id }):
 		default:
 			out.ids = append(out.ids, id)
@@ -215,9 +215,9 @@ func namedTargetsAs(ctx context.Context, clients any, cache resource.ResourceCac
 	var out relatedRead
 	match := func(rows []resource.Resource, refs []string) []namedRef {
 		rc.Targets = rows
-		ids, left, unreadable := matchRefs(target, refs, rc)
+		ids, left, foreign := matchRefs(target, refs, rc)
 		out.ids = append(out.ids, ids...)
-		out.partial = out.partial || unreadable
+		out.gaps = append(out.gaps, unreadable(foreign)...)
 		return left
 	}
 	left := match(list.Resources, refs)
@@ -230,12 +230,7 @@ func namedTargetsAs(ctx context.Context, clients any, cache resource.ResourceCac
 	}
 
 	if byID := resource.GetFetchByIDs(target); byID != nil {
-		ids := make([]string, len(left))
-		for i, l := range left {
-			ids[i] = l.id
-		}
-		asked := distinct(ids)
-		rows, err := byID(ctx, clients, asked)
+		rows, err := byID(ctx, clients, distinct(idsOf(left)))
 		// A degraded row stands for a read that failed.
 		rows = slices.DeleteFunc(slices.Clone(rows), func(r resource.Resource) bool { return r.Fields[DegradedFindingField] != "" })
 		known := len(out.ids)
@@ -248,38 +243,68 @@ func namedTargetsAs(ctx context.Context, clients any, cache resource.ResourceCac
 		unread, failure := readFailure(err)
 		unanswered := len(left)
 		left = slices.DeleteFunc(left, func(l namedRef) bool { return !unread(l.id) })
-		read := unreadBy(failure)
-		if failure == nil || len(left) < unanswered || len(out.ids) > 0 {
-			read = relatedRead{partial: len(left) > 0, failure: read.failure}
+		switch {
+		case len(left) == 0:
+		case len(left) == unanswered && len(out.ids) == 0:
+			out.gaps = append(out.gaps, unreadBy(failure).gaps...)
+		default:
+			out.gaps = append(out.gaps, failedBeside(failure)...)
+			out.unsettled = idsOf(left)
 		}
-		return joinReads(out, read)
+		return out
 	}
 
-	rows, truncated := list.Resources, list.IsTruncated
+	rows, open, _ := cachedRelatedList(cache, target)
+	var detailErr error
 	if !held {
 		var err error
-		if rows, truncated, err = firstRows(ctx, clients, target); rows == nil {
+		if rows, open, detailErr, err = readList(ctx, clients, nil, target); rows == nil {
 			return joinReads(out, unreadBy(err))
 		}
-		out.failure = err
 		left = match(rows, missing)
 	}
-	degraded := anyDegraded(rows)
-	out.partial = out.partial || len(left) > 0 && truncated ||
-		slices.ContainsFunc(left, func(l namedRef) bool { return l.byRow && degraded })
-	return out
+	return joinReads(out, leftUnread(left, rows, open, detailErr))
+}
+
+// leftUnread is what the references no row of rows answers leave: nothing over
+// a whole list, else the reasons the list has gaps and the IDs a further page
+// may hold. Only a row carries what a byRow reference names, so for those an
+// unread row may be the one, and a further page has to be scanned.
+func leftUnread(left []namedRef, rows []resource.Resource, open gaps, detailErr error) relatedRead {
+	byRow := slices.ContainsFunc(left, func(l namedRef) bool { return l.byRow })
+	switch {
+	case len(left) == 0:
+	case open.Any():
+		read := relatedRead{unsettled: idsOf(left)}
+		for _, x := range open {
+			if !byRow {
+				x.scans = ""
+			}
+			read.gaps = append(read.gaps, x)
+		}
+		return read
+	case byRow && anyDegraded(rows):
+		return relatedRead{gaps: gaps{{reason: gapUnreadable, err: detailErr}}}
+	}
+	return relatedRead{}
+}
+
+// idsOf is the ID each ref reads as.
+func idsOf(refs []namedRef) []string {
+	ids := make([]string, len(refs))
+	for i, r := range refs {
+		ids[i] = r.id
+	}
+	return ids
 }
 
 // heldTargets is namedTargets for a pivot whose contract forbids a call: the
 // session's list alone answers, and without one nothing was read.
 func heldTargets(clients any, cache resource.ResourceCache, target string, refs []string) relatedRead {
-	_, truncated, held := cachedRelatedList(cache, target)
-	if !held || elsewhere(clients) {
-		return relatedRead{unread: true}
+	if _, _, held := cachedRelatedList(cache, target); !held || elsewhere(clients) {
+		return notRead()
 	}
-	rc := refContext(clients, cache, target)
-	ids, left, unreadable := matchRefs(target, refs, rc)
-	return relatedRead{ids: ids, partial: unreadable || len(left) > 0 && truncated}
+	return namedTargets(context.Background(), nil, cache, target, refs)
 }
 
 // namedRelated is the answer of a checker whose relation is refs and nothing

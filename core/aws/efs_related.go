@@ -254,5 +254,5 @@ func checkEFSECSTask(ctx context.Context, clients any, res resource.Resource, ca
 			ids = append(ids, tRes.ID)
 		}
 	}
-	return relatedResultTrunc("ecs-task", ids, truncated || joinIncomplete)
+	return relatedResultTrunc("ecs-task", ids, append(truncated, unreadable(joinIncomplete)...))
 }

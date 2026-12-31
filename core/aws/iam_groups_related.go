@@ -5,6 +5,7 @@ package aws
 
 import (
 	"context"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
@@ -52,7 +53,7 @@ func checkGroupPolicy(ctx context.Context, clients any, res resource.Resource, _
 	for _, name := range inline {
 		ids = append(ids, inlinePolicyID(groupName, name))
 	}
-	return relatedResultTrunc("policy", ids, !attachedComplete || !inlineComplete)
+	return relatedAnswer("policy", relatedRead{ids: ids, gaps: slices.Concat(walkGaps(attachedComplete, err), walkGaps(inlineComplete, err2))})
 }
 
 // iamGroupUsers walks GetGroup's member pages. complete is false when the

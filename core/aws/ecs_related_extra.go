@@ -8,6 +8,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -42,13 +43,13 @@ func checkECSASG(ctx context.Context, clients any, res resource.Resource, cache 
 	if !ok {
 		return NotRead("asg")
 	}
-	failed := false
+	var failed gaps
 	providers, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]ecstypes.CapacityProvider, *string, error) {
 		out, err := api.DescribeCapacityProviders(ctx, &ecs.DescribeCapacityProvidersInput{CapacityProviders: cluster.CapacityProviders, NextToken: token})
 		if err != nil {
 			return nil, nil, err
 		}
-		failed = failed || len(out.Failures) > 0
+		failed = append(failed, ecsUnread(out.Failures)...)
 		return out.CapacityProviders, out.NextToken, nil
 	})
 	var refs []string
@@ -57,7 +58,18 @@ func checkECSASG(ctx context.Context, clients any, res resource.Resource, cache 
 			refs = append(refs, aws.ToString(p.AutoScalingGroupProvider.AutoScalingGroupArn))
 		}
 	}
-	return alsoRead(alsoPartial(namedRelated(ctx, clients, cache, "asg", refs), failed), pagedRead(complete, err))
+	return alsoRead(namedRelated(ctx, clients, cache, "asg", refs), joinReads(relatedRead{gaps: failed}, pagedRead(complete, err)))
+}
+
+// ecsUnread is the gap of the items an ECS describe answered with a failure in
+// place of the item
+// (https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Failure.html).
+func ecsUnread(failures []ecstypes.Failure) gaps {
+	var errs []error
+	for _, f := range failures {
+		errs = append(errs, fmt.Errorf("%s: %s", aws.ToString(f.Arn), aws.ToString(f.Reason)))
+	}
+	return failedBeside(errors.Join(errs...))
 }
 
 // checkECSEC2 reports the EC2 instances registered with this cluster as
@@ -106,7 +118,7 @@ func checkECSEC2(ctx context.Context, clients any, res resource.Resource, cache 
 			continue
 		}
 		out := got.answer
-		listed.partial = listed.partial || len(out.Failures) > 0
+		listed.gaps = append(listed.gaps, ecsUnread(out.Failures)...)
 		for _, ci := range out.ContainerInstances {
 			if id := aws.ToString(ci.Ec2InstanceId); strings.HasPrefix(id, "i-") && ecsContainerInstanceMember(ci) {
 				ids = append(ids, id)

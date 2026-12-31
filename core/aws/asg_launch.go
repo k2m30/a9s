@@ -5,6 +5,7 @@ package aws
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -57,7 +58,7 @@ func readASGLaunch(ctx context.Context, clients any, asg asgtypes.AutoScalingGro
 		sources++
 	}
 	if sources == 0 {
-		return asgLaunch{images: images}, relatedRead{unread: true}
+		return asgLaunch{images: images}, notRead()
 	}
 	lcAPI, lcOK := serviceClient(clients, func(c *ServiceClients) ASGDescribeLaunchConfigurationsAPI { return c.AutoScaling })
 	ltAPI, ltOK := serviceClient(clients, func(c *ServiceClients) EC2DescribeLaunchTemplateVersionsAPI { return c.EC2 })
@@ -111,13 +112,13 @@ func readASGLaunch(ctx context.Context, clients any, asg asgtypes.AutoScalingGro
 	failure := AggregateFailures("asg-related: launch source", failures, sources)
 	switch {
 	case len(failures) == sources:
-		return out, relatedRead{unread: true, failed: true, failure: failure}
+		return out, relatedRead{gaps: gaps{{reason: gapCall, err: failure}}}
 	case missed == sources:
 		return out, unreadBy(errClientMissing)
 	case missed+len(failures) == sources:
-		return out, relatedRead{unread: true, failure: failure}
+		return out, relatedRead{gaps: gaps{{reason: gapPlace, err: failure}}}
 	}
-	return out, relatedRead{partial: len(failures)+missed > 0, failure: failure}
+	return out, relatedRead{gaps: slices.Concat(failedBeside(failure), unreadable(missed > 0))}
 }
 
 // launchTemplateData is the one reader of a launch template version a group

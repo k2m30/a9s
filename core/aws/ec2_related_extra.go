@@ -92,7 +92,7 @@ func checkEC2KMS(ctx context.Context, clients any, res resource.Resource, cache 
 		}
 	}
 	reads := namedReads(ctx, clients, cache, "kms", refsByRegion(refs))
-	reads[""] = joinReads(reads[""], relatedRead{partial: truncated})
+	reads[""] = joinReads(reads[""], relatedRead{gaps: truncated})
 	return regionalAnswer(clients, "kms", reads)
 }
 

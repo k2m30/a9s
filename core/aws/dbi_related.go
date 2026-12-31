@@ -249,5 +249,5 @@ func checkDbiENI(ctx context.Context, clients any, res resource.Resource, _ reso
 		}
 		return ids, out.NextToken, nil
 	})
-	return alsoRead(heuristicResult("eni", ids, false), pagedRead(complete, err))
+	return alsoRead(heuristicResult("eni", ids, nil), pagedRead(complete, err))
 }

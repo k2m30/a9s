@@ -123,11 +123,13 @@ func checkEBSBackup(ctx context.Context, clients any, res resource.Resource, cac
 	}
 
 	var instances []resource.Resource
+	var instOpen gaps
+	var instErr error
 	if vol, _ := assertStruct[ec2types.Volume](res.RawStruct); len(vol.Attachments) > 0 {
-		instances, _, _ = FetchRelatedTarget(ctx, clients, cache, "ec2")
+		instances, instOpen, instErr = FetchRelatedTarget(ctx, clients, cache, "ec2")
 	}
 	arnOf := func(kind, id string) string { return sessionEC2ARN(ctx, clients, kind, id) }
-	var reads []relatedRead
+	reads := []relatedRead{{gaps: append(instOpen, failedBeside(instErr)...)}}
 	for _, t := range ebsBackupTargets(arnOf, instances, res) {
 		reads = append(reads, readOf(backupPivot(backupList, truncated, t)))
 	}

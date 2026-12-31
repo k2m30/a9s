@@ -48,7 +48,7 @@ func checkEC2TargetGroups(ctx context.Context, clients any, res resource.Resourc
 		}
 	}
 	registered := tgsRegistering(ctx, clients, candidates, "ec2-related: DescribeTargetHealth", func(id string) bool { return id == instanceID })
-	return relatedAnswer("tg", joinReads(registered, relatedRead{partial: truncated}))
+	return relatedAnswer("tg", joinReads(registered, relatedRead{gaps: truncated}))
 }
 
 // checkEC2ASG checks the cache for ASGs containing this EC2 instance.
@@ -183,7 +183,7 @@ func checkEC2NodeGroups(ctx context.Context, clients any, res resource.Resource,
 			ids = append(ids, ngRes.ID)
 		}
 	}
-	return unreadZeroScanned(res, len(ngList), relatedAnswer("ng", relatedRead{ids: ids, partial: truncated, atMostOne: true}))
+	return unreadZeroScanned(res, len(ngList), relatedAnswer("ng", relatedRead{ids: ids, gaps: truncated, atMostOne: true}))
 }
 
 // checkEC2EBSSnap counts the snapshots of the instance's volumes and the
@@ -209,7 +209,7 @@ func checkEC2EBSSnap(ctx context.Context, clients any, res resource.Resource, ca
 			ids = append(ids, snapRes.ID)
 		}
 	}
-	return unreadZeroScanned(res, len(snapList), relatedAnswer("ebs-snap", joinReads(image, relatedRead{ids: ids, partial: truncated})))
+	return unreadZeroScanned(res, len(snapList), relatedAnswer("ebs-snap", joinReads(image, relatedRead{ids: ids, gaps: truncated})))
 }
 
 // ec2AMISnapshots reads the snapshots the instance's AMI is registered from,
@@ -228,10 +228,10 @@ func ec2AMISnapshots(ctx context.Context, clients any, cache resource.ResourceCa
 	}
 	for _, a := range amis {
 		if img, ok := assertStruct[ec2types.Image](a.RawStruct); ok && a.ID == imageID {
-			return joinReads(namedTargets(ctx, clients, cache, "ebs-snap", amiSnapshotIDs(img)), relatedRead{failure: err})
+			return namedTargets(ctx, clients, cache, "ebs-snap", amiSnapshotIDs(img))
 		}
 	}
-	return relatedRead{partial: truncated, failure: err}
+	return relatedRead{gaps: truncated}
 }
 
 // checkEC2SG extracts security group IDs from the EC2 Instance's SecurityGroups slice.

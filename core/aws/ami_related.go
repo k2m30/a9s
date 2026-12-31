@@ -66,7 +66,7 @@ func amiSnapshotRows(ctx context.Context, clients any, cache resource.ResourceCa
 			rows = append(rows, s)
 		}
 	}
-	return rows, relatedRead{partial: truncated || len(rows) < len(ids), failure: err}
+	return rows, relatedRead{gaps: slices.Concat(truncated, unreadable(len(rows) < len(ids)))}
 }
 
 // checkAMIASG reports the groups that launch from this AMI: the groups whose
@@ -92,16 +92,19 @@ func checkAMIASG(ctx context.Context, clients any, res resource.Resource, cache 
 	var instances relatedRead
 	if len(asgList) > 0 {
 		ec2List, ec2Truncated, err := relatedResourcesFor(ctx, clients, cache, "ec2")
-		instances = pagedRead(!ec2Truncated, err)
+		instances = joinReads(relatedRead{gaps: ec2Truncated}, pagedRead(true, err))
 		for _, ec2Res := range ec2List {
 			ec2Image[ec2Res.ID] = ec2Res.Fields["image_id"]
 		}
 	}
 	asgList, capped := fanOut(asgList)
-	truncated = truncated || capped
+	truncated = append(truncated, capped...)
 	var ids []string
 	var reads rowReads
-	type launched struct{ names, partial bool }
+	type launched struct {
+		names bool
+		gaps  gaps
+	}
 	for _, got := range readEach(ctx, asgList, func(ctx context.Context, asgRes resource.Resource) (launched, error) {
 		asg, ok := assertStruct[asgtypes.AutoScalingGroup](asgRes.RawStruct)
 		if !ok {
@@ -113,13 +116,13 @@ func checkAMIASG(ctx context.Context, clients any, res resource.Resource, cache 
 		launch, read := readASGLaunch(ctx, clients, asg)
 		switch {
 		case slices.Contains(launch.images, amiID):
-			return launched{names: true, partial: read.partial}, nil
-		case read.failed:
-			return launched{}, read.failure
-		case read.unread:
+			return launched{names: true, gaps: read.gaps}, nil
+		case read.gaps.has(gapCall):
+			return launched{}, read.gaps.failure()
+		case read.gaps.has(gapPlace, gapClient):
 			return launched{}, errRawStructMissing
 		}
-		return launched{partial: read.partial}, nil
+		return launched{gaps: read.gaps}, nil
 	}) {
 		if got.err != nil {
 			reads.fail(got.item.ID, got.err)
@@ -129,7 +132,7 @@ func checkAMIASG(ctx context.Context, clients any, res resource.Resource, cache 
 		if got.answer.names {
 			ids = append(ids, got.item.ID)
 		}
-		truncated = truncated || got.answer.partial
+		truncated = append(truncated, got.answer.gaps...)
 	}
 	return alsoRead(reads.answer("asg", "ami-related: launch source", ids, truncated), instances)
 }

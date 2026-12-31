@@ -9,7 +9,6 @@ import (
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/aws/aws-sdk-go-v2/service/glue"
 	gluetypes "github.com/aws/aws-sdk-go-v2/service/glue/types"
 
@@ -97,25 +96,7 @@ func checkGlueCFN(ctx context.Context, clients any, res resource.Resource, cache
 	if stackName == "" {
 		return foundNone("cfn", "stackName")
 	}
-	cfnList, truncated, err := relatedResourcesFor(ctx, clients, cache, "cfn")
-	if err != nil {
-		return ReadFailed("cfn", err)
-	}
-	if cfnList == nil {
-		return NotRead("cfn")
-	}
-	var ids []string
-	for _, cfnRes := range cfnList {
-		if cfnRes.ID == stackName || cfnRes.Name == stackName || cfnRes.Fields["stack_name"] == stackName {
-			ids = append(ids, cfnRes.ID)
-			continue
-		}
-		rawCFN, cfnOk := assertStruct[cfntypes.Stack](cfnRes.RawStruct)
-		if cfnOk && rawCFN.StackName != nil && *rawCFN.StackName == stackName {
-			ids = append(ids, cfnRes.ID)
-		}
-	}
-	return relatedResultTrunc("cfn", ids, truncated)
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // checkGlueS3 extracts the S3 bucket referenced by the job's
@@ -207,11 +188,11 @@ func glueConnectionSecrets(ctx context.Context, clients any, job gluetypes.Job) 
 	}
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.Glue == nil {
-		return relatedRead{unread: true}, nil
+		return notRead(), nil
 	}
 	api, ok := c.Glue.(GlueGetConnectionAPI)
 	if !ok {
-		return relatedRead{unread: true}, nil
+		return notRead(), nil
 	}
 	var refs []string
 	var failures []Failure
@@ -228,8 +209,6 @@ func glueConnectionSecrets(ctx context.Context, clients any, job gluetypes.Job) 
 	}
 	n := len(job.Connections.Connections)
 	return relatedRead{
-		partial: len(failures) > 0,
-		unread:  len(failures) == n,
-		failure: AggregateFailures("glue-related: GetConnection", failures, n),
+		gaps: itemGaps("glue-related: GetConnection", failures, n, gapPlace),
 	}, refs
 }

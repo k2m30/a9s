@@ -64,7 +64,7 @@ func checkCtEventsRole(ctx context.Context, clients any, res resource.Resource, 
 // thing that can confirm any of them still exists, and returning nil on a cache
 // miss is what makes an unconfirmable id read as Unknown rather than a count.
 // Zero-fetch is the point: no ListRoles/DescribeInstances/… from opening a row.
-func ctEventsRelatedResources(_ context.Context, _ any, cache resource.ResourceCache, target string) ([]resource.Resource, bool, error) {
+func ctEventsRelatedResources(_ context.Context, _ any, cache resource.ResourceCache, target string) ([]resource.Resource, gaps, error) {
 	if resources, truncated, ok := cachedRelatedList(cache, target); ok {
 		// A cache hit is authoritative — even a proven-EMPTY one. Normalize a nil
 		// Resources slice to non-nil so the checkers' `resourceList == nil`
@@ -75,7 +75,7 @@ func ctEventsRelatedResources(_ context.Context, _ any, cache resource.ResourceC
 		}
 		return resources, truncated, nil
 	}
-	return nil, false, nil
+	return nil, nil, nil
 }
 
 // ctEventsMatchTarget reads the references an event names through target's
@@ -102,8 +102,8 @@ func ctEventsMatchTarget(ctx context.Context, clients any, cache resource.Resour
 	rc := refContext(clients, cache, target)
 	rc.AccountID = cmp.Or(rc.AccountID, res.Fields["_ct.recipient_account"])
 	rc.Targets = list
-	ids, _, _ := matchRefs(target, refs, rc)
-	return relatedResultTrunc(target, ids, truncated)
+	ids, left, _ := matchRefs(target, refs, rc)
+	return relatedAnswer(target, relatedRead{ids: ids, unsettled: idsOf(left), gaps: truncated})
 }
 
 // extractCTResourceIDs returns the name of every entry of the event's

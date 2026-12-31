@@ -77,7 +77,7 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 			{TargetType: "acm", DisplayName: "ACM Certificates", Checker: checkR53ACM, Truncated: true, Distinct: "certificates a CNAME in this zone validates against acm-validations.aws"},
 			{TargetType: "apigw", DisplayName: "API Gateways", Checker: checkR53APIGW, Truncated: true},
 			{TargetType: "logs", DisplayName: "Log Groups", Checker: checkR53Logs, Truncated: true},
-			{TargetType: "s3", DisplayName: "S3 Buckets", Checker: checkR53S3, NeedsTargetCache: true, Truncated: true, Mirror: true},
+			{TargetType: "s3", DisplayName: "S3 Buckets", Checker: checkR53S3, Truncated: true, Mirror: true},
 			{TargetType: "vpc", DisplayName: "VPCs", Checker: checkR53VPC},
 			{TargetType: "ct-events", DisplayName: "CloudTrail Events", Checker: ctEventsCheckerFor("r53")},
 		},

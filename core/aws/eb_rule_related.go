@@ -87,10 +87,10 @@ func ebRulesWithDLQ(ctx context.Context, clients any, cache resource.ResourceCac
 	}
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.EventBridge == nil {
-		return relatedRead{unread: true}
+		return notRead()
 	}
 	rules, capped := fanOut(rules)
-	read := relatedRead{partial: truncated || capped}
+	read := relatedRead{gaps: append(truncated, capped...)}
 	var failures []Failure
 	for _, got := range readEach(ctx, rules, func(ctx context.Context, rule resource.Resource) (pagedItems[eventbridgetypes.Target], error) {
 		return paged(ebListTargets(ctx, c.EventBridge, rule.Fields["event_bus"], rule.Fields["name"]))
@@ -99,16 +99,16 @@ func ebRulesWithDLQ(ctx context.Context, clients any, cache resource.ResourceCac
 		if got.err != nil {
 			failures = append(failures, FailedCall(rule.ID, got.err))
 		}
-		read.partial = read.partial || !got.answer.complete
+		if got.err == nil {
+			read.gaps = append(read.gaps, shortWalk(got.answer.complete)...)
+		}
 		if slices.ContainsFunc(got.answer.items, func(t eventbridgetypes.Target) bool {
 			return ebTargetDeadLetterQueue(t) == queueARN
 		}) {
 			read.ids = append(read.ids, rule.ID)
 		}
 	}
-	read.partial = read.partial || len(failures) > 0
-	read.unread = len(rules) > 0 && len(failures) == len(rules)
-	read.failure = AggregateFailures("eb-rule: ListTargetsByRule", failures, len(rules))
+	read.gaps = append(read.gaps, itemGaps("eb-rule: ListTargetsByRule", failures, len(rules), gapPlace)...)
 	return read
 }
 
@@ -147,7 +147,7 @@ func ebRulesTargeting(ctx context.Context, clients any, _ resource.ResourceCache
 // ARN nothing can be asked.
 func ebTargetRead(ctx context.Context, clients any, targetARN string, keep func([]eventbridgetypes.Target) bool) (relatedRead, error) {
 	if targetARN == "" {
-		return relatedRead{unread: true}, nil
+		return notRead(), nil
 	}
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.EventBridge == nil {
@@ -207,10 +207,8 @@ func ebTargetRead(ctx context.Context, clients any, targetARN string, keep func(
 		}
 	}
 	read := relatedRead{
-		ids:     ids,
-		partial: !complete,
-		unread:  len(failures) == asked && asked > 0,
-		failure: AggregateFailures("eb-rule: ListRuleNamesByTarget", failures, asked),
+		ids:  ids,
+		gaps: append(shortWalk(complete), itemGaps("eb-rule: ListRuleNamesByTarget", failures, asked, gapPlace)...),
 	}
 	return joinReads(read, pagedRead(true, busErr)), nil
 }

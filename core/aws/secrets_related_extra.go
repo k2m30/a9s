@@ -102,7 +102,7 @@ func checkSecretsEB(ctx context.Context, clients any, res resource.Resource, cac
 		}
 	}
 	ebList, capped := fanOut(live)
-	truncated = truncated || capped
+	truncated = append(truncated, capped...)
 	namesSecret := func(opt ebtypes.ConfigurationOptionSetting) bool {
 		if opt.Value == nil {
 			return false
@@ -199,7 +199,7 @@ func checkSecretsECSTask(ctx context.Context, clients any, res resource.Resource
 		}
 	}
 	unjoined, capped := fanOut(unjoined)
-	truncated = truncated || capped
+	truncated = append(truncated, capped...)
 	for _, got := range readEach(ctx, unjoined, func(ctx context.Context, taskRes resource.Resource) (*ecstypes.TaskDefinition, error) {
 		// Cache stores ecstypes.Task — extract TaskDefinitionArn
 		task, isTask := assertStruct[ecstypes.Task](taskRes.RawStruct)
@@ -276,7 +276,7 @@ func checkSecretsLogs(ctx context.Context, clients any, res resource.Resource, c
 
 	funcName, local := resource.ResolveRef("lambda", rotationARN, refContext(clients, cache, "lambda"))
 	if !local {
-		return relatedResultTrunc("logs", nil, true)
+		return relatedResultTrunc("logs", nil, unreadable(true))
 	}
 
 	defaultLogGroup := "/aws/lambda/" + funcName
@@ -286,17 +286,17 @@ func checkSecretsLogs(ctx context.Context, clients any, res resource.Resource, c
 	// configuration the default is a candidate, not a read.
 	c, cok := clients.(*ServiceClients)
 	if !cok || c == nil {
-		return heuristicResult("logs", []string{defaultLogGroup}, false)
+		return heuristicResult("logs", []string{defaultLogGroup}, nil)
 	}
 	lambdaAPI, ok := c.Lambda.(LambdaGetFunctionAPI)
 	if !ok {
-		return heuristicResult("logs", []string{defaultLogGroup}, false)
+		return heuristicResult("logs", []string{defaultLogGroup}, nil)
 	}
 
 	out, err := lambdaAPI.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: &rotationARN})
 	// no finding: the row carries the default log group as a candidate.
 	if err != nil || out == nil || out.Configuration == nil {
-		return heuristicResult("logs", []string{defaultLogGroup}, false)
+		return heuristicResult("logs", []string{defaultLogGroup}, nil)
 	}
 
 	logGroup := defaultLogGroup
@@ -348,7 +348,7 @@ func checkSecretsRole(ctx context.Context, clients any, res resource.Resource, c
 			policy = unreadBy(err)
 		} else if policyOut != nil && policyOut.ResourcePolicy != nil && *policyOut.ResourcePolicy != "" {
 			granted, parsed := grantedPrincipalRefs(*policyOut.ResourcePolicy, "role/")
-			refs, policy = granted, relatedRead{partial: !parsed}
+			refs, policy = granted, relatedRead{gaps: unreadable(!parsed)}
 		}
 	}
 

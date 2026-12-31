@@ -55,7 +55,7 @@ func checkKMSEBS(ctx context.Context, clients any, res resource.Resource, cache 
 		if match {
 			ids = append(ids, ebsRes.ID)
 		}
-		truncated = truncated || unknown
+		truncated = append(truncated, unreadable(unknown)...)
 	}
 	return relatedResultTrunc("ebs", ids, truncated)
 }
@@ -89,7 +89,7 @@ func checkKMSRDS(ctx context.Context, clients any, res resource.Resource, cache 
 		if match {
 			ids = append(ids, dbiRes.ID)
 		}
-		truncated = truncated || unknown
+		truncated = append(truncated, unreadable(unknown)...)
 	}
 	return relatedResultTrunc("dbi", ids, truncated)
 }
@@ -124,7 +124,7 @@ func checkKMSSecrets(ctx context.Context, clients any, res resource.Resource, ca
 		if match {
 			ids = append(ids, secretRes.ID)
 		}
-		truncated = truncated || unknown
+		truncated = append(truncated, unreadable(unknown)...)
 	}
 	return relatedResultTrunc("secrets", ids, truncated)
 }

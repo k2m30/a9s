@@ -42,7 +42,7 @@ func checkCfS3(ctx context.Context, clients any, res resource.Resource, cache re
 			buckets = append(buckets, bucket)
 		}
 	}
-	return alsoPartial(namedRelated(ctx, clients, cache, "s3", buckets), cfgErr != nil)
+	return alsoRead(namedRelated(ctx, clients, cache, "s3", buckets), relatedRead{gaps: failedBeside(cfgErr)})
 }
 
 // cfDistributionConfig reads the distribution's full config, which the list
@@ -81,14 +81,14 @@ func checkCfELB(ctx context.Context, clients any, res resource.Resource, cache r
 		return foundNone("elb", "the distribution's origins")
 	}
 	reads := readRegions(ctx, byRegion, func(ctx context.Context, region string, origins []string) relatedRead {
-		return readListIn(ctx, clients, cache, "elb", region, func(elbList []resource.Resource, _ domain.RefContext, truncated bool) relatedRead {
+		return readListIn(ctx, clients, cache, "elb", region, func(elbList []resource.Resource, _ domain.RefContext, truncated gaps) relatedRead {
 			var ids []string
 			for _, elbRes := range elbList {
 				if slices.ContainsFunc(origins, func(o string) bool { return dnsAliasNames(o, elbRes.Fields["dns_name"]) }) {
 					ids = append(ids, elbRes.ID)
 				}
 			}
-			return relatedRead{ids: ids, partial: truncated}
+			return relatedRead{ids: ids, gaps: truncated}
 		})
 	})
 	return regionalAnswer(clients, "elb", reads)
@@ -139,7 +139,7 @@ func cfTenantWebACLs(ctx context.Context, clients any, distributionID string) ([
 		return api
 	})
 	if !ok {
-		return nil, relatedRead{unread: true}
+		return nil, notRead()
 	}
 	tenants, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, marker *string) ([]cftypes.DistributionTenantSummary, *string, error) {
 		out, err := api.ListDistributionTenants(ctx, &cloudfront.ListDistributionTenantsInput{
@@ -175,14 +175,14 @@ func checkCfACM(ctx context.Context, clients any, res resource.Resource, cache r
 	// CloudFront serves a custom viewer certificate from us-east-1 alone, so
 	// the certificate is never on the session region's own list.
 	certRegion := arnRegionOf(certARN, "acm")
-	return answerIn(clients, "acm", certRegion, readListIn(ctx, clients, cache, "acm", certRegion, func(acmList []resource.Resource, _ domain.RefContext, truncated bool) relatedRead {
+	return answerIn(clients, "acm", certRegion, readListIn(ctx, clients, cache, "acm", certRegion, func(acmList []resource.Resource, _ domain.RefContext, truncated gaps) relatedRead {
 		var ids []string
 		for _, acmRes := range acmList {
 			if acmRes.Fields["certificate_arn"] == certARN || acmRes.ID == certARN {
 				ids = append(ids, acmRes.ID)
 			}
 		}
-		return relatedRead{ids: ids, partial: truncated}
+		return relatedRead{ids: ids, gaps: truncated}
 	}))
 }
 
@@ -218,7 +218,7 @@ func checkCfR53(ctx context.Context, clients any, res resource.Resource, cache r
 		// for the same zone, and the two directions of one relationship have
 		// to agree.
 		if zoneRes.Fields["records_truncated"] == "true" {
-			truncated = true
+			truncated = append(truncated, unreadable(true)...)
 		}
 		targets := strings.Split(zoneRes.Fields["alias_targets"], ",")
 		if slices.ContainsFunc(targets, func(t string) bool { return dnsAliasNames(t, domainName) }) {

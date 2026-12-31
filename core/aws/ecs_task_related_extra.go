@@ -51,7 +51,7 @@ func checkECSTaskEC2(ctx context.Context, clients any, res resource.Resource, ca
 			ids = append(ids, *ci.Ec2InstanceId)
 		}
 	}
-	return relatedAnswer("ec2", joinReads(associatedTargets(clients, cache, "ec2", ids), relatedRead{partial: len(out.Failures) > 0}))
+	return relatedAnswer("ec2", joinReads(associatedTargets(clients, cache, "ec2", ids), relatedRead{gaps: ecsUnread(out.Failures)}))
 }
 
 // checkECSTaskECR reads the ECR repositories of the task's container image
@@ -174,27 +174,13 @@ func checkECSTaskSG(ctx context.Context, clients any, res resource.Resource, cac
 		}
 	}
 	if len(sgIDSet) == 0 {
-		if eniTruncated {
-			return NotRead("sg")
+		if eniTruncated.Any() {
+			return relatedAnswer("sg", eniTruncated.place())
 		}
 		return foundNone("sg", "sgIDSet")
 	}
 
-	sgList, sgTruncated, err := relatedResourcesFor(ctx, clients, cache, "sg")
-	if err != nil {
-		return ReadFailed("sg", err)
-	}
-	if sgList == nil {
-		return NotRead("sg")
-	}
-
-	var ids []string
-	for _, sgRes := range sgList {
-		if _, match := sgIDSet[sgRes.ID]; match {
-			ids = append(ids, sgRes.ID)
-		}
-	}
-	return relatedResultTrunc("sg", ids, sgTruncated || eniTruncated)
+	return alsoRead(namedRelated(ctx, clients, cache, "sg", mapKeys(sgIDSet)), relatedRead{gaps: eniTruncated})
 }
 
 // checkECSTaskSubnet extracts subnet IDs from task.Attachments (awsvpc). Pattern F.

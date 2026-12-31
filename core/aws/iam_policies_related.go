@@ -68,7 +68,7 @@ func checkPolicyRole(ctx context.Context, clients any, res resource.Resource, _ 
 			ids = append(ids, *r.RoleName)
 		}
 	}
-	return relatedResultTrunc("role", ids, out.IsTruncated)
+	return relatedResultTrunc("role", ids, shortWalk(!out.IsTruncated))
 }
 
 // checkPolicyUser uses the IAM ListEntitiesForPolicy API to return the IAM users
@@ -92,7 +92,7 @@ func checkPolicyUser(ctx context.Context, clients any, res resource.Resource, _ 
 			ids = append(ids, *u.UserName)
 		}
 	}
-	return relatedResultTrunc("iam-user", ids, out.IsTruncated)
+	return relatedResultTrunc("iam-user", ids, shortWalk(!out.IsTruncated))
 }
 
 // checkPolicyGroup uses the IAM ListEntitiesForPolicy API to return the IAM groups
@@ -103,7 +103,7 @@ func checkPolicyGroup(ctx context.Context, clients any, res resource.Resource, _
 		return NotRead("iam-group")
 	}
 	if groupName, ok := inlinePolicyGroup(res); ok {
-		return relatedResultTrunc("iam-group", []string{groupName}, false)
+		return relatedResultTrunc("iam-group", []string{groupName}, nil)
 	}
 	policyARN := policyARNFromResource(res)
 	if policyARN == "" {
@@ -119,7 +119,7 @@ func checkPolicyGroup(ctx context.Context, clients any, res resource.Resource, _
 			ids = append(ids, *g.GroupName)
 		}
 	}
-	return relatedResultTrunc("iam-group", ids, out.IsTruncated)
+	return relatedResultTrunc("iam-group", ids, shortWalk(!out.IsTruncated))
 }
 
 // policyARNFromResource extracts the policy ARN from Fields or RawStruct.

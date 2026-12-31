@@ -104,9 +104,9 @@ func checkDBISnapBackup(ctx context.Context, clients any, res resource.Resource,
 	}
 	if parentARN == "" {
 		// Parent not found in visible window.
-		if dbiTruncated {
+		if dbiTruncated.Any() {
 			// Cache is truncated — parent may be in a later page; answer is unknown.
-			return NotRead("backup")
+			return relatedAnswer("backup", dbiTruncated.place())
 		}
 		// Cache is complete — parent is genuinely absent (orphan) — Backup
 		// tracks the parent so this pivot has no answer for orphan snapshots.

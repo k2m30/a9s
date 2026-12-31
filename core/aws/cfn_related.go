@@ -111,16 +111,15 @@ func checkCfnSNS(ctx context.Context, clients any, res resource.Resource, cache 
 // returns the PhysicalResourceIds whose ResourceType matches the given value
 // (e.g. "AWS::S3::Bucket").
 //
-// truncated reports that the walk stopped at the page cap: resources of the
-// wanted type may sit on pages nobody read, so the count the caller renders
-// is a lower bound and never an exact figure.
-func cfnStackResourcesByType(ctx context.Context, clients any, stackName, resourceType string) (ids []string, truncated, ok bool) {
+// The read is partial when the walk stopped at the page cap: resources of the
+// wanted type may sit on pages nobody read.
+func cfnStackResourcesByType(ctx context.Context, clients any, stackName, resourceType string) (ids []string, read relatedRead) {
 	if stackName == "" {
-		return nil, false, true
+		return nil, relatedRead{}
 	}
 	c, isClients := clients.(*ServiceClients)
 	if !isClients || c == nil || c.CloudFormation == nil {
-		return nil, false, false
+		return nil, notRead()
 	}
 	summaries, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]cfntypes.StackResourceSummary, *string, error) {
 		out, err := c.CloudFormation.ListStackResources(ctx, &cloudformation.ListStackResourcesInput{
@@ -141,33 +140,20 @@ func cfnStackResourcesByType(ctx context.Context, clients any, stackName, resour
 		}
 		ids = append(ids, *r.PhysicalResourceId)
 	}
-	// Both checkCfn* callers turn false into UnknownRelated, so the pivot
-	// renders "?" rather than claiming the stack holds no such resources; a
-	// failed page beside resources found leaves them a lower bound.
-	// no finding: false is the answer this helper exists to give.
-	if err != nil && len(ids) == 0 {
-		return nil, false, false
-	}
-	return ids, !complete || err != nil, true
+	return ids, pagedRead(complete, err)
 }
 
 // checkCfnS3 calls ListStackResources and returns S3 buckets created by the
 // stack (ResourceType=AWS::S3::Bucket).
 func checkCfnS3(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
-	ids, truncated, ok := cfnStackResourcesByType(ctx, clients, res.ID, "AWS::S3::Bucket")
-	if !ok {
-		return NotRead("s3")
-	}
-	return relatedResultTrunc("s3", ids, truncated)
+	ids, read := cfnStackResourcesByType(ctx, clients, res.ID, "AWS::S3::Bucket")
+	return relatedAnswer("s3", joinReads(relatedRead{ids: ids}, read))
 }
 
 // checkCfnEBRule calls ListStackResources and returns EventBridge rules
 // created by the stack (ResourceType=AWS::Events::Rule). The PhysicalResourceId
 // of an Events::Rule is the rule name.
 func checkCfnEBRule(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	refs, truncated, ok := cfnStackResourcesByType(ctx, clients, res.ID, "AWS::Events::Rule")
-	if !ok {
-		return NotRead("eb-rule")
-	}
-	return relatedAnswer("eb-rule", joinReads(associatedTargets(clients, cache, "eb-rule", refs), relatedRead{partial: truncated}))
+	refs, read := cfnStackResourcesByType(ctx, clients, res.ID, "AWS::Events::Rule")
+	return relatedAnswer("eb-rule", joinReads(associatedTargets(clients, cache, "eb-rule", refs), read))
 }

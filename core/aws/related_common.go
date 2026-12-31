@@ -109,7 +109,7 @@ func kmsRefFromField(raw, srcType string) string {
 // unrelated group may share too.
 func logGroupsNaming(ctx context.Context, clients any, cache resource.ResourceCache, name string) resource.RelatedCheckResult {
 	if name == "" {
-		return relatedAnswer("logs", relatedRead{unread: true})
+		return relatedAnswer("logs", notRead())
 	}
 	logList, truncated, err := relatedResourcesFor(ctx, clients, cache, "logs")
 	if err != nil {
@@ -144,7 +144,9 @@ func ecsTaskDefLogGroups(ctx context.Context, clients any, cache resource.Resour
 	}
 	byRegion, whole := ecsContainerLogGroups(def, sessionRegion(clients))
 	reads := namedReads(ctx, clients, cache, "logs", byRegion)
-	reads[""] = joinReads(relatedRead{unread: !whole}, reads[""])
+	if !whole {
+		reads[""] = joinReads(notRead(), reads[""])
+	}
 	return regionalAnswer(clients, "logs", reads)
 }
 
@@ -273,7 +275,7 @@ func alarmIDsByDimension(ctx context.Context, clients any, cache resource.Resour
 
 	region := spec.metricsRegionOf(res)
 	scanned := 0
-	result := answerIn(clients, "alarm", region, readListIn(ctx, clients, cache, "alarm", region, func(alarmList []resource.Resource, _ domain.RefContext, truncated bool) relatedRead {
+	result := answerIn(clients, "alarm", region, readListIn(ctx, clients, cache, "alarm", region, func(alarmList []resource.Resource, _ domain.RefContext, truncated gaps) relatedRead {
 		scanned = len(alarmList)
 		var ids []string
 		for _, alarmRes := range alarmList {
@@ -285,7 +287,7 @@ func alarmIDsByDimension(ctx context.Context, clients any, cache resource.Resour
 				ids = append(ids, alarmRes.ID)
 			}
 		}
-		return relatedRead{ids: ids, partial: truncated}
+		return relatedRead{ids: ids, gaps: truncated}
 	}))
 	if spec.ValuesFromRawStruct {
 		return unreadZeroScanned(res, scanned, result)

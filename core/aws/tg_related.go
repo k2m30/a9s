@@ -40,7 +40,7 @@ func tgsRegistering(ctx context.Context, clients any, tgs []resource.Resource, o
 	}
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.ELBv2 == nil {
-		return relatedRead{unread: true}
+		return notRead()
 	}
 	tgs, capped := fanOut(tgs)
 	var read relatedRead
@@ -58,9 +58,7 @@ func tgsRegistering(ctx context.Context, clients any, tgs []resource.Resource, o
 			read.ids = append(read.ids, got.item.ID)
 		}
 	}
-	read.partial = capped || len(failures) > 0
-	read.unread = len(failures) == len(tgs)
-	read.failure = AggregateFailures(op, failures, len(tgs))
+	read.gaps = slices.Concat(capped, itemGaps(op, failures, len(tgs), gapPlace))
 	return read
 }
 
@@ -213,7 +211,7 @@ func checkTGEC2(ctx context.Context, clients any, res resource.Resource, _ resou
 		seen[id] = true
 		ids = append(ids, id)
 	}
-	return relatedResultTrunc("ec2", ids, false)
+	return relatedResultTrunc("ec2", ids, nil)
 }
 
 // checkTGLambda reports Lambda functions registered as targets (lambda-type TG).

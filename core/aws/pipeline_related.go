@@ -212,7 +212,7 @@ func checkPipelineECSSvc(ctx context.Context, clients any, res resource.Resource
 	})
 	reads := namedReads(ctx, clients, cache, "ecs-svc", refs)
 	for region := range blueGreen {
-		reads[region] = joinReads(reads[region], relatedRead{unread: true})
+		reads[region] = joinReads(reads[region], notRead())
 	}
 	return regionalAnswer(clients, "ecs-svc", reads)
 }

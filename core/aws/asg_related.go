@@ -63,7 +63,7 @@ func checkASGNG(ctx context.Context, clients any, res resource.Resource, cache r
 			}
 		}
 	}
-	return relatedAnswer("ng", relatedRead{ids: ids, partial: truncated, atMostOne: true})
+	return relatedAnswer("ng", relatedRead{ids: ids, gaps: truncated, atMostOne: true})
 }
 
 // checkASGAMI reports the images the group's launch sources launch from.
@@ -135,13 +135,14 @@ func instanceProfileRoles(ctx context.Context, clients any, op string, profiles 
 	}) {
 		roles = append(roles, got.answer...)
 		if got.err != nil {
-			read.partial = true
-			if !noCallMade(got.err) {
-				failures = append(failures, FailedCall(got.item, got.err))
+			if noCallMade(got.err) {
+				read.gaps = unreadable(true)
+				continue
 			}
+			failures = append(failures, FailedCall(got.item, got.err))
 		}
 	}
-	read.failure = AggregateFailures(op, failures, len(profiles))
+	read.gaps = append(read.gaps, itemGaps(op, failures, len(profiles), gapFailed)...)
 	return roles, read
 }
 

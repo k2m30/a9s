@@ -33,7 +33,7 @@ func TestFetchRelatedTarget_CacheMiss_FetcherSucceeds_ZeroResults(t *testing.T) 
 	if err != nil {
 		t.Fatalf("FetchRelatedTarget successful empty fetch: unexpected error: %v", err)
 	}
-	if truncated {
+	if truncated.Any() {
 		t.Errorf("FetchRelatedTarget successful empty fetch: IsTruncated = true, want false")
 	}
 	if resources == nil {
@@ -55,7 +55,7 @@ func TestFetchRelatedTarget_CacheMiss_NoFetcher_StaysNil(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchRelatedTarget no fetcher registered: unexpected error: %v", err)
 	}
-	if truncated {
+	if truncated.Any() {
 		t.Errorf("FetchRelatedTarget no fetcher registered: IsTruncated = true, want false")
 	}
 	if resources != nil {

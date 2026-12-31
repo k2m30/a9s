@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	cftypes "github.com/aws/aws-sdk-go-v2/service/cloudfront/types"
 	cloudtrailtypes "github.com/aws/aws-sdk-go-v2/service/cloudtrail/types"
 	gluetypes "github.com/aws/aws-sdk-go-v2/service/glue/types"
@@ -63,7 +62,7 @@ func s3NotificationRelated(
 		return ReadFailed(target, errors.New(msg))
 	}
 	if res.Fields["notification_truncated"] == "true" {
-		return relatedResultTrunc(target, nil, true)
+		return relatedResultTrunc(target, nil, unreadable(true))
 	}
 	return namedRelated(ctx, clients, cache, target, arnsOnly(strings.Split(res.Fields[field], ",")))
 }
@@ -135,7 +134,7 @@ func checkS3CFN(ctx context.Context, clients any, res resource.Resource, cache r
 		// Cross-region buckets (PermanentRedirect / IllegalLocationConstraintException):
 		// soft-truncate to "0+" rather than surface a hard unknown. See s3_cross_region.go.
 		if isS3CrossRegionErr(err) {
-			return relatedResultTrunc("cfn", nil, true)
+			return relatedResultTrunc("cfn", nil, failedBeside(err))
 		}
 		return ReadFailed("cfn", err)
 	}
@@ -149,25 +148,7 @@ func checkS3CFN(ctx context.Context, clients any, res resource.Resource, cache r
 	if stackName == "" {
 		return foundNone("cfn", "stackName")
 	}
-	cfnList, truncated, err := relatedResourcesFor(ctx, clients, cache, "cfn")
-	if err != nil {
-		return ReadFailed("cfn", err)
-	}
-	if cfnList == nil {
-		return NotRead("cfn")
-	}
-	var ids []string
-	for _, cfnRes := range cfnList {
-		if cfnRes.ID == stackName || cfnRes.Name == stackName || cfnRes.Fields["stack_name"] == stackName {
-			ids = append(ids, cfnRes.ID)
-			continue
-		}
-		rawCFN, cfnOk := assertStruct[cfntypes.Stack](cfnRes.RawStruct)
-		if cfnOk && rawCFN.StackName != nil && *rawCFN.StackName == stackName {
-			ids = append(ids, cfnRes.ID)
-		}
-	}
-	return relatedResultTrunc("cfn", ids, truncated)
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // checkS3KMS calls s3:GetBucketEncryption and returns the KMS key ID configured
@@ -199,7 +180,7 @@ func checkS3KMS(ctx context.Context, clients any, res resource.Resource, cache r
 		// Cross-region buckets (PermanentRedirect / IllegalLocationConstraintException):
 		// soft-truncate to "0+" rather than surface a hard unknown. See s3_cross_region.go.
 		if isS3CrossRegionErr(err) {
-			return relatedResultTrunc("kms", nil, true)
+			return relatedResultTrunc("kms", nil, failedBeside(err))
 		}
 		return ReadFailed("kms", err)
 	}
@@ -260,7 +241,7 @@ func checkS3Logs(ctx context.Context, clients any, res resource.Resource, cache 
 		// Cross-region buckets (PermanentRedirect / IllegalLocationConstraintException):
 		// soft-truncate to "0+" rather than surface a hard unknown. See s3_cross_region.go.
 		if isS3CrossRegionErr(err) {
-			return relatedResultTrunc("s3", nil, true)
+			return relatedResultTrunc("s3", nil, failedBeside(err))
 		}
 		return ReadFailed("s3", err)
 	}
@@ -292,7 +273,7 @@ func checkS3Athena(ctx context.Context, clients any, res resource.Resource, cach
 		// and its empty result location says nothing either way, so the count
 		// is a lower bound.
 		if !athenaConfigRead(wg) {
-			truncated = true
+			truncated = append(truncated, unreadable(true)...)
 			continue
 		}
 		if s3URINames(wg.Fields["result_output_location"], bucket) {
@@ -367,7 +348,7 @@ func checkS3Backup(ctx context.Context, clients any, res resource.Resource, cach
 	case bucketRegion == "":
 		return NotRead("backup")
 	case bucketRegion != region:
-		return relatedResultTrunc("backup", nil, false)
+		return relatedResultTrunc("backup", nil, nil)
 	}
 	c, _ := clients.(*ServiceClients)
 	return backupPivot(bkList, truncated, backupTarget{arn: bucketARN, unread: "GetBucketTagging"}.withTags(s3BucketTags(ctx, c, bucket)))
@@ -420,7 +401,7 @@ func checkS3R53(ctx context.Context, clients any, res resource.Resource, cache r
 		// lower bound — which is what r53 → s3 already renders for the same
 		// zone, and the two directions of one relationship have to agree.
 		if zone.Fields["records_truncated"] == "true" {
-			truncated = true
+			truncated = append(truncated, unreadable(true)...)
 		}
 		names := zone.Fields["s3website_alias_names"]
 		if names == "" {
@@ -465,7 +446,7 @@ func checkS3Role(ctx context.Context, clients any, res resource.Resource, cache 
 		// Cross-region buckets (PermanentRedirect / IllegalLocationConstraintException):
 		// soft-truncate to "0+" rather than surface a hard unknown. See s3_cross_region.go.
 		if isS3CrossRegionErr(err) {
-			return relatedResultTrunc("role", nil, true)
+			return relatedResultTrunc("role", nil, failedBeside(err))
 		}
 		return ReadFailed("role", err)
 	}

@@ -63,7 +63,7 @@ func checkEBSSnapEC2(_ context.Context, _ any, res resource.Resource, cache reso
 	if slices.ContainsFunc(ec2List, func(r resource.Resource) bool { return r.ID == matches[1] }) {
 		ids = []string{matches[1]}
 	}
-	return relatedAnswer("ec2", relatedRead{ids: ids, partial: truncated, atMostOne: true})
+	return relatedAnswer("ec2", relatedRead{ids: ids, gaps: truncated, atMostOne: true})
 }
 
 // checkEBSSnapKMS reads the KMS key from RawStruct.KmsKeyId (Pattern F).

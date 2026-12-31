@@ -136,7 +136,7 @@ func checkEbTG(ctx context.Context, clients any, res resource.Resource, cache re
 		reads.read++
 	}
 	if len(lbARNs) == 0 {
-		return reads.answer("tg", "eb-related: DescribeLoadBalancers", nil, false)
+		return reads.answer("tg", "eb-related: DescribeLoadBalancers", nil, nil)
 	}
 
 	tgList, truncated, err := FetchRelatedTarget(ctx, clients, cache, "tg")
@@ -296,7 +296,9 @@ func checkEbRole(ctx context.Context, clients any, res resource.Resource, cache 
 		}
 	}
 	roles, read := instanceProfileRoles(ctx, clients, "eb-related: GetInstanceProfile", profiles)
-	read.unread = read.partial
+	if read.gaps.Any() {
+		read = read.gaps.place()
+	}
 	return relatedAnswer("role", joinReads(namedTargets(ctx, clients, cache, "role", append(refs, roles...)), read))
 }
 

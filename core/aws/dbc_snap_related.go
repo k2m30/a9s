@@ -123,8 +123,8 @@ func checkDbcSnapBackup(ctx context.Context, clients any, res resource.Resource,
 		}
 	}
 	if parentARN == "" {
-		if dbcTruncated {
-			return NotRead("backup")
+		if dbcTruncated.Any() {
+			return relatedAnswer("backup", dbcTruncated.place())
 		}
 		return unreadZeroScanned(res, len(dbcList), foundNone("backup", "parentARN"))
 	}

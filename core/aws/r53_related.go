@@ -21,14 +21,14 @@ import (
 
 // r53ListRecords reads the zone's record sets through r53ZoneRecords.
 // Zone ID may be in the raw form ("Z1ABCD") or canonical "/hostedzone/Z1ABCD";
-// the API accepts both. truncated reports record sets left unread.
-func r53ListRecords(ctx context.Context, clients any, zoneID string) (sets []r53types.ResourceRecordSet, truncated bool, err error) {
+// the API accepts both. open is why record sets were left unread.
+func r53ListRecords(ctx context.Context, clients any, zoneID string) (sets []r53types.ResourceRecordSet, open gaps, err error) {
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.Route53 == nil {
-		return nil, false, errClientMissing
+		return nil, nil, errClientMissing
 	}
 	sets, complete, err := r53RecordsUnread(ctx, c.Route53, zoneID)
-	return sets, !complete, err
+	return sets, shortWalk(complete), err
 }
 
 // r53AliasDNSNames returns every AliasTarget.DNSName found across the record
@@ -47,8 +47,8 @@ func r53AliasDNSNames(sets []r53types.ResourceRecordSet) []string {
 // r53RelatedResult folds the zone's own record scan and the target list's
 // pagination into the one truncation flag the row renders. Either being cut
 // short means "what you see is what was read", which is what "(N+)" says.
-func r53RelatedResult(target string, ids []string, recordsTruncated, targetTruncated bool) resource.RelatedCheckResult {
-	return relatedResultTrunc(target, ids, recordsTruncated || targetTruncated)
+func r53RelatedResult(target string, ids []string, recordsTruncated, targetTruncated gaps) resource.RelatedCheckResult {
+	return relatedResultTrunc(target, ids, slices.Concat(recordsTruncated, targetTruncated))
 }
 
 // checkR53ELB reports load balancers referenced by AliasTarget.DNSName in
@@ -149,7 +149,7 @@ func checkR53APIGW(ctx context.Context, clients any, res resource.Resource, cach
 			apiIDs = append(apiIDs, id)
 		}
 	}
-	return alsoPartial(namedRelated(ctx, clients, cache, "apigw", apiIDs), recordsTruncated)
+	return alsoRead(namedRelated(ctx, clients, cache, "apigw", apiIDs), relatedRead{gaps: recordsTruncated})
 }
 
 // checkR53S3 reports the S3 buckets this zone's S3-website alias records
@@ -164,30 +164,7 @@ func checkR53S3(ctx context.Context, clients any, res resource.Resource, cache r
 	if err != nil {
 		return ReadFailed("s3", err)
 	}
-	wantedBuckets := make(map[string]struct{})
-	for _, name := range r53S3WebsiteBucketNames(sets) {
-		wantedBuckets[name] = struct{}{}
-	}
-	if len(wantedBuckets) == 0 {
-		return relatedResultTrunc("s3", nil, recordsTruncated)
-	}
-	s3List, s3Truncated, fetchErr := FetchRelatedTarget(ctx, clients, cache, "s3")
-	if s3List == nil {
-		if fetchErr != nil {
-			return ReadFailed("s3", fetchErr)
-		}
-		// Nothing cached and no fetcher: the aliases name something we cannot
-		// look up. The alias DNS name is not a s3 ID, so reporting it would
-		// offer the operator a row that navigates to nothing.
-		return NotRead("s3")
-	}
-	var ids []string
-	for _, s3Res := range s3List {
-		if _, found := wantedBuckets[s3Res.ID]; found {
-			ids = append(ids, s3Res.ID)
-		}
-	}
-	return r53RelatedResult("s3", ids, recordsTruncated, s3Truncated)
+	return alsoRead(namedRelated(ctx, clients, cache, "s3", r53S3WebsiteBucketNames(sets)), relatedRead{gaps: recordsTruncated})
 }
 
 // checkR53ACM reports ACM certificates whose DNS validation CNAME records
@@ -240,7 +217,7 @@ func checkR53ACM(ctx context.Context, clients any, res resource.Resource, cache 
 			ids = append(ids, cert.ID)
 		}
 	}
-	return relatedResultTrunc("acm", ids, recordsTruncated || certsTruncated)
+	return relatedResultTrunc("acm", ids, slices.Concat(recordsTruncated, certsTruncated))
 }
 
 // checkR53Logs reports CloudWatch log groups receiving query-log traffic for
@@ -280,13 +257,7 @@ func checkR53Logs(ctx context.Context, clients any, res resource.Resource, cache
 	// Route 53 is a global service and writes public-zone query logs to a
 	// us-east-1 log group; each config's ARN names the Region holding it.
 	reads := namedReads(ctx, clients, cache, "logs", refsByRegion(arns))
-	for region, read := range reads {
-		read.partial = read.partial || walk.partial || walk.unread
-		reads[region] = read
-	}
-	if _, read := reads[""]; !read {
-		reads[""] = walk
-	}
+	reads[""] = joinReads(reads[""], walk)
 	return regionalAnswer(clients, "logs", reads)
 }
 

@@ -7,7 +7,6 @@ import (
 	"context"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	kinesistypes "github.com/aws/aws-sdk-go-v2/service/kinesis/types"
@@ -50,11 +49,11 @@ func checkKinesisLambda(ctx context.Context, clients any, res resource.Resource,
 func kinesisConsumerARNs(ctx context.Context, clients any, streamARN string) ([]string, relatedRead) {
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.Kinesis == nil {
-		return nil, relatedRead{unread: true}
+		return nil, notRead()
 	}
 	api, ok := c.Kinesis.(KinesisListStreamConsumersAPI)
 	if !ok {
-		return nil, relatedRead{unread: true}
+		return nil, notRead()
 	}
 	consumers, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]kinesistypes.Consumer, *string, error) {
 		out, err := api.ListStreamConsumers(ctx, &kinesis.ListStreamConsumersInput{StreamARN: aws.String(streamARN), NextToken: token})
@@ -109,27 +108,9 @@ func checkKinesisCFN(ctx context.Context, clients any, res resource.Resource, ca
 		if err != nil {
 			return relatedAnswer("cfn", unreadBy(err))
 		}
-		return relatedAnswer("cfn", relatedRead{partial: !complete})
+		return relatedAnswer("cfn", relatedRead{gaps: shortWalk(complete)})
 	}
-	cfnList, truncated, err := relatedResourcesFor(ctx, clients, cache, "cfn")
-	if err != nil {
-		return ReadFailed("cfn", err)
-	}
-	if cfnList == nil {
-		return NotRead("cfn")
-	}
-	var ids []string
-	for _, cfnRes := range cfnList {
-		if cfnRes.ID == stackName || cfnRes.Name == stackName || cfnRes.Fields["stack_name"] == stackName {
-			ids = append(ids, cfnRes.ID)
-			continue
-		}
-		rawCFN, cfnOk := assertStruct[cfntypes.Stack](cfnRes.RawStruct)
-		if cfnOk && rawCFN.StackName != nil && *rawCFN.StackName == stackName {
-			ids = append(ids, cfnRes.ID)
-		}
-	}
-	return relatedResultTrunc("cfn", ids, truncated)
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // checkKinesisKMS calls kinesis:DescribeStreamSummary and returns the KeyId
@@ -185,7 +166,7 @@ func checkKinesisDDB(ctx context.Context, clients any, res resource.Resource, ca
 	var ids []string
 	var reads rowReads
 	ddbList, capped := fanOut(ddbList)
-	truncated = truncated || capped
+	truncated = append(truncated, capped...)
 	for _, got := range readEach(ctx, ddbList, func(ctx context.Context, table resource.Resource) (*dynamodb.DescribeKinesisStreamingDestinationOutput, error) {
 		if table.ID == "" {
 			return nil, errRawStructMissing

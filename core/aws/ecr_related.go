@@ -8,7 +8,6 @@ import (
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	cbtypes "github.com/aws/aws-sdk-go-v2/service/codebuild/types"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
@@ -74,7 +73,7 @@ func checkECRLambda(ctx context.Context, clients any, res resource.Resource, cac
 		}
 	}
 	images, capped := fanOut(imageFns)
-	truncated = truncated || capped
+	truncated = append(truncated, capped...)
 	for _, got := range readEach(ctx, images, func(ctx context.Context, r resource.Resource) (string, error) {
 		return lambdaImageURI(ctx, clients, r.ID)
 	}) {
@@ -130,27 +129,7 @@ func checkECRCFN(ctx context.Context, clients any, res resource.Resource, cache 
 	if stackName == "" {
 		return unreadZero(res, foundNone("cfn", "stackName"))
 	}
-
-	cfnList, truncated, err := relatedResourcesFor(ctx, clients, cache, "cfn")
-	if err != nil {
-		return ReadFailed("cfn", err)
-	}
-	if cfnList == nil {
-		return NotRead("cfn")
-	}
-
-	var ids []string
-	for _, cfnRes := range cfnList {
-		if cfnRes.ID == stackName || cfnRes.Name == stackName || cfnRes.Fields["stack_name"] == stackName {
-			ids = append(ids, cfnRes.ID)
-			continue
-		}
-		raw, ok := assertStruct[cfntypes.Stack](cfnRes.RawStruct)
-		if ok && raw.StackName != nil && *raw.StackName == stackName {
-			ids = append(ids, cfnRes.ID)
-		}
-	}
-	return unreadZeroScanned(res, len(cfnList), relatedResultTrunc("cfn", ids, truncated))
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // ecrCFNStackName extracts the aws:cloudformation:stack-name tag value from the

@@ -46,7 +46,7 @@ func checkTGWVPC(ctx context.Context, clients any, res resource.Resource, _ reso
 			ids = append(ids, *att.VpcId)
 		}
 	}
-	return alsoRead(relatedResultTrunc("vpc", ids, false), walk)
+	return alsoRead(relatedResultTrunc("vpc", ids, nil), walk)
 }
 
 // tgwVpcAttachments walks the live VPC attachments of one transit gateway.
@@ -153,7 +153,7 @@ func checkTGWRole(ctx context.Context, clients any, res resource.Resource, cache
 		return foundNone("role", "out.Role.Arn")
 	}
 	read := associatedTargets(clients, cache, "role", []string{*out.Role.Arn})
-	return heuristicResult("role", read.ids, read.partial)
+	return heuristicResult("role", read.ids, read.gaps)
 }
 
 // checkTGWSubnet reports subnets this transit gateway is attached to via VPC
@@ -185,5 +185,5 @@ func checkTGWSubnet(ctx context.Context, clients any, res resource.Resource, _ r
 			ids = append(ids, sID)
 		}
 	}
-	return alsoRead(relatedResultTrunc("subnet", ids, false), walk)
+	return alsoRead(relatedResultTrunc("subnet", ids, nil), walk)
 }

@@ -49,10 +49,7 @@ func checkSQSSNS(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 
 	if len(topicSet) == 0 {
-		if truncated {
-			return relatedResultTrunc("sns", nil, true)
-		}
-		return foundNone("sns", "topicSet")
+		return relatedResultTrunc("sns", nil, truncated)
 	}
 
 	var ids []string

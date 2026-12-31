@@ -42,10 +42,10 @@ func checkTrailLogs(ctx context.Context, clients any, res resource.Resource, cac
 	// session; the group's ARN names the region holding it.
 	groupARN := *trail.CloudWatchLogsLogGroupArn
 	region := arnRegionOf(groupARN, "logs")
-	return answerIn(clients, "logs", region, readListIn(ctx, clients, cache, "logs", region, func(logList []resource.Resource, rc domain.RefContext, truncated bool) relatedRead {
+	return answerIn(clients, "logs", region, readListIn(ctx, clients, cache, "logs", region, func(logList []resource.Resource, rc domain.RefContext, truncated gaps) relatedRead {
 		logGroupName, local := trailLogGroup(trail, rc)
 		if !local {
-			return relatedRead{partial: true}
+			return relatedRead{gaps: unreadable(true)}
 		}
 		var ids []string
 		for _, logRes := range logList {
@@ -53,7 +53,7 @@ func checkTrailLogs(ctx context.Context, clients any, res resource.Resource, cac
 				ids = append(ids, logRes.ID)
 			}
 		}
-		return relatedRead{ids: ids, partial: truncated}
+		return relatedRead{ids: ids, gaps: truncated}
 	}))
 }
 

@@ -72,7 +72,10 @@ func checkBackupKMS(ctx context.Context, clients any, res resource.Resource, cac
 			refs = append(refs, aws.ToString(got.answer.EncryptionKeyArn))
 		}
 	}
-	read := relatedRead{unread: len(failures) > 0, failed: len(failures) > 0, failure: AggregateFailures("backup-related: DescribeBackupVault", failures, len(vaults))}
+	var read relatedRead
+	if len(failures) > 0 {
+		read = unreadBy(AggregateFailures("backup-related: DescribeBackupVault", failures, len(vaults)))
+	}
 	return alsoRead(namedByRegion(ctx, clients, cache, "kms", without(refs, []string{""})), read)
 }
 
@@ -118,7 +121,7 @@ func checkBackupSNS(ctx context.Context, clients any, res resource.Resource, cac
 		seen[arn] = struct{}{}
 		topicARNs = append(topicARNs, arn)
 	}
-	vaultReads := readOf(reads.answer("sns", "backup-related: GetBackupVaultNotifications", nil, false))
+	vaultReads := readOf(reads.answer("sns", "backup-related: GetBackupVaultNotifications", nil, nil))
 	return relatedAnswer("sns", joinReads(vaultReads, namedTargets(ctx, clients, cache, "sns", topicARNs)))
 }
 

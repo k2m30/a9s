@@ -188,7 +188,8 @@ func checkELBACM(ctx context.Context, clients any, res resource.Resource, _ reso
 		}
 		complete = complete && got.answer.complete
 	}
-	if aggErr := AggregateFailures("elb-related: DescribeListenerCertificates", failures, len(listeners)); aggErr != nil && len(ids) == 0 {
+	aggErr := AggregateFailures("elb-related: DescribeListenerCertificates", failures, len(listeners))
+	if aggErr != nil && len(ids) == 0 {
 		// Nothing was read at all: the failures establish nothing about how
 		// many certificates the listeners carry, only that the attempt failed.
 		return alsoRead(ReadFailed("acm", aggErr), walk)
@@ -196,7 +197,7 @@ func checkELBACM(ctx context.Context, clients any, res resource.Resource, _ reso
 	// A listener whose certificate list could not be read may serve one this
 	// count does not name, so what was read is a lower bound rather than a
 	// dead end.
-	return alsoRead(relatedResultTrunc("acm", ids, !complete || len(failures) > 0), walk)
+	return relatedAnswer("acm", joinReads(relatedRead{ids: ids, gaps: append(shortWalk(complete), failedBeside(aggErr)...)}, walk))
 }
 
 // checkELBCF reports CloudFront distributions using this ELB as an origin.
@@ -380,5 +381,5 @@ func checkELBWAF(ctx context.Context, clients any, res resource.Resource, _ reso
 	if id == "" {
 		return foundNone("waf", "id")
 	}
-	return relatedResultTrunc("waf", []string{id}, false)
+	return relatedResultTrunc("waf", []string{id}, nil)
 }

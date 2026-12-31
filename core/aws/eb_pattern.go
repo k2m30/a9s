@@ -436,8 +436,8 @@ func ebAnyString(values []any, test func(string) bool) bool {
 // of one resource: a rule whose pattern matches is counted, one it cannot
 // read (or that matches every resource alike) leaves the answer a lower
 // bound, and a rule with no pattern matches no event.
-func ebRulesMatching(rules []resource.Resource, truncated bool, events []ebEvent) relatedRead {
-	read := relatedRead{partial: truncated}
+func ebRulesMatching(rules []resource.Resource, truncated gaps, events []ebEvent) relatedRead {
+	read := relatedRead{gaps: truncated}
 	for _, rule := range rules {
 		pattern := rule.Fields["event_pattern"]
 		if raw, ok := assertStruct[eventbridgetypes.Rule](rule.RawStruct); ok && raw.EventPattern != nil {
@@ -450,7 +450,7 @@ func ebRulesMatching(rules []resource.Resource, truncated bool, events []ebEvent
 		case ebMatch:
 			read.ids = append(read.ids, rule.ID)
 		case ebUnknown:
-			read.partial = true
+			read.gaps = append(read.gaps, unreadable(true)...)
 		}
 	}
 	return read

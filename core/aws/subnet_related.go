@@ -183,7 +183,7 @@ func checkSubnetRTB(ctx context.Context, clients any, res resource.Resource, cac
 	if rtbList == nil {
 		return NotRead("rtb")
 	}
-	return relatedResultTrunc("rtb", subnetRouteTableIDs(subnetID, res.Fields["vpc_id"], rtbList, !truncated), truncated)
+	return relatedResultTrunc("rtb", subnetRouteTableIDs(subnetID, res.Fields["vpc_id"], rtbList, !truncated.Any()), truncated)
 }
 
 // checkSubnetCFN checks the subnet's tags for aws:cloudformation:stack-name.
@@ -273,27 +273,10 @@ func checkSubnetEFS(ctx context.Context, clients any, res resource.Resource, cac
 		}
 	}
 	if len(fsIDSet) == 0 {
-		if eniTruncated {
-			return relatedResultTrunc("efs", nil, true)
-		}
-		return foundNone("efs", "fsIDSet")
+		return relatedResultTrunc("efs", nil, eniTruncated)
 	}
 
-	efsList, efsTruncated, err := relatedResourcesFor(ctx, clients, cache, "efs")
-	if err != nil {
-		return ReadFailed("efs", err)
-	}
-	if efsList == nil {
-		return NotRead("efs")
-	}
-
-	var ids []string
-	for _, efsRes := range efsList {
-		if _, found := fsIDSet[efsRes.ID]; found {
-			ids = append(ids, efsRes.ID)
-		}
-	}
-	return relatedResultTrunc("efs", ids, efsTruncated || eniTruncated)
+	return alsoRead(namedRelated(ctx, clients, cache, "efs", mapKeys(fsIDSet)), relatedRead{gaps: eniTruncated})
 }
 
 // checkSubnetEKS reports EKS clusters whose VpcConfig.SubnetIds includes

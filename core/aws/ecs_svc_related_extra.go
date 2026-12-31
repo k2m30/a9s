@@ -147,8 +147,7 @@ func checkECSSvcEbRule(ctx context.Context, clients any, res resource.Resource, 
 	if err != nil {
 		// A session without an EventBridge client leaves the target lookup
 		// unread, not the relation: the rules the pattern scan matched stand.
-		runs = unreadBy(err)
-		runs.noClient = false
+		runs = failedBeside(err).place()
 	}
 	return relatedAnswer("eb-rule", joinReads(read, runs))
 }
@@ -263,7 +262,7 @@ func checkECSSvcSFN(ctx context.Context, clients any, res resource.Resource, cac
 	var ids []string
 	var reads rowReads
 	sfnList, capped := fanOut(sfnList)
-	truncated = truncated || capped
+	truncated = append(truncated, capped...)
 	for _, got := range readEach(ctx, sfnList, func(ctx context.Context, sfnRes resource.Resource) (*sfn.DescribeStateMachineOutput, error) {
 		if sfnRes.Fields["arn"] == "" {
 			return nil, errRawStructMissing
@@ -283,7 +282,7 @@ func checkECSSvcSFN(ctx context.Context, clients any, res resource.Resource, cac
 		if runs {
 			ids = append(ids, got.item.ID)
 		}
-		truncated = truncated || undecided && !runs
+		truncated = append(truncated, unreadable(undecided && !runs)...)
 	}
 	return unreadZero(res, reads.answer("sfn", "ecs-svc-related: DescribeStateMachine", ids, truncated))
 }

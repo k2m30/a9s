@@ -75,9 +75,7 @@ func checkWAFLogs(ctx context.Context, clients any, res resource.Resource, cache
 	scopes := len(wafv2types.LogScope("").Values())
 	reads := namedReads(ctx, clients, cache, "logs", refsByRegion(groups))
 	reads[""] = joinReads(reads[""], relatedRead{
-		partial: len(failures) > 0,
-		unread:  len(failures) == scopes,
-		failure: AggregateFailures("waf-related: GetLoggingConfiguration", failures, scopes),
+		gaps: itemGaps("waf-related: GetLoggingConfiguration", failures, scopes, gapPlace),
 	})
 	return regionalAnswer(clients, "logs", reads)
 }
@@ -109,7 +107,7 @@ func checkWAFCF(ctx context.Context, clients any, res resource.Resource, _ resou
 	for _, got := range readPlaces(ctx, wafCloudFrontReads, func(ctx context.Context, distributions func(context.Context, *ServiceClients, string) ([]string, bool, error)) relatedRead {
 		ids, complete, err := distributions(ctx, c, webACLArn)
 		if _, noList := errors.AsType[UnusableAnswerErr](err); noList {
-			return relatedRead{unread: true}
+			return notRead()
 		}
 		found := pagedRead(complete, err)
 		found.ids = ids

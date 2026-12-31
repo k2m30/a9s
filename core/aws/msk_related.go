@@ -133,21 +133,23 @@ func checkMSKVPC(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 
 	var vpcs []string
-	unread := false
+	var unread gaps
 	for _, want := range subnets {
 		i := slices.IndexFunc(subnetList, func(r resource.Resource) bool { return r.ID == want })
 		if i < 0 {
-			unread = unread || truncated
+			if truncated.Any() {
+				unread = append(unread, truncated.place().gaps...)
+			}
 			continue
 		}
 		sn, snOk := assertStruct[ec2types.Subnet](subnetList[i].RawStruct)
 		if !snOk || aws.ToString(sn.VpcId) == "" {
-			unread = true
+			unread = append(unread, notRead().gaps...)
 			continue
 		}
 		vpcs = append(vpcs, *sn.VpcId)
 	}
-	return relatedAnswer("vpc", relatedRead{ids: vpcs, unread: unread})
+	return relatedAnswer("vpc", relatedRead{ids: vpcs, gaps: unread})
 }
 
 // checkMSKLogs resolves the CloudWatch log group configured for broker
@@ -229,8 +231,8 @@ func checkMSKSecrets(ctx context.Context, clients any, res resource.Resource, ca
 		return out.SecretArnList, out.NextToken, nil
 	})
 	read := pagedRead(complete, err)
-	if err != nil && isAWSRefusal(err) {
-		read = relatedRead{unread: true}
+	if len(arns) == 0 && err != nil && isAWSRefusal(err) {
+		read = notRead()
 	}
 	return alsoRead(namedRelated(ctx, clients, cache, "secrets", arns), read)
 }

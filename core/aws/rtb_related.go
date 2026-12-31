@@ -53,11 +53,11 @@ func checkRTBSubnet(ctx context.Context, clients any, res resource.Resource, cac
 		if slices.Contains(ids, subnetRes.ID) {
 			continue
 		}
-		if slices.Contains(subnetRouteTableIDs(subnetRes.ID, subnetRes.Fields["vpc_id"], rtbList, !rtbTrunc), res.ID) {
+		if slices.Contains(subnetRouteTableIDs(subnetRes.ID, subnetRes.Fields["vpc_id"], rtbList, !rtbTrunc.Any()), res.ID) {
 			implicit = append(implicit, subnetRes.ID)
 		}
 	}
-	return relatedAnswer("subnet", joinReads(explicit, relatedRead{ids: implicit, partial: subnetTrunc || rtbTrunc}))
+	return relatedAnswer("subnet", joinReads(explicit, relatedRead{ids: implicit, gaps: slices.Concat(subnetTrunc, rtbTrunc)}))
 }
 
 // checkRTBNAT searches the nat cache for NAT gateways referenced in this route table's routes.

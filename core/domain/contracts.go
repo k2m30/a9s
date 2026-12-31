@@ -5,6 +5,7 @@ package domain
 import (
 	"context"
 	"errors"
+	"slices"
 )
 
 // ─── Column / view types ───────────────────────────────────────────────────
@@ -244,6 +245,12 @@ type RelatedCheckResult struct {
 	// rows are the rows of resourceIDs the lookup read one by one: no list the
 	// session holds may carry them, and the drill opens them.
 	rows []Resource
+	// unsettled are the IDs of named targets a lower bound does not count: no
+	// page read so far shows whether they have a row.
+	unsettled []string
+	// scans says a further page of the target's list may hold matches only the
+	// checker can tell, because the relation was found by scanning rows.
+	scans bool
 }
 
 // RelatedCoverage states how far a related lookup searched, and so whether a
@@ -345,6 +352,27 @@ func (r RelatedCheckResult) Rows() []Resource { return r.rows }
 // WithRows returns a copy of r carrying the rows the lookup read by ID.
 func (r RelatedCheckResult) WithRows(rows []Resource) RelatedCheckResult {
 	r.rows = rows
+	return r
+}
+
+// DrillIDs returns the IDs the list Enter opens is scoped to: the counted ones,
+// and those a page not read yet may hold.
+func (r RelatedCheckResult) DrillIDs() []string {
+	return slices.Concat(r.resourceIDs, r.unsettled)
+}
+
+// Unsettled returns the IDs of the named targets the answer could not settle.
+func (r RelatedCheckResult) Unsettled() []string { return r.unsettled }
+
+// Scans reports whether a further page of the target's list has to be matched
+// by the checker, the relation being found by scanning rows.
+func (r RelatedCheckResult) Scans() bool { return r.scans }
+
+// WithDrill returns a copy of r carrying what the list Enter opens still looks
+// for: the IDs of the named targets not settled, and whether further pages
+// have to be scanned.
+func (r RelatedCheckResult) WithDrill(unsettled []string, scans bool) RelatedCheckResult {
+	r.unsettled, r.scans = unsettled, scans
 	return r
 }
 

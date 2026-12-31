@@ -140,41 +140,13 @@ func checkECSSvcELB(ctx context.Context, clients any, res resource.Resource, cac
 		}
 	}
 	if len(elbARNs) == 0 {
-		if truncatedTG {
-			return NotRead("elb")
+		if truncatedTG.Any() {
+			return relatedAnswer("elb", truncatedTG.place())
 		}
 		return foundNone("elb", "elbARNs")
 	}
 
-	// LoadBalancerArn — not the LB name (res.ID) — is the join key:
-	// elbTargetGroup.LoadBalancerArns[] carries full ARNs, so matching against
-	// elbRes.ID (the LB name) never hits. The elb fetcher populates
-	// Fields["load_balancer_arn"]; RawStruct is the fallback for cache-restored
-	// rows without the field.
-	elbList, truncatedELB, err := relatedResourcesFor(ctx, clients, cache, "elb")
-	if err != nil {
-		return ReadFailed("elb", err)
-	}
-	if elbList == nil {
-		return NotRead("elb")
-	}
-
-	var ids []string
-	for _, elbRes := range elbList {
-		arn := elbRes.Fields["load_balancer_arn"]
-		if arn == "" {
-			if raw, ok := assertStruct[elbv2types.LoadBalancer](elbRes.RawStruct); ok && raw.LoadBalancerArn != nil {
-				arn = *raw.LoadBalancerArn
-			}
-		}
-		if arn == "" {
-			continue
-		}
-		if _, found := elbARNs[arn]; found {
-			ids = append(ids, elbRes.ID)
-		}
-	}
-	return relatedResultTrunc("elb", ids, truncatedELB || truncatedTG)
+	return alsoRead(namedRelated(ctx, clients, cache, "elb", mapKeys(elbARNs)), relatedRead{gaps: truncatedTG})
 }
 
 // checkECSSvcLogs reports the log groups the containers of the service's

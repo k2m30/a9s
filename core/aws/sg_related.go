@@ -138,7 +138,7 @@ func checkSGSG(ctx context.Context, clients any, res resource.Resource, cache re
 		return NotRead("sg")
 	}
 	refs, foreign := sgRuleGroupIDs(sg)
-	return alsoPartial(namedRelated(ctx, clients, cache, "sg", refs), foreign)
+	return alsoRead(namedRelated(ctx, clients, cache, "sg", refs), relatedRead{gaps: unreadable(foreign)})
 }
 
 // checkSGLambda scans the Lambda cache for functions whose VpcConfig.SecurityGroupIds

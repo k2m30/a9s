@@ -138,8 +138,8 @@ func checkEIPASG(ctx context.Context, clients any, res resource.Resource, cache 
 	// The instance is not on this page (or its struct was unreadable). A
 	// truncated cache may hold it later, so report unknown rather than a
 	// false zero; an exhaustive cache means it genuinely has no ASG.
-	if truncated {
-		return NotRead("asg")
+	if truncated.Any() {
+		return relatedAnswer("asg", truncated.place())
 	}
 	return foundNone("asg", "the complete ec2 list")
 }
@@ -158,8 +158,8 @@ func eipENIID(res resource.Resource) string {
 // eipMatchingECSTask scans the already-loaded ecs-task cache for the task
 // whose Attachments[].Details carries this ENI's networkInterfaceId
 // (Pattern C — zero extra API calls, cache join only). Returns the matching
-// task Resource and whether the ecs-task cache was truncated.
-func eipMatchingECSTask(ctx context.Context, clients any, cache resource.ResourceCache, eniID string) (resource.Resource, bool, error) {
+// task Resource and why the ecs-task list was not read whole.
+func eipMatchingECSTask(ctx context.Context, clients any, cache resource.ResourceCache, eniID string) (resource.Resource, gaps, error) {
 	taskList, truncated, err := relatedResourcesFor(ctx, clients, cache, "ecs-task")
 	if err != nil {
 		return resource.Resource{}, truncated, err
@@ -195,7 +195,7 @@ func checkEIPECSTask(ctx context.Context, clients any, res resource.Resource, ca
 	if taskRes.ID == "" {
 		return unreadZero(res, relatedResultTrunc("ecs-task", nil, truncated))
 	}
-	return unreadZero(res, relatedResultTrunc("ecs-task", []string{taskRes.ID}, false))
+	return unreadZero(res, relatedResultTrunc("ecs-task", []string{taskRes.ID}, nil))
 }
 
 // checkEIPECSSvc reports the ECS service whose task currently holds this EIP,

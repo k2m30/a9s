@@ -26,12 +26,12 @@ func checkLogsLambda(ctx context.Context, clients any, res resource.Resource, ca
 	if group == "" {
 		return keyMissing("lambda", "group")
 	}
-	logging := relatedRead{unread: true}
+	var logging relatedRead
 	fns, truncated, err := relatedResourcesFor(ctx, clients, cache, "lambda")
-	if err != nil {
-		logging.failure = err
-	} else if fns != nil {
-		logging = relatedRead{partial: truncated}
+	if fns == nil {
+		logging = failedBeside(err).place()
+	} else {
+		logging = relatedRead{gaps: truncated}
 		for _, fn := range fns {
 			if cmp.Or(fn.Fields["log_group"], "/aws/lambda/"+fn.ID) == group {
 				logging.ids = append(logging.ids, fn.ID)
@@ -48,7 +48,9 @@ func subscribedRead(ctx context.Context, clients any, cache resource.ResourceCac
 	read := pagedRead(complete, err)
 	// A session without a CloudWatch Logs client leaves the subscriptions
 	// unread, not the relation: the other places it lives still answer.
-	read.noClient = false
+	if read.gaps.has(gapClient) {
+		read = notRead()
+	}
 	return joinReads(read, namedTargets(ctx, clients, cache, target, destinationARNs(filters, service)))
 }
 
@@ -216,7 +218,7 @@ func checkLogsECSTask(ctx context.Context, clients any, res resource.Resource, c
 		tally(taskRes.ID, groups, read)
 	}
 	unjoined, capped := fanOut(unjoined)
-	truncated = truncated || capped
+	truncated = append(truncated, capped...)
 	for _, got := range readEach(ctx, unjoined, func(ctx context.Context, taskRes resource.Resource) (pagedItems[string], error) {
 		return paged(ecsTaskLogGroups(ctx, clients, taskRes))
 	}) {

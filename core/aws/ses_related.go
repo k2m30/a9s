@@ -44,13 +44,7 @@ func checkSESR53(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 
 	ids := publicZoneHolding(r53List, domain)
-	if len(ids) == 0 && truncated {
-		return relatedResultTrunc("r53", nil, true)
-	}
-	if truncated {
-		return truncatedResultSES("r53", ids)
-	}
-	return relatedResultTrunc("r53", ids, false)
+	return relatedResultTrunc("r53", ids, truncated)
 }
 
 // sesIdentityDomain extracts the domain from a SES identity resource.
@@ -209,13 +203,7 @@ func checkSESEbRule(ctx context.Context, clients any, res resource.Resource, cac
 			ids = append(ids, rule.ID)
 		}
 	}
-	if len(ids) == 0 && truncated {
-		return relatedResultTrunc("eb-rule", nil, true)
-	}
-	if truncated {
-		return truncatedResultSES("eb-rule", ids)
-	}
-	return relatedResultTrunc("eb-rule", ids, false)
+	return relatedResultTrunc("eb-rule", ids, truncated)
 }
 
 // sesActiveRulesFor is the receipt rules that process the identity's mail:
@@ -382,11 +370,4 @@ func checkSESSns(ctx context.Context, clients any, res resource.Resource, cache 
 		}
 	}
 	return namedRelated(ctx, clients, cache, "sns", ids)
-}
-
-// truncatedResultSES returns a RelatedCheckResult with Truncated=true when the
-// target cache is truncated and matches were found. Later pages may contain
-// additional matches, so the displayed count is a lower bound — rendered as "(N+)".
-func truncatedResultSES(target string, ids []string) resource.RelatedCheckResult {
-	return relatedResultTrunc(target, ids, true)
 }

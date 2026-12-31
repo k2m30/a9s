@@ -51,7 +51,7 @@ func TestFetchRelatedTarget_FieldsOnlyEntry_IsNotACacheHit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if rows != nil || truncated {
-		t.Errorf("FetchRelatedTarget served the FieldsOnly entry: rows=%v truncated=%t, want nil (unknown)", rows, truncated)
+	if rows != nil || truncated.Any() {
+		t.Errorf("FetchRelatedTarget served the FieldsOnly entry: rows=%v truncated=%t, want nil (unknown)", rows, truncated.Any())
 	}
 }

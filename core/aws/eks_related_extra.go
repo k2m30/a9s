@@ -48,7 +48,7 @@ func checkEKSASG(ctx context.Context, clients any, res resource.Resource, cache 
 		return keyMissing("asg", "clusterName")
 	}
 	seen := make(map[string]struct{})
-	nodes, partial, err := clusterTaggedNodes(ctx, clients, clusterName)
+	nodes, tagged := clusterTaggedNodes(ctx, clients, clusterName)
 	for _, n := range nodes {
 		if name := tagValue(n.Tags, "aws:autoscaling:groupName"); name != "" {
 			seen[name] = struct{}{}
@@ -56,16 +56,15 @@ func checkEKSASG(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 
 	var ngs []ekstypes.Nodegroup
-	var ngPartial bool
-	var ngErr error
+	var groups relatedRead
 	if c, ok := clients.(*ServiceClients); ok && c != nil && c.EKS != nil {
-		ngs, ngPartial, ngErr = clusterNodegroups(ctx, c, clusterName)
+		ngs, groups = clusterNodegroups(ctx, c, clusterName)
 	} else {
 		ngList, truncated, listErr := relatedResourcesFor(ctx, clients, cache, "ng")
 		if ngList == nil && listErr == nil && len(seen) == 0 {
 			return NotRead("asg")
 		}
-		ngPartial, ngErr = truncated || ngList == nil, listErr
+		groups = joinReads(relatedRead{gaps: truncated}, pagedRead(ngList != nil, listErr))
 		for _, ngRes := range ngList {
 			if ng, ok := assertStruct[ekstypes.Nodegroup](ngRes.RawStruct); ok && aws.ToString(ng.ClusterName) == clusterName {
 				ngs = append(ngs, ng)
@@ -75,7 +74,7 @@ func checkEKSASG(ctx context.Context, clients any, res resource.Resource, cache 
 	for _, name := range nodegroupASGNames(ngs) {
 		seen[name] = struct{}{}
 	}
-	return nodeSourcesResult("asg", associatedTargets(clients, cache, "asg", mapKeys(seen)), partial || ngPartial, errors.Join(err, ngErr))
+	return relatedAnswer("asg", joinReads(associatedTargets(clients, cache, "asg", mapKeys(seen)), tagged, groups))
 }
 
 // clusterTaggedNodes returns the EC2 instances whose tags name clusterName —
@@ -94,17 +93,16 @@ func checkEKSASG(ctx context.Context, clients any, res resource.Resource, cache 
 //     to eks:nodegroup-name. The EKS user guide does not list it; it is read
 //     from DescribeInstances on live accounts.
 //
-// partial is true when a query stopped at the page cap or was refused, the
+// The read is partial when a query stopped at the page cap or was refused, the
 // Region did not know IncludeManagedResources, or there is no EC2 client to
-// ask; the nodes the other queries found are
-// returned with it. err is set only when every query was refused.
+// ask, and unread when every query was refused.
 // IncludeManagedResources lists Auto Mode instances, which EC2 hides from
 // DescribeInstances by default for instances launched from 2026-04-22
 // (docs.aws.amazon.com/eks/latest/userguide/automode-learn-instances.html).
-func clusterTaggedNodes(ctx context.Context, clients any, clusterName string) (nodes []ec2types.Instance, partial bool, err error) {
+func clusterTaggedNodes(ctx context.Context, clients any, clusterName string) (nodes []ec2types.Instance, read relatedRead) {
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil || c.EC2 == nil {
-		return nil, true, nil
+		return nil, relatedRead{gaps: unreadable(true)}
 	}
 	seen := make(map[string]struct{})
 	tags := [][2]string{
@@ -113,8 +111,8 @@ func clusterTaggedNodes(ctx context.Context, clients any, clusterName string) (n
 		{"eks:cluster-name", clusterName},
 	}
 	type tagged struct {
-		nodes   []ec2types.Instance
-		partial bool
+		nodes []ec2types.Instance
+		gaps  gaps
 	}
 	var refused []error
 	for _, got := range readEach(ctx, tags, func(ctx context.Context, tag [2]string) (tagged, error) {
@@ -140,12 +138,12 @@ func clusterTaggedNodes(ctx context.Context, clients any, clusterName string) (n
 			}
 			return page, out.NextToken, nil
 		})
-		return tagged{insts, unread || !complete}, err
+		return tagged{insts, append(unreadable(unread), walkGaps(complete, err)...)}, err
 	}) {
 		if got.err != nil {
 			refused = append(refused, got.err)
 		}
-		partial = partial || got.answer.partial || got.err != nil
+		read.gaps = append(read.gaps, got.answer.gaps...)
 		for _, inst := range got.answer.nodes {
 			id := aws.ToString(inst.InstanceId)
 			if _, dup := seen[id]; id == "" || dup {
@@ -156,20 +154,9 @@ func clusterTaggedNodes(ctx context.Context, clients any, clusterName string) (n
 		}
 	}
 	if len(refused) == len(tags) {
-		return nodes, true, errors.Join(refused...)
+		return nodes, unreadBy(errors.Join(refused...))
 	}
-	return nodes, partial, nil
-}
-
-// nodeSourcesResult is the related row over every place a cluster's nodes are
-// recorded. err is a source that could not be read at all: with nothing found
-// elsewhere the row is that error, otherwise what was found is a lower bound.
-func nodeSourcesResult(target string, found relatedRead, partial bool, err error) resource.RelatedCheckResult {
-	if len(found.ids) == 0 && err != nil {
-		return ReadFailed(target, err)
-	}
-	found.partial = found.partial || partial || err != nil
-	return relatedAnswer(target, found)
+	return nodes, read
 }
 
 // listClusterNodegroups walks the ListNodegroups pages of one cluster.
@@ -211,27 +198,22 @@ func checkEKSAMI(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 
 	amiSet := make(map[string]struct{})
-	nodes, partial, nodesErr := clusterTaggedNodes(ctx, c, clusterName)
+	nodes, tagged := clusterTaggedNodes(ctx, c, clusterName)
 	for _, n := range nodes {
 		if id := aws.ToString(n.ImageId); id != "" {
 			amiSet[id] = struct{}{}
 		}
 	}
-	ngs, ngPartial, ngErr := clusterNodegroups(ctx, c, clusterName)
-	ltPartial, ltErr := nodegroupLaunchTemplateAMIs(ctx, c, ngs, amiSet)
-	return nodeSourcesResult("ami", namedTargets(ctx, clients, cache, "ami", mapKeys(amiSet)), partial || ngPartial || ltPartial, errors.Join(nodesErr, ngErr, ltErr))
+	ngs, groups := clusterNodegroups(ctx, c, clusterName)
+	templates := nodegroupLaunchTemplateAMIs(ctx, c, ngs, amiSet)
+	return relatedAnswer("ami", joinReads(namedTargets(ctx, clients, cache, "ami", mapKeys(amiSet)), tagged, groups, templates))
 }
 
 // clusterNodegroups reads the cluster's managed node groups:
 // ListNodegroups, then DescribeNodegroup for each. The three node pivots all
-// read them here, so each is as complete as the others. partial is true when
-// the list stopped at the page cap or some DescribeNodegroup was refused;
-// err when the list or every DescribeNodegroup was refused.
-func clusterNodegroups(ctx context.Context, c *ServiceClients, clusterName string) (ngs []ekstypes.Nodegroup, partial bool, err error) {
+// read them here, so each is as complete as the others.
+func clusterNodegroups(ctx context.Context, c *ServiceClients, clusterName string) (ngs []ekstypes.Nodegroup, read relatedRead) {
 	ngNames, ngComplete, err := listClusterNodegroups(ctx, c.EKS, clusterName)
-	if err != nil && len(ngNames) == 0 {
-		return nil, false, err
-	}
 	var failures []Failure
 	for _, got := range readEach(ctx, ngNames, func(ctx context.Context, ngName string) (*eks.DescribeNodegroupOutput, error) {
 		return c.EKS.DescribeNodegroup(ctx, &eks.DescribeNodegroupInput{
@@ -247,11 +229,7 @@ func clusterNodegroups(ctx context.Context, c *ServiceClients, clusterName strin
 			ngs = append(ngs, *got.answer.Nodegroup)
 		}
 	}
-	aggErr := AggregateFailures("eks-related: DescribeNodegroup", failures, len(ngNames))
-	if aggErr != nil && len(failures) == len(ngNames) {
-		return nil, false, errors.Join(err, aggErr)
-	}
-	return ngs, aggErr != nil || !ngComplete || err != nil, err
+	return ngs, joinReads(pagedRead(ngComplete, err), relatedRead{gaps: itemGaps("eks-related: DescribeNodegroup", failures, len(ngNames), gapCall)})
 }
 
 // nodegroupASGNames lists the Auto Scaling groups behind the node groups.
@@ -271,14 +249,13 @@ func nodegroupASGNames(ngs []ekstypes.Nodegroup) []string {
 }
 
 // nodegroupLaunchTemplateAMIs adds the launch-template AMIs of the node
-// groups to amiSet. partial is true when some launch template could not be
-// read; err when every one read was refused.
-func nodegroupLaunchTemplateAMIs(ctx context.Context, c *ServiceClients, ngs []ekstypes.Nodegroup, amiSet map[string]struct{}) (partial bool, err error) {
+// groups to amiSet, and says what of the templates was read.
+func nodegroupLaunchTemplateAMIs(ctx context.Context, c *ServiceClients, ngs []ekstypes.Nodegroup, amiSet map[string]struct{}) relatedRead {
 	var failures []Failure
 	ec2API, ec2OK := serviceClient(c, func(c *ServiceClients) EC2API { return c.EC2 })
 	templated := slices.DeleteFunc(slices.Clone(ngs), func(ng ekstypes.Nodegroup) bool { return !ngNamesLaunchTemplate(ng.LaunchTemplate) })
 	if !ec2OK {
-		return len(templated) > 0, nil
+		return relatedRead{gaps: unreadable(len(templated) > 0)}
 	}
 	for _, got := range readEach(ctx, templated, func(ctx context.Context, ng ekstypes.Nodegroup) (*ec2types.ResponseLaunchTemplateData, error) {
 		data, _, err := launchTemplateData(ctx, ec2API, ng.LaunchTemplate.Id, ng.LaunchTemplate.Name, ng.LaunchTemplate.Version)
@@ -292,11 +269,7 @@ func nodegroupLaunchTemplateAMIs(ctx context.Context, c *ServiceClients, ngs []e
 			amiSet[*got.answer.ImageId] = struct{}{}
 		}
 	}
-	aggErr := AggregateFailures("eks-related: DescribeLaunchTemplateVersions", failures, len(templated))
-	if aggErr != nil && len(failures) == len(templated) {
-		return partial, aggErr
-	}
-	return partial || aggErr != nil, nil
+	return relatedRead{gaps: itemGaps("eks-related: DescribeLaunchTemplateVersions", failures, len(templated), gapCall)}
 }
 
 // asgNamesPerDescribe is the maximum number of names DescribeAutoScalingGroups
@@ -325,27 +298,25 @@ func checkEKSEC2(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 
 	seen := make(map[string]struct{})
-	nodes, partial, nodesErr := clusterTaggedNodes(ctx, c, clusterName)
+	nodes, tagged := clusterTaggedNodes(ctx, c, clusterName)
 	for _, n := range nodes {
 		seen[aws.ToString(n.InstanceId)] = struct{}{}
 	}
-	ngs, ngPartial, ngErr := clusterNodegroups(ctx, c, clusterName)
-	asgPartial, asgErr := asgInstances(ctx, c, nodegroupASGNames(ngs), seen)
-	return nodeSourcesResult("ec2", associatedTargets(clients, cache, "ec2", mapKeys(seen)), partial || ngPartial || asgPartial, errors.Join(nodesErr, ngErr, asgErr))
+	ngs, groups := clusterNodegroups(ctx, c, clusterName)
+	members := asgInstances(ctx, c, nodegroupASGNames(ngs), seen)
+	return relatedAnswer("ec2", joinReads(associatedTargets(clients, cache, "ec2", mapKeys(seen)), tagged, groups, members))
 }
 
-// asgInstances adds the members of the named Auto Scaling groups to seen.
-// partial is true when an ASG page could not be read or there is no
-// AutoScaling client; err when an ASG read was refused.
-func asgInstances(ctx context.Context, c *ServiceClients, asgNames []string, seen map[string]struct{}) (partial bool, err error) {
+// asgInstances adds the members of the named Auto Scaling groups to seen, and
+// says what of the groups was read.
+func asgInstances(ctx context.Context, c *ServiceClients, asgNames []string, seen map[string]struct{}) (read relatedRead) {
 	if len(asgNames) == 0 {
-		return false, nil
+		return relatedRead{}
 	}
 	if c.AutoScaling == nil {
-		return true, nil
+		return relatedRead{gaps: unreadable(true)}
 	}
 
-	var errs []error
 	for _, got := range readEach(ctx, slices.Collect(slices.Chunk(asgNames, asgNamesPerDescribe)), func(ctx context.Context, batch []string) (pagedItems[asgtypes.AutoScalingGroup], error) {
 		return paged(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]asgtypes.AutoScalingGroup, *string, error) {
 			out, err := c.AutoScaling.DescribeAutoScalingGroups(ctx, &autoscalingPkg.DescribeAutoScalingGroupsInput{
@@ -358,15 +329,12 @@ func asgInstances(ctx context.Context, c *ServiceClients, asgNames []string, see
 			return out.AutoScalingGroups, out.NextToken, nil
 		}))
 	}) {
-		partial = partial || !got.answer.complete
+		read = joinReads(read, pagedRead(got.answer.complete, got.err))
 		for _, asg := range got.answer.items {
 			for _, id := range asgMembers(asg) {
 				seen[id] = struct{}{}
 			}
 		}
-		if got.err != nil {
-			errs = append(errs, got.err)
-		}
 	}
-	return partial, errors.Join(errs...)
+	return read
 }

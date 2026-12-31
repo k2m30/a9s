@@ -7,7 +7,6 @@ import (
 	"context"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/aws/aws-sdk-go-v2/service/opensearch"
 	opensearchtypes "github.com/aws/aws-sdk-go-v2/service/opensearch/types"
 
@@ -127,25 +126,7 @@ func checkOpenSearchCFN(ctx context.Context, clients any, res resource.Resource,
 	if stackName == "" {
 		return foundNone("cfn", "stackName")
 	}
-	cfnList, truncated, err := relatedResourcesFor(ctx, clients, cache, "cfn")
-	if err != nil {
-		return ReadFailed("cfn", err)
-	}
-	if cfnList == nil {
-		return NotRead("cfn")
-	}
-	var ids []string
-	for _, cfnRes := range cfnList {
-		if cfnRes.ID == stackName || cfnRes.Name == stackName || cfnRes.Fields["stack_name"] == stackName {
-			ids = append(ids, cfnRes.ID)
-			continue
-		}
-		rawCFN, cfnOk := assertStruct[cfntypes.Stack](cfnRes.RawStruct)
-		if cfnOk && rawCFN.StackName != nil && *rawCFN.StackName == stackName {
-			ids = append(ids, cfnRes.ID)
-		}
-	}
-	return relatedResultTrunc("cfn", ids, truncated)
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // checkOpenSearchSubnet returns the subnets the VPC-attached domain is deployed

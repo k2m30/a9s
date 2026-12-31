@@ -47,7 +47,6 @@ func checkApigwKMS(ctx context.Context, clients any, res resource.Resource, cach
 		}
 	}
 	fns = distinct(fns)
-	total := len(fns)
 	for _, got := range readEach(ctx, fns, func(ctx context.Context, fn string) (*lambdapkg.GetFunctionOutput, error) {
 		return lambdaAPI.GetFunction(ctx, &lambdapkg.GetFunctionInput{FunctionName: &fn})
 	}) {
@@ -63,15 +62,8 @@ func checkApigwKMS(ctx context.Context, clients any, res resource.Resource, cach
 			refs = append(refs, *out.Configuration.KMSKeyArn)
 		}
 	}
-	// Every function refusing its read established nothing about any of
-	// them, which is a fetch failure; some refusing leave what was read a
-	// lower bound.
 	reads := namedReads(ctx, clients, cache, "kms", refsByRegion(refs))
-	functions := relatedRead{partial: len(failures) > 0}
-	if aggErr := AggregateFailures("apigw-related: GetFunction", failures, total); aggErr != nil && len(failures) == total {
-		functions = relatedRead{unread: true, failure: aggErr, failed: true}
-	}
-	reads[""] = joinReads(reads[""], functions, integrations)
+	reads[""] = joinReads(reads[""], relatedRead{gaps: itemGaps("apigw-related: GetFunction", failures, len(fns), gapCall)}, integrations)
 	return regionalAnswer(clients, "kms", reads)
 }
 
@@ -247,17 +239,16 @@ func checkApigwACM(ctx context.Context, clients any, res resource.Resource, cach
 	var refs []string
 	var failures []Failure
 	domains = slices.DeleteFunc(domains, func(d apigwtypes.DomainName) bool { return d.DomainName == nil })
-	total := len(domains)
 	for _, got := range readPlaces(ctx, domains, func(ctx context.Context, d apigwtypes.DomainName) relatedRead {
 		return apigwDomainAPIs(ctx, c, *d.DomainName, d.RoutingMode)
 	}) {
 		d, mapped := got.item, got.answer
 		if !slices.Contains(mapped.ids, apiID) {
-			if mapped.failed {
-				failures = append(failures, FailedCall(*d.DomainName, mapped.failure))
+			if err := mapped.gaps.failure(); err != nil {
+				failures = append(failures, FailedCall(*d.DomainName, err))
 				continue
 			}
-			complete = complete && !mapped.partial && !mapped.unread
+			complete = complete && !mapped.gaps.Any()
 			continue
 		}
 		for _, dcfg := range d.DomainNameConfigurations {
@@ -267,18 +258,7 @@ func checkApigwACM(ctx context.Context, clients any, res resource.Resource, cach
 		}
 	}
 	certs := namedTargets(ctx, clients, cache, "acm", refs)
-	if len(certs.ids) == 0 {
-		// Every domain refused its read: nothing was established about any of
-		// them, which is a fetch failure rather than a lower bound over what
-		// was read.
-		if aggErr := AggregateFailures("apigw-related: GetApiMappings", failures, total); aggErr != nil && len(failures) == total {
-			return alsoRead(ReadFailed("acm", aggErr), walk)
-		}
-	}
-	// Some GetApiMappings calls may have failed: ids is a proven subset, not
-	// necessarily exhaustive. Truncated (not Errored) keeps the row
-	// actionable rather than discarding confirmed matches as a dead end.
-	return relatedAnswer("acm", joinReads(certs, relatedRead{partial: len(failures) > 0 || !complete}, walk))
+	return relatedAnswer("acm", joinReads(certs, relatedRead{gaps: slices.Concat(itemGaps("apigw-related: GetApiMappings", failures, len(domains), gapCall), shortWalk(complete))}, walk))
 }
 
 // apigwDomainAPIs is the one reader of the APIs a custom domain sends

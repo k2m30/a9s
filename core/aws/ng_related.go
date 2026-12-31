@@ -166,7 +166,7 @@ func checkNGAMI(ctx context.Context, clients any, res resource.Resource, cache r
 	case err != nil && !isAWSRefusal(err):
 		return ReadFailed("ami", err)
 	case err != nil || data == nil || aws.ToString(data.ImageId) == "":
-		return relatedAnswer("ami", relatedRead{unread: true})
+		return relatedAnswer("ami", notRead())
 	}
 	return namedRelated(ctx, clients, cache, "ami", []string{*data.ImageId})
 }

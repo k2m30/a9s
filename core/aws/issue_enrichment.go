@@ -689,8 +689,8 @@ func completeList(cache resource.ResourceCache, shortName string) (rows []resour
 // shortName by its ID or name, which a row whose details could not be read
 // still carries: the rows are whole when the list is.
 func completeIDList(cache resource.ResourceCache, shortName string) (rows []resource.Resource, check string) {
-	rows, truncated, ok := cachedRelatedList(cache, shortName)
-	if !ok || truncated {
+	rows, open, ok := cachedRelatedList(cache, shortName)
+	if !ok || open.Any() {
 		return rows, checkListIncomplete(shortName)
 	}
 	return rows, ""
@@ -712,7 +712,7 @@ func fanOutRefs[T any](ctx context.Context, items []T, op string, connected bool
 		return nil, op, nil
 	}
 	items, capped := fanOut(items)
-	if capped {
+	if capped.Any() {
 		check = CheckFanOutCap
 	}
 	var failures []Failure

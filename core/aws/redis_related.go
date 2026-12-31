@@ -157,13 +157,7 @@ func checkRedisSecrets(ctx context.Context, clients any, res resource.Resource, 
 			}
 		}
 	}
-	if len(ids) == 0 && truncated {
-		return relatedResultTrunc("secrets", nil, true)
-	}
-	if truncated {
-		return relatedResultTrunc("secrets", ids, true)
-	}
-	return relatedResultTrunc("secrets", ids, false)
+	return relatedResultTrunc("secrets", ids, truncated)
 }
 
 // checkRedisSG resolves the security groups for the replication group by calling

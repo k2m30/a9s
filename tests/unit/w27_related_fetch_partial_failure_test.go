@@ -36,7 +36,7 @@ func TestFetchRelatedTarget_RowsBesideError_YieldsTruncatedRows(t *testing.T) {
 	if err != nil {
 		t.Errorf("err = %v, want nil (a per-item failure beside rows is a truncated answer, not an error)", err)
 	}
-	if !truncated {
+	if !truncated.Any() {
 		t.Error("truncated = false, want true")
 	}
 	if len(resources) != 2 {
@@ -60,7 +60,7 @@ func TestFetchRelatedTarget_RowsLessErrorOnly_StaysAnError(t *testing.T) {
 	if err != wantErr {
 		t.Errorf("err = %v, want %v", err, wantErr)
 	}
-	if truncated {
+	if truncated.Any() {
 		t.Error("truncated = true, want false on a total failure")
 	}
 	if resources != nil {
@@ -93,10 +93,10 @@ func TestEKSASGPivot_DeniedNodeGroupOnOneCluster_DoesNotCorruptSiblingCluster(t 
 	if err != nil {
 		t.Fatalf("FetchRelatedTarget(ng) unexpected error: %v", err)
 	}
-	if !ngTruncated {
+	if !ngTruncated.Any() {
 		t.Fatal("FetchRelatedTarget(ng) truncated = false, want true — the demo fixtures plant a denied node group on acme-prod")
 	}
-	cache := resource.ResourceCache{"ng": {Resources: ngResources, IsTruncated: ngTruncated}}
+	cache := resource.ResourceCache{"ng": {Resources: ngResources, IsTruncated: ngTruncated.Any()}}
 
 	checker := eksCheckerByTarget(t, "asg")
 

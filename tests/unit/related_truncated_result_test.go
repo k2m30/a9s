@@ -835,7 +835,6 @@ func TestAllReverseScanCheckers_TruncatedEmptyCacheReturnsTruncated(t *testing.T
 var reverseScanExpectsUnknown = map[string]string{
 	"ec2→ebs-snap":     "reads the ami list to find the snapshots the instance's image was registered from",
 	"efs→vpc":          "reads the eni list to find the mount targets whose VPC answers",
-	"ecs-svc→elb":      "reads the tg list to find the load balancers the service's target groups belong to",
 	"ecs-svc→vpc":      "reads the subnet list to find the VPC the service's awsvpc subnets sit in",
 	"secrets→eb":       "describes each environment's config through a live client to see which resolves this secret",
 	"secrets→ecs-task": "describes each task definition through a live client to see which reads this secret",

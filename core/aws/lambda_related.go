@@ -157,7 +157,7 @@ func lambdaDLQUsers(ctx context.Context, clients any, cache resource.ResourceCac
 	if fns == nil {
 		return unreadBy(err)
 	}
-	read := relatedRead{partial: truncated, failure: err}
+	read := relatedRead{gaps: truncated}
 	for _, fn := range fns {
 		if lambdaDeadLetterTarget(fn) == arn {
 			read.ids = append(read.ids, fn.ID)
@@ -214,20 +214,7 @@ func checkLambdaCFN(ctx context.Context, clients any, res resource.Resource, cac
 	if stackName == "" {
 		return foundNone("cfn", "stackName")
 	}
-	cfnList, truncated, err := relatedResourcesFor(ctx, clients, cache, "cfn")
-	if err != nil {
-		return ReadFailed("cfn", err)
-	}
-	if cfnList == nil {
-		return NotRead("cfn")
-	}
-	var ids []string
-	for _, cfnRes := range cfnList {
-		if cfnRes.ID == stackName || cfnRes.Name == stackName || cfnRes.Fields["stack_name"] == stackName {
-			ids = append(ids, cfnRes.ID)
-		}
-	}
-	return relatedResultTrunc("cfn", ids, truncated)
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // lambdaRunsImage reports whether the function is packaged as a container
@@ -306,7 +293,7 @@ func checkLambdaEBRule(ctx context.Context, clients any, res resource.Resource, 
 	var ids []string
 	var reads rowReads
 	ruleList, capped := fanOut(ruleList)
-	truncated = truncated || capped
+	truncated = append(truncated, capped...)
 	fetch := resource.GetPaginatedChildFetcher("eb_rule_targets")
 	for _, got := range readEach(ctx, ruleList, func(ctx context.Context, ruleRes resource.Resource) (pagedItems[resource.Resource], error) {
 		parentCtx := resource.ParentContext{
@@ -335,7 +322,7 @@ func checkLambdaEBRule(ctx context.Context, clients any, res resource.Resource, 
 			continue
 		}
 		reads.read++
-		truncated = truncated || !got.answer.complete
+		truncated = append(truncated, shortWalk(got.answer.complete)...)
 	}
 	return reads.answer("eb-rule", "lambda-related: ListTargetsByRule", ids, truncated)
 }

@@ -159,7 +159,7 @@ func backupPlansCovering(plans []resource.Resource, t backupTarget) (ids []strin
 // backupPivot is every backup related-panel answer: the covering plans, a
 // lower bound when some plan cannot be decided, and unknown when nothing is
 // known to cover the resource and something might.
-func backupPivot(plans []resource.Resource, truncated bool, t backupTarget) resource.RelatedCheckResult {
+func backupPivot(plans []resource.Resource, truncated gaps, t backupTarget) resource.RelatedCheckResult {
 	// A nil list is a list nobody read: whether a plan covers the target is
 	// unanswered, not answered "none".
 	if plans == nil {
@@ -169,7 +169,7 @@ func backupPivot(plans []resource.Resource, truncated bool, t backupTarget) reso
 	if m.open && len(m.ids) == 0 {
 		return NotRead("backup")
 	}
-	return relatedResultTrunc("backup", m.ids, truncated || m.open)
+	return relatedResultTrunc("backup", m.ids, append(truncated, unreadable(m.open)...))
 }
 
 // backupMatchResult is which held plans cover a target: the covering plan

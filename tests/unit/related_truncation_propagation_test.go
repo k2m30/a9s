@@ -116,7 +116,7 @@ func TestRelatedTruncation_PrefetchedTargetListAnswersLikeTheFetch(t *testing.T)
 		for _, row := range list {
 			ids = append(ids, row.ID)
 		}
-		return resource.KnownRelated(target, ids, truncated)
+		return resource.KnownRelated(target, ids, truncated.Any())
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

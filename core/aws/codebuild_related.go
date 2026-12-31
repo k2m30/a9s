@@ -55,7 +55,7 @@ func checkCbPipeline(ctx context.Context, clients any, res resource.Resource, ca
 	var ids []string
 	var reads rowReads
 	pipelineList, capped := fanOut(pipelineList)
-	truncated = truncated || capped
+	truncated = append(truncated, capped...)
 	for _, got := range readEach(ctx, pipelineList, func(ctx context.Context, pipelineRes resource.Resource) (*cptypes.PipelineDeclaration, error) {
 		if pipelineRes.ID == "" {
 			return nil, errRawStructMissing

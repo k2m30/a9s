@@ -72,7 +72,7 @@ func checkLambdaAPIGW(ctx context.Context, clients any, res resource.Resource, c
 	var ids []string
 	var reads rowReads
 	apiList, capped := fanOut(apiList)
-	truncated = truncated || capped
+	truncated = append(truncated, capped...)
 	for _, got := range readEach(ctx, apiList, func(ctx context.Context, apiRes resource.Resource) (pagedItems[apigwIntegration], error) {
 		return paged(apigwIntegrations(ctx, clients, apiRes))
 	}) {
@@ -88,7 +88,7 @@ func checkLambdaAPIGW(ctx context.Context, clients any, res resource.Resource, c
 			continue
 		}
 		reads.read++
-		truncated = truncated || !got.answer.complete
+		truncated = append(truncated, shortWalk(got.answer.complete)...)
 	}
 	return reads.answer("apigw", "lambda-related: GetIntegrations", ids, truncated)
 }
@@ -206,7 +206,7 @@ func checkLambdaTG(ctx context.Context, clients any, res resource.Resource, cach
 	registered := tgsRegistering(ctx, clients, lambdaTGs, "lambda-related: DescribeTargetHealth", func(id string) bool {
 		return lambdaRefNamesFunction(id, res.ID, rc)
 	})
-	return relatedAnswer("tg", joinReads(registered, relatedRead{partial: truncated}))
+	return relatedAnswer("tg", joinReads(registered, relatedRead{gaps: truncated}))
 }
 
 // checkLambdaSNS counts the topics that subscribe this function (from the
@@ -241,7 +241,7 @@ func checkLambdaSNS(ctx context.Context, clients any, res resource.Resource, cac
 	for t := range topicSet {
 		ids = append(ids, t)
 	}
-	return relatedAnswer("sns", joinReads(dlq, relatedRead{ids: ids, partial: truncated}))
+	return relatedAnswer("sns", joinReads(dlq, relatedRead{ids: ids, gaps: truncated}))
 }
 
 // checkLambdaSNSSub scans the sns-sub cache for subscriptions where this
@@ -292,7 +292,7 @@ func checkLambdaS3(ctx context.Context, clients any, res resource.Resource, cach
 		// so the count is a lower bound — the same thing the three forward
 		// pivots render for that bucket.
 		if bRes.Fields["notification_error"] != "" || bRes.Fields["notification_truncated"] == "true" {
-			truncated = true
+			truncated = append(truncated, unreadable(true)...)
 		}
 		// The field is the bucket's whole comma-joined destination list; a
 		// bucket that notifies this function second is still this function's

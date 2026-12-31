@@ -1344,7 +1344,7 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | ecs-svc | ecs | ECS Clusters | no |
 | ecs-svc | tg | Target Groups | no |
 | ecs-svc | alarm | CloudWatch Alarms | yes |
-| ecs-svc | elb | Load Balancers | yes |
+| ecs-svc | elb | Load Balancers | no |
 | ecs-svc | logs | Log Groups | no |
 | ecs-svc | sg | Security Groups | no |
 | ecs-svc | role | IAM Role | no |
@@ -1376,7 +1376,7 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | ecs-task | ecr | ECR Repositories | yes |
 | ecs-task | eni | Network Interfaces | no |
 | ecs-task | secrets | Secrets | no |
-| ecs-task | sg | Security Groups | yes |
+| ecs-task | sg | Security Groups | no |
 | ecs-task | ssm | SSM Parameters | no |
 | ecs-task | subnet | Subnets | no |
 | lambda | role | IAM Roles | no |
@@ -1813,7 +1813,7 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | r53 | acm | ACM Certificates | no |
 | r53 | apigw | API Gateways | no |
 | r53 | logs | Log Groups | no |
-| r53 | s3 | S3 Buckets | yes |
+| r53 | s3 | S3 Buckets | no |
 | r53 | vpc | VPCs | no |
 | r53 | ct-events | CloudTrail Events | no |
 | cf | s3 | S3 Buckets | no |
@@ -1895,7 +1895,7 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | cb | ct-events | CloudTrail Events | no |
 | ecr | lambda | Lambda Functions | yes |
 | ecr | cb | CodeBuild Projects | yes |
-| ecr | cfn | CloudFormation Stacks | yes |
+| ecr | cfn | CloudFormation Stacks | no |
 | ecr | kms | KMS Key | no |
 | ecr | ct-events | CloudTrail Events | no |
 | ecr | eb-rule | EventBridge Rules | yes |

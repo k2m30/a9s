@@ -29,7 +29,7 @@ func TestFetchRelatedTarget_CacheHit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchRelatedTarget cache hit: unexpected error: %v", err)
 	}
-	if truncated {
+	if truncated.Any() {
 		t.Errorf("FetchRelatedTarget cache hit: IsTruncated should be false, got true")
 	}
 	if len(resources) != 1 || resources[0].ID != "tg-cached-001" {
@@ -51,7 +51,7 @@ func TestFetchRelatedTarget_CacheHit_Truncated(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchRelatedTarget truncated cache hit: unexpected error: %v", err)
 	}
-	if !truncated {
+	if !truncated.Any() {
 		t.Errorf("FetchRelatedTarget truncated cache hit: IsTruncated should be true, got false")
 	}
 	if len(resources) != 1 {
@@ -68,7 +68,7 @@ func TestFetchRelatedTarget_CacheMiss_NoFetcher(t *testing.T) {
 	if err != nil {
 		t.Fatalf("FetchRelatedTarget cache miss/no fetcher: unexpected error: %v", err)
 	}
-	if truncated {
+	if truncated.Any() {
 		t.Errorf("FetchRelatedTarget cache miss/no fetcher: IsTruncated should be false")
 	}
 	if resources != nil {

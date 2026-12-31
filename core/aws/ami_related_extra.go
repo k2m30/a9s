@@ -29,7 +29,7 @@ func checkAMICFN(ctx context.Context, clients any, res resource.Resource, cache 
 		}
 	}
 	if stackName == "" {
-		return relatedAnswer("cfn", relatedRead{unread: true})
+		return relatedAnswer("cfn", notRead())
 	}
 	cfnList, truncated, err := relatedResourcesFor(ctx, clients, cache, "cfn")
 	if err != nil {
@@ -63,7 +63,7 @@ func checkAMIKMS(ctx context.Context, clients any, res resource.Resource, cache 
 		if snap, ok := assertStruct[ec2types.Snapshot](s.RawStruct); ok {
 			refs = append(refs, aws.ToString(snap.KmsKeyId))
 		} else {
-			read.partial = true
+			read.gaps = append(read.gaps, unreadable(true)...)
 		}
 	}
 	reads := namedReads(ctx, clients, cache, "kms", refsByRegion(refs))
@@ -99,5 +99,5 @@ func checkAMING(ctx context.Context, clients any, res resource.Resource, cache r
 			unread = unread || ok && ngNamesLaunchTemplate(ng.LaunchTemplate)
 		}
 	}
-	return relatedResultTrunc("ng", ids, truncated || unread)
+	return relatedResultTrunc("ng", ids, append(truncated, unreadable(unread)...))
 }
