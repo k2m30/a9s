@@ -202,6 +202,10 @@ An access policy that does not parse never reads as closed: the row reads `acces
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every non-green row carries an explicit cause in the Status column (`isolated: quarantined by AWS`, `processing: config change in flight`, `deleting: removal in progress`), and the posture signals do the same (`software update forced soon`, `encryption at rest off`), so detail-view navigation is optional. All problem rows are self-explanatory in the list — operator can triage without opening detail.
 
+## 4.2 Detail Page
+
+The detail also shows `AccessPolicies`, `ChangeProgressDetails` and `ServiceSoftwareOptions` from `DescribeDomains`: who can reach the domain and whether a change runs. No read.
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above): CloudWatch `ClusterStatus.red`/`yellow`, `FreeStorageSpace`, `JVMMemoryPressure`.

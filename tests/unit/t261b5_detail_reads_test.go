@@ -82,6 +82,11 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 		{"cfn", "acme-vpc-stack", map[string][]string{
 			"TemplateBody": {"AWS::EC2::VPC"},
 		}},
+		{"opensearch", "acme-events", map[string][]string{
+			"AccessPolicies":         {"es:ESHttpPost"},
+			"ChangeProgressDetails":  {"applying changes", "8a1f2c3d"},
+			"ServiceSoftwareOptions": {"UpdateAvailable"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]

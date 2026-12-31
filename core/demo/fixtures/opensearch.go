@@ -361,6 +361,12 @@ func osProcessingWarning() ostypes.DomainStatus {
 	d.EBSOptions.VolumeSize = aws.Int32(150)
 	d.Processing = aws.Bool(true)
 	d.DomainProcessingStatus = ostypes.DomainProcessingStatusTypeModifying
+	d.AccessPolicies = aws.String(`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"es:ESHttpPost","Resource":"arn:aws:es:us-east-1:123456789012:domain/acme-events/*"}]}`)
+	d.ChangeProgressDetails = &ostypes.ChangeProgressDetails{
+		ChangeId:           aws.String("8a1f2c3d-4b5e-6f70-8192-a3b4c5d6e7f8"),
+		ConfigChangeStatus: ostypes.ConfigChangeStatusApplyingChanges,
+		InitiatedBy:        ostypes.InitiatedByCustomer,
+	}
 	return d
 }
 

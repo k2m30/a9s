@@ -63,7 +63,7 @@ func databasesDefaultViews() map[string]ViewDef {
 				{Path: "ClusterConfig"}, {Path: "EBSOptions"}, {Path: "Endpoint"}, {Path: "Endpoints"},
 				{Path: "EncryptionAtRestOptions"}, {Path: "DomainEndpointOptions"},
 				{Path: "AdvancedSecurityOptions"}, {Path: "VPCOptions"},
-				{Path: "Created"}, {Path: "Deleted"},
+				{Path: "Created"}, {Path: "Deleted"}, {Path: "AccessPolicies"}, {Path: "ChangeProgressDetails"}, {Path: "ServiceSoftwareOptions"},
 			},
 		},
 		"redshift": {

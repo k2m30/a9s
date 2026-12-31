@@ -21,6 +21,9 @@ detail_hashes:
   VPCOptions: 910de4cb83f947b7
   Created: fd908279a794af45
   Deleted: 066942ee1494fb3d
+  AccessPolicies: cf2b988fe520f8a2
+  ChangeProgressDetails: dc0feab76e721184
+  ServiceSoftwareOptions: 01df606b1f7a00d8
 list:
   Domain Name:
     key: domain_name
@@ -56,3 +59,6 @@ detail:
   - VPCOptions
   - Created
   - Deleted
+  - AccessPolicies
+  - ChangeProgressDetails
+  - ServiceSoftwareOptions

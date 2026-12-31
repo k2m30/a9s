@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of an OpenSearch domain shows its access policy, the change in
+  progress and its software update state.
 - The detail of a CloudFormation stack shows its template.
 - The detail of a Step Functions state machine shows its definition.
 - The detail of an S3 bucket shows its CORS and lifecycle rules.
