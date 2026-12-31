@@ -72,7 +72,7 @@ func networkingDefaultViews() map[string]ViewDef {
 		"vpce": {
 			Detail: []DetailField{
 				{Path: "VpcEndpointId"}, {Path: "ServiceName"}, {Path: "VpcEndpointType"},
-				{Path: "State"}, {Path: "VpcId"}, {Path: "SubnetIds"}, {Path: "NetworkInterfaceIds"},
+				{Path: "State"}, {Path: "LastError"}, {Path: "DnsEntries"}, {Path: "VpcId"}, {Path: "SubnetIds"}, {Path: "NetworkInterfaceIds"},
 				{Path: "RouteTableIds"}, {Path: "Groups"}, {Path: "PrivateDnsEnabled"},
 				{Path: "PolicyDocument"}, {Path: "CreationTimestamp"},
 				{Path: "OwnerId"}, {Path: "Tags"},

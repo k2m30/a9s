@@ -11,6 +11,8 @@ detail_hashes:
   ServiceName: 4f976f40ff44d688
   VpcEndpointType: 30d28597f8a4f2a7
   State: a60d7692c7b3780c
+  LastError: 77b4c5625a898aa0
+  DnsEntries: 0de3f776f21fab49
   VpcId: 2f6df9d3ec6df63c
   SubnetIds: 507fe926d4f61ba2
   NetworkInterfaceIds: 3bfaf30912568ba7
@@ -46,6 +48,8 @@ detail:
   - ServiceName
   - VpcEndpointType
   - State
+  - LastError
+  - DnsEntries
   - VpcId
   - SubnetIds
   - NetworkInterfaceIds

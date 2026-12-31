@@ -178,6 +178,10 @@ Note: S4 cells pair the state with a cause per the "state keywords are not expla
 
 At 3am, glancing at the list, a red vpce row reading `failed`, `rejected`, `expired` or `partial` tells the operator the endpoint is down, and detail carries the AWS error message that says why; a yellow row reading `pending acceptance` points them at the owner who has not accepted yet. A yellow `endpoint policy open to anyone` row says the endpoint is still on the open policy AWS supplies by default. All problem rows are self-explanatory in the list — operator can triage without opening detail.
 
+## 4.2 Detail Page
+
+The detail also shows `LastError` and `DnsEntries` from `DescribeVpcEndpoints`: why the endpoint failed, and the names a client uses. No read.
+
 ## 5. Out of Scope
 
 - Wave 3 endpoint-policy semantics beyond the wildcard-principal/wildcard-action case now covered in §4.

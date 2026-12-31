@@ -2887,7 +2887,11 @@ func buildVpcEndpoints() []ec2types.VpcEndpoint {
 	t4 := aws.Time(time.Date(2026, 3, 21, 7, 0, 0, 0, time.UTC))
 	return []ec2types.VpcEndpoint{
 		{
-			VpcEndpointId:       aws.String("vpce-0aaa111111111111a"),
+			VpcEndpointId: aws.String("vpce-0aaa111111111111a"),
+			DnsEntries: []ec2types.DnsEntry{{
+				DnsName:      aws.String("vpce-0aaa111111111111a-k3v9x2qd.ssm.us-east-1.vpce.amazonaws.com"),
+				HostedZoneId: aws.String("Z7HUB22UULQXV"),
+			}},
 			ServiceName:         aws.String("com.amazonaws.us-east-1.s3"),
 			VpcEndpointType:     ec2types.VpcEndpointTypeGateway,
 			State:               ec2types.State("available"),

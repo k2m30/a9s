@@ -97,6 +97,12 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 			"PendingModifiedValues": {"db.r6g.xlarge"},
 			"DBParameterGroups":     {"acme-postgres16", "pending-reboot"},
 		}},
+		{"vpce", "vpce-0aaa111111111111a", map[string][]string{
+			"DnsEntries": {".vpce.amazonaws.com"},
+		}},
+		{"vpce", "vpce-0failed111111111e", map[string][]string{
+			"LastError": {"InsufficientFreeAddressesInSubnet", "insufficient free IP"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]
