@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -491,13 +492,17 @@ func toSafeValue(val reflect.Value, docs bool) any {
 			}
 		}
 		if len(m) == 0 {
-			return nil
+			return emptyChoice(val)
 		}
 		return m
 
 	case reflect.Slice:
 		if val.Len() == 0 {
 			return nil
+		}
+		// A blob that is text reads as that text, not as one number per byte.
+		if val.Type().Elem().Kind() == reflect.Uint8 && utf8.Valid(val.Bytes()) {
+			return string(val.Bytes())
 		}
 		// Detect []{Key, Value} pattern (AWS tag slices) and flatten to a map.
 		if flat := tryFlattenKeyValueSlice(val); flat != nil {
@@ -555,6 +560,23 @@ func toSafeValue(val reflect.Value, docs bool) any {
 		}
 		return fmt.Sprintf("%v", val)
 	}
+}
+
+// emptyChoice is the name of the one member set on a struct that says nothing
+// else: AWS states a choice by which member is there, and the chosen one may
+// have nothing in it, as WAF's {"Block": {}} has. nil for any other struct.
+func emptyChoice(val reflect.Value) any {
+	var chosen []string
+	for i := range val.NumField() {
+		f := val.Field(i)
+		if val.Type().Field(i).IsExported() && f.Kind() == reflect.Pointer && !f.IsNil() && f.Elem().Kind() == reflect.Struct {
+			chosen = append(chosen, val.Type().Field(i).Name)
+		}
+	}
+	if len(chosen) != 1 {
+		return nil
+	}
+	return chosen[0]
 }
 
 // safeFloat is a float in the form yaml.Marshal writes as a plain number: an

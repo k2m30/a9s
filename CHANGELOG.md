@@ -24,9 +24,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The same for a subscription opened from its SNS topic.
 - The detail of an ACM certificate shows the validation record and status of
   each domain, why issuance failed and the state of its renewal.
+- The detail of a WAF web ACL shows its default action and its rules in
+  priority order, each with action and statement.
 
 ### Changed
 
+- A choice AWS states only by which member is present, such as a WAF action
+  `Block` or `Allow`, reads as that name in the detail and YAML views. It was
+  left out. A binary value that is text reads as the text.
 - The detail view shows every value the role can read. It no longer shortens a
   value that looks like a credential, on any resource type; the finding that a
   credential sits in plain text stays.

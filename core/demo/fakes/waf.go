@@ -86,6 +86,9 @@ func (f *WAFFake) GetWebACL(_ context.Context, input *wafv2.GetWebACLInput, _ ..
 	for i := range rules {
 		rules[i] = wafv2types.Rule{Name: aws.String(fmt.Sprintf("rule-%d", i+1))}
 	}
+	if modelled, ok := f.fix.WebACLRules[*input.Name]; ok {
+		rules = modelled
+	}
 	return &wafv2.GetWebACLOutput{
 		WebACL: &wafv2types.WebACL{
 			Id:            input.Id,

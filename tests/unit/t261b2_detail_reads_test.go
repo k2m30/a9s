@@ -17,3 +17,12 @@ func TestT261_ACM_ShowsWhatItWaitsForAndWhyItFailed(t *testing.T) {
 	renewal.wantShown(t, "RenewalSummary", "FAILED")
 	renewal.wantShown(t, "RenewalSummary", "DOMAIN_VALIDATION_DENIED")
 }
+
+// ListWebACLs returns neither the rules nor the default action.
+func TestT261_WAF_ShowsWhichRuleBlocks(t *testing.T) {
+	page, _ := t261b1Open(t, "waf", "a1b2c3d4-5678-90ab-cdef-111111111111")
+	page.wantShown(t, "DefaultAction", "Allow")
+	for _, want := range []string{"block-admin-paths", "Block", "/admin", "rate-limit-per-ip", "RateBasedStatement", "AWSManagedRulesCommonRuleSet"} {
+		page.wantShown(t, "Rules", want)
+	}
+}

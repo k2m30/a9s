@@ -56,6 +56,9 @@ type WAFFixtures struct {
 	// LogScopes maps a Web ACL ARN to the log scope its logging
 	// configuration lives under; an ACL absent from it logs under CUSTOMER.
 	LogScopes map[string]wafv2types.LogScope
+	// WebACLRules maps a Web ACL name to its rules; an ACL absent from it
+	// gets rules that carry a name only.
+	WebACLRules map[string][]wafv2types.Rule
 }
 
 // NewWAFFixtures constructs WAFFixtures from the canonical demo data.
@@ -127,6 +130,35 @@ var sharedWAFFixtures = shared(func() *WAFFixtures {
 			// alone rather than also reading as an orphan.
 			"arn:aws:wafv2:us-east-1:123456789012:regional/webacl/" + WAFNoRules + "/a1b2c3d4-5678-90ab-cdef-444444444444": {
 				"arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/acme-internal-api/0987654321fedcba",
+			},
+		},
+		// WebACLRules maps a Web ACL name to what GetWebACL returns in Rules,
+		// listed here out of priority order as AWS may.
+		WebACLRules: map[string][]wafv2types.Rule{
+			"acme-prod-api-waf": {
+				{
+					Name: aws.String("rate-limit-per-ip"), Priority: 2,
+					Action: &wafv2types.RuleAction{Block: &wafv2types.BlockAction{}},
+					Statement: &wafv2types.Statement{RateBasedStatement: &wafv2types.RateBasedStatement{
+						Limit: aws.Int64(2000), AggregateKeyType: wafv2types.RateBasedStatementAggregateKeyTypeIp,
+					}},
+				},
+				{
+					Name: aws.String("block-admin-paths"), Priority: 0,
+					Action: &wafv2types.RuleAction{Block: &wafv2types.BlockAction{}},
+					Statement: &wafv2types.Statement{ByteMatchStatement: &wafv2types.ByteMatchStatement{
+						SearchString:         []byte("/admin"),
+						FieldToMatch:         &wafv2types.FieldToMatch{UriPath: &wafv2types.UriPath{}},
+						PositionalConstraint: wafv2types.PositionalConstraintStartsWith,
+					}},
+				},
+				{
+					Name: aws.String("aws-common-rules"), Priority: 1,
+					OverrideAction: &wafv2types.OverrideAction{None: &wafv2types.NoneAction{}},
+					Statement: &wafv2types.Statement{ManagedRuleGroupStatement: &wafv2types.ManagedRuleGroupStatement{
+						VendorName: aws.String("AWS"), Name: aws.String("AWSManagedRulesCommonRuleSet"),
+					}},
+				},
 			},
 		},
 		LogScopes: map[string]wafv2types.LogScope{

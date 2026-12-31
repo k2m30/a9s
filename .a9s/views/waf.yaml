@@ -10,6 +10,8 @@ detail_hashes:
   Id: 75be4e070c3dd9b3
   ARN: 55343400ae662083
   Description: 170fb1f14fe6d129
+  DefaultAction: 28117c2afc1ac784
+  Rules: 7c1b87dcc05c72a1
   LockToken: 94f100795d363f1a
 list:
   Name:
@@ -33,4 +35,6 @@ detail:
   - Id
   - ARN
   - Description
+  - DefaultAction
+  - Rules
   - LockToken

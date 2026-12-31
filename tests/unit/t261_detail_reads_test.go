@@ -469,7 +469,6 @@ var t261NoDetailReads = map[string]string{
 	"cf":                     "the summary has most of the config, and a missing default root object is a demo-covered finding",
 	"apigw":                  "planned by issue #261",
 	"iam-group":              "members are a child view and policies are a related row that opens each document",
-	"waf":                    "planned by issue #261",
 	"pipeline":               "planned by issue #261",
 	"cb":                     "the list read already returns what the page is for",
 	"ecr":                    "planned by issue #261",

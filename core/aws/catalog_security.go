@@ -379,8 +379,10 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 			{Key: "rules_summary", Title: "Rules", Width: 18},
 			{Key: "description", Title: "Description", Width: 36},
 		},
-		Color:          colorWAF,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.WAFv2} }),
+		ComputedDetailPaths: []string{"DefaultAction", "Rules"},
+		DetailEnrich:        enrichWAF,
+		Color:               colorWAF,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.WAFv2} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchWAFWebACLsPageWithCloudFront(ctx, c.WAFv2, c.wafIn(wafScopeCloudFront), continuationToken)
 		}),

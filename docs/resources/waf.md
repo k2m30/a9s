@@ -110,6 +110,15 @@ One row per signal from §3 that has operator-readable surface text:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every WAF finding carries its cause in the Status column (`web ACL has no rules`, `no logging configuration`, `not associated with any resource`), so the row colour and that text tell the operator exactly which configuration gap exists without opening detail.
 
+### 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the web ACL. List views are never affected.
+
+- AWS API: `GetWebACL`, in the scope of the ACL
+- Payload: `DefaultAction` and `Rules` in priority order, as AWS returns them
+- Cache: none — an operator watches a changed rule take effect
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above).
