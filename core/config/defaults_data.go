@@ -7,7 +7,7 @@ func dataDefaultViews() map[string]ViewDef {
 		"glue": {
 			Detail: []DetailField{
 				{Path: "Name"}, {Path: "Role"}, {Path: "GlueVersion"}, {Path: "WorkerType"},
-				{Path: "NumberOfWorkers"}, {Path: "MaxRetries"}, {Path: "Command"},
+				{Path: "NumberOfWorkers"}, {Path: "MaxRetries"}, {Path: "Command"}, {Path: "DefaultArguments"}, {Path: "Connections"}, {Path: "Timeout"}, {Path: "SecurityConfiguration"},
 				{Path: "CreatedOn"}, {Path: "LastModifiedOn"},
 			},
 		},

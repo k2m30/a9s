@@ -16,6 +16,8 @@ type GlueFixtures struct {
 	// SecurityConfigurations maps configuration name to its detail — backs
 	// glue:GetSecurityConfiguration for the glue:kms related-panel pivot.
 	SecurityConfigurations map[string]gluetypes.SecurityConfiguration
+	// Connections maps connection name to its GetConnection answer.
+	Connections map[string]gluetypes.Connection
 	// TagsByResourceARN maps a Glue job ARN to its tags — backs
 	// glue:GetTags for the glue:cfn related-panel pivot.
 	TagsByResourceARN map[string]map[string]string
@@ -25,6 +27,8 @@ type GlueFixtures struct {
 // encrypt everything attach. It is a real entry in SecurityConfigurations
 // below, which the glue:kms related-panel pivot resolves.
 const glueSecurityConfigName = "acme-glue-security-config"
+
+const glueOrdersConnectionName = "acme-orders-jdbc"
 
 // GlueLegacySecurityConfig turns S3, CloudWatch and job bookmark encryption
 // off. GlueSecurityConfigOff, a streaming job, and GluePythonShellWeakConfig,
@@ -65,6 +69,8 @@ var sharedGlueFixtures = shared(func() *GlueFixtures {
 				// SecurityConfiguration — required for the glue:kms related-panel
 				// pivot (checkGlueKMS → glue:GetSecurityConfiguration).
 				SecurityConfiguration: aws.String(glueSecurityConfigName),
+				Connections:           &gluetypes.ConnectionsList{Connections: []string{glueOrdersConnectionName}},
+				Timeout:               aws.Int32(2880),
 				// DefaultArguments — required for the glue:secrets related-panel
 				// pivot (checkGlueSecrets scans for arn:aws:secretsmanager: values).
 				// References the prod/database/primary secret (secrets.go).
@@ -272,6 +278,15 @@ var sharedGlueFixtures = shared(func() *GlueFixtures {
 					CompletedOn:   aws.Time(mustParseGlueTime("2026-04-20T07:12:00+00:00")),
 					ExecutionTime: 720,
 					DPUSeconds:    &dpuSucceeded,
+				},
+			},
+		},
+		Connections: map[string]gluetypes.Connection{
+			glueOrdersConnectionName: {
+				Name:           aws.String(glueOrdersConnectionName),
+				ConnectionType: gluetypes.ConnectionTypeJdbc,
+				ConnectionProperties: map[string]string{
+					"JDBC_CONNECTION_URL": "jdbc:postgresql://prod-dbi-1.c9xyz123.us-east-1.rds.amazonaws.com:5432/orders",
 				},
 			},
 		},

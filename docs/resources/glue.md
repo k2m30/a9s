@@ -174,6 +174,10 @@ Notes on the S4 text:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes for `FAILED` and `ERROR` rows where `ErrorMessage` is populated — the head of the message ("AccessDenied on s3://…", "Command failed with exit code 1") is enough to route the incident. For `TIMEOUT` and `EXPIRED`, the list shows the failure *kind* but not the *reason* (timeout in seconds, queue TTL); that is acceptable — those states have only one cause each, so the S4 keyword alone is self-explanatory and the operator can press detail for the full sentence if needed.
 
+## 4.2 Detail Page
+
+The detail also shows `DefaultArguments`, `Connections`, `Timeout` and `SecurityConfiguration` from `GetJobs`: with which arguments and connections the job runs. No read.
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (DPU-hours trend; bookmark-stuck detection) — copied above.

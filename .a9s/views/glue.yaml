@@ -15,6 +15,10 @@ detail_hashes:
   NumberOfWorkers: 38d3849256f9aeff
   MaxRetries: 512e8c564dce54ae
   Command: 67bd22eb11975f40
+  DefaultArguments: 900f8f05272d85aa
+  Connections: 03b71930be459f79
+  Timeout: 3ec9650aedcaa6c4
+  SecurityConfiguration: d28fa866b5588948
   CreatedOn: fdc399ff9313bb7a
   LastModifiedOn: 6b06ab70d52257a9
 list:
@@ -48,5 +52,9 @@ detail:
   - NumberOfWorkers
   - MaxRetries
   - Command
+  - DefaultArguments
+  - Connections
+  - Timeout
+  - SecurityConfiguration
   - CreatedOn
   - LastModifiedOn

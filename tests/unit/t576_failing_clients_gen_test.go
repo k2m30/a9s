@@ -2796,6 +2796,17 @@ type t576Glue struct {
 	inj  *t576Injector
 }
 
+func (w t576Glue) GetConnection(ctx context.Context, in *glue.GetConnectionInput, o ...func(*glue.Options)) (*glue.GetConnectionOutput, error) {
+	if err := w.inj.before("Glue", "GetConnection", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		GetConnection(context.Context, *glue.GetConnectionInput, ...func(*glue.Options)) (*glue.GetConnectionOutput, error)
+	}).GetConnection(ctx, in, o...)
+	w.inj.after("Glue", "GetConnection", in, res)
+	return res, err
+}
+
 func (w t576Glue) GetJobRuns(ctx context.Context, in *glue.GetJobRunsInput, o ...func(*glue.Options)) (*glue.GetJobRunsOutput, error) {
 	if err := w.inj.before("Glue", "GetJobRuns", in); err != nil {
 		return nil, err

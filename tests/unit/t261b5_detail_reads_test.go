@@ -117,6 +117,12 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 			"NetworkConfiguration":        {"subnet-", "sg-"},
 			"AirflowConfigurationOptions": {"core.parallelism", "64"},
 		}},
+		{"glue", "acme-etl-orders", map[string][]string{
+			"DefaultArguments":      {"--enable-metrics"},
+			"Connections":           {"acme-orders-jdbc"},
+			"Timeout":               {"2880"},
+			"SecurityConfiguration": {"acme-glue-security-config"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]

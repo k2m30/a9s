@@ -69,3 +69,12 @@ func (f *GlueFake) hasJob(name string) bool {
 		return aws.ToString(j.Name) == name
 	})
 }
+
+func (f *GlueFake) GetConnection(_ context.Context, input *glue.GetConnectionInput, _ ...func(*glue.Options)) (*glue.GetConnectionOutput, error) {
+	name := aws.ToString(input.Name)
+	conn, ok := f.fix.Connections[name]
+	if !ok {
+		return nil, &gluetypes.EntityNotFoundException{Message: notFoundMessage("Connection", name)}
+	}
+	return &glue.GetConnectionOutput{Connection: &conn}, nil
+}
