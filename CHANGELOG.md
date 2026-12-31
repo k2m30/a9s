@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The detail view shows every value the role can read. It no longer shortens a
+  value that looks like a credential, on any resource type; the finding that a
+  credential sits in plain text stays.
+
 ## [3.62.0] - 2026-12-30
 
 ### Changed

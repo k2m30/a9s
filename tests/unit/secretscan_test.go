@@ -177,24 +177,6 @@ func TestScanText_CRLF_AWSAccessKeyOnSecondLine(t *testing.T) {
 	}
 }
 
-func TestRedact(t *testing.T) {
-	tests := []struct {
-		value string
-		want  string
-	}{
-		{"hunter2hunter2", "hu…r2"},
-		{"abc", "…"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.value, func(t *testing.T) {
-			got := secretscan.Redact(tt.value)
-			if got != tt.want {
-				t.Errorf("Redact(%q) = %q, want %q", tt.value, got, tt.want)
-			}
-		})
-	}
-}
-
 func TestScanKV_ARNValueWithTrailingWhitespace_NoHit(t *testing.T) {
 	hits := secretscan.ScanKV(map[string]string{"DB_PASSWORD": "arn:aws:secretsmanager:us-east-1:123456789012:secret:x   "})
 	if hits != nil {

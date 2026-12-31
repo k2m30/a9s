@@ -18,7 +18,6 @@ import (
 	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/fieldpath"
 	"github.com/k2m30/a9s/v3/core/resource"
-	"github.com/k2m30/a9s/v3/core/secretscan"
 	"github.com/k2m30/a9s/v3/core/semantics/projection"
 )
 
@@ -388,9 +387,6 @@ func sectionsToFieldItemsDetail(sections []domain.Section, td *resource.Resource
 		}
 		quoted := quotedSections[sec.Title]
 		for _, it := range sec.Items {
-			if detailKind(td, it.Path) == domain.KindText {
-				it = redactCredential(it)
-			}
 			if !quoted {
 				if it.Kind == domain.ItemSubfield {
 					if detailHumanizes(td, humanized, it) {
@@ -461,51 +457,8 @@ func detailValue(td *resource.ResourceTypeDef, r resource.Resource, path, v stri
 	return v
 }
 
-// detailKind is the kind of a detail row's value: the kind its key declares,
-// else the kind of its SDK leaf. A value of any kind but text is never a
-// credential, so the scanner reads text only.
-func detailKind(td *resource.ResourceTypeDef, path string) domain.Kind {
-	if td == nil {
-		return domain.KindText
-	}
-	if k := td.ColumnKind(path, ""); k != domain.KindText {
-		return k
-	}
-	return td.PathKind(path)
-}
-
 func formattedKind(k domain.Kind) bool {
 	return k == domain.KindTime || k == domain.KindBool || k == domain.KindEnum
-}
-
-// redactCredential returns the item's value with a credential masked: a
-// resource's own configuration dump (a Lambda's environment, a task
-// definition's container environment) is shown in the detail, and the
-// scanner that flagged a value in it names only where the value sits — the
-// detail must not print what the scanner refused to. The same rule
-// secretscan applies per pair decides here, on the pair the row shows.
-//
-// A nested row carries its whole rendered line — "KEY: value", indented — as
-// both label and value (see humanizeDetailValue), so the pair is read out of
-// the line and the masked line replaces both.
-func redactCredential(it domain.Item) domain.Item {
-	line := it.Value
-	trimmed := strings.TrimLeft(line, " ")
-	if k, v, ok := strings.Cut(trimmed, ": "); ok {
-		if secretscan.Classify(k, v) == "" {
-			return it
-		}
-		masked := line[:len(line)-len(trimmed)] + k + ": " + secretscan.Redact(v)
-		if it.Label == line {
-			it.Label = masked
-		}
-		it.Value = masked
-		return it
-	}
-	if secretscan.Classify(it.Label, it.Value) != "" {
-		it.Value = secretscan.Redact(it.Value)
-	}
-	return it
 }
 
 // humanizeDetailItem rewrites a declared field's value into the words it

@@ -181,13 +181,3 @@ func isRealValue(v string) bool {
 	}
 	return true
 }
-
-// Redact masks a value for display: the first and last two characters
-// around an ellipsis, or just the ellipsis for values under 8 characters.
-func Redact(value string) string {
-	r := []rune(value)
-	if len(r) < 8 {
-		return "…"
-	}
-	return string(r[:2]) + "…" + string(r[len(r)-2:])
-}
