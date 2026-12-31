@@ -200,6 +200,16 @@ A policy document that does not parse, or a policy read that answers without a d
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every Wave 1/2 Broken or Warning row shows either the plain AWS lifecycle word (`error`, `deleting`) or a short cause phrase (`no mount targets`, `mount target down`) in the Status column; the operator can triage without pressing detail, and the S5 sentence in detail adds "how many / which AZ" context when they do.
 
+### 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the mount targets and the policy. List views are never affected.
+
+- AWS API: `DescribeMountTargets` (one page), `DescribeFileSystemPolicy`
+- Payload: mount targets (zone, subnet, address, state) and the policy (JSON rendered as structured YAML), as AWS returns them
+- `PolicyNotFound` is AWS's answer for a file system with no policy; the row reads `-`
+- Cache: none — an operator watches a new mount target come up
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above).

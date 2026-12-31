@@ -446,7 +446,6 @@ var t261NoDetailReads = map[string]string{
 	"ddb":                    "planned by issue #261",
 	"opensearch":             "the list read already returns what the page is for",
 	"redshift":               "the list read already returns what the page is for",
-	"efs":                    "planned by issue #261",
 	"dbi-snap":               "planned by issue #261",
 	"dbc-snap":               "planned by issue #261",
 	"alarm":                  "the list read already returns what the page is for",

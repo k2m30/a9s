@@ -652,6 +652,8 @@ var databasesTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 			"mount_targets":    domain.KindCount,
 			"performance_mode": domain.KindEnum,
 		},
+		ComputedDetailPaths: []string{"MountTargets", "Policy"},
+		DetailEnrich:        enrichEFS,
 		Columns: []domain.Column{
 			{Key: "name", Title: "Name", Width: 28},
 			{Key: "file_system_id", Title: "File System ID", Width: 22},

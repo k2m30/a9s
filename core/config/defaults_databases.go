@@ -74,6 +74,7 @@ func databasesDefaultViews() map[string]ViewDef {
 			Detail: []DetailField{
 				{Path: "FileSystemId"}, {Path: "Name"}, {Path: "LifeCycleState"}, {Path: "PerformanceMode"},
 				{Path: "ThroughputMode"}, {Path: "Encrypted"}, {Path: "KmsKeyId"}, {Path: "NumberOfMountTargets"},
+				{Path: "MountTargets"}, {Path: "Policy"},
 				{Path: "FileSystemArn"}, {Path: "OwnerId"}, {Path: "SizeInBytes"}, {Path: "CreationTime"}, {Path: "Tags"},
 			},
 		},

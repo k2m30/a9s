@@ -88,6 +88,7 @@ var t9bDevStructRight = map[string]string{
 	"dbi Endpoint":                         "address and port; Fields holds the address",
 	"dbi_events EventCategories":           "a list; Fields joins it",
 	"eb-rule EventPattern":                 "the pattern document; Fields holds the JSON string",
+	"efs MountTargets":                     "each mount target; Fields holds the count",
 	"ecr_images ImageTags":                 "a list; Fields joins it",
 	"elb State":                            "code and reason; Fields holds the code",
 	"glue Command":                         "name, script location and runtime; Fields holds the name",

@@ -68,3 +68,18 @@ func TestT261_ELB_ShowsItsTimeoutAndAccessLogs(t *testing.T) {
 		page.wantShown(t, "Attributes", want)
 	}
 }
+
+// DescribeFileSystems counts the mount targets and says nothing about the zone,
+// state or policy a mount depends on.
+func TestT261_EFS_ShowsWhichZoneCannotMount(t *testing.T) {
+	prod, _ := t261b1Open(t, "efs", "fs-0prod1234abcd5678")
+	for _, want := range []string{"us-east-1a", "us-east-1b", "us-east-1c", "10.20.3.10"} {
+		prod.wantShown(t, "MountTargets", want)
+	}
+	prod.wantShown(t, "Policy", "AccessedViaMountTarget")
+	creating, _ := t261b1Open(t, "efs", "fs-0warncreating0001")
+	creating.wantShown(t, "MountTargets", "LifeCycleState: creating")
+	if got := creating.value(t, "Policy"); got != "-" {
+		t.Errorf("Policy row = %q, want %q for a file system with no policy", got, "-")
+	}
+}
