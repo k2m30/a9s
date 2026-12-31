@@ -16,6 +16,7 @@ detail_hashes:
   MetricName: c81adb5839ea5bb4
   Namespace: 6f7790b2c73fac7e
   Statistic: c69b5e0bb919ab38
+  ExtendedStatistic: c85b4f755ec0ff28
   Period: c46c48b979685903
   EvaluationPeriods: d8bad9e64dd6e5ab
   DatapointsToAlarm: e81cace072fdbdbd
@@ -23,6 +24,7 @@ detail_hashes:
   ComparisonOperator: 33fdeaf34e50a7ee
   TreatMissingData: adad7b10ea415d17
   Dimensions: 545c5424b2fad20e
+  Metrics: c7ea976598110dc3
   AlarmDescription: 7bc729b79b75b00d
   AlarmActions: 61207d102d20a96d
   OKActions: eaa60ca86a5c18a3
@@ -58,6 +60,7 @@ detail:
   - MetricName
   - Namespace
   - Statistic
+  - ExtendedStatistic
   - Period
   - EvaluationPeriods
   - DatapointsToAlarm
@@ -65,6 +68,7 @@ detail:
   - ComparisonOperator
   - TreatMissingData
   - Dimensions
+  - Metrics
   - AlarmDescription
   - AlarmActions
   - OKActions

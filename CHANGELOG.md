@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of a CloudWatch alarm shows its extended statistic and the queries
+  of a metric-math alarm.
 - The detail of an OpenSearch domain shows its access policy, the change in
   progress and its software update state.
 - The detail of a CloudFormation stack shows its template.

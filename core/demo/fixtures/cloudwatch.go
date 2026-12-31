@@ -170,7 +170,7 @@ var sharedCloudWatchFixtures = shared(func() *CloudWatchFixtures {
 				ComparisonOperator:    cwtypes.ComparisonOperatorGreaterThanOrEqualToThreshold,
 				EvaluationPeriods:     aws.Int32(5),
 				Period:                aws.Int32(60),
-				Statistic:             cwtypes.StatisticAverage,
+				ExtendedStatistic:     aws.String("p99"),
 				ActionsEnabled:        aws.Bool(true),
 				AlarmActions:          []string{relatedAlarmSNSARN},
 				Dimensions: []cwtypes.Dimension{

@@ -8,9 +8,9 @@ func monitoringDefaultViews() map[string]ViewDef {
 			Detail: []DetailField{
 				{Path: "AlarmName"}, {Path: "AlarmArn"}, {Path: "StateValue"}, {Path: "StateReason"},
 				{Path: "StateUpdatedTimestamp"}, {Path: "StateTransitionedTimestamp"},
-				{Path: "MetricName"}, {Path: "Namespace"}, {Path: "Statistic"}, {Path: "Period"},
+				{Path: "MetricName"}, {Path: "Namespace"}, {Path: "Statistic"}, {Path: "ExtendedStatistic"}, {Path: "Period"},
 				{Path: "EvaluationPeriods"}, {Path: "DatapointsToAlarm"}, {Path: "Threshold"},
-				{Path: "ComparisonOperator"}, {Path: "TreatMissingData"}, {Path: "Dimensions"},
+				{Path: "ComparisonOperator"}, {Path: "TreatMissingData"}, {Path: "Dimensions"}, {Path: "Metrics"},
 				{Path: "AlarmDescription"}, {Path: "AlarmActions"}, {Path: "OKActions"},
 				{Path: "InsufficientDataActions"}, {Path: "ActionsEnabled"},
 			},

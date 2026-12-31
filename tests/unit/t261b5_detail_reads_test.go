@@ -87,6 +87,12 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 			"ChangeProgressDetails":  {"applying changes", "8a1f2c3d"},
 			"ServiceSoftwareOptions": {"UpdateAvailable"},
 		}},
+		{"alarm", "elb-acme-prod-web-5xx-ratio", map[string][]string{
+			"Metrics": {"HTTPCode_Target_5XX_Count", "Sum"},
+		}},
+		{"alarm", "rds-prod-dbi-1-cpu", map[string][]string{
+			"ExtendedStatistic": {"p99"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]

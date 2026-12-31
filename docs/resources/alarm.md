@@ -194,6 +194,10 @@ Notes:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every non-healthy alarm carries a specific cause in S4 (`alarm triggered`, `insufficient data`, `no actions`, `actions disabled`), which is exactly the triage information an on-call engineer needs to decide whether to drill in or move on. The alarm's own `StateReason` is not in the Status column, because it can exceed 40 characters; it is one keypress away in the detail view, where its length costs nothing.
 
+## 4.2 Detail Page
+
+The detail also shows `ExtendedStatistic` and `Metrics` from `DescribeAlarms`: what a percentile or metric-math alarm watches. No read.
+
 ## 5. Out of Scope
 
 - No Wave 3 signals are defined for this resource.
