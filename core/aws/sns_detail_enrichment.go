@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/sns"
@@ -26,41 +25,34 @@ type TopicEnriched struct {
 // single cheap call, and SubscriptionsConfirmed/SubscriptionsPending drift
 // as subscribers (un)confirm during a session.
 func enrichSns(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
-	return enrichDetail(ctx, clients, res, detailEnrichSpec[snstypes.Topic, map[string]any]{
-		unwrap: unwrapEnriched(func(w TopicEnriched) snstypes.Topic { return w.Topic }),
-		id: func(topic snstypes.Topic, _ resource.Resource) (string, error) {
-			if topic.TopicArn == nil || *topic.TopicArn == "" {
-				return "", fmt.Errorf("topic has no ARN")
-			}
-			return *topic.TopicArn, nil
+	return enrichDetail(ctx, clients, res, detailEnrichSpec[TopicEnriched]{
+		id: func(t TopicEnriched, _ resource.Resource) (string, error) {
+			return firstID("topic has no ARN", t.TopicArn)
 		},
-		fetch: func(ctx context.Context, c *ServiceClients, id string, _ snstypes.Topic, _ resource.Resource) (map[string]any, error) {
-			api, ok := c.SNS.(SNSGetTopicAttributesAPI)
-			if !ok {
-				return nil, fmt.Errorf("SNS client does not support GetTopicAttributes")
-			}
-			out, err := api.GetTopicAttributes(ctx, &sns.GetTopicAttributesInput{TopicArn: &id})
-			if err != nil {
-				return nil, err
-			}
-			attrs := make(map[string]any, len(out.Attributes))
-			for k, v := range out.Attributes {
-				// Structure only object/array values: SNS returns scalars as
-				// strings too (SubscriptionsConfirmed "3", a display name), and
-				// handing those to a JSON parse would retype them. Leading
-				// whitespace is legal JSON, so trim before the shape test —
-				// while parsing the ORIGINAL value, so the raw-string fallback
-				// preserves it byte for byte.
-				if t := strings.TrimLeft(v, " \t\r\n"); t != "" && (t[0] == '{' || t[0] == '[') {
-					attrs[k] = parseJSONOrRaw(v)
-					continue
+		reads: []detailRead[TopicEnriched]{{
+			op: "GetTopicAttributes", members: []string{"Attributes"},
+			read: readWith(func(c *ServiceClients) any { return c.SNS }, func(ctx context.Context, api SNSGetTopicAttributesAPI, id string, topic *TopicEnriched) error {
+				out, err := api.GetTopicAttributes(ctx, &sns.GetTopicAttributesInput{TopicArn: &id})
+				if err != nil {
+					return err
 				}
-				attrs[k] = v
-			}
-			return attrs, nil
-		},
-		wrap: func(topic snstypes.Topic, attrs map[string]any) any {
-			return TopicEnriched{Topic: topic, Attributes: attrs}
-		},
+				attrs := make(map[string]any, len(out.Attributes))
+				for k, v := range out.Attributes {
+					// Structure only object/array values: SNS returns scalars as
+					// strings too (SubscriptionsConfirmed "3", a display name), and
+					// handing those to a JSON parse would retype them. Leading
+					// whitespace is legal JSON, so trim before the shape test —
+					// while parsing the ORIGINAL value, so the raw-string fallback
+					// preserves it byte for byte.
+					if t := strings.TrimLeft(v, " \t\r\n"); t != "" && (t[0] == '{' || t[0] == '[') {
+						attrs[k] = parseJSONOrRaw(v)
+						continue
+					}
+					attrs[k] = v
+				}
+				topic.Attributes = attrs
+				return nil
+			}),
+		}},
 	})
 }

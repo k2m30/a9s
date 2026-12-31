@@ -148,39 +148,36 @@ func buildTransferAgreementDegradedResource(listed transfertypes.ListedAgreement
 // to their As2Id fact (DescribeProfile) and evaluates each profile's
 // certificates for expiry (DescribeCertificate) — both account-scoped
 // lookups with no server link, so this detail-open enrichment is the only
-// place they can be resolved. clients must
-// be the session's *DetailEnrichmentCtx, the production shape the runtime
-// always passes.
+// place they can be resolved.
 func enrichTransferAgreement(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
-	dctx, ok := clients.(*DetailEnrichmentCtx)
-	if !ok || dctx == nil {
-		return res, ErrDetailContext
-	}
+	return enrichDetail(ctx, clients, res, detailEnrichSpec[resource.Resource]{
+		id: func(_, res resource.Resource) (string, error) {
+			_, _, err := transferAgreementProfiles(res.RawStruct)
+			return res.ID, err
+		},
+		reads: []detailRead[resource.Resource]{{
+			op: "DescribeProfile", members: []string{"Fields", "Findings"},
+			read: readWith(func(c *ServiceClients) any { return c.Transfer }, resolveTransferAgreement),
+		}},
+	})
+}
 
-	// Same contract and same check ORDER as the generic engine's guard
-	// (detail_enrich_engine.go): a disk-cache-seeded row carries Fields only,
-	// no RawStruct, until the live refetch lands, and pre-connect the session
-	// caches exist while Clients is still nil — so the thin-row skip must run
-	// before requiring Clients, or a pre-connect open of a seeded row flashes
-	// an error for a transient, self-healing state.
-	if res.RawStruct == nil {
-		return res, nil
+// transferAgreementProfiles is the local and partner profile IDs of a
+// described or a listed agreement.
+func transferAgreementProfiles(raw any) (local, partner string, err error) {
+	if agreement, ok := assertStruct[transfertypes.DescribedAgreement](raw); ok {
+		return aws.ToString(agreement.LocalProfileId), aws.ToString(agreement.PartnerProfileId), nil
 	}
-	if dctx.Clients == nil {
-		return res, ErrDetailContext
+	if listed, ok := assertStruct[transfertypes.ListedAgreement](raw); ok {
+		return aws.ToString(listed.LocalProfileId), aws.ToString(listed.PartnerProfileId), nil
 	}
-	transferAPI, ok := serviceClient(dctx.Clients, func(c *ServiceClients) TransferAPI { return c.Transfer })
-	if !ok {
-		return res, errClientMissing
-	}
+	return "", "", fmt.Errorf("unexpected RawStruct type: %T", raw)
+}
 
-	var localProfileID, partnerProfileID string
-	if agreement, ok := assertStruct[transfertypes.DescribedAgreement](res.RawStruct); ok {
-		localProfileID, partnerProfileID = aws.ToString(agreement.LocalProfileId), aws.ToString(agreement.PartnerProfileId)
-	} else if listed, ok := assertStruct[transfertypes.ListedAgreement](res.RawStruct); ok {
-		localProfileID, partnerProfileID = aws.ToString(listed.LocalProfileId), aws.ToString(listed.PartnerProfileId)
-	} else {
-		return res, fmt.Errorf("unexpected RawStruct type: %T", res.RawStruct)
+func resolveTransferAgreement(ctx context.Context, transferAPI TransferAPI, _ string, res *resource.Resource) error {
+	localProfileID, partnerProfileID, err := transferAgreementProfiles(res.RawStruct)
+	if err != nil {
+		return err
 	}
 	var profileFailures, certFailures []Failure
 	localAs2ID, localCertFindings, localCerts := resolveTransferProfile(ctx, transferAPI, localProfileID, &profileFailures, &certFailures)
@@ -192,32 +189,32 @@ func enrichTransferAgreement(ctx context.Context, clients any, res resource.Reso
 		}
 	}
 
-	enriched := res
-	enriched.Fields = make(map[string]string, len(res.Fields))
-	maps.Copy(enriched.Fields, res.Fields)
+	fields := make(map[string]string, len(res.Fields))
+	maps.Copy(fields, res.Fields)
 	// The detail declares these two rows in Key form (defaults_networking.go),
 	// so the rendered detail reads the same Fields key the list column does.
 	if localAs2ID != "" {
-		enriched.Fields["local_profile"] = localAs2ID
+		fields["local_profile"] = localAs2ID
 	}
 	if partnerAs2ID != "" {
-		enriched.Fields["partner_profile"] = partnerAs2ID
+		fields["partner_profile"] = partnerAs2ID
 	}
 
-	enriched = rebuiltWave1(enriched, slices.Concat(res.Findings, localCertFindings, partnerCertFindings)...)
+	res.Fields = fields
+	*res = rebuiltWave1(*res, slices.Concat(res.Findings, localCertFindings, partnerCertFindings)...)
 
-	// The enriched detail is returned either way — a profile that did not
-	// resolve must not blank the agreement. The error travels with it so the
+	// What resolved is shown either way — a profile that did not resolve must
+	// not blank the agreement. The error travels with it so the
 	// operator is told a certificate check did not run, rather than reading an
 	// agreement with no expiry warning as one with no expiring certificate.
-	err := JoinAggregates(
+	err = JoinAggregates(
 		AggregateFailures("DescribeProfile", profileFailures, profiles),
 		AggregateFailures("DescribeCertificate", certFailures, localCerts+partnerCerts),
 	)
 	if err != nil {
-		return enriched, domain.PartialDetailErr{Err: err}
+		return domain.PartialDetailErr{Err: err}
 	}
-	return enriched, nil
+	return nil
 }
 
 // resolveTransferProfile resolves a profile id to its As2Id fact

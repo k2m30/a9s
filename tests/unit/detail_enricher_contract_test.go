@@ -16,19 +16,14 @@ package unit
 //     error, resource unchanged, no panic
 //   - nil RawStruct (a disk-cache-seeded row: cache.Row carries only
 //     ID/Name/Fields/Findings, no RawStruct, until the live refetch lands) →
-//     unchanged resource, no panic, and — for every engine-based enricher —
-//     errors.Is(err, awsclient.ErrDetailEnrichSkipped): a silent, self-healing
-//     skip, not a flashed error (core/runtime.HandleEnrichDetailResult
-//     special-cases this sentinel to suppress the flash) NOR a completed
-//     success (the sentinel is what stops that same handler from clearing a
-//     pending sticky-refresh demand for an operation that fetched nothing —
-//     see ErrDetailEnrichSkipped's own doc comment in
-//     core/aws/detail_enrich_engine.go). The one documented exception is the
-//     off-engine transfer_agreements (core/aws/transfer_children.go), which
-//     hand-rolls the identical RawStruct==nil guard inline rather than
-//     through core/aws/detail_enrich_engine.go and returns a plain nil
-//     — see nilRawStructNilErrOverrides below for the one-line table entry
-//     this axis needs if a future enricher legitimately diverges either way.
+//     unchanged resource, no panic, and errors.Is(err,
+//     awsclient.ErrDetailEnrichSkipped): a silent, self-healing skip, not a
+//     flashed error (core/runtime.HandleEnrichDetailResult special-cases this
+//     sentinel to suppress the flash) NOR a completed success (the sentinel is
+//     what stops that same handler from clearing a pending sticky-refresh
+//     demand for an operation that fetched nothing — see
+//     ErrDetailEnrichSkipped's own doc comment in
+//     core/aws/detail_enrich_engine.go).
 //   - registry count sanity: at least 9 enrichers registered (catches a
 //     catalog rewire silently dropping registrations)
 
@@ -85,16 +80,6 @@ func expectedCtxErrSubstring(shortName string) string {
 		return override
 	}
 	return uniformCtxErrSubstring
-}
-
-// nilRawStructNilErrOverrides holds the set of shortNames whose nil-RawStruct
-// skip returns a plain nil error rather than the awsclient.ErrDetailEnrichSkipped
-// sentinel every engine-based enricher returns. transfer_agreements
-// (core/aws/transfer_children.go) is off-engine: it hand-rolls the
-// RawStruct==nil guard inline instead of routing through
-// core/aws/detail_enrich_engine.go's enrichDetail.
-var nilRawStructNilErrOverrides = map[string]bool{
-	"transfer_agreements": true,
 }
 
 // runGuarded runs fn and turns any panic into a t.Fatal with a clear message
@@ -183,11 +168,7 @@ func TestDetailEnricherContract(t *testing.T) {
 				res := resource.Resource{ID: "contract-test-id", RawStruct: nil}
 				got, err := enricher(context.Background(), ctx, res)
 
-				if nilRawStructNilErrOverrides[shortName] {
-					if err != nil {
-						t.Errorf("%s: expected nil error for nil RawStruct (cache-seeded row, off-engine hand-rolled guard), got %v", shortName, err)
-					}
-				} else if !errors.Is(err, awsclient.ErrDetailEnrichSkipped) {
+				if !errors.Is(err, awsclient.ErrDetailEnrichSkipped) {
 					t.Errorf("%s: err = %v, want errors.Is(err, awsclient.ErrDetailEnrichSkipped) for nil RawStruct (cache-seeded row) — the sentinel is what lets core/runtime.HandleEnrichDetailResult tell a genuine skip apart from a completed success and leave any pending sticky-refresh demand armed instead of consuming it", shortName, err)
 				}
 				if !reflect.DeepEqual(got, res) {
@@ -211,12 +192,8 @@ func TestDetailEnricherContract(t *testing.T) {
 				res := resource.Resource{ID: "contract-test-id", RawStruct: nil}
 				got, err := enricher(context.Background(), ctx, res)
 
-				if nilRawStructNilErrOverrides[shortName] {
-					if err != nil {
-						t.Errorf("%s: expected nil error for nil RawStruct with nil Clients (pre-connect, cache-seeded row, off-engine hand-rolled guard), got %v", shortName, err)
-					}
-				} else if !errors.Is(err, awsclient.ErrDetailEnrichSkipped) {
-					t.Errorf("%s: err = %v, want errors.Is(err, awsclient.ErrDetailEnrichSkipped) for nil RawStruct with nil Clients (pre-connect, cache-seeded row) — the RawStruct-nil check must run (and return the sentinel) before the Clients-nil check in EVERY engine-based enricher", shortName, err)
+				if !errors.Is(err, awsclient.ErrDetailEnrichSkipped) {
+					t.Errorf("%s: err = %v, want errors.Is(err, awsclient.ErrDetailEnrichSkipped) for nil RawStruct with nil Clients (pre-connect, cache-seeded row) — the RawStruct-nil check must run (and return the sentinel) before the Clients-nil check in every enricher", shortName, err)
 				}
 				if !reflect.DeepEqual(got, res) {
 					t.Errorf("%s: resource changed on nil-RawStruct/nil-Clients path; got %+v, want unchanged %+v", shortName, got, res)

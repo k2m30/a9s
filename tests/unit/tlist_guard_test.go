@@ -388,6 +388,7 @@ var serialWalks = map[string]string{
 	"readNewest":               "reads older windows until it holds enough events",
 	"getAWSManagedPolicy":      "tries the paths a policy name can live under until one answers",
 	"wafOrphaned":              "asks resource type after resource type until one names a resource",
+	"enrichDetail":             "a read marked after asks by a member the reads before it filled; the others go out together",
 	"redshiftRequireSSL":       "asks group after group until one requires SSL",
 	"describeEC2Batch":         "asks again without the IDs the refusal names",
 	"PolicyDocumentCache.load": "asks again only when the shared read ended with another caller's context",

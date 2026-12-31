@@ -11,6 +11,7 @@ import (
 	"io"
 	"unicode/utf8"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
@@ -81,34 +82,22 @@ type InstanceEnriched struct {
 // instance is stopped — a background cache would go stale exactly when an
 // operator is investigating a boot-script change.
 func enrichEc2(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
-	return enrichDetail(ctx, clients, res, detailEnrichSpec[ec2types.Instance, string]{
-		unwrap: unwrapEnriched(func(w InstanceEnriched) ec2types.Instance { return w.Instance }),
-		id: func(instance ec2types.Instance, _ resource.Resource) (string, error) {
-			if instance.InstanceId == nil || *instance.InstanceId == "" {
-				return "", fmt.Errorf("instance has no InstanceId")
-			}
-			return *instance.InstanceId, nil
+	return enrichDetail(ctx, clients, res, detailEnrichSpec[InstanceEnriched]{
+		id: func(i InstanceEnriched, _ resource.Resource) (string, error) {
+			return firstID("instance has no InstanceId", i.InstanceId)
 		},
-		fetch: func(ctx context.Context, c *ServiceClients, id string, _ ec2types.Instance, _ resource.Resource) (string, error) {
-			api, ok := c.EC2.(EC2DescribeInstanceAttributeAPI)
-			if !ok {
-				return "", fmt.Errorf("EC2 client does not support DescribeInstanceAttribute")
-			}
-			out, err := api.DescribeInstanceAttribute(ctx, &ec2.DescribeInstanceAttributeInput{
-				InstanceId: &id,
-				Attribute:  ec2types.InstanceAttributeNameUserData,
-			})
-			if err != nil {
-				return "", err
-			}
-			var raw string
-			if out.UserData != nil && out.UserData.Value != nil {
-				raw = *out.UserData.Value
-			}
-			return decodeUserData(raw), nil
-		},
-		wrap: func(instance ec2types.Instance, userData string) any {
-			return InstanceEnriched{Instance: instance, UserData: userData}
-		},
+		reads: []detailRead[InstanceEnriched]{{
+			op: "DescribeInstanceAttribute", members: []string{"UserData"},
+			read: readWith(func(c *ServiceClients) any { return c.EC2 }, func(ctx context.Context, api EC2DescribeInstanceAttributeAPI, id string, i *InstanceEnriched) error {
+				out, err := api.DescribeInstanceAttribute(ctx, &ec2.DescribeInstanceAttributeInput{
+					InstanceId: &id,
+					Attribute:  ec2types.InstanceAttributeNameUserData,
+				})
+				if err == nil && out.UserData != nil {
+					i.UserData = decodeUserData(aws.ToString(out.UserData.Value))
+				}
+				return err
+			}),
+		}},
 	})
 }

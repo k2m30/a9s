@@ -4,9 +4,7 @@ package aws
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
 	iamtypes "github.com/aws/aws-sdk-go-v2/service/iam/types"
 
@@ -16,29 +14,21 @@ import (
 // enrichRole fills the members ListRoles leaves out (the role catalog
 // entry's ListOmits) from GetRole's answer.
 func enrichRole(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
-	return enrichDetail(ctx, clients, res, detailEnrichSpec[iamtypes.Role, struct{}]{
-		unwrap: func(raw any) (iamtypes.Role, bool) { r, ok := raw.(iamtypes.Role); return r, ok },
-		id: func(role iamtypes.Role, _ resource.Resource) (string, error) {
-			if aws.ToString(role.RoleName) == "" {
-				return "", fmt.Errorf("role has no name")
-			}
-			return *role.RoleName, nil
+	return enrichDetail(ctx, clients, res, detailEnrichSpec[iamtypes.Role]{
+		id: func(r iamtypes.Role, _ resource.Resource) (string, error) {
+			return firstID("role has no name", r.RoleName)
 		},
-		answer: func(ctx context.Context, c *ServiceClients, id string) (*iamtypes.Role, error) {
-			api, ok := c.IAM.(IAMGetRoleAPI)
-			if !ok {
-				return nil, fmt.Errorf("IAM client does not support GetRole")
-			}
-			out, err := api.GetRole(ctx, &iam.GetRoleInput{RoleName: aws.String(id)})
-			if err != nil {
-				return nil, err
-			}
-			return out.Role, nil
-		},
-		listType: "role",
-		cache:    detailDocsCache,
-		cacheKey: func(id string, _ iamtypes.Role, _ resource.Resource) string { return "role:" + id },
-		wrap:     func(role iamtypes.Role, _ struct{}) any { return role },
+		reads: []detailRead[iamtypes.Role]{{
+			op: "GetRole", omittedBy: "role",
+			cacheKey: func(id string, _ iamtypes.Role) string { return answerKey("role", id) },
+			read: readWith(func(c *ServiceClients) any { return c.IAM }, func(ctx context.Context, api IAMGetRoleAPI, id string, r *iamtypes.Role) error {
+				out, err := api.GetRole(ctx, &iam.GetRoleInput{RoleName: &id})
+				if err == nil && out.Role != nil {
+					*r = *out.Role
+				}
+				return err
+			}),
+		}},
 	})
 }
 
@@ -46,28 +36,20 @@ func enrichRole(ctx context.Context, clients any, res resource.Resource) (resour
 // entry's ListOmits) from GetUser's answer. A group member is the same struct
 // read through GetGroup, and is answered the same way.
 func enrichIAMUser(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
-	return enrichDetail(ctx, clients, res, detailEnrichSpec[iamtypes.User, struct{}]{
-		unwrap: func(raw any) (iamtypes.User, bool) { u, ok := raw.(iamtypes.User); return u, ok },
-		id: func(user iamtypes.User, _ resource.Resource) (string, error) {
-			if aws.ToString(user.UserName) == "" {
-				return "", fmt.Errorf("user has no name")
-			}
-			return *user.UserName, nil
+	return enrichDetail(ctx, clients, res, detailEnrichSpec[iamtypes.User]{
+		id: func(u iamtypes.User, _ resource.Resource) (string, error) {
+			return firstID("user has no name", u.UserName)
 		},
-		answer: func(ctx context.Context, c *ServiceClients, id string) (*iamtypes.User, error) {
-			api, ok := c.IAM.(IAMGetUserAPI)
-			if !ok {
-				return nil, fmt.Errorf("IAM client does not support GetUser")
-			}
-			out, err := api.GetUser(ctx, &iam.GetUserInput{UserName: aws.String(id)})
-			if err != nil {
-				return nil, err
-			}
-			return out.User, nil
-		},
-		listType: "iam-user",
-		cache:    detailDocsCache,
-		cacheKey: func(id string, _ iamtypes.User, _ resource.Resource) string { return "iam-user:" + id },
-		wrap:     func(user iamtypes.User, _ struct{}) any { return user },
+		reads: []detailRead[iamtypes.User]{{
+			op: "GetUser", omittedBy: "iam-user",
+			cacheKey: func(id string, _ iamtypes.User) string { return answerKey("iam-user", id) },
+			read: readWith(func(c *ServiceClients) any { return c.IAM }, func(ctx context.Context, api IAMGetUserAPI, id string, u *iamtypes.User) error {
+				out, err := api.GetUser(ctx, &iam.GetUserInput{UserName: &id})
+				if err == nil && out.User != nil {
+					*u = *out.User
+				}
+				return err
+			}),
+		}},
 	})
 }

@@ -197,7 +197,9 @@ func TestT9bDev_DetailPathsShowTheStructAtEveryLevel(t *testing.T) {
 			sub := fieldpath.ExtractSubtree(row.res.RawStruct, df.Path)
 			if len(got) == 1 && !strings.Contains(sub, "\n") && !strings.HasSuffix(got[0], "=") {
 				want := sub
-				if want == "" {
+				if cause, failed := row.res.NotRead[df.Path]; failed {
+					want = "not read: " + cause
+				} else if want == "" {
 					want = "-"
 				} else if t9bDevHumanizes(td, humanized, row.res.RawStruct, df.Path, df.DisplayLabel()) {
 					want = domain.HumanizeStatusPhrase(want)

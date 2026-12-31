@@ -397,6 +397,12 @@ func sectionsToFieldItemsDetail(sections []domain.Section, td *resource.Resource
 						it = humanizeDetailItem(it)
 					}
 					it.Value = detailValue(td, r, it.Path, it.Value)
+					// A blank row already reads as unread: the background check
+					// may still fill it.
+					member, _, _ := strings.Cut(it.Path, ".")
+					if cause, failed := r.NotRead[member]; failed && it.Value != "" {
+						it.Value, it.Navigable, it.TargetType = "not read: "+cause, false, ""
+					}
 				}
 			}
 			items = append(items, domainItemToFieldItemDetail(it, sec.Title))

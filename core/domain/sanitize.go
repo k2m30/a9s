@@ -203,6 +203,7 @@ func (r Resource) Sanitized() Resource {
 	r.Findings = SanitizedFindings(r.Findings)
 	r.AttentionDetails = SanitizedAttentionDetails(r.AttentionDetails)
 	r.RawStruct = SanitizedRawStruct(r.RawStruct)
+	r.NotRead = sanitizedFields(r.NotRead)
 	return r
 }
 
@@ -217,6 +218,11 @@ func (r Resource) NeedsSanitizing() bool {
 	}
 	for k, v := range r.Fields {
 		if anyDirty(k, v) {
+			return true
+		}
+	}
+	for _, cause := range r.NotRead {
+		if anyDirty(cause) {
 			return true
 		}
 	}

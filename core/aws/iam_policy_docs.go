@@ -34,13 +34,6 @@ func getPolicy(ctx context.Context, api IAMGetPolicyAPI, policyArn string) (*iam
 	return out.Policy, nil
 }
 
-// policyVersionDoc is the document the policy detail shows and the version
-// it is.
-type policyVersionDoc struct {
-	version  string
-	document any
-}
-
 // ManagedVersionKey is the cache key of one version of a managed policy's
 // document. A version never changes once IAM created it, so the entry is
 // never replaced; which version is the default is GetPolicy's answer, cached

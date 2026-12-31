@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
@@ -30,50 +29,38 @@ type StackEnriched struct {
 // evicted, but that's bounded and small per session (docs/architecture.md
 // "On-Demand detail enrichment").
 func enrichCfn(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
-	return enrichDetail(ctx, clients, res, detailEnrichSpec[cfntypes.Stack, any]{
-		unwrap: unwrapEnriched(func(w StackEnriched) cfntypes.Stack { return w.Stack }),
-		id: func(stack cfntypes.Stack, _ resource.Resource) (string, error) {
-			// Prefer StackId (stable across renames), fall back to StackName.
-			switch {
-			case stack.StackId != nil && *stack.StackId != "":
-				return *stack.StackId, nil
-			case stack.StackName != nil && *stack.StackName != "":
-				return *stack.StackName, nil
-			default:
-				return "", fmt.Errorf("stack has no identifier")
-			}
+	return enrichDetail(ctx, clients, res, detailEnrichSpec[StackEnriched]{
+		// StackId is stable across renames.
+		id: func(s StackEnriched, _ resource.Resource) (string, error) {
+			return firstID("stack has no identifier", s.StackId, s.StackName)
 		},
-		cache: detailDocsCache,
-		cacheKey: func(id string, stack cfntypes.Stack, _ resource.Resource) string {
-			version := stack.CreationTime
-			if stack.LastUpdatedTime != nil {
-				version = stack.LastUpdatedTime
-			}
-			var unix int64
-			if version != nil {
-				unix = version.Unix()
-			}
-			return "cfn:" + id + ":" + strconv.FormatInt(unix, 10)
-		},
-		fetch: func(ctx context.Context, c *ServiceClients, id string, _ cfntypes.Stack, _ resource.Resource) (any, error) {
-			api, ok := c.CloudFormation.(CFNGetTemplateAPI)
-			if !ok {
-				return nil, fmt.Errorf("CloudFormation client does not support GetTemplate")
-			}
-			out, err := api.GetTemplate(ctx, &cloudformation.GetTemplateInput{StackName: &id})
-			if err != nil {
-				return nil, err
-			}
-			if out.TemplateBody == nil {
-				return nil, UnusableAnswerErr{Call: "GetTemplate", Field: "template body"}
-			}
-			// CFN templates are frequently authored as YAML, not JSON —
-			// parseJSONOrRaw's raw-string fallback renders as a block scalar
-			// rather than failing enrichment.
-			return parseJSONOrRaw(*out.TemplateBody), nil
-		},
-		wrap: func(stack cfntypes.Stack, body any) any {
-			return StackEnriched{Stack: stack, TemplateBody: body}
-		},
+		reads: []detailRead[StackEnriched]{{
+			op: "GetTemplate", members: []string{"TemplateBody"},
+			cacheKey: func(id string, s StackEnriched) string {
+				version := s.CreationTime
+				if s.LastUpdatedTime != nil {
+					version = s.LastUpdatedTime
+				}
+				var unix int64
+				if version != nil {
+					unix = version.Unix()
+				}
+				return "cfn:" + id + ":" + strconv.FormatInt(unix, 10)
+			},
+			read: readWith(func(c *ServiceClients) any { return c.CloudFormation }, func(ctx context.Context, api CFNGetTemplateAPI, id string, s *StackEnriched) error {
+				out, err := api.GetTemplate(ctx, &cloudformation.GetTemplateInput{StackName: &id})
+				if err != nil {
+					return err
+				}
+				if out.TemplateBody == nil {
+					return UnusableAnswerErr{Call: "GetTemplate", Field: "template body"}
+				}
+				// CFN templates are frequently authored as YAML, not JSON —
+				// parseJSONOrRaw's raw-string fallback renders as a block scalar
+				// rather than failing enrichment.
+				s.TemplateBody = parseJSONOrRaw(*out.TemplateBody)
+				return nil
+			}),
+		}},
 	})
 }

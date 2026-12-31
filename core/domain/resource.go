@@ -38,11 +38,14 @@ type Resource struct {
 	// (ChildViewDef.ContextKeys), set on every child row its ChildFetcher
 	// returns; nil on a top-level row.
 	Parent ParentContext
+	// NotRead is the RawStruct members a detail read failed to fill, each with
+	// the cause, so the detail can tell them from members with no value.
+	NotRead map[string]string
 }
 
 // Clone returns a deep copy of r's reference-typed fields — Fields,
 // Findings, AttentionDetails (including each AttentionDetail's own Rows
-// slice) and Parent — so a caller that retains the clone across an
+// slice), Parent and NotRead — so a caller that retains the clone across an
 // ownership boundary (e.g. core/session.RowStore, which hands rows across a
 // two-mutex boundary
 // to a controller's own per-screen state) can never leak an in-place
@@ -88,5 +91,6 @@ func (r Resource) Clone() Resource {
 	if r.Parent != nil {
 		r.Parent = maps.Clone(r.Parent)
 	}
+	r.NotRead = maps.Clone(r.NotRead)
 	return r
 }

@@ -2,9 +2,8 @@
 
 // detail_enrich_engine.go is the single generic engine behind every
 // on-demand detail enricher (resource.DetailEnricher). Each enrichX function
-// in this package is a thin wrapper: it builds a detailEnrichSpec describing
-// its resource-specific unwrap/id/cache/fetch/wrap steps and calls
-// enrichDetail. No enricher hand-rolls the assert/unwrap/cache/attach flow.
+// in this package only declares, in a detailEnrichSpec, how its resource is
+// identified and which reads its detail makes, and calls enrichDetail.
 package aws
 
 import (
@@ -12,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 
 	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/domain"
@@ -33,127 +34,80 @@ import (
 // forever instead of retrying enrichment.
 var ErrDetailEnrichSkipped = errors.New("detail enrichment skipped: resource has no live data yet")
 
-// docCache is the minimal cache contract shared by PolicyDocumentCache and
-// DetailDocCache; both satisfy it via their Get/Set/SetIfNewer methods.
-type docCache interface {
-	Get(key string) any
-	Set(key string, doc any)
-	// SetIfNewer stores doc under key unless opID is strictly older than the
-	// opID a prior SetIfNewer call recorded for that key — see either
-	// concrete type's own doc comment for the full contract. enrichDetail
-	// uses this instead of bare Set so a stale, already-superseded
-	// operation's late-arriving write can never overwrite the fresh entry a
-	// newer operation (open, refresh) already wrote.
-	SetIfNewer(key string, doc any, opID domain.Gen) bool
+// detailEnrichSpec declares one type's on-demand detail. E is what the detail
+// shows: the SDK struct the list returned, or a struct that embeds it as its
+// first field and adds the members the reads fill. E is resource.Resource for
+// a type whose reads fill Fields and Findings instead of struct members.
+type detailEnrichSpec[E any] struct {
+	// id is the identifier the reads ask by, or the error that says the row
+	// has none.
+	id func(item E, res resource.Resource) (string, error)
+
+	// reads are the AWS reads of the detail. They run in parallel under the
+	// operation's one limit, and one that fails leaves the others shown.
+	reads []detailRead[E]
 }
 
-// detailDocsCache adapts DetailEnrichmentCtx's detail cache to docCache for
-// use as a detailEnrichSpec.cache value, converting a nil *DetailDocCache
-// into a true nil docCache — assigning a nil concrete pointer directly to an
-// interface variable would produce a non-nil interface holding a nil
-// pointer, which would defeat enrichDetail's `cache == nil` guard.
-func detailDocsCache(dctx *DetailEnrichmentCtx) docCache {
-	if dctx.DetailDocs == nil {
-		return nil
-	}
-	return dctx.DetailDocs
+// detailRead is one read of a detail and the members of E it fills.
+type detailRead[E any] struct {
+	// op is the AWS operation.
+	op string
+
+	// members are the members of E the read fills. Only they are taken from
+	// its answer, and they read "not read: <cause>" when it failed and the
+	// list returned no value for them.
+	members []string
+
+	// omittedBy adds the members the list call of that type leaves out (its
+	// catalog entry's ListOmits) to members.
+	omittedBy string
+
+	// absent are the codes AWS answers for a member that is not configured.
+	absent []string
+
+	// after makes the read wait for the reads before it, for one that asks by
+	// a member they filled.
+	after bool
+
+	// cacheKey, when set, keeps the answer in the session's DetailDocs. nil
+	// reads AWS on every open.
+	cacheKey func(id string, item E) string
+
+	// read asks AWS and fills item, a copy of its own. A PartialDetailErr
+	// means what it filled is shown with the error.
+	read func(ctx context.Context, c *ServiceClients, id string, item *E) error
 }
 
-// cacheDisplayName names cache for the trace stream — the two concrete
-// types docCache abstracts over are otherwise indistinguishable to
-// enrichDetail once behind the interface.
-func cacheDisplayName(cache docCache) string {
-	switch cache.(type) {
-	case *PolicyDocumentCache:
-		return "policy"
-	case *DetailDocCache:
-		return "detail"
-	default:
-		return "unknown"
-	}
-}
-
-// unwrapEnriched builds the standard two-case RawStruct unwrap: accept the
-// raw SDK type R directly, or the enricher's own wrapper W (re-enrichment
-// fires on detail→YAML→JSON, which each re-trigger enrichment), extracting
-// R from a W via inner.
-func unwrapEnriched[R, W any](inner func(W) R) func(any) (R, bool) {
-	return func(raw any) (R, bool) {
-		if v, ok := raw.(R); ok {
-			return v, true
+// readWith is a detailRead.read through the client pick returns, which must
+// support A.
+func readWith[A, E any](pick func(*ServiceClients) any, read func(ctx context.Context, api A, id string, item *E) error) func(context.Context, *ServiceClients, string, *E) error {
+	return func(ctx context.Context, c *ServiceClients, id string, item *E) error {
+		api, ok := pick(c).(A)
+		if !ok {
+			return errClientMissing
 		}
-		if w, ok := raw.(W); ok {
-			return inner(w), true
-		}
-		var zero R
-		return zero, false
+		return read(ctx, api, id, item)
 	}
 }
 
-// detailEnrichSpec describes one on-demand detail enricher's per-resource
-// behavior. R is the resource's SDK RawStruct type; P is the fetched (or
-// cached) payload type wrap attaches to it.
-type detailEnrichSpec[R any, P any] struct {
-	// unwrap extracts R from res.RawStruct, accepting both the original SDK
-	// type and the enricher's own wrapper (re-enrichment fires on
-	// detail→YAML→JSON, which each re-trigger enrichment).
-	unwrap func(any) (R, bool)
-
-	// id validates the resource carries what fetch needs, returning the
-	// enricher's exact missing-identifier error when it doesn't, and the
-	// identifier itself on success — threaded through to cacheKey/fetch so
-	// they don't need to re-derive it from R's pointer fields. May read
-	// res.Fields (role_policies keys its inline-policy identity off
-	// Fields["role_name"], not anything on R).
-	id func(R, resource.Resource) (string, error)
-
-	// answer, when set, reads the item again through its Get call, and the
-	// members the list call of listType leaves out (that type's ListOmits)
-	// are taken from it; every other member stays as the row listed it. The
-	// item cacheKey and fetch receive is the answer itself: a read that
-	// depends on a member asks for what the item is now, not for what it was
-	// when the list was read. The answer is cached under answerKey when the
-	// enricher is cached. nil leaves the listed item as it is.
-	answer   func(ctx context.Context, c *ServiceClients, id string) (*R, error)
-	listType string
-
-	// cache returns the session-scoped cache this enricher reads/writes, or
-	// nil for an uncached enricher — cacheKey is never called in that case.
-	cache func(*DetailEnrichmentCtx) docCache
-
-	// cacheKey derives the cache key for a cached enricher from the id
-	// validated above.
-	cacheKey func(id string, r R, res resource.Resource) string
-
-	// fetch is the only genuinely per-resource logic: narrow-interface
-	// client capability asserts, API calls, and
-	// payload transforms. id is the value id() already validated —
-	// role_policies ignores it where its branching needs row fields instead.
-	// nil for an enricher whose answer is all it reads: wrap gets P's zero.
-	fetch func(ctx context.Context, c *ServiceClients, id string, r R, res resource.Resource) (P, error)
-
-	// wrap builds the enriched RawStruct from the unwrapped item and the
-	// fetched (or cached) payload.
-	wrap func(R, P) any
+// firstID is the first of ids that is set, or an error with the words missing.
+func firstID(missing string, ids ...*string) (string, error) {
+	for _, id := range ids {
+		if id != nil && *id != "" {
+			return *id, nil
+		}
+	}
+	return "", errors.New(missing)
 }
 
 // enrichDetail runs the shared on-demand detail-enrichment flow: assert the
-// session's *DetailEnrichmentCtx (and its required cache, if any), unwrap
-// the resource's RawStruct, validate its identifier, consult the cache on a
-// hit, fetch on a miss, populate the cache, and attach the wrapped result to
-// res.RawStruct.
-func enrichDetail[R, P any](ctx context.Context, clients any, res resource.Resource, spec detailEnrichSpec[R, P]) (resource.Resource, error) {
+// session's *DetailEnrichmentCtx, take the listed item from the resource,
+// make spec's reads, and attach what they answered. A failed read is reported
+// in a PartialDetailErr and named in the resource's NotRead.
+func enrichDetail[E any](ctx context.Context, clients any, res resource.Resource, spec detailEnrichSpec[E]) (resource.Resource, error) {
 	dctx, ok := clients.(*DetailEnrichmentCtx)
 	if !ok || dctx == nil {
 		return res, ErrDetailContext
-	}
-
-	var cache docCache
-	if spec.cache != nil {
-		cache = spec.cache(dctx)
-		if cache == nil {
-			return res, ErrDetailContext
-		}
 	}
 
 	// A disk-cache-seeded row carries Fields only (cache.Row has no
@@ -181,11 +135,10 @@ func enrichDetail[R, P any](ctx context.Context, clients any, res resource.Resou
 		return res, ErrDetailContext
 	}
 
-	item, ok := spec.unwrap(res.RawStruct)
+	item, ok := detailItem[E](res)
 	if !ok {
 		return res, fmt.Errorf("unexpected RawStruct type: %T", res.RawStruct)
 	}
-
 	id, err := spec.id(item, res)
 	if err != nil {
 		return res, err
@@ -198,87 +151,130 @@ func enrichDetail[R, P any](ctx context.Context, clients any, res resource.Resou
 	// (core/runtime.Core.BeginDetailOperation), so it can never join a
 	// pre-refresh call still in flight under the old one.
 	fetchCtx := context.WithValue(WithDetailOp(ctx, dctx.OpID), detailPolicyDocsKey{}, dctx.PolicyDocs)
-	read := item
-	if spec.answer != nil {
-		got, answerErr := cachedAnswer(dctx, cache, answerKey(spec.listType, id), func() (*R, error) {
-			return spec.answer(fetchCtx, dctx.Clients, id)
-		})
-		if answerErr != nil {
-			return res, answerErr
+	notRead := map[string]string{}
+	var errs []error
+	for reads := spec.reads; len(reads) > 0; {
+		n := len(reads)
+		if i := slices.IndexFunc(reads[1:], func(r detailRead[E]) bool { return r.after }); i >= 0 {
+			n = i + 1
 		}
-		var omits []string
-		if td := catalog.FindAny(spec.listType); td != nil {
-			omits = td.ListOmits
-		}
-		item = takeOmitted(item, got, omits)
-		if got != nil {
-			read = *got
-		}
-	}
-	var cacheKey string
-	if cache != nil {
-		cacheKey = spec.cacheKey(id, read, res)
-	}
-	if spec.fetch == nil {
-		var none P
-		res.RawStruct = spec.wrap(item, none)
-		return res, nil
-	}
-
-	var cacheName string
-	if cache != nil {
-		cacheName = cacheDisplayName(cache)
-		// dctx.SkipCache (set for an explicit refresh) bypasses only the
-		// READ — cacheKey is still computed and the fetch result below is
-		// still WRITTEN under it, so a subsequent non-refresh open benefits
-		// from the freshly-refreshed entry.
-		if !dctx.SkipCache {
-			if cached, hit := cache.Get(cacheKey).(P); hit {
-				if trace.Enabled() {
-					trace.Emit(trace.Event{Kind: trace.KindCache, OperationID: uint64(dctx.OpID), Cache: cacheName, Key: cacheKey, CacheOutcome: "hit"})
+		for _, got := range readEach(fetchCtx, reads[:n], func(ctx context.Context, r detailRead[E]) (E, error) {
+			return r.answer(ctx, dctx, id, item)
+		}) {
+			r, err := got.item, got.err
+			members := r.members
+			if td := catalog.FindAny(r.omittedBy); td != nil {
+				members = slices.Concat(members, td.ListOmits)
+			}
+			switch _, partial := errors.AsType[domain.PartialDetailErr](err); {
+			case errors.Is(err, errClientMissing):
+				return res, fmt.Errorf("client does not support %s: %w", r.op, err)
+			case errors.Is(err, ErrDetailContext):
+				return res, err
+			case ErrCodeIs(err, r.absent...):
+				continue
+			case err == nil || partial:
+				item = takeMembers(item, got.answer, members)
+			default:
+				for _, name := range members {
+					if reflect.ValueOf(item).FieldByName(name).IsZero() {
+						notRead[name] = CauseInRegion(err, dctx.Clients.Region)
+					}
 				}
-				res.RawStruct = spec.wrap(item, cached)
-				return res, nil
+			}
+			// A bucket of another Region is the account's topology, told on
+			// its rows and not in the error log.
+			if err != nil && !isS3CrossRegionErr(err) {
+				errs = append(errs, err)
 			}
 		}
+		reads = reads[n:]
+	}
+
+	if whole, ok := any(item).(resource.Resource); ok {
+		res = whole
+	} else {
+		res.RawStruct = item
+	}
+	res.NotRead = notRead
+	switch len(errs) {
+	case 0:
+		return res, nil
+	case 1:
+		return res, domain.PartialDetailErr{Err: errs[0]}
+	}
+	// The error log is one line and reads one cause off an error, so several
+	// failures are phrased here, each cause once.
+	var causes []string
+	for _, err := range errs {
+		causes = append(causes, CauseInRegion(err, dctx.Clients.Region))
+	}
+	return res, domain.PartialDetailErr{Err: errors.New(strings.Join(distinct(causes), "; "))}
+}
+
+// detailItem is res as the list returned it, in E: a re-enrichment (detail,
+// YAML and JSON each ask for one) is handed the E an earlier one attached, and
+// the members that one added are dropped.
+func detailItem[E any](res resource.Resource) (item E, ok bool) {
+	if whole, is := any(res).(E); is {
+		return whole, true
+	}
+	dst := reflect.ValueOf(&item).Elem()
+	if !dst.Type().Field(0).Anonymous {
+		item, ok = res.RawStruct.(E)
+		return item, ok
+	}
+	raw := reflect.ValueOf(res.RawStruct)
+	if raw.Type() == dst.Type() {
+		raw = raw.Field(0)
+	}
+	if raw.Type() != dst.Field(0).Type() {
+		return item, false
+	}
+	dst.Field(0).Set(raw)
+	return item, true
+}
+
+// answer is item with r's members filled, from the session's DetailDocs when
+// r is cached there. A failed read is never stored.
+func (r detailRead[E]) answer(ctx context.Context, dctx *DetailEnrichmentCtx, id string, item E) (E, error) {
+	if r.cacheKey == nil {
+		err := r.read(ctx, dctx.Clients, id, &item)
+		return item, err
+	}
+	if dctx.DetailDocs == nil {
+		return item, ErrDetailContext
+	}
+	key := r.cacheKey(id, item)
+	emit := func(outcome, reason string) {
 		if trace.Enabled() {
-			reason := ""
-			if dctx.SkipCache {
-				reason = "refresh-skip"
-			}
-			trace.Emit(trace.Event{Kind: trace.KindCache, OperationID: uint64(dctx.OpID), Cache: cacheName, Key: cacheKey, CacheOutcome: "miss", Reason: reason})
+			trace.Emit(trace.Event{Kind: trace.KindCache, OperationID: uint64(dctx.OpID), Cache: "detail", Key: key, CacheOutcome: outcome, Reason: reason})
 		}
 	}
-
-	payload, err := spec.fetch(fetchCtx, dctx.Clients, id, read, res)
-	if err != nil {
-		// A partial payload is what was read; it is shown with the error and
-		// never cached, so the next open asks again for what failed.
-		if _, partial := errors.AsType[domain.PartialDetailErr](err); partial {
-			res.RawStruct = spec.wrap(item, payload)
+	// dctx.SkipCache (set for an explicit refresh) bypasses only the read of
+	// the cache: the fresh answer is still written under key, so a later
+	// non-refresh open benefits from it.
+	missed := "refresh-skip"
+	if !dctx.SkipCache {
+		if cached, hit := dctx.DetailDocs.Get(key).(E); hit {
+			emit("hit", "")
+			return cached, nil
 		}
-		return res, err
+		missed = ""
 	}
-
-	if cache != nil {
-		// Op-aware write: dctx.OpID is 0 for a caller with no active
-		// DetailOperation (Set's own semantics apply); non-zero for a
-		// real operation, where a write from an
-		// operation strictly older than the recorded writer is refused rather
-		// than silently overwriting a fresher entry a newer operation (or an
-		// explicit refresh) already wrote.
-		accepted := cache.SetIfNewer(cacheKey, payload, dctx.OpID)
-		if trace.Enabled() {
-			reason := "accepted"
-			if !accepted {
-				reason = "refused-stale-writer"
-			}
-			trace.Emit(trace.Event{Kind: trace.KindCache, OperationID: uint64(dctx.OpID), Cache: cacheName, Key: cacheKey, CacheOutcome: "write", Reason: reason})
-		}
+	emit("miss", missed)
+	if err := r.read(ctx, dctx.Clients, id, &item); err != nil {
+		return item, err
 	}
-
-	res.RawStruct = spec.wrap(item, payload)
-	return res, nil
+	// An operation older than the one that wrote the entry is refused: it
+	// must not replace what a newer open or refresh read. OpID is 0 for a
+	// caller with no active DetailOperation, which writes unconditionally.
+	wrote := "accepted"
+	if !dctx.DetailDocs.SetIfNewer(key, item, dctx.OpID) {
+		wrote = "refused-stale-writer"
+	}
+	emit("write", wrote)
+	return item, nil
 }
 
 func answerKey(listType, id string) string { return "answer:" + listType + ":" + id }
@@ -286,30 +282,13 @@ func answerKey(listType, id string) string { return "answer:" + listType + ":" +
 type detailPolicyDocsKey struct{}
 
 // detailPolicyDocs is the session's policy document cache the detail
-// enrichment context delivers, for a fetch that reads documents through it
-// key by key rather than through the engine's one payload key.
+// enrichment context delivers, for a read that takes documents through it.
 func detailPolicyDocs(ctx context.Context) (*PolicyDocumentCache, error) {
 	docs, _ := ctx.Value(detailPolicyDocsKey{}).(*PolicyDocumentCache)
 	if docs == nil {
 		return nil, ErrDetailContext
 	}
 	return docs, nil
-}
-
-// cachedAnswer is the Get answer read once per session under key, as the
-// payload beside it is: an explicit refresh reads it again, and a failed read
-// is never stored. An uncached enricher reads it every time.
-func cachedAnswer[R any](dctx *DetailEnrichmentCtx, cache docCache, key string, read func() (R, error)) (R, error) {
-	if cache != nil && !dctx.SkipCache {
-		if got, hit := cache.Get(key).(R); hit {
-			return got, nil
-		}
-	}
-	got, err := read()
-	if err == nil && cache != nil {
-		cache.SetIfNewer(key, got, dctx.OpID)
-	}
-	return got, err
 }
 
 // parseJSONOrRaw attempts to json.Unmarshal s into a generic value, falling
@@ -326,17 +305,11 @@ func parseJSONOrRaw(s string) any {
 	return parsed
 }
 
-// takeOmitted is listed with the members named in omits taken from got, the
-// Get call's answer: the list call never returns those, and every other
-// member is what the row listed, so the detail and the row agree on it.
-func takeOmitted[T any](listed T, got *T, omits []string) T {
-	if got == nil {
-		return listed
-	}
-	out := listed
-	dst, src := reflect.ValueOf(&out).Elem(), reflect.ValueOf(got).Elem()
-	for _, name := range omits {
+// takeMembers is item with the named members taken from got.
+func takeMembers[E any](item, got E, names []string) E {
+	dst, src := reflect.ValueOf(&item).Elem(), reflect.ValueOf(got)
+	for _, name := range names {
 		dst.FieldByName(name).Set(src.FieldByName(name))
 	}
-	return out
+	return item
 }

@@ -424,7 +424,8 @@ var securityChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals //
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchIAMGroupMembers(ctx, c.IAM, parentCtx, continuationToken)
 		}),
-		DetailEnrich: enrichIAMUser,
+		ComputedDetailPaths: []string{"PermissionsBoundary", "Tags"},
+		DetailEnrich:        enrichIAMUser,
 	},
 	{
 		Name:      "Role Policies",
@@ -450,7 +451,8 @@ var securityChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals //
 			}
 			return JudgeRolePolicies(ctx, c, res)
 		}),
-		DetailEnrich: enrichRolePolicy,
+		ComputedDetailPaths: []string{"Document"},
+		DetailEnrich:        enrichRolePolicy,
 		Findings: []catalog.FindingDef{
 			{Code: CodeRolePolicyAdministrator, Phrase: "administrator access", Severity: domain.SevBroken, Source: "wave1", Detail: "This policy's document allows every action on every resource, so anything assuming the role is an account administrator and any compromise is the whole account. Replace it with a scoped policy covering only the actions the workload actually calls, starting from the role's access advisor data."},
 			{Code: CodeRolePolicyBroadPower, Phrase: "broad power access", Severity: domain.SevBroken, Source: "wave1", Detail: "This policy's document grants a known privilege-escalation combination, such as changing the code of a function that runs with a more privileged role, so anything assuming the role can reach beyond what the policy names. Replace it with a scoped policy covering only the actions the workload actually calls, starting from the role's access advisor data."},

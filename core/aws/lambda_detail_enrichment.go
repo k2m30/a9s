@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
@@ -22,50 +21,37 @@ type FunctionEnriched struct {
 	Concurrency *lambdatypes.Concurrency          `json:"Concurrency,omitempty" yaml:"Concurrency,omitempty"`
 }
 
-// lambdaDetailPayload is enrichLambda's fetch result: GetFunction's three
-// enrichment-relevant fields, bundled so wrap can apply Configuration's
-// nil-vs-present distinction independently of Code/Concurrency.
-type lambdaDetailPayload struct {
-	Configuration *lambdatypes.FunctionConfiguration
-	Code          *lambdatypes.FunctionCodeLocation
-	Concurrency   *lambdatypes.Concurrency
-}
-
 // enrichLambda fetches the full function configuration (including
 // deployment state) plus code location and reserved concurrency via
 // GetFunction. Uncached: a single cheap call, and State/StateReason/
 // LastUpdateStatus* are exactly the fields that change during a deploy —
 // the moment an operator is most likely to open this detail view.
 func enrichLambda(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
-	return enrichDetail(ctx, clients, res, detailEnrichSpec[lambdatypes.FunctionConfiguration, lambdaDetailPayload]{
-		unwrap: unwrapEnriched(func(w FunctionEnriched) lambdatypes.FunctionConfiguration { return w.FunctionConfiguration }),
-		id: func(cfg lambdatypes.FunctionConfiguration, _ resource.Resource) (string, error) {
-			switch {
-			case cfg.FunctionName != nil && *cfg.FunctionName != "":
-				return *cfg.FunctionName, nil
-			case cfg.FunctionArn != nil && *cfg.FunctionArn != "":
-				return *cfg.FunctionArn, nil
-			default:
-				return "", fmt.Errorf("function has no name or ARN")
-			}
+	return enrichDetail(ctx, clients, res, detailEnrichSpec[FunctionEnriched]{
+		id: func(f FunctionEnriched, _ resource.Resource) (string, error) {
+			return firstID("function has no name or ARN", f.FunctionName, f.FunctionArn)
 		},
-		fetch: func(ctx context.Context, c *ServiceClients, id string, _ lambdatypes.FunctionConfiguration, _ resource.Resource) (lambdaDetailPayload, error) {
-			api, ok := c.Lambda.(LambdaGetFunctionAPI)
-			if !ok {
-				return lambdaDetailPayload{}, fmt.Errorf("AWS Lambda client does not support GetFunction")
-			}
-			out, err := api.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: &id})
-			if err != nil {
-				return lambdaDetailPayload{}, err
-			}
-			return lambdaDetailPayload{Configuration: out.Configuration, Code: out.Code, Concurrency: out.Concurrency}, nil
-		},
-		wrap: func(cfg lambdatypes.FunctionConfiguration, payload lambdaDetailPayload) any {
-			enriched := FunctionEnriched{FunctionConfiguration: cfg, Code: payload.Code, Concurrency: payload.Concurrency}
-			if payload.Configuration != nil {
-				enriched.FunctionConfiguration = *payload.Configuration
-			}
-			return enriched
-		},
+		reads: []detailRead[FunctionEnriched]{{
+			op: "GetFunction",
+			// The members after FunctionConfiguration that it holds are the
+			// ones ListFunctions leaves out, named so that each says so when
+			// the read failed.
+			members: []string{
+				"FunctionConfiguration", "State", "StateReason", "StateReasonCode",
+				"LastUpdateStatus", "LastUpdateStatusReason", "LastUpdateStatusReasonCode",
+				"Code", "Concurrency",
+			},
+			read: readWith(func(c *ServiceClients) any { return c.Lambda }, func(ctx context.Context, api LambdaGetFunctionAPI, id string, f *FunctionEnriched) error {
+				out, err := api.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: &id})
+				if err != nil {
+					return err
+				}
+				if out.Configuration != nil {
+					f.FunctionConfiguration = *out.Configuration
+				}
+				f.Code, f.Concurrency = out.Code, out.Concurrency
+				return nil
+			}),
+		}},
 	})
 }

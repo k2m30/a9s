@@ -4,7 +4,6 @@ package aws
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
@@ -23,14 +22,6 @@ type StateMachineEnriched struct {
 	Definition any                         `json:"Definition,omitempty" yaml:"Definition,omitempty"`
 }
 
-// sfnDetailPayload bundles everything enrichSfn adds on top of the
-// list-level StateMachineListItem, so fetch can hand wrap a single value.
-type sfnDetailPayload struct {
-	Status     sfntypes.StateMachineStatus
-	RoleArn    *string
-	Definition any
-}
-
 // enrichSfn resolves the ASL definition, status, and execution role for a
 // Step Functions state machine via DescribeStateMachine. Uncached, unlike
 // cfn/policy: the ARN is stable across a redeploy (UpdateStateMachine keeps
@@ -41,36 +32,23 @@ type sfnDetailPayload struct {
 // it on every detail open is the right trade (docs/architecture.md, On-Demand
 // detail enrichment).
 func enrichSfn(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
-	return enrichDetail(ctx, clients, res, detailEnrichSpec[sfntypes.StateMachineListItem, sfnDetailPayload]{
-		unwrap: unwrapEnriched(func(w StateMachineEnriched) sfntypes.StateMachineListItem { return w.StateMachineListItem }),
-		id: func(item sfntypes.StateMachineListItem, _ resource.Resource) (string, error) {
-			if item.StateMachineArn == nil || *item.StateMachineArn == "" {
-				return "", fmt.Errorf("state machine has no ARN")
-			}
-			return *item.StateMachineArn, nil
+	return enrichDetail(ctx, clients, res, detailEnrichSpec[StateMachineEnriched]{
+		id: func(m StateMachineEnriched, _ resource.Resource) (string, error) {
+			return firstID("state machine has no ARN", m.StateMachineArn)
 		},
-		fetch: func(ctx context.Context, c *ServiceClients, id string, _ sfntypes.StateMachineListItem, _ resource.Resource) (sfnDetailPayload, error) {
-			api, ok := c.SFN.(SFNDescribeStateMachineAPI)
-			if !ok {
-				return sfnDetailPayload{}, fmt.Errorf("SFN client does not support DescribeStateMachine")
-			}
-			out, err := api.DescribeStateMachine(ctx, &sfn.DescribeStateMachineInput{StateMachineArn: &id})
-			if err != nil {
-				return sfnDetailPayload{}, err
-			}
-			var definition any
-			if out.Definition != nil {
-				definition = parseJSONOrRaw(*out.Definition)
-			}
-			return sfnDetailPayload{Status: out.Status, RoleArn: out.RoleArn, Definition: definition}, nil
-		},
-		wrap: func(item sfntypes.StateMachineListItem, payload sfnDetailPayload) any {
-			return StateMachineEnriched{
-				StateMachineListItem: item,
-				Status:               payload.Status,
-				RoleArn:              payload.RoleArn,
-				Definition:           payload.Definition,
-			}
-		},
+		reads: []detailRead[StateMachineEnriched]{{
+			op: "DescribeStateMachine", members: []string{"Status", "RoleArn", "Definition"},
+			read: readWith(func(c *ServiceClients) any { return c.SFN }, func(ctx context.Context, api SFNDescribeStateMachineAPI, id string, m *StateMachineEnriched) error {
+				out, err := api.DescribeStateMachine(ctx, &sfn.DescribeStateMachineInput{StateMachineArn: &id})
+				if err != nil {
+					return err
+				}
+				m.Status, m.RoleArn = out.Status, out.RoleArn
+				if out.Definition != nil {
+					m.Definition = parseJSONOrRaw(*out.Definition)
+				}
+				return nil
+			}),
+		}},
 	})
 }
