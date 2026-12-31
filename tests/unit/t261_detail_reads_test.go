@@ -457,7 +457,6 @@ var t261NoDetailReads = map[string]string{
 	"kms":                    "planned by issue #261",
 	"apigw":                  "planned by issue #261",
 	"iam-group":              "members are a child view and policies are a related row that opens each document",
-	"pipeline":               "planned by issue #261",
 	"cb":                     "the list read already returns what the page is for",
 	"ecr":                    "planned by issue #261",
 	"codeartifact":           "planned by issue #261",

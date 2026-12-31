@@ -70,6 +70,18 @@ var sharedCodePipelineFixtures = shared(func() *CodePipelineFixtures {
 				Name:    aws.String("acme-api-deploy"),
 				RoleArn: aws.String("arn:aws:iam::123456789012:role/acme-ci-deploy-role"),
 				Version: aws.Int32(3),
+				Triggers: []cptypes.PipelineTriggerDeclaration{{
+					ProviderType: cptypes.PipelineTriggerProviderTypeCodeStarSourceConnection,
+					GitConfiguration: &cptypes.GitConfiguration{
+						SourceActionName: aws.String("ImagePushed"),
+						Push:             []cptypes.GitPushFilter{{Tags: &cptypes.GitTagFilterCriteria{Includes: []string{"v*"}}}},
+					},
+				}},
+				Variables: []cptypes.PipelineVariableDeclaration{{
+					Name:         aws.String("DEPLOY_ENV"),
+					DefaultValue: aws.String("production"),
+					Description:  aws.String("Environment the deploy stage targets"),
+				}},
 				ArtifactStore: &cptypes.ArtifactStore{
 					Type:     cptypes.ArtifactStoreTypeS3,
 					Location: aws.String(HealthyBucketName),
@@ -192,6 +204,16 @@ var sharedCodePipelineFixtures = shared(func() *CodePipelineFixtures {
 							},
 						},
 					},
+				},
+			},
+			// A cross-Region pipeline names one artifact store per Region.
+			"acme-infra-pipeline": {
+				Name:    aws.String("acme-infra-pipeline"),
+				RoleArn: aws.String("arn:aws:iam::123456789012:role/acme-ci-deploy-role"),
+				Version: aws.Int32(12),
+				ArtifactStores: map[string]cptypes.ArtifactStore{
+					"us-east-1": {Type: cptypes.ArtifactStoreTypeS3, Location: aws.String(HealthyBucketName)},
+					"eu-west-1": {Type: cptypes.ArtifactStoreTypeS3, Location: aws.String(S3OtherRegionBucketName)},
 				},
 			},
 		},

@@ -13,6 +13,12 @@ detail_hashes:
   Created: fd908279a794af45
   Updated: 9b59b2c0624037ae
   ExecutionMode: b5455d9859739208
+  RoleArn: 53f87cbcf258bdaa
+  ArtifactStore: 9ff877a36f7f5812
+  ArtifactStores: 9ced2d5fac32992e
+  Triggers: 887386f1fc599df3
+  Variables: 071352309d5722e8
+  Stages: 6d53fcf55feb404e
 list:
   Pipeline Name:
     key: name
@@ -40,3 +46,9 @@ detail:
   - Created
   - Updated
   - ExecutionMode
+  - RoleArn
+  - ArtifactStore
+  - ArtifactStores
+  - Triggers
+  - Variables
+  - Stages

@@ -118,6 +118,15 @@ One bullet per distinct signal.
   - **API call**: `GetPipelineState` per pipeline — one call per pipeline.
   - **Cost shape**: per-resource.
 
+### 3.4 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the pipeline's declaration. List views are never affected.
+
+- AWS API: `GetPipeline`
+- Payload: `RoleArn`, `ArtifactStore` or `ArtifactStores`, `Triggers`, `Variables` and `Stages` with each action and its configuration, as AWS returns them
+- Cache: none
+- Failure: a flash message; the rows show `not read: <cause>`
+
 ### 3.3 Wave 3 — OUT OF SCOPE
 
 - OUT OF SCOPE: `ListPipelineExecutions` trend (long-horizon success-rate / failure-rate trend across recent executions).
@@ -153,7 +162,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 
 - All §3.3 Wave 3 signals (copied above).
 - Execution-history trend analysis and dormant-pipeline detection — both would require additional `ListPipelineExecutions` calls and are explicitly Wave 3.
-- Pipeline `Triggers[]` (Git-tag / branch triggers, V2 pipelines only) — not referenced by any §2 target or §3 signal.
+- Pipeline `Triggers[]` in the list or in any signal — the detail alone shows them.
 - `codestarnotifications` rules — out of scope per the §2 `sns` target rationale.
 - Any UI element not listed in §4 — no new columns, icons, views, or key bindings.
 - Any write operation. a9s is read-only by design (`architecture.md` §"What is a9s?").

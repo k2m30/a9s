@@ -162,6 +162,8 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 		Wave2:                  IssueEnricher{Priority: 10, Signals: pipelineSignals},
 		FieldKeys:              []string{"name", "pipeline_type", "version", "created", "updated", "arn"},
 		IssueEnricherFieldKeys: signalFields(pipelineSignals...),
+		ComputedDetailPaths:    []string{"RoleArn", "ArtifactStore", "ArtifactStores", "Triggers", "Variables", "Stages"},
+		DetailEnrich:           enrichPipeline,
 		Related: []domain.RelatedDef{
 			{TargetType: "cb", DisplayName: "CodeBuild Projects", Checker: checkPipelineCB, NeedsTargetCache: false, Mirror: true},
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkPipelineRole, NeedsTargetCache: false},

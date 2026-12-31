@@ -51,6 +51,10 @@ func pipelineGetDeclaration(ctx context.Context, clients any, pipelineName strin
 	if !ok {
 		return nil, errPipelineNotConfigured
 	}
+	return pipelineDeclarationOf(ctx, api, pipelineName)
+}
+
+func pipelineDeclarationOf(ctx context.Context, api CodePipelineGetPipelineAPI, pipelineName string) (*cptypes.PipelineDeclaration, error) {
 	out, err := api.GetPipeline(ctx, &codepipeline.GetPipelineInput{Name: &pipelineName})
 	if err != nil {
 		return nil, err

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of a pipeline shows its stages and actions with their
+  configuration, its role, artifact store, triggers and variables.
 - The detail of a Redis replication group shows the engine version, parameter
   group, maintenance window, subnet group and security groups of its first
   member cluster.

@@ -18,6 +18,8 @@ func cicdDefaultViews() map[string]ViewDef {
 			Detail: []DetailField{
 				{Path: "Name"}, {Path: "PipelineType"}, {Path: "Version"}, {Path: "Created"},
 				{Path: "Updated"}, {Path: "ExecutionMode"},
+				{Path: "RoleArn"}, {Path: "ArtifactStore"}, {Path: "ArtifactStores"}, {Path: "Triggers"}, {Path: "Variables"},
+				{Path: "Stages"},
 			},
 		},
 		"cb": {
