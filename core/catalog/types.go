@@ -426,6 +426,8 @@ type RowDecl struct {
 	NotKinds  []string
 }
 
+var fieldKeySeparators = strings.NewReplacer("_", "", " ", "", ".", "") //nolint:gochecknoglobals // immutable
+
 // HumanizeFieldKey normalizes a field identifier to the FACT it names: case
 // and the separators between words dropped, so "ClusterType", "cluster_type",
 // "Cluster Type" and the dotted path "Source.Type" are one key.
@@ -449,7 +451,7 @@ type RowDecl struct {
 // "role_name_arn" and "role" one key. Such a path is declared on the type
 // alongside the leaf's own spelling.
 func HumanizeFieldKey(s string) string {
-	return strings.ToLower(strings.NewReplacer("_", "", " ", "", ".", "").Replace(s))
+	return strings.ToLower(fieldKeySeparators.Replace(s))
 }
 
 // StatusKey is the Fields key this type's status cell reads, and so the key

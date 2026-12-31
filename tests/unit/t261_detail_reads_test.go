@@ -144,11 +144,23 @@ func (p t261Page) handle(enriched resource.Resource, err error) {
 
 func (p t261Page) value(t *testing.T, path string) string {
 	t.Helper()
+	return p.values(t, []string{path})[path]
+}
+
+func (p t261Page) values(t *testing.T, paths []string) map[string]string {
+	t.Helper()
 	body := p.ctrl.Snapshot().Body.Detail
 	if body == nil {
 		t.Fatal("no detail body")
 	}
-	rows := t9bPathRows(body.Fields, path)
+	out := map[string]string{}
+	for _, path := range paths {
+		out[path] = t261Value(t9bPathRows(body.Fields, path))
+	}
+	return out
+}
+
+func t261Value(rows []string) string {
 	if len(rows) == 1 {
 		_, v, _ := strings.Cut(rows[0], "=")
 		return v
@@ -559,11 +571,7 @@ func TestT261_EveryDetailRead_RefusedAlone(t *testing.T) {
 			}
 			render := func(p t261Page, extra []string) map[string]string {
 				_, paths := t261View(td.ShortName, extra...)
-				out := map[string]string{}
-				for _, path := range paths {
-					out[path] = p.value(t, path)
-				}
-				return out
+				return p.values(t, paths)
 			}
 			best := map[string]witness{}
 			for _, row := range rows[td.ShortName][:min(len(rows[td.ShortName]), 40)] {

@@ -102,32 +102,34 @@ func TestT261One_AnOpenSendsNoEqualReadTwice(t *testing.T) {
 			continue
 		}
 		opened++
-		repeated := map[string]bool{}
-		most, first, sends := 0, 0, false
-		for i, row := range all[typ] {
-			b := t261oneOpen(t, typ, all[typ])
-			b.open(t, typ, row, false)
-			sent := len(b.wire.Sent())
-			most = max(most, sent)
-			if i == 0 {
-				first = sent
-			}
-			sends = sends || slices.ContainsFunc(b.wire.Sent(), func(s apptest.Sent) bool { return s.API == t261oneRepeats[typ].api })
-			for s, n := range b.wire.Repeated() {
-				if s.API == t261oneRepeats[typ].api {
-					continue
+		t.Run(typ, func(t *testing.T) {
+			repeated := map[string]bool{}
+			most, first, sends := 0, 0, false
+			for i, row := range all[typ] {
+				b := t261oneOpen(t, typ, all[typ])
+				b.open(t, typ, row, false)
+				sent := len(b.wire.Sent())
+				most = max(most, sent)
+				if i == 0 {
+					first = sent
 				}
-				repeated[fmt.Sprintf("%s %s × %d", s.API, s.Args, n)] = true
+				sends = sends || slices.ContainsFunc(b.wire.Sent(), func(s apptest.Sent) bool { return s.API == t261oneRepeats[typ].api })
+				for s, n := range b.wire.Repeated() {
+					if s.API == t261oneRepeats[typ].api {
+						continue
+					}
+					repeated[fmt.Sprintf("%s %s × %d", s.API, s.Args, n)] = true
+				}
 			}
-		}
-		t.Logf("%s: %d calls for %s, %d at most", typ, first, all[typ][0].ID, most)
-		if len(repeated) > 0 {
-			lines := slices.Sorted(maps.Keys(repeated))
-			t.Errorf("%s: one open sent %d equal reads again:\n  %s", typ, len(lines), strings.Join(lines[:min(len(lines), 6)], "\n  "))
-		}
-		if listed, ok := t261oneRepeats[typ]; ok && !sends {
-			t.Errorf("%s sends no %s (%s): take it off the list", typ, listed.api, listed.reason)
-		}
+			t.Logf("%s: %d calls for %s, %d at most", typ, first, all[typ][0].ID, most)
+			if len(repeated) > 0 {
+				lines := slices.Sorted(maps.Keys(repeated))
+				t.Errorf("%s: one open sent %d equal reads again:\n  %s", typ, len(lines), strings.Join(lines[:min(len(lines), 6)], "\n  "))
+			}
+			if listed, ok := t261oneRepeats[typ]; ok && !sends {
+				t.Errorf("%s sends no %s (%s): take it off the list", typ, listed.api, listed.reason)
+			}
+		})
 	}
 	if opened < 60 {
 		t.Fatalf("opened %d types; the walk needs every type with a detail or related defs", opened)
