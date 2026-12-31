@@ -135,6 +135,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shows the target when Load More brings that page. The list stayed empty when
   the target's name is not on the source's own row, as for the CodeBuild project
   of a pipeline.
+- A related row counts only what Enter opens, also when AWS itself answered with
+  the target. The VPCs and subnets of a transit gateway, the VPCs of a private
+  hosted zone, the zones of a VPC endpoint, the security groups of an Auto
+  Scaling group, the buckets and rules of a stack, the certificates of a load
+  balancer and the sources and consumers of an event source mapping counted IDs
+  that have no row. The answer no longer depends on which lists are loaded.
+- A related row shows the error when AWS refuses `GetTopicAttributes`,
+  `GetWorkGroup`, `GetBackupPlan`, `ListScramSecrets` or the launch template of a
+  node group. It was blank, and the error log had no entry. A refused
+  `DescribeTaskDefinition` or tag read is in the error log too.
+- A refused call that lists nothing, such as `kms:ListAliases` or
+  `ec2:DescribeInstanceStatus`, no longer changes a related count, and it is in
+  the error log.
+- The roles, users and groups of an IAM policy stay on the row when a later page
+  fails, with a `+` and the error.
+- A related row no longer reads `(0)` from a network interface list that lacks
+  the interfaces AWS manages.
+- A Lambda function's secrets are found by a partial ARN and in the Region the
+  ARN names.
+- An ECS task on an ECS Anywhere instance reads `(0)` EC2 instances, not `(0+)`.
 - The list a related row opens no longer shows a resource of this account that
   has the same name as the target in another account.
 - The KMS key of a pipeline's artifact store in another Region is looked up in

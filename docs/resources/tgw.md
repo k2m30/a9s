@@ -28,13 +28,13 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `ct-even
 ### `vpc`
 
 - **Why related**: VPCs attached to this TGW — the primary operator question when tracing connectivity: "which VPCs can talk through this gateway?" (`docs/related-resources.md` § `tgw`).
-- **How discovered**: VPCs attached to this TGW, from its `TransitGateway` VPC attachments; a `deleted`, `failing`, `failed`, `rejecting` or `rejected` attachment connects nothing ([vpc-attachment-lifecycle](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html#vpc-attachment-lifecycle)).
+- **How discovered**: VPCs attached to this TGW, from its `TransitGateway` VPC attachments; a `deleted`, `failing`, `failed`, `rejecting` or `rejected` attachment connects nothing ([vpc-attachment-lifecycle](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html#vpc-attachment-lifecycle)). A VPC counts when the `vpc` list has a row for it; one of another account (`VpcOwnerId`) without a row leaves a lower bound.
 - **Count shown**: yes.
 
 ### `subnet`
 
 - **Why related**: The specific subnets carrying the TGW ENI per AZ; when cross-AZ traffic misbehaves, the operator needs to see which AZs the TGW is actually anchored in (`docs/related-resources.md` § `tgw`).
-- **How discovered**: same `DescribeTransitGatewayVpcAttachments` response — read `TransitGatewayVpcAttachment.SubnetIds[]` across attachments (`AWS SDK Go v2 — ec2/types.TransitGatewayVpcAttachment § SubnetIds`).
+- **How discovered**: same `DescribeTransitGatewayVpcAttachments` response — read `TransitGatewayVpcAttachment.SubnetIds[]` across attachments (`AWS SDK Go v2 — ec2/types.TransitGatewayVpcAttachment § SubnetIds`). A subnet counts when the `subnet` list has a row for it; one of another account's VPC (`VpcOwnerId`) without a row leaves a lower bound.
 - **Count shown**: yes.
 
 ### `rtb`

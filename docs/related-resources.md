@@ -57,7 +57,10 @@
    aggregation) is banned — see `.claude/skills/a9s-implement-resource/SKILL.md`
    rules **E1–E6**. The app layer converts a non-nil `Result.Err` into a
    `FlashMsg{IsError:true}` so the `!` error log captures the failure;
-   without this the pivot renders `?` with no actionable cause. Op-name
+   without this the pivot renders `?` with no actionable cause. A refusal is a
+   failure like any other. A read that failed beside others keeps what they
+   found: the count is a lower bound when the failed read could have named a
+   target, exact when it could not, and the failure is reported in every case. Op-name
    convention: `"<short>-related: <Verb>"` (e.g. `"s3-related: GetBucketPolicy"`).
 7. **Call budget** — a checker runs on every detail open, so it gets AT MOST
    one extra AWS API beyond reading the already-loaded sibling caches
@@ -107,6 +110,10 @@
      `DescribeTaskDefinition`, since
      [`ListTaskDefinitions`](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_ListTaskDefinitions.html)
      filters by family and status only.
+
+   The one read that shows whether a named target has a row — the first page of
+   the target's list, or its by-ID read, made by `namedTargets` only when the
+   session does not hold the row — is not counted against the budget.
 
    A paginated API is walked page by page through
    `aws.PageAll`, up to `PerParentPageCap` pages; a walk the cap stopped is a
@@ -334,9 +341,9 @@ AWS API: <https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_
 
 - **`cfn`** — Nested stacks.
 - **`ct-events`** — Audit trail for stack events.
-- **`eb-rule`** — Stack-event publishing via EventBridge.
+- **`eb-rule`** — The rules this stack manages, from `ListStackResources` (`AWS::Events::Rule`), under the `s3` rule.
 - **`role`** — Stack.RoleARN — stack service role.
-- **`s3`** — Buckets this stack manages, from `ListStackResources` (`AWS::S3::Bucket`).
+- **`s3`** — Buckets this stack manages, from `ListStackResources` (`AWS::S3::Bucket`); a resource in `DELETE_COMPLETE` is the stack's no more ([API_StackResourceSummary](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_StackResourceSummary.html)).
 - **`sns`** — Stack.NotificationARNs — event topics.
 
 ### `codeartifact`
@@ -539,7 +546,7 @@ AWS API: <https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Service.
 - **`ecs`** — Parent cluster.
 - **`ecs-task`** — Running tasks for this service.
 - **`elb`** — Load balancer fronting the service (via TG).
-- **`logs`** — The log groups the containers of the service's task definition write to: `ContainerDefinitions[].LogConfiguration.Options["awslogs-group"]`, and for an `awsfirelens` container the Fluent Bit CloudWatch output's `log_group_name` ([firelens-taskdef](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/firelens-taskdef.html), [Fluent Bit cloudwatch_logs](https://docs.fluentbit.io/manual/data-pipeline/outputs/cloudwatch)), read with one `ecs:DescribeTaskDefinition` per family. A FireLens container routed by a config file or a `log_group_template` leaves a lower bound. A definition that cannot be read leaves the groups whose name carries the family as candidates, without a count.
+- **`logs`** — The log groups the containers of the service's task definition write to: `ContainerDefinitions[].LogConfiguration.Options["awslogs-group"]`, and for an `awsfirelens` container the Fluent Bit CloudWatch output's `log_group_name` ([firelens-taskdef](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/firelens-taskdef.html), [Fluent Bit cloudwatch_logs](https://docs.fluentbit.io/manual/data-pipeline/outputs/cloudwatch)), read with one `ecs:DescribeTaskDefinition` per family. A FireLens container routed by a config file or a `log_group_template` leaves a lower bound. A definition that cannot be read leaves the groups whose name carries the family as candidates, without a count, and the failure is reported.
 - **`role`** — `Service.RoleArn`, and the task definition's `taskRoleArn` and `executionRoleArn` ([API_TaskDefinition](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_TaskDefinition.html)).
 - **`secrets`** — Secrets Manager secrets the task definition references: container `secrets[].valueFrom` and `logConfiguration.secretOptions[].valueFrom` by ARN, a bare name there being an SSM parameter ([API_Secret](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Secret.html)), and `repositoryCredentials.credentialsParameter` by ARN or, in the task's Region, by name ([API_RepositoryCredentials](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_RepositoryCredentials.html)).
 - **`sfn`** — Mentioned by 1/6 independent DevOps audits as an AWS-API or operational pivot.
@@ -554,12 +561,12 @@ AWS API: <https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Task.htm
 
 - **`alarm`** — Mentioned by 1/6 independent DevOps audits as an AWS-API or operational pivot.
 - **`ct-events`** — Audit trail for task start/stop events.
-- **`ec2`** — Container-instance EC2.
+- **`ec2`** — The EC2 instance of the task's container instance (`ec2InstanceId`); an ECS Anywhere instance has a managed instance ID there and is no EC2 instance ([API_ContainerInstance](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_ContainerInstance.html)).
 - **`ecr`** — The repositories the task's container images belong to (registry and repository path both equal).
 - **`ecs`** — Parent cluster.
 - **`ecs-svc`** — Owning service (Task.Group = 'service:<name>').
 - **`eni`** — Task ENI (awsvpc mode).
-- **`logs`** — The log groups the containers of the task's task definition write to: `ContainerDefinitions[].LogConfiguration.Options["awslogs-group"]`, and for an `awsfirelens` container the Fluent Bit CloudWatch output's `log_group_name` ([firelens-taskdef](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/firelens-taskdef.html), [Fluent Bit cloudwatch_logs](https://docs.fluentbit.io/manual/data-pipeline/outputs/cloudwatch)), read with one `ecs:DescribeTaskDefinition` per family. A FireLens container routed by a config file or a `log_group_template` leaves a lower bound. A definition that cannot be read leaves the groups whose name carries the family as candidates, without a count.
+- **`logs`** — The log groups the containers of the task's task definition write to: `ContainerDefinitions[].LogConfiguration.Options["awslogs-group"]`, and for an `awsfirelens` container the Fluent Bit CloudWatch output's `log_group_name` ([firelens-taskdef](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/firelens-taskdef.html), [Fluent Bit cloudwatch_logs](https://docs.fluentbit.io/manual/data-pipeline/outputs/cloudwatch)), read with one `ecs:DescribeTaskDefinition` per family. A FireLens container routed by a config file or a `log_group_template` leaves a lower bound. A definition that cannot be read leaves the groups whose name carries the family as candidates, without a count, and the failure is reported.
 - **`role`** — Task / execution role.
 - **`secrets`** — Secrets Manager secrets the task definition references: container `secrets[].valueFrom` and `logConfiguration.secretOptions[].valueFrom` by ARN, a bare name there being an SSM parameter ([API_Secret](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_Secret.html)), and `repositoryCredentials.credentialsParameter` by ARN or, in the task's Region, by name ([API_RepositoryCredentials](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_RepositoryCredentials.html)).
 - **`sg`** — Task ENI SGs.
@@ -625,7 +632,7 @@ AWS API: <https://docs.aws.amazon.com/eks/latest/APIReference/API_Cluster.html>
 
 AWS API: <https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_LoadBalancer.html>
 
-- **`acm`** — Every certificate the HTTPS and TLS listeners serve: the default in `Listener.Certificates` and the SNI certificates `DescribeListenerCertificates` answers with.
+- **`acm`** — Every certificate the HTTPS and TLS listeners serve: the default in `Listener.Certificates` and the SNI certificates `DescribeListenerCertificates` answers with. A certificate uploaded to IAM is no ACM certificate ([https-listener-certificates](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/https-listener-certificates.html)).
 - **`alarm`** — CloudWatch alarms on LB metrics (4xx/5xx/latency).
 - **`cf`** — Distributions naming this load balancer's DNS name as an origin.
 - **`cfn`** — CloudFormation stack that created the LB.
@@ -731,7 +738,7 @@ AWS API: <https://docs.aws.amazon.com/lambda/latest/api/API_FunctionConfiguratio
 - **`msk`** — MSK event-source mapping.
 - **`role`** — FunctionConfiguration.Role — execution permissions.
 - **`s3`** — S3 event-source mapping.
-- **`secrets`** — Secrets accessed at runtime.
+- **`secrets`** — Secrets whose ARN, full or partial, is an environment variable's value, each looked up in the Region its ARN names ([troubleshoot](https://docs.aws.amazon.com/secretsmanager/latest/userguide/troubleshoot.html)).
 - **`sg`** — FunctionConfiguration.VpcConfig.SecurityGroupIds — function ENI SGs.
 - **`sns`** — The topic this function's `DeadLetterConfig.TargetArn` names, where failed asynchronous invocations go ([API_DeadLetterConfig](https://docs.aws.amazon.com/lambda/latest/api/API_DeadLetterConfig.html)), and the topics behind the confirmed lambda-protocol subscriptions whose `Endpoint` is this function ([API_Subscribe](https://docs.aws.amazon.com/sns/latest/api/API_Subscribe.html)).
 - **`sns-sub`** — SNS subscriptions delivering to the function.
@@ -830,7 +837,7 @@ AWS API: <https://docs.aws.amazon.com/eks/latest/APIReference/API_Nodegroup.html
 - **`ami`** — Nodegroup LaunchTemplate ImageId via ec2:DescribeLaunchTemplateVersions.
 - **`asg`** — Nodegroup.Resources.AutoScalingGroups — backing ASG.
 - **`ct-events`** — Audit trail for nodegroup changes.
-- **`ebs`** — ASG → instances → ec2:DescribeInstances BlockDeviceMappings.Ebs.VolumeId.
+- **`ebs`** — The volumes in the `BlockDeviceMappings[].Ebs.VolumeId` of this node group's instances in the loaded `ec2` list.
 - **`ec2`** — Worker-node instances; a `shutting-down` or `terminated` instance is no worker ([ec2-instance-lifecycle](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-instance-lifecycle.html)).
 - **`eks`** — Parent EKS cluster.
 - **`role`** — Nodegroup.NodeRole — IAM role nodes assume.
@@ -887,7 +894,7 @@ AWS API: <https://docs.aws.amazon.com/Route53/latest/APIReference/API_HostedZone
 - **`elb`** — Load balancers this zone's alias records target, matched on the load balancer's DNS name (application, network, gateway and classic alike).
 - **`logs`** — Query logs → CW Logs (`route53:ListQueryLoggingConfigs` per zone; at most one log-group binding).
 - **`s3`** — Alias to S3 website endpoint.
-- **`vpc`** — Private hosted zones VPC association.
+- **`vpc`** — The VPCs of a private hosted zone, each looked up in its `VPCRegion`. Route 53 names no owner ([API_VPC](https://docs.aws.amazon.com/Route53/latest/APIReference/API_VPC.html)), so a VPC of another account is not counted.
 
 ### `dbi-snap`
 
@@ -1115,8 +1122,8 @@ AWS API: <https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_TransitGate
 - **`ct-events`** — Audit trail for attachment changes.
 - **`role`** — Cross-account RAM share roles. Heuristic: the account-wide `AWSServiceRoleForVPCTransitGateway` service-linked role, which no one gateway names.
 - **`rtb`** — VPC route tables with a live route to this transit gateway; a blackhole route names no live gateway.
-- **`subnet`** — VPC attachment subnets.
-- **`vpc`** — VPCs attached to this TGW, from its `TransitGateway` VPC attachments; a `deleted`, `failing`, `failed`, `rejecting` or `rejected` attachment connects nothing ([vpc-attachment-lifecycle](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html#vpc-attachment-lifecycle)).
+- **`subnet`** — The subnets of its VPC attachments (`TransitGatewayVpcAttachment.SubnetIds`), under the `vpc` rule.
+- **`vpc`** — VPCs attached to this TGW, from its `TransitGateway` VPC attachments; a `deleted`, `failing`, `failed`, `rejecting` or `rejected` attachment connects nothing ([vpc-attachment-lifecycle](https://docs.aws.amazon.com/vpc/latest/tgw/tgw-vpc-attachments.html#vpc-attachment-lifecycle)). The owner of a shared gateway sees the attachments of every account: a VPC that `VpcOwnerId` gives to another account and that has no row here is not counted and leaves a lower bound ([API_TransitGatewayVpcAttachment](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_TransitGatewayVpcAttachment.html)).
 
 ### `trail`
 
@@ -1188,7 +1195,7 @@ AWS API: <https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_VpcEndpoint
 - **`ct-events`** — Audit trail for endpoint changes.
 - **`eni`** — ENIs backing interface endpoints.
 - **`logs`** — Flow logs on the endpoint's VPC or subnets, from `DescribeFlowLogs` by `resource-id`, that deliver to CloudWatch Logs ([API_CreateFlowLogs](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_CreateFlowLogs.html)).
-- **`r53`** — Private DNS → R53 private zones (`route53:ListHostedZonesByVPC` per endpoint, keyed by the endpoint's `VpcId`; results matched against the loaded `r53` cache).
+- **`r53`** — Private DNS → R53 private zones (`route53:ListHostedZonesByVPC` per endpoint, keyed by the endpoint's `VpcId`; counted when the `r53` list has a row). A zone an AWS service owns (`HostedZoneOwner.OwningService`) is no zone of any account; one another account owns leaves a lower bound ([API_HostedZoneOwner](https://docs.aws.amazon.com/Route53/latest/APIReference/API_HostedZoneOwner.html)).
 - **`rtb`** — Route tables for gateway endpoints.
 - **`sg`** — SGs attached to interface endpoints.
 - **`subnet`** — Interface endpoint subnets.

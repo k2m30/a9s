@@ -125,7 +125,7 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `alarm`,
 ### `secrets`
 
 - **Why related**: Secrets Manager secrets the function reads at runtime (DB creds, API keys).
-- **How discovered**: two weak heuristics — (a) `FunctionConfiguration.Environment.Variables` values containing a Secrets Manager ARN or `secretsmanager:` reference, and (b) the execution role's attached policies granting `secretsmanager:GetSecretValue` on specific ARNs. No strong direct API linkage. — a9s-devops: possible=yes (env-var grep is the pragmatic pivot), worth=yes (operators jump from Lambda to its secrets during incident triage); neither is authoritative, so expect false negatives on runtime-assembled ARNs.
+- **How discovered**: two weak heuristics — (a) `FunctionConfiguration.Environment.Variables` values that are a Secrets Manager ARN, full or without its six random characters, each looked up in the Region it names, and (b) the execution role's attached policies granting `secretsmanager:GetSecretValue` on specific ARNs. No strong direct API linkage. — a9s-devops: possible=yes (env-var grep is the pragmatic pivot), worth=yes (operators jump from Lambda to its secrets during incident triage); neither is authoritative, so expect false negatives on runtime-assembled ARNs.
 - **Count shown**: yes.
 
 ### `sg`

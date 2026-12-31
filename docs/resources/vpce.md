@@ -46,7 +46,7 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `alarm`,
 ### `r53`
 
 - **Why related**: Private DNS for an interface endpoint is implemented as a Route 53 private hosted zone that AWS manages inside the VPC (`PrivateDnsEnabled==true`) — operator pivots here when service discovery is broken ("my resource resolves the public AWS IP, not the endpoint IP") to confirm the private zone is present and associated with this VPC.
-- **How discovered**: call `route53:ListHostedZonesByVPC(VPCId=this.VpcId, VPCRegion=<region>)` — one call per endpoint — and match the returned `HostedZoneSummaries[].HostedZoneId` against the already-loaded `r53` list. The AWS-managed private zones backing endpoint DNS are VPC-associated, not in the account's `ListHostedZones` output, so the association list lives on this dedicated API rather than in the r53 cache. — a9s-devops (2026-04-20): possible=yes, worth=yes; one bounded call per detail open fits the checker budget.
+- **How discovered**: call `route53:ListHostedZonesByVPC(VPCId=this.VpcId, VPCRegion=<region>)` — one call per endpoint — and look the returned `HostedZoneSummaries[].HostedZoneId` up in the `r53` list, whose first page is read when it is not loaded. A zone with `Owner.OwningService` is left out; one with another account in `Owner.OwningAccount` leaves a lower bound. The AWS-managed private zones backing endpoint DNS are VPC-associated, not in the account's `ListHostedZones` output, so the association list lives on this dedicated API rather than in the r53 cache. — a9s-devops (2026-04-20): possible=yes, worth=yes; one bounded call per detail open fits the checker budget.
 - **Count shown**: yes (0 or more private zones associated with the endpoint's VPC).
 
 ### `rtb`

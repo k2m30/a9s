@@ -88,7 +88,7 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `alarm`,
 ### `vpc`
 
 - **Why related**: VPC(s) the ASG operates in — network-context pivot.
-- **How discovered**: Parse `AutoScalingGroup.VPCZoneIdentifier` → subnet IDs, resolve each subnet's `VpcId` from the already-loaded `subnet` list, then cross-reference the already-loaded `vpc` list. Typically a single VPC; multiple indicates a misconfiguration.
+- **How discovered**: Parse `AutoScalingGroup.VPCZoneIdentifier` → subnet IDs, read each subnet's `VpcId` with `DescribeSubnets`, and count the VPCs the `vpc` list has a row for. Typically a single VPC; multiple indicates a misconfiguration.
 - **Count shown**: yes.
 
 ### `ct-events`

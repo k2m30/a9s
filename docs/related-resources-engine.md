@@ -96,10 +96,16 @@ Reverse-scan checkers set the truncation flag through
 count (so a truncated scan that found 10 shows `(10+)`, and one that found 0
 shows `(0+)` — same path).
 
-A checker whose source names its targets — a task definition naming its log
-groups, a task naming its roles, a secret naming its rotation function — hands
-the references to `namedTargets` (`core/aws/related_shared.go`), and there the
-count is the rows Enter opens:
+A checker that holds references to its targets hands them to `namedTargets`
+(`core/aws/related_shared.go`), and there the count is the rows Enter opens. It
+makes no difference where the references come from: the source's own
+configuration (a task definition naming its log groups), an AWS answer (the
+targets of a target group, the resources of a stack, an event source mapping) or
+the rows of another list (the security groups of a mount target's interface).
+`TestR261bGuard_NoRawIDIsCounted` follows every counted ID back to a row and
+fails on one that did not come from a row or from `namedTargets`; its
+`attestedIDs` lists the AWS answers that prove the row themselves, each with the
+AWS sentence:
 
 | A named target | Counted | Row |
 |----------------|---------|-----|
@@ -107,6 +113,8 @@ count is the rows Enter opens:
 | has no row, and the read that would show it was whole | no | exact; `(0)` dimmed when none is left |
 | has no row on a truncated list, and its type has no by-ID read | no | `+` |
 | could not be read | no | `+` and the failure in the error log; the error row when nothing else was found |
+| was read, and a call that lists no row failed beside it (`DescribeInstanceStatus`, `ListAliases`) | yes | exact, and the failure in the error log |
+| has no row, and AWS answered with the other account that owns it (`VpcOwnerId`, `HostedZoneOwner.OwningAccount`) | no | `+` |
 | belongs to an account the reference names and the session is not in, or cannot be read as a reference | no | `+` |
 
 A reference without an account (a bucket name, the VPC of a hosted zone) reads

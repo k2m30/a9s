@@ -33,9 +33,9 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `cfn`, `
 
 ### `eb-rule`
 
-- **Why related**: Stack-event publishing via EventBridge — when CloudFormation→EventBridge integration is on, stack lifecycle events fan out to EventBridge rules that ops teams route to Slack/PagerDuty.
-- **How discovered**: Reverse-scan the already-loaded `eb-rule` list for rules whose event pattern references `source: aws.cloudformation` (and optionally filters on the stack ARN) — a9s-devops: no direct field on `Stack`, only reverse scan from the rule side.
-- **Count shown**: yes, but only when the `eb-rule` list is already loaded for this region; otherwise `unknown` — a9s-devops: acceptable degradation, operator sees "—" and knows to list eb-rule first.
+- **Why related**: EventBridge rules this stack manages — what the stack runs on a schedule or on an event.
+- **How discovered**: the same `ListStackResources` walk, by `AWS::Events::Rule`: the `PhysicalResourceId` is the rule's name. The `s3` rules apply.
+- **Count shown**: yes.
 
 ### `role`
 
@@ -45,9 +45,9 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `cfn`, `
 
 ### `s3`
 
-- **Why related**: The stack template was uploaded from S3 (`TemplateURL` parameter on create/update); on drift or template-mystery debugging, ops want to find the source bucket. `NotificationARNs` can also point at SNS topics whose subscribers include S3 event destinations.
-- **How discovered**: `TemplateURL` is **not** on the `Stack` response from `DescribeStacks` — it is on the `CreateStack`/`UpdateStack` input only. To resolve it post-hoc requires `GetTemplateSummary` (extra API call, not in Wave 2 budget). For this spec the S3 pivot is surfaced as "open the S3 list and search by stack tags" — a9s-devops: possible=partial, worth=yes for workflow, but not directly discoverable from the list row. Treat as a manual pivot, not a counted panel entry.
-- **Count shown**: unknown — a9s-devops: no discoverable count without an extra Describe call.
+- **Why related**: Buckets this stack manages — a bucket that still holds objects is a common cause of a stuck stack deletion.
+- **How discovered**: call `ListStackResources` and read the `PhysicalResourceId` of each `AWS::S3::Bucket` resource, which is the bucket's name. A resource in `DELETE_COMPLETE` is left out ([API_StackResourceSummary](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_StackResourceSummary.html)). A bucket counts when the `s3` list has a row for it.
+- **Count shown**: yes.
 
 ### `sns`
 
@@ -188,7 +188,7 @@ Opening the detail, YAML, or JSON view triggers one extra read-only call whose r
 - Service role pivot via `Stack.RoleARN` — `AWS SDK Go v2 — cloudformation/types.Stack § RoleARN`.
 - SNS topics pivot via `Stack.NotificationARNs` — `AWS SDK Go v2 — cloudformation/types.Stack § NotificationARNs`.
 - `TemplateURL` is not on `DescribeStacks` response — `AWS SDK Go v2 — cloudformation/types.Stack` (no `TemplateURL` field; template recovery requires `GetTemplate`/`GetTemplateSummary`).
-- `eb-rule` discovered by reverse scan (no direct stack field) — a9s-devops (2026-04-20): possible=yes via reverse-scan of EventBridge rules for `source: aws.cloudformation`, worth=yes for "where do stack events fan out?" workflow; direct field on Stack would be ideal but does not exist.
+- `eb-rule` and `s3` discovered with one `ListStackResources` walk by `ResourceType` — `core/aws/cfn_related.go`.
 - S3 pivot not directly discoverable from list row — a9s-devops (2026-04-20): possible=partial (requires `GetTemplateSummary` not in Wave 2 budget), worth=yes workflow but not worth the extra per-stack call; treat as "open S3 list" manual pivot, no count.
 - Wave 2 failures land on rows Wave 1 has already coloured `*_FAILED` / `ROLLBACK_*`, so the colour is not news; the Attention section still lists the Wave 2 finding under its own `!`.
 - Wave 1 `StackStatus` buckets — `docs/attention-signals.md § Signals § CI/CD` row `cfn`.

@@ -40,7 +40,7 @@ Expected targets from `docs/related-resources.md` § Per-type contract: `alarm`,
 ### `ec2`
 
 - **Why related**: For EC2-launch-type tasks the container instance is a real EC2 host; terminating or rebooting the instance kills every task on it. The EC2 pivot answers "which box is this task on, and is that box healthy?".
-- **How discovered**: call `ecs:DescribeContainerInstances(cluster=Task.ClusterArn, containerInstances=[Task.ContainerInstanceArn])` to resolve `Ec2InstanceId`, then cross-reference the already-loaded `ec2` list. Only applies when `Task.LaunchType==EC2` and `Task.ContainerInstanceArn` is non-nil (Fargate tasks have no container instance) — a9s-devops: Fargate tasks omit this pivot cleanly; no empty row.
+- **How discovered**: call `ecs:DescribeContainerInstances(cluster=Task.ClusterArn, containerInstances=[Task.ContainerInstanceArn])` to resolve `Ec2InstanceId`, then look it up as an `ec2` row. An ID that does not start with `i-` is an ECS Anywhere instance, which is no EC2 instance. Only applies when `Task.LaunchType==EC2` and `Task.ContainerInstanceArn` is non-nil (Fargate tasks have no container instance) — a9s-devops: Fargate tasks omit this pivot cleanly; no empty row.
 - **Count shown**: yes (0 or 1).
 
 ### `ecr`
