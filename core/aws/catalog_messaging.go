@@ -710,8 +710,10 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchSESIdentitiesPage(ctx, c.SESv2, continuationToken)
 		}),
-		Wave2:     IssueEnricher{Priority: 100, Signals: sesSignals},
-		FieldKeys: []string{"identity_name", "identity_type", "verification_status", "sending_enabled", "status"},
+		Wave2:               IssueEnricher{Priority: 100, Signals: sesSignals},
+		ComputedDetailPaths: []string{"DkimAttributes", "MailFromAttributes", "VerificationInfo"},
+		DetailEnrich:        enrichSES,
+		FieldKeys:           []string{"identity_name", "identity_type", "verification_status", "sending_enabled", "status"},
 		Related: []domain.RelatedDef{
 			{TargetType: "r53", DisplayName: "Route 53 (DNS)", Checker: checkSESR53, NeedsTargetCache: true, Truncated: true},
 			{TargetType: "eb-rule", DisplayName: "EventBridge Rules", Checker: checkSESEbRule, NeedsTargetCache: true, Truncated: true},

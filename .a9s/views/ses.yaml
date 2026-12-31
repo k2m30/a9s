@@ -8,6 +8,9 @@ detail_hashes:
   "key:identity_type": 3bf04fd7abd0d28e
   SendingEnabled: 47125b99a9eaa234
   VerificationStatus: 83bad1d2d5108f89
+  DkimAttributes: 0ec87f247898852b
+  MailFromAttributes: 31daef1ea84e7244
+  VerificationInfo: 0c6695be6f21f88e
 list:
   Identity:
     key: identity_name
@@ -24,3 +27,6 @@ detail:
   - { key: identity_type, label: IdentityType }
   - SendingEnabled
   - VerificationStatus
+  - DkimAttributes
+  - MailFromAttributes
+  - VerificationInfo

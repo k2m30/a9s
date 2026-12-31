@@ -461,7 +461,6 @@ var t261NoDetailReads = map[string]string{
 	"eb-rule":                "the list read already returns what the page is for",
 	"kinesis":                "planned by issue #261",
 	"msk":                    "planned by issue #261",
-	"ses":                    "planned by issue #261",
 	"secrets":                "planned by issue #261",
 	"ssm":                    "the value is the artifact, and explicit reveal shows it",
 	"kms":                    "planned by issue #261",

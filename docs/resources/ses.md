@@ -148,6 +148,15 @@ Account-wide Wave 2 findings (`PROBATION`, `SHUTDOWN`, quota) apply to the accou
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes: verification-failure rows go red with a short cause (`verification failed`, `verify: temp failure`, `verification not started`), a paused identity goes yellow reading `sending disabled`, and an account-level incident reads `account under review (probation)` or `sending paused by AWS (shutdown)` on every row — so the operator immediately distinguishes "this identity is broken" from "the whole SES account is in trouble" without navigating.
 
+### 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the identity. List views are never affected.
+
+- AWS API: `GetEmailIdentity`
+- Payload: `DkimAttributes` (status and tokens), `MailFromAttributes`, `VerificationInfo`, as AWS returns them
+- Cache: none — an operator watches a published DNS record take effect
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (per-identity DKIM drift; reputation dashboard via CloudWatch).

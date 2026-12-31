@@ -15,6 +15,7 @@ func backupDefaultViews() map[string]ViewDef {
 			Detail: []DetailField{
 				{Path: "IdentityName"}, {Key: "identity_type", Label: "IdentityType"},
 				{Path: "SendingEnabled"}, {Path: "VerificationStatus"},
+				{Path: "DkimAttributes"}, {Path: "MailFromAttributes"}, {Path: "VerificationInfo"},
 			},
 		},
 	}

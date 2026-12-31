@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each domain, why issuance failed and the state of its renewal.
 - The detail of a WAF web ACL shows its default action and its rules in
   priority order, each with action and statement.
+- The detail of an SES identity shows its DKIM status and tokens, its MAIL FROM
+  domain and why verification failed.
 
 ### Changed
 

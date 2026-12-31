@@ -26,3 +26,15 @@ func TestT261_WAF_ShowsWhichRuleBlocks(t *testing.T) {
 		page.wantShown(t, "Rules", want)
 	}
 }
+
+// ListEmailIdentities returns neither the DKIM tokens, the MAIL FROM domain
+// nor why verification failed.
+func TestT261_SES_ShowsWhichDNSRecordIsMissing(t *testing.T) {
+	page, _ := t261b1Open(t, "ses", "nodkim.acme-corp.com")
+	for _, want := range []string{"NOT_STARTED", "k3v9nodkimtoken1"} {
+		page.wantShown(t, "DkimAttributes", want)
+	}
+	page.wantShown(t, "MailFromAttributes", "mail.nodkim.acme-corp.com")
+	failed, _ := t261b1Open(t, "ses", "ses-failed.acme-corp.com")
+	failed.wantShown(t, "VerificationInfo", "HOST_NOT_FOUND")
+}

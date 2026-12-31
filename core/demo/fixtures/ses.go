@@ -202,12 +202,25 @@ func buildSESEmailIdentityMap() map[string]*sesv2.GetEmailIdentityOutput {
 		SESGraphRootIdentity: {
 			ConfigurationSetName: aws.String(SESConfigSetName),
 			IdentityType:         sesv2types.IdentityTypeDomain,
-			DkimAttributes:       sesSigningDkim(true),
+			DkimAttributes:       sesSigningDkim(true, "r7m2rootdkimtoken1", "r7m2rootdkimtoken2", "r7m2rootdkimtoken3"),
 		},
 		// SESDKIMOff: the only domain that does not sign its outbound mail.
 		SESDKIMOff: {
 			IdentityType:   sesv2types.IdentityTypeDomain,
-			DkimAttributes: sesSigningDkim(false),
+			DkimAttributes: sesSigningDkim(false, "k3v9nodkimtoken1", "k3v9nodkimtoken2", "k3v9nodkimtoken3"),
+			MailFromAttributes: &sesv2types.MailFromAttributes{
+				MailFromDomain:       aws.String("mail." + SESDKIMOff),
+				MailFromDomainStatus: sesv2types.MailFromDomainStatusPending,
+				BehaviorOnMxFailure:  sesv2types.BehaviorOnMxFailureUseDefaultValue,
+			},
+		},
+		"ses-failed.acme-corp.com": {
+			IdentityType:   sesv2types.IdentityTypeDomain,
+			DkimAttributes: sesSigningDkim(true),
+			VerificationInfo: &sesv2types.VerificationInfo{
+				ErrorType:            sesv2types.VerificationErrorHostNotFound,
+				LastCheckedTimestamp: aws.Time(time.Now().UTC().Add(-3 * time.Hour)),
+			},
 		},
 	}
 	// Every other domain identity signs, so exactly one demo row reads as
@@ -229,7 +242,7 @@ func buildSESEmailIdentityMap() map[string]*sesv2.GetEmailIdentityOutput {
 
 // sesSigningDkim builds the DKIM attributes of an identity that either signs
 // its outbound mail or does not.
-func sesSigningDkim(signing bool) *sesv2types.DkimAttributes {
+func sesSigningDkim(signing bool, tokens ...string) *sesv2types.DkimAttributes {
 	status := sesv2types.DkimStatusSuccess
 	if !signing {
 		status = sesv2types.DkimStatusNotStarted
@@ -238,6 +251,7 @@ func sesSigningDkim(signing bool) *sesv2types.DkimAttributes {
 		SigningEnabled:          signing,
 		Status:                  status,
 		SigningAttributesOrigin: sesv2types.DkimSigningAttributesOriginAwsSes,
+		Tokens:                  tokens,
 	}
 }
 
