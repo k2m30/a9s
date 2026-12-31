@@ -131,8 +131,10 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 			ContextKeys:    map[string]string{"target_group_arn": "target_group_arn"},
 			DisplayNameKey: "Name",
 		}},
-		Color:          colorTG,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.ELBv2} }),
+		ComputedDetailPaths: []string{"Attributes"},
+		DetailEnrich:        enrichTargetGroup,
+		Color:               colorTG,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.ELBv2} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchTargetGroupsPage(ctx, c.ELBv2, continuationToken)
 		}),

@@ -56,6 +56,13 @@ type ELBv2DescribeLoadBalancerAttributesAPI interface {
 	DescribeLoadBalancerAttributes(ctx context.Context, params *elbv2.DescribeLoadBalancerAttributesInput, optFns ...func(*elbv2.Options)) (*elbv2.DescribeLoadBalancerAttributesOutput, error)
 }
 
+// ELBv2DescribeTargetGroupAttributesAPI defines the interface for the ELBv2
+// DescribeTargetGroupAttributes operation. Standalone like
+// ELBv2DescribeSSLPoliciesAPI: the tg detail type-asserts for it.
+type ELBv2DescribeTargetGroupAttributesAPI interface {
+	DescribeTargetGroupAttributes(ctx context.Context, params *elbv2.DescribeTargetGroupAttributesInput, optFns ...func(*elbv2.Options)) (*elbv2.DescribeTargetGroupAttributesOutput, error)
+}
+
 // ELBv2DescribeTagsAPI lists tags on one or more ELB/TG/listener/rule ARNs.
 type ELBv2DescribeTagsAPI interface {
 	DescribeTags(ctx context.Context, params *elbv2.DescribeTagsInput, optFns ...func(*elbv2.Options)) (*elbv2.DescribeTagsOutput, error)

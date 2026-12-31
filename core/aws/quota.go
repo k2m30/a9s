@@ -127,7 +127,7 @@ var requestQuotas = slices.Concat( //nolint:gochecknoglobals // static table of 
 		"elasticloadbalancingv2.DescribeListenerCertificates", "elasticloadbalancingv2.DescribeListeners",
 		"elasticloadbalancingv2.DescribeLoadBalancerAttributes", "elasticloadbalancingv2.DescribeLoadBalancers",
 		"elasticloadbalancingv2.DescribeRules", "elasticloadbalancingv2.DescribeSSLPolicies",
-		"elasticloadbalancingv2.DescribeTags", "elasticloadbalancingv2.DescribeTargetGroups",
+		"elasticloadbalancingv2.DescribeTags", "elasticloadbalancingv2.DescribeTargetGroupAttributes", "elasticloadbalancingv2.DescribeTargetGroups",
 		"elasticloadbalancingv2.DescribeTargetHealth"),
 	oneBucket("EventBridge control plane", 50, undocumentedBurst, docsURL+"general/latest/gr/ev.html",
 		"eventbridge.ListEventBuses", "eventbridge.ListRuleNamesByTarget", "eventbridge.ListRules",

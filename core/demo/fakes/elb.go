@@ -150,6 +150,19 @@ func (f *ELBFake) DescribeLoadBalancerAttributes(_ context.Context, input *elbv2
 	}, nil
 }
 
+// DescribeTargetGroupAttributes returns the fixture's attributes of the target
+// group; one it does not model has AWS's defaults.
+func (f *ELBFake) DescribeTargetGroupAttributes(_ context.Context, input *elbv2.DescribeTargetGroupAttributesInput, _ ...func(*elbv2.Options)) (*elbv2.DescribeTargetGroupAttributesOutput, error) {
+	arn := aws.ToString(input.TargetGroupArn)
+	if !slices.ContainsFunc(f.fix.TargetGroups, func(g elbv2types.TargetGroup) bool { return aws.ToString(g.TargetGroupArn) == arn }) {
+		return nil, &elbv2types.TargetGroupNotFoundException{Message: notFoundMessage("Target group", arn)}
+	}
+	if attrs, ok := f.fix.TargetGroupAttributes[arn]; ok {
+		return &elbv2.DescribeTargetGroupAttributesOutput{Attributes: attrs}, nil
+	}
+	return &elbv2.DescribeTargetGroupAttributesOutput{Attributes: fixtures.TargetGroupDefaults("300", "0", "false")}, nil
+}
+
 // DescribeTags returns resource tags for known demo ELB/TG ARNs, backing the
 // elb→cfn and tg→cfn related-panel pivots (checkELBCFN / checkTGCFN).
 func (f *ELBFake) DescribeTags(_ context.Context, input *elbv2.DescribeTagsInput, _ ...func(*elbv2.Options)) (*elbv2.DescribeTagsOutput, error) {

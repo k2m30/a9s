@@ -1246,6 +1246,17 @@ func (w t576ELBv2) DescribeTags(ctx context.Context, in *elasticloadbalancingv2.
 	return res, err
 }
 
+func (w t576ELBv2) DescribeTargetGroupAttributes(ctx context.Context, in *elasticloadbalancingv2.DescribeTargetGroupAttributesInput, o ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeTargetGroupAttributesOutput, error) {
+	if err := w.inj.before("ELBv2", "DescribeTargetGroupAttributes", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		DescribeTargetGroupAttributes(context.Context, *elasticloadbalancingv2.DescribeTargetGroupAttributesInput, ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeTargetGroupAttributesOutput, error)
+	}).DescribeTargetGroupAttributes(ctx, in, o...)
+	w.inj.after("ELBv2", "DescribeTargetGroupAttributes", in, res)
+	return res, err
+}
+
 func (w t576ELBv2) DescribeTargetGroups(ctx context.Context, in *elasticloadbalancingv2.DescribeTargetGroupsInput, o ...func(*elasticloadbalancingv2.Options)) (*elasticloadbalancingv2.DescribeTargetGroupsOutput, error) {
 	if err := w.inj.before("ELBv2", "DescribeTargetGroups", in); err != nil {
 		return nil, err

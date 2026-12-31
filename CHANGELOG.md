@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The detail of an Auto Scaling group shows its lifecycle hooks and its newest
   instance refresh. This needs one more read permission,
   `autoscaling:DescribeInstanceRefreshes`, in `docs/iam-policy.json`.
+- The detail of a target group shows its drain delay, slow start and
+  stickiness. This needs one more read permission,
+  `elasticloadbalancing:DescribeTargetGroupAttributes`, in
+  `docs/iam-policy.json`.
 
 ### Changed
 

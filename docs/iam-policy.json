@@ -144,6 +144,7 @@
         "elasticloadbalancing:DescribeRules",
         "elasticloadbalancing:DescribeSSLPolicies",
         "elasticloadbalancing:DescribeTags",
+        "elasticloadbalancing:DescribeTargetGroupAttributes",
         "elasticloadbalancing:DescribeTargetGroups",
         "elasticloadbalancing:DescribeTargetHealth",
         "elasticloadbalancing:DescribeWebACLAssociation",

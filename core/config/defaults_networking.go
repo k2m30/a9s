@@ -20,6 +20,7 @@ func networkingDefaultViews() map[string]ViewDef {
 				{Path: "HealthCheckIntervalSeconds"}, {Path: "HealthCheckTimeoutSeconds"},
 				{Path: "HealthyThresholdCount"}, {Path: "UnhealthyThresholdCount"},
 				{Path: "Matcher"}, {Path: "LoadBalancerArns"},
+				{Path: "Attributes"},
 			},
 		},
 		"sg": {

@@ -15,6 +15,9 @@ import (
 type ELBFixtures struct {
 	LoadBalancers []elbv2types.LoadBalancer
 	TargetGroups  []elbv2types.TargetGroup
+	// TargetGroupAttributes maps a target group ARN to what
+	// DescribeTargetGroupAttributes returns for it.
+	TargetGroupAttributes map[string][]elbv2types.TargetGroupAttribute
 	// Listeners keyed by load balancer ARN
 	Listeners map[string][]elbv2types.Listener
 	// ListenerSNICerts are the certificate ARNs a listener serves by SNI,
@@ -109,6 +112,9 @@ var sharedELBFixtures = shared(func() *ELBFixtures {
 			fixtProdWebTGARN: {
 				{Key: aws.String("aws:cloudformation:stack-name"), Value: aws.String("acme-eks-cluster")},
 			},
+		},
+		TargetGroupAttributes: map[string][]elbv2types.TargetGroupAttribute{
+			fixtProdWebTGARN: TargetGroupDefaults("300", "30", "true"),
 		},
 		// LoadBalancerAttributes — the prod ALB has access logging enabled
 		// to the a9s-demo-logs bucket (s3.go LogsBucketName), backing elb→s3.
@@ -335,6 +341,22 @@ func buildLoadBalancers() []elbv2types.LoadBalancer {
 		})
 	}
 	return lbs
+}
+
+// TargetGroupDefaults is the attributes DescribeTargetGroupAttributes answers
+// for an HTTP target group with this drain delay, slow start and stickiness.
+func TargetGroupDefaults(drainSeconds, slowStartSeconds, sticky string) []elbv2types.TargetGroupAttribute {
+	attr := func(k, v string) elbv2types.TargetGroupAttribute {
+		return elbv2types.TargetGroupAttribute{Key: aws.String(k), Value: aws.String(v)}
+	}
+	return []elbv2types.TargetGroupAttribute{
+		attr("deregistration_delay.timeout_seconds", drainSeconds),
+		attr("slow_start.duration_seconds", slowStartSeconds),
+		attr("stickiness.enabled", sticky),
+		attr("stickiness.type", "lb_cookie"),
+		attr("stickiness.lb_cookie.duration_seconds", "86400"),
+		attr("load_balancing.algorithm.type", "round_robin"),
+	}
 }
 
 func buildTargetGroups() []elbv2types.TargetGroup {

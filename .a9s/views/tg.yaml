@@ -25,6 +25,7 @@ detail_hashes:
   UnhealthyThresholdCount: 7c3cb7e95dc5d62d
   Matcher: 954b22314edfc05c
   LoadBalancerArns: a0cf0763d51e4ec5
+  Attributes: 6f6b86be683c5a60
 list:
   Target Group:
     key: target_group_name
@@ -66,3 +67,4 @@ detail:
   - UnhealthyThresholdCount
   - Matcher
   - LoadBalancerArns
+  - Attributes

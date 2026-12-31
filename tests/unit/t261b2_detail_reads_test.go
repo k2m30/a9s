@@ -50,3 +50,12 @@ func TestT261_ASG_ShowsWhyInstancesWaitAndWhereTheRefreshIs(t *testing.T) {
 		page.wantShown(t, "InstanceRefresh", want)
 	}
 }
+
+// DescribeTargetGroups returns neither the drain delay, the slow start nor the
+// stickiness.
+func TestT261_TargetGroup_ShowsHowLongItDrains(t *testing.T) {
+	page, _ := t261b1Open(t, "tg", "acme-web-tg")
+	for _, want := range []string{"deregistration_delay.timeout_seconds: \"300\"", "slow_start.duration_seconds: \"30\"", "stickiness.enabled: \"true\""} {
+		page.wantShown(t, "Attributes", want)
+	}
+}

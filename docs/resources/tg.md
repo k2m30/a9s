@@ -131,6 +131,15 @@ Notes:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — a partial outage shows a yellow row reading `unhealthy targets: <N>/<M>`, and a total outage shows a red row reading `all <N target(s)> unhealthy`; the operator knows the scope (how many) and the next pivot (`ec2` or `lambda` for target failures) without opening detail. A target group with no load balancer carries no finding, so it reads as healthy — the `elb` pivot is the way to see that.
 
+### 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the target group's attributes. List views are never affected.
+
+- AWS API: `DescribeTargetGroupAttributes`
+- Payload: the `deregistration_delay.*`, `slow_start.*` and `stickiness.*` attributes, as AWS returns them
+- Cache: none — an operator watches a changed delay take effect
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above): CloudWatch `UnHealthyHostCount` / `HealthyHostCount` ratio trends per TG.
