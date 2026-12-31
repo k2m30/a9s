@@ -22,23 +22,7 @@ func checkTrailS3(ctx context.Context, clients any, res resource.Resource, cache
 		}
 		return foundNone("s3", "trail.S3BucketName")
 	}
-	bucketName := *trail.S3BucketName
-
-	s3List, truncated, err := relatedResourcesFor(ctx, clients, cache, "s3")
-	if err != nil {
-		return ReadFailed("s3", err)
-	}
-	if s3List == nil {
-		return NotRead("s3")
-	}
-
-	var ids []string
-	for _, s3Res := range s3List {
-		if s3Res.ID == bucketName {
-			ids = append(ids, s3Res.ID)
-		}
-	}
-	return relatedResultTrunc("s3", ids, truncated)
+	return namedRelated(ctx, clients, cache, "s3", []string{*trail.S3BucketName})
 }
 
 // checkTrailLogs searches the logs cache for the CloudWatch log group associated

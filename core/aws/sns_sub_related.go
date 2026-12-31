@@ -17,21 +17,7 @@ func checkSNSSubTopic(ctx context.Context, clients any, res resource.Resource, c
 		return keyMissing("sns", "topicARN")
 	}
 
-	snsList, truncated, err := relatedResourcesFor(ctx, clients, cache, "sns")
-	if err != nil {
-		return ReadFailed("sns", err)
-	}
-	if snsList == nil {
-		return NotRead("sns")
-	}
-
-	var ids []string
-	for _, snsRes := range snsList {
-		if snsRes.ID == topicARN {
-			ids = append(ids, snsRes.ID)
-		}
-	}
-	return relatedResultTrunc("sns", ids, truncated)
+	return namedRelated(ctx, clients, cache, "sns", []string{topicARN})
 }
 
 // checkSNSSubLambda checks the lambda cache for the function this subscription invokes.

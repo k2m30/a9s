@@ -51,21 +51,7 @@ func checkCbLogs(ctx context.Context, clients any, res resource.Resource, cache 
 		expectedLogGroup = *project.LogsConfig.CloudWatchLogs.GroupName
 	}
 
-	logList, truncated, err := relatedResourcesFor(ctx, clients, cache, "logs")
-	if err != nil {
-		return ReadFailed("logs", err)
-	}
-	if logList == nil {
-		return NotRead("logs")
-	}
-
-	var ids []string
-	for _, logRes := range logList {
-		if logRes.ID == expectedLogGroup {
-			ids = append(ids, logRes.ID)
-		}
-	}
-	return relatedResultTrunc("logs", ids, truncated)
+	return namedRelated(ctx, clients, cache, "logs", []string{expectedLogGroup})
 }
 
 // checkCbSG extracts security group IDs from the CodeBuild Project's VpcConfig.

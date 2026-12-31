@@ -26,21 +26,7 @@ func checkNGEKS(ctx context.Context, clients any, res resource.Resource, cache r
 		return keyMissing("eks", "clusterName")
 	}
 
-	eksList, truncated, err := relatedRowsByID(ctx, clients, cache, "eks")
-	if err != nil {
-		return ReadFailed("eks", err)
-	}
-	if eksList == nil {
-		return NotRead("eks")
-	}
-
-	var ids []string
-	for _, eksRes := range eksList {
-		if eksRes.Name == clusterName || eksRes.Fields["cluster_name"] == clusterName {
-			ids = append(ids, eksRes.ID)
-		}
-	}
-	return relatedAnswer("eks", relatedRead{ids: ids, partial: truncated, atMostOne: true})
+	return namedRelated(ctx, clients, cache, "eks", []string{clusterName})
 }
 
 // checkNGRole extracts the NodeRole ARN from the Node Group RawStruct, derives
@@ -69,35 +55,11 @@ func checkNGASG(ctx context.Context, clients any, res resource.Resource, cache r
 		return foundNone("asg", "ng.Resources.AutoScalingGroups")
 	}
 
-	asgNames := make(map[string]struct{}, len(ng.Resources.AutoScalingGroups))
+	var names []string
 	for _, asg := range ng.Resources.AutoScalingGroups {
-		if asg.Name != nil && *asg.Name != "" {
-			asgNames[*asg.Name] = struct{}{}
-		}
+		names = append(names, aws.ToString(asg.Name))
 	}
-	if len(asgNames) == 0 {
-		return foundNone("asg", "asgNames")
-	}
-
-	asgList, truncated, err := relatedResourcesFor(ctx, clients, cache, "asg")
-	if err != nil {
-		return ReadFailed("asg", err)
-	}
-	if asgList == nil {
-		return NotRead("asg")
-	}
-
-	var ids []string
-	for _, asgRes := range asgList {
-		if _, found := asgNames[asgRes.ID]; found {
-			ids = append(ids, asgRes.ID)
-			continue
-		}
-		if _, found := asgNames[asgRes.Name]; found {
-			ids = append(ids, asgRes.ID)
-		}
-	}
-	return relatedResultTrunc("asg", ids, truncated)
+	return namedRelated(ctx, clients, cache, "asg", names)
 }
 
 // checkNGEC2 scans the EC2 instance cache for instances tagged with this node
