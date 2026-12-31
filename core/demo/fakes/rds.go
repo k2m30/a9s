@@ -105,7 +105,6 @@ func (f *RDSFake) DescribeDBEngineVersions(_ context.Context, in *rds.DescribeDB
 }
 
 // DescribeDBSnapshotAttributes reports the restore grant on a DB snapshot.
-// Only fixtures.DBISnapPublic is shared with the "all" group.
 func (f *RDSFake) DescribeDBSnapshotAttributes(_ context.Context, in *rds.DescribeDBSnapshotAttributesInput, _ ...func(*rds.Options)) (*rds.DescribeDBSnapshotAttributesOutput, error) {
 	id := ""
 	if in != nil && in.DBSnapshotIdentifier != nil {
@@ -116,14 +115,14 @@ func (f *RDSFake) DescribeDBSnapshotAttributes(_ context.Context, in *rds.Descri
 			DBSnapshotIdentifier: &id,
 			DBSnapshotAttributes: []rdstypes.DBSnapshotAttribute{{
 				AttributeName:   restoreAttributeName(),
-				AttributeValues: restoreAttributeValues(id == fixtures.DBISnapPublic),
+				AttributeValues: fixtures.SnapshotRestoreValues[id],
 			}},
 		},
 	}, nil
 }
 
 // DescribeDBClusterSnapshotAttributes reports the restore grant on an Aurora
-// cluster snapshot. Only fixtures.DBCSnapPublic is shared with the "all" group.
+// cluster snapshot.
 func (f *RDSFake) DescribeDBClusterSnapshotAttributes(_ context.Context, in *rds.DescribeDBClusterSnapshotAttributesInput, _ ...func(*rds.Options)) (*rds.DescribeDBClusterSnapshotAttributesOutput, error) {
 	id := ""
 	if in != nil && in.DBClusterSnapshotIdentifier != nil {
@@ -134,7 +133,7 @@ func (f *RDSFake) DescribeDBClusterSnapshotAttributes(_ context.Context, in *rds
 			DBClusterSnapshotIdentifier: &id,
 			DBClusterSnapshotAttributes: []rdstypes.DBClusterSnapshotAttribute{{
 				AttributeName:   restoreAttributeName(),
-				AttributeValues: restoreAttributeValues(id == fixtures.DBCSnapPublic),
+				AttributeValues: fixtures.SnapshotRestoreValues[id],
 			}},
 		},
 	}, nil
@@ -145,16 +144,6 @@ func (f *RDSFake) DescribeDBClusterSnapshotAttributes(_ context.Context, in *rds
 func restoreAttributeName() *string {
 	name := "restore"
 	return &name
-}
-
-// restoreAttributeValues returns the restore grant list: the "all" group when
-// the snapshot is shared with every account, otherwise an empty list (AWS's
-// representation of a snapshot shared with nobody).
-func restoreAttributeValues(public bool) []string {
-	if public {
-		return []string{"all"}
-	}
-	return nil
 }
 
 // ListTagsForResource answers the coverage join's tag read. Every demo

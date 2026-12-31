@@ -65,3 +65,12 @@ func TestT261_CodeArtifact_ShowsWhereAPackageComesFrom(t *testing.T) {
 	page.wantShown(t, "ExternalConnections", "public:npmjs")
 	page.wantShown(t, "PermissionsPolicy", "codeartifact:ReadFromRepository")
 }
+
+// DescribeDBSnapshots does not say who may restore a snapshot: the "restore"
+// attribute lists account IDs, or "all".
+func TestT261_DBISnap_ShowsWhoCanRestore(t *testing.T) {
+	public, _ := t261b1Open(t, "dbi-snap", fixtures.DBISnapPublic)
+	public.wantShown(t, "RestorableBy", "all")
+	shared, _ := t261b1Open(t, "dbi-snap", fixtures.ResourceIDDBISnapID)
+	shared.wantShown(t, "RestorableBy", "210987654321")
+}

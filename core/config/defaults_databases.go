@@ -90,6 +90,7 @@ func databasesDefaultViews() map[string]ViewDef {
 				{Path: "Encrypted"}, {Path: "KmsKeyId"}, {Path: "AvailabilityZone"},
 				{Path: "MasterUsername"}, {Path: "LicenseModel"}, {Path: "Iops"},
 				{Path: "PercentProgress"},
+				{Path: "RestorableBy"},
 				{Path: "SourceDBSnapshotIdentifier"}, {Path: "SourceRegion"},
 			},
 		},

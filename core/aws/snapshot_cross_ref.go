@@ -128,19 +128,22 @@ type snapshotAttribute struct {
 	Values []string
 }
 
-// restoreSharedWithAll reports whether attrs grants restore to the "all"
-// group — AWS's spelling of "every AWS account on earth". This is the single
-// parser behind both the dbi-snap and dbc-snap public checks.
-func restoreSharedWithAll(attrs []snapshotAttribute) bool {
+// restoreValues is who attrs lets restore the snapshot: account IDs, or "all",
+// AWS's spelling of "every AWS account on earth".
+func restoreValues(attrs []snapshotAttribute) []string {
 	for _, a := range attrs {
-		if !strings.EqualFold(a.Name, "restore") {
-			continue
-		}
-		if slices.ContainsFunc(a.Values, func(v string) bool { return strings.EqualFold(v, "all") }) {
-			return true
+		if strings.EqualFold(a.Name, "restore") {
+			return a.Values
 		}
 	}
-	return false
+	return nil
+}
+
+// restoreSharedWithAll reports whether attrs grants restore to the "all"
+// group. This is the single parser behind both the dbi-snap and dbc-snap
+// public checks.
+func restoreSharedWithAll(attrs []snapshotAttribute) bool {
+	return slices.ContainsFunc(restoreValues(attrs), func(v string) bool { return strings.EqualFold(v, "all") })
 }
 
 // EnrichSnapshotCrossRef returns an IssueEnricherFunc that runs the signals

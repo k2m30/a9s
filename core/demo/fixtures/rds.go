@@ -12,6 +12,14 @@ import (
 )
 
 // RDSFixtures holds all RDS domain objects served by the fake.
+// SnapshotRestoreValues is each shared snapshot's "restore" attribute, by
+// snapshot identifier; a snapshot with no entry is shared with nobody.
+var SnapshotRestoreValues = map[string][]string{
+	DBCSnapPublic:       {"all"},
+	DBISnapPublic:       {"all"},
+	ResourceIDDBISnapID: {"210987654321"},
+}
+
 type RDSFixtures struct {
 	// DBInstances is the full list returned by DescribeDBInstances.
 	// Sources: NewDBIFixtures().Instances (canonical fixtures), a bulk-generated

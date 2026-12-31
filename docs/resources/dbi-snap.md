@@ -117,7 +117,16 @@ list is on screen, so they are Wave 2 like the attribute read.
   - **Cost shape**: per-resource.
   - **How obtained**: `core/aws/dbi_snap_issue_enrichment.go` reads the `restore` attribute and flags the snapshot when the shared list holds `all`.
 
-### 3.3 Wave 3 — OUT OF SCOPE
+### 3.3 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads who may restore the snapshot. List views are never affected.
+
+- AWS API: `DescribeDBSnapshotAttributes`, for a snapshot that is not automated
+- Payload: the values of the `restore` attribute: account IDs, or `all`
+- Cache: none — the grant can be changed at any time
+- Failure: a flash message; the row shows `not read: <cause>`
+
+### 3.4 Wave 3 — OUT OF SCOPE
 
 Nothing is recorded out of scope for `dbi-snap`.
 

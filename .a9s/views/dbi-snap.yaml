@@ -24,6 +24,7 @@ detail_hashes:
   LicenseModel: e39a6e6a767b1ba9
   Iops: 2a57b63fe80553bc
   PercentProgress: af832b87afb6c608
+  RestorableBy: 80887dff3059a1a9
   SourceDBSnapshotIdentifier: 56d112af2ee7a7f9
   SourceRegion: 99a264f7f2f3e8b1
 list:
@@ -64,5 +65,6 @@ detail:
   - LicenseModel
   - Iops
   - PercentProgress
+  - RestorableBy
   - SourceDBSnapshotIdentifier
   - SourceRegion
