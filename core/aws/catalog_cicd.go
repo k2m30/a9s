@@ -104,7 +104,8 @@ var cicdTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static c
 			{TargetType: "eb-rule", DisplayName: "EventBridge Rules", Checker: checkCfnEBRule, Truncated: true},
 			{TargetType: "ct-events", DisplayName: "CloudTrail Events", Checker: ctEventsCheckerFor("cfn")},
 		},
-		DetailEnrich: enrichCfn,
+		ComputedDetailPaths: []string{"TemplateBody"},
+		DetailEnrich:        enrichCfn,
 		Navigable: []domain.NavigableField{
 			{FieldPath: "RoleARN", TargetType: "role"},
 			{FieldPath: "NotificationARNs", TargetType: "sns"},

@@ -11,7 +11,7 @@ func cicdDefaultViews() map[string]ViewDef {
 				{Path: "DeletionTime"}, {Path: "Description"}, {Path: "RoleARN"}, {Path: "Capabilities"},
 				{Path: "EnableTerminationProtection"}, {Path: "DriftInformation"},
 				{Path: "NotificationARNs"},
-				{Path: "Parameters"}, {Path: "Outputs"}, {Path: "Tags"},
+				{Path: "Parameters"}, {Path: "Outputs"}, {Path: "Tags"}, {Path: "TemplateBody"},
 			},
 		},
 		"pipeline": {

@@ -25,6 +25,7 @@ detail_hashes:
   Parameters: 83fee0d4fc3d7ef9
   Outputs: 7ba254df159c874a
   Tags: ee0396ef28e977b0
+  TemplateBody: a8b73c00d6f1630f
 list:
   Stack Name:
     key: stack_name
@@ -66,3 +67,4 @@ detail:
   - Parameters
   - Outputs
   - Tags
+  - TemplateBody

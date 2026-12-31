@@ -164,7 +164,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 Opening the detail, YAML, or JSON view triggers one extra read-only call whose result is attached to the resource's raw structure for the stacked views. List views are never affected.
 
 - AWS API: `GetTemplate`
-- Payload: the template body — rendered as structured YAML when the body is JSON, kept as raw text when the template is authored in YAML
+- Payload: the template body — rendered as structured YAML when the body is JSON, kept as raw text when the template is authored in YAML. It is the last detail-view field
 - Cache: session-scoped, version-keyed by the stack's last-update time (falling back to creation time) — an in-session stack update changes the key, so the cache misses and re-fetches instead of serving a pre-update template; cleared on profile/region rotation
 - Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 

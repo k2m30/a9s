@@ -79,6 +79,9 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 		{"sfn", "order-fulfillment-workflow", map[string][]string{
 			"Definition": {"RunFulfillmentTask", "arn:aws:states:::lambda:invoke"},
 		}},
+		{"cfn", "acme-vpc-stack", map[string][]string{
+			"TemplateBody": {"AWS::EC2::VPC"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]
