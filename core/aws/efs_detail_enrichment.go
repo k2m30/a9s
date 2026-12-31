@@ -27,14 +27,15 @@ func enrichEFS(ctx context.Context, clients any, res resource.Resource) (resourc
 		reads: []detailRead[FileSystemEnriched]{
 			{
 				op: "DescribeMountTargets", members: []string{"MountTargets"},
-				read: readWith(func(c *ServiceClients) any { return c.EFS }, func(ctx context.Context, api EFSDescribeMountTargetsAPI, id string, f *FileSystemEnriched) (err error) {
-					f.MountTargets, err = detailWalk(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]efstypes.MountTargetDescription, *string, error) {
+				read: readWith(func(c *ServiceClients) any { return c.EFS }, func(ctx context.Context, api EFSDescribeMountTargetsAPI, id string, f *FileSystemEnriched) error {
+					targets, err := detailWalk(PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]efstypes.MountTargetDescription, *string, error) {
 						out, err := api.DescribeMountTargets(ctx, &efs.DescribeMountTargetsInput{FileSystemId: &id, Marker: token})
 						if err != nil {
 							return nil, nil, err
 						}
 						return out.MountTargets, out.NextMarker, nil
 					}))
+					f.MountTargets = targets
 					return err
 				}),
 			},
