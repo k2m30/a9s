@@ -41,13 +41,7 @@ func rel2RightColumnBlocks(t *testing.T, fixture resource.Resource) []app.Relate
 			continue
 		}
 		result := def.Checker(context.Background(), nil, fixture, resource.ResourceCache{})
-		errMsg := ""
-		if result.Err() != nil {
-			errMsg = result.Err().Error()
-		}
-		c.ApplyDetailRelatedResultForResource("ct-events", fixture.ID, def.DisplayName, def.TargetType,
-			result.EffectiveState(), result.Count(), false, errMsg, result.Truncated(),
-			result.ResourceIDs(), result.FetchFilter(), "")
+		c.ApplyDetailRelatedResultIn("ct-events", "", fixture.ID, def.DisplayName, result.WithTargetType(def.TargetType))
 	}
 	body := c.Snapshot().Body.Detail
 	if body == nil {

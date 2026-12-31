@@ -20,7 +20,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	cloudtrailtypes "github.com/aws/aws-sdk-go-v2/service/cloudtrail/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime/messages"
 )
@@ -86,8 +85,8 @@ func TestRelatedPanelEnter_CarriesTheRegionTheCountWasReadIn(t *testing.T) {
 
 	// The answer a checker that read another Region produces, delivered onto
 	// the focused row the way the adapter delivers one.
-	m.ctrl.ApplyDetailRelatedResultForResource(srcType, srcID, focused.DisplayName, focused.TargetType,
-		domain.RelatedResolved, 1, false, "", false, []string{"a-row-of-that-region"}, nil, homed)
+	m.ctrl.ApplyDetailRelatedResultIn(srcType, "", srcID, focused.DisplayName,
+		resource.KnownRelated(focused.TargetType, []string{"a-row-of-that-region"}, false).WithRegion(homed))
 
 	row, ok := m.ctrl.SelectedRelatedRow()
 	if !ok || row.DisplayName != focused.DisplayName {

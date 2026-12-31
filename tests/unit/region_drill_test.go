@@ -54,13 +54,7 @@ func rdDrill(t *testing.T, w *rwWorld, sessionRegion, shortName, target string, 
 	c.Apply(app.Action{Kind: app.ActionSelect})
 
 	def, idx := rdRelatedDef(t, shortName, target)
-	errText := ""
-	if err := got.Err(); err != nil {
-		errText = err.Error()
-	}
-	c.ApplyDetailRelatedResultForResource(shortName, src.ID, def.DisplayName, def.TargetType,
-		got.EffectiveState(), got.Count(), false, errText, got.Truncated(), got.ResourceIDs(),
-		got.FetchFilter(), got.Region())
+	c.ApplyDetailRelatedResultIn(shortName, "", src.ID, def.DisplayName, got.WithTargetType(def.TargetType))
 
 	w.resetCalls()
 	_, tasks := c.Apply(app.Action{Kind: app.ActionRelatedSelect, Arg: strconv.Itoa(idx)})
@@ -146,8 +140,7 @@ func TestRegionDrill_KeyboardEnterCarriesTheRowsRegionToo(t *testing.T) {
 	c.Apply(app.Action{Kind: app.ActionSelect})
 
 	def, idx := rdRelatedDef(t, "trail", "logs")
-	c.ApplyDetailRelatedResultForResource("trail", org.ID, def.DisplayName, def.TargetType,
-		got.EffectiveState(), got.Count(), false, "", got.Truncated(), got.ResourceIDs(), nil, got.Region())
+	c.ApplyDetailRelatedResultIn("trail", "", org.ID, def.DisplayName, got.WithTargetType(def.TargetType))
 
 	// ToggleFocus moves the cursor into the related panel, where Select is
 	// the keyboard Enter the click path never runs through.
@@ -208,8 +201,7 @@ func TestRegionDrill_ASameNamedRowInTheSessionRegionDoesNotAnswer(t *testing.T) 
 	c.ApplyResourcesLoaded("trail", []resource.Resource{org}, nil, false)
 	c.Apply(app.Action{Kind: app.ActionSelect})
 	def, idx := rdRelatedDef(t, "trail", "logs")
-	c.ApplyDetailRelatedResultForResource("trail", org.ID, def.DisplayName, def.TargetType,
-		got.EffectiveState(), got.Count(), false, "", got.Truncated(), got.ResourceIDs(), nil, got.Region())
+	c.ApplyDetailRelatedResultIn("trail", "", org.ID, def.DisplayName, got.WithTargetType(def.TargetType))
 
 	w.resetCalls()
 	_, tasks := c.Apply(app.Action{Kind: app.ActionRelatedSelect, Arg: strconv.Itoa(idx)})

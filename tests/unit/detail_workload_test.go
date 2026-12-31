@@ -206,8 +206,7 @@ func TestDetailWorkload_RelatedRowRetry_RelatedOnly(t *testing.T) {
 	openWorkloadDetail(t, c, id)
 
 	def0, idx0 := workloadRelatedDefByTarget(t, "cfn")
-	c.ApplyDetailRelatedResultForResource(workloadSrcType, id, def0.DisplayName, def0.TargetType,
-		domain.RelatedUnknown, 0, false, "", false, nil, nil, "")
+	c.ApplyDetailRelatedResultIn(workloadSrcType, "", id, def0.DisplayName, resource.UnknownRelated(def0.TargetType))
 
 	_, tasks := c.Apply(app.Action{Kind: app.ActionRelatedSelect, Arg: strconv.Itoa(idx0)})
 	assertRelatedOnlyWorkload(t, tasks)
@@ -243,8 +242,7 @@ func TestDetailWorkload_RelatedRowRetry_ForceRelated_CompleteButStaleCache_Still
 
 	// Put the retried row into RelatedUnknown focus — the resolve-in-place
 	// trigger (resource.RelatedEnter returns RelatedEnterResolveInPlace).
-	c.ApplyDetailRelatedResultForResource(workloadSrcType, id, def0.DisplayName, def0.TargetType,
-		domain.RelatedUnknown, 0, false, "", false, nil, nil, "")
+	c.ApplyDetailRelatedResultIn(workloadSrcType, "", id, def0.DisplayName, resource.UnknownRelated(def0.TargetType))
 
 	_, tasks := c.Apply(app.Action{Kind: app.ActionRelatedSelect, Arg: strconv.Itoa(idx0)})
 
@@ -288,8 +286,7 @@ func TestDetailWorkload_OpenRelatedDetail_BothTasksSameOp(t *testing.T) {
 	core.ObserveRows("cfn", []resource.Resource{{ID: targetID, Type: "cfn"}}, nil, session.OriginFetch, false)
 
 	def0, idx0 := workloadRelatedDefByTarget(t, "cfn")
-	c.ApplyDetailRelatedResultForResource(workloadSrcType, srcID, def0.DisplayName, def0.TargetType,
-		domain.RelatedResolved, 1, false, "", false, []string{targetID}, nil, "")
+	c.ApplyDetailRelatedResultIn(workloadSrcType, "", srcID, def0.DisplayName, resource.KnownRelated(def0.TargetType, []string{targetID}, false))
 
 	_, tasks := c.Apply(app.Action{Kind: app.ActionRelatedSelect, Arg: strconv.Itoa(idx0)})
 	assertCompleteWorkload(t, tasks)
@@ -611,7 +608,7 @@ func TestStickyRefresh_SuccessfulFoldAtOpGreaterOrEqualClearsIt(t *testing.T) {
 		ResourceType: workloadSrcType,
 		ResourceID:   id,
 		// EnrichedRes replaces ds.Resource wholesale on a successful fold
-		// (applyDetailEnrichmentForResourceLocked) — must carry the same
+		// (applyDetailEnrichmentLocked) — must carry the same
 		// identity as the resource under test, or the detail's Resource.ID
 		// goes blank and mintSuccessorWorkload's reopen names another
 		// resource.

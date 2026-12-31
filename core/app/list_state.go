@@ -263,25 +263,24 @@ func (c *Controller) PatchListRelatedIDSet(ids []string) {
 		ls.rowsVersion++
 		return
 	}
+	ls.RelatedIDSet = idSet(ids)
+	ls.rowsVersion++
+}
+
+func idSet(ids []string) map[string]struct{} {
 	set := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
 		if id != "" {
 			set[id] = struct{}{}
 		}
 	}
-	ls.RelatedIDSet = set
-	ls.rowsVersion++
+	return set
 }
 
 // scopeDrill scopes ls to ids, none included: "(0+)" renders no row, never the
 // full list, until a page that holds one of ids loads.
 func scopeDrill(ls *ListState, ids []string) {
-	ls.RelatedIDSet = make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		if id != "" {
-			ls.RelatedIDSet[id] = struct{}{}
-		}
-	}
+	ls.RelatedIDSet = idSet(ids)
 	ls.openDrill = true
 	ls.rowsVersion++
 }

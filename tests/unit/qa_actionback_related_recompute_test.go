@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/k2m30/a9s/v3/core/app"
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime"
 )
@@ -69,7 +68,7 @@ func TestActionBack_AfterTransientUnknownRelatedDrill_RedispatchesRelatedCheck(t
 	ctrl.ApplyIntents([]runtime.UIIntent{runtime.PushScreen{ID: runtime.ScreenDetail}})
 	ctrl.EnsureDetailState(ngRes, "ng")
 	ctrl.InitDetailRelatedRows("ng")
-	ctrl.ApplyDetailRelatedResultForResource("ng", ngRes.ID, ebsDef.DisplayName, "ebs", domain.RelatedUnknown, 0, false, "", false, nil, nil, "")
+	ctrl.ApplyDetailRelatedResultIn("ng", "", ngRes.ID, ebsDef.DisplayName, resource.UnknownRelated("ebs"))
 
 	preDrill := ctrl.Snapshot()
 	if preDrill.Body.Detail == nil || len(preDrill.Body.Detail.Related) != 1 {

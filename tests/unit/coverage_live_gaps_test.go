@@ -622,7 +622,7 @@ func TestLiveGap_HandleDetailKeyMsg_RelatedPanelFilterMode_SecondEnterNavigatesT
 // (core/app/handle.go) binds by TargetType only when exactly one row
 // carries it.
 
-func TestLiveGap_ApplyDetailRelatedResultForResource_AmbiguousTargetTypeWithoutDisplayName_NoBind(t *testing.T) {
+func TestLiveGap_ApplyDetailRelatedResultIn_AmbiguousTargetTypeWithoutDisplayName_NoBind(t *testing.T) {
 	res := resource.Resource{ID: "evt-livegap-ambiguous-0001", Name: "evt-livegap-ambiguous-0001"}
 	c := newDetailController(t, res, "ct-events")
 
@@ -632,7 +632,7 @@ func TestLiveGap_ApplyDetailRelatedResultForResource_AmbiguousTargetTypeWithoutD
 	}
 	c.ApplyDetailRelated(rows)
 
-	c.ApplyDetailRelatedResultForResource("ct-events", res.ID, "", "ct-events", domain.RelatedResolved, 5, false, "", false, nil, nil, "")
+	c.ApplyDetailRelatedResultIn("ct-events", "", res.ID, "", resource.KnownRelated("ct-events", []string{"e-1", "e-2", "e-3", "e-4", "e-5"}, false))
 
 	body := c.Snapshot().Body.Detail
 	if body == nil {
@@ -651,7 +651,7 @@ func TestLiveGap_ApplyDetailRelatedResultForResource_AmbiguousTargetTypeWithoutD
 	}
 }
 
-func TestLiveGap_ApplyDetailRelatedResultForResource_UnambiguousTargetTypeFallback_Binds(t *testing.T) {
+func TestLiveGap_ApplyDetailRelatedResultIn_UnambiguousTargetTypeFallback_Binds(t *testing.T) {
 	res := resource.Resource{ID: "i-livegap-unambiguous-0001", Name: "i-livegap-unambiguous-0001"}
 	c := newDetailController(t, res, "ec2")
 
@@ -662,7 +662,7 @@ func TestLiveGap_ApplyDetailRelatedResultForResource_UnambiguousTargetTypeFallba
 
 	// DefDisplayName omitted, but exactly one row carries TargetType "tg" —
 	// the tight fallback must bind it.
-	c.ApplyDetailRelatedResultForResource("ec2", res.ID, "", "tg", domain.RelatedResolved, 7, false, "", false, []string{"tg-1"}, nil, "")
+	c.ApplyDetailRelatedResultIn("ec2", "", res.ID, "", resource.KnownRelated("tg", []string{"tg-1", "tg-2", "tg-3", "tg-4", "tg-5", "tg-6", "tg-7"}, false))
 
 	body := c.Snapshot().Body.Detail
 	if body == nil {

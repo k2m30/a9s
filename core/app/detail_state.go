@@ -447,25 +447,12 @@ func (c *Controller) ApplyDetailRelated(rows []DetailRelatedRow) {
 	ds.RelatedRows = rows
 }
 
-// ApplyDetailRelatedResultForResource merges one checker result into the RelatedRows
-// of every stacked detail whose resource matches (sourceType, sourceID) — not just
-// the top, since a check in flight can complete after the user has navigated to
-// another detail. Applies to ALL matches rather than stopping at the first: a
-// circular drill (e.g. bucket -> trail -> back to the same bucket) pushes a second
-// ScreenDetail for the same (sourceType, sourceID) without popping the first, so
-// stopping at the first match would merge into the buried screen while the visible
-// top screen (read by Snapshot()) never sees the update. Delegates to
-// mergeDetailRelatedRow so ResourceIDs are preserved (the controller-owned Enter
-// navigation reads them). No-op when no stacked detail matches.
-func (c *Controller) ApplyDetailRelatedResultForResource(sourceType, sourceID, displayName, targetType string, state domain.RelatedRowState, count int, loading bool, errMsg string, truncated bool, resourceIDs []string, fetchFilter map[string]string, region string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.applyDetailRelatedResultLocked(sourceType, "", sourceID, DetailRelatedRow{TargetType: targetType, DisplayName: displayName, State: state, Count: count, Loading: loading,
-		Err: errMsg, Truncated: truncated, ResourceIDs: resourceIDs, FetchFilter: fetchFilter, Region: region})
-}
-
-// ApplyDetailRelatedResultIn is ApplyDetailRelatedResultForResource for a
-// source read in sourceRegion ("" for the session's), and the answer itself.
+// ApplyDetailRelatedResultIn merges one checker's answer into the RelatedRows
+// of every stacked detail of (sourceType, sourceID) read in sourceRegion (""
+// for the session's), not just the top one: a check in flight can complete
+// after the user has navigated to another detail, and a circular drill
+// (bucket -> trail -> the same bucket) stacks two details of one resource.
+// No-op when no stacked detail matches.
 func (c *Controller) ApplyDetailRelatedResultIn(sourceType, sourceRegion, sourceID, displayName string, answer resource.RelatedCheckResult) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

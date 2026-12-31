@@ -425,8 +425,7 @@ func TestT569Detail_ARowListedInUSEast1RunsInUSEast1(t *testing.T) {
 
 	got := rwChecker(t, "cf", "acm")(context.Background(), core.Session().Clients, rwDistribution(), resource.ResourceCache{})
 	def, idx := rdRelatedDef(t, "cf", "acm")
-	c.ApplyDetailRelatedResultForResource("cf", rwDistID, def.DisplayName, def.TargetType,
-		got.EffectiveState(), got.Count(), false, "", got.Truncated(), got.ResourceIDs(), got.FetchFilter(), got.Region())
+	c.ApplyDetailRelatedResultIn("cf", "", rwDistID, def.DisplayName, got.WithTargetType(def.TargetType))
 	if got.Region() != "us-east-1" {
 		t.Fatalf("cf → acm Region = %q, want us-east-1 (the drill's precondition)", got.Region())
 	}

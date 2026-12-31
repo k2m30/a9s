@@ -1,6 +1,6 @@
 // A RelatedCheckResult landing on a controller-backed detail screen must
 // update DetailState.RelatedRows: a related row in RelatedLoading is not
-// actionable, and once ApplyDetailRelatedResultForResource lands a resolved
+// actionable, and once ApplyDetailRelatedResultIn lands a resolved
 // count the same row dispatches a task on ActionRelatedSelect.
 package unit_test
 
@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/k2m30/a9s/v3/core/app"
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime"
 )
@@ -19,7 +18,7 @@ const ctrlDetailResourceType = "ctrl-detail-reg-test-ec2"
 
 // buildCtrlBackedDetailController creates an app.Controller with one related
 // def registered and a ScreenDetail pushed and seeded for res, ready to
-// drive ApplyDetailRelatedResultForResource + ActionRelatedSelect directly.
+// drive ApplyDetailRelatedResultIn + ActionRelatedSelect directly.
 func buildCtrlBackedDetailController(t *testing.T) *app.Controller {
 	t.Helper()
 
@@ -79,15 +78,14 @@ func TestDetailController_RelatedCheckResult_EnablesRelatedSelect(t *testing.T) 
 		t.Fatalf("ActionRelatedSelect on a still-Loading related row dispatched %d tasks, want 0; tasks: %+v", len(preTasks), preTasks)
 	}
 
-	c.ApplyDetailRelatedResultForResource(ctrlDetailResourceType, "i-ctrl001", "Target Groups", "tg",
-		domain.RelatedResolved, 3, false, "", false, []string{"tg-1", "tg-2", "tg-3"}, nil, "")
+	c.ApplyDetailRelatedResultIn(ctrlDetailResourceType, "", "i-ctrl001", "Target Groups", resource.KnownRelated("tg", []string{"tg-1", "tg-2", "tg-3"}, false))
 
 	postBody := c.Snapshot().Body.Detail
 	if postBody.Related[0].Loading {
-		t.Fatal("Fix6: related row still Loading after ApplyDetailRelatedResultForResource — result did not land")
+		t.Fatal("Fix6: related row still Loading after ApplyDetailRelatedResultIn — result did not land")
 	}
 	if postBody.Related[0].Count != 3 {
-		t.Fatalf("Fix6: related row Count = %d, want 3 after ApplyDetailRelatedResultForResource", postBody.Related[0].Count)
+		t.Fatalf("Fix6: related row Count = %d, want 3 after ApplyDetailRelatedResultIn", postBody.Related[0].Count)
 	}
 
 	_, postTasks := c.Apply(app.Action{Kind: app.ActionRelatedSelect, Arg: "0"})

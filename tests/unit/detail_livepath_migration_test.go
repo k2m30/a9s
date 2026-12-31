@@ -9,6 +9,7 @@
 package unit_test
 
 import (
+	"fmt"
 	"testing"
 
 	_ "github.com/k2m30/a9s/v3/core/aws"
@@ -74,13 +75,13 @@ func TestDetailController_MoveDown_SkipsSectionHeadersAndSpacers(t *testing.T) {
 	}
 }
 
-// TestDetailController_ApplyDetailRelatedResultForResource_CtEventsSelfPivots_ResolveByDefDisplayName
+// TestDetailController_ApplyDetailRelatedResultIn_CtEventsSelfPivots_ResolveByDefDisplayName
 // pins that when every ct-events self-pivot row (TargetType == "ct-events")
 // receives a result keyed by its own distinct DefDisplayName via
-// Controller.ApplyDetailRelatedResultForResource, each row resolves out of
+// Controller.ApplyDetailRelatedResultIn, each row resolves out of
 // Loading independently and picks up its own Count — i.e. mergeDetailRelatedRow
 // binds by DisplayName rather than colliding on the shared TargetType.
-func TestDetailController_ApplyDetailRelatedResultForResource_CtEventsSelfPivots_ResolveByDefDisplayName(t *testing.T) {
+func TestDetailController_ApplyDetailRelatedResultIn_CtEventsSelfPivots_ResolveByDefDisplayName(t *testing.T) {
 	defs := resource.GetRelated("ct-events")
 	var selfPivots []resource.RelatedDef
 	for _, def := range defs {
@@ -107,11 +108,11 @@ func TestDetailController_ApplyDetailRelatedResultForResource_CtEventsSelfPivots
 	c.ApplyDetailRelated(rows)
 
 	for i, def := range selfPivots {
-		c.ApplyDetailRelatedResultForResource(
-			"ct-events", res.ID, def.DisplayName, "ct-events",
-			domain.RelatedResolved, i+1, false, "", false,
-			[]string{"evt-related-a", "evt-related-b"}, nil, "",
-		)
+		ids := make([]string, i+1)
+		for j := range ids {
+			ids[j] = fmt.Sprintf("evt-related-%d", j)
+		}
+		c.ApplyDetailRelatedResultIn("ct-events", "", res.ID, def.DisplayName, resource.KnownRelated("ct-events", ids, false))
 	}
 
 	body := c.Snapshot().Body.Detail
@@ -129,7 +130,7 @@ func TestDetailController_ApplyDetailRelatedResultForResource_CtEventsSelfPivots
 			continue
 		}
 		if rb.Loading {
-			t.Errorf("self-pivot %q is still Loading after ApplyDetailRelatedResultForResource — DefDisplayName merge failed to bind", def.DisplayName)
+			t.Errorf("self-pivot %q is still Loading after ApplyDetailRelatedResultIn — DefDisplayName merge failed to bind", def.DisplayName)
 		}
 		if rb.State != domain.RelatedResolved {
 			t.Errorf("self-pivot %q State=%v, want RelatedResolved", def.DisplayName, rb.State)

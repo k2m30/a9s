@@ -316,13 +316,7 @@ func rel2AssertRenderedRedisZeros(t *testing.T, groupID string, targets ...strin
 			continue
 		}
 		result := def.Checker(context.Background(), clients, group, cache)
-		errMsg := ""
-		if result.Err() != nil {
-			errMsg = result.Err().Error()
-		}
-		c.ApplyDetailRelatedResultForResource("redis", group.ID, def.DisplayName, def.TargetType,
-			result.EffectiveState(), result.Count(), false, errMsg, result.Truncated(),
-			result.ResourceIDs(), result.FetchFilter(), "")
+		c.ApplyDetailRelatedResultIn("redis", "", group.ID, def.DisplayName, result.WithTargetType(def.TargetType))
 	}
 
 	body := c.Snapshot().Body.Detail

@@ -132,12 +132,7 @@ func TestCtEventsRightColumnDispatch(t *testing.T) {
 						result.Count() == 0 && len(result.FetchFilter()) == 0
 
 					c := buildCTEventsRightColController(t, fixture)
-					errMsg := ""
-					if result.Err() != nil {
-						errMsg = result.Err().Error()
-					}
-					c.ApplyDetailRelatedResultForResource("ct-events", fixture.ID, def.DisplayName, def.TargetType,
-						result.EffectiveState(), result.Count(), false, errMsg, result.Truncated(), result.ResourceIDs(), result.FetchFilter(), "")
+					c.ApplyDetailRelatedResultIn("ct-events", "", fixture.ID, def.DisplayName, result.WithTargetType(def.TargetType))
 
 					body := c.Snapshot().Body.Detail
 					if body == nil {
@@ -166,7 +161,7 @@ func TestCtEventsRightColumnDispatch(t *testing.T) {
 					}
 
 					if idx < 0 {
-						t.Fatalf("related row for %q not found after ApplyDetailRelatedResultForResource — %s", def.DisplayName, label)
+						t.Fatalf("related row for %q not found after ApplyDetailRelatedResultIn — %s", def.DisplayName, label)
 					}
 					c.Apply(app.Action{Kind: app.ActionToggleFocus})
 					_, tasks := c.Apply(app.Action{Kind: app.ActionRelatedSelect, Arg: strconv.Itoa(idx)})

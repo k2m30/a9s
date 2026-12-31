@@ -17,6 +17,7 @@ package unit_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -24,7 +25,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/k2m30/a9s/v3/core/app"
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime/messages"
 	"github.com/k2m30/a9s/v3/internal/tui/views"
@@ -112,16 +112,21 @@ func showRightColPanel(t *testing.T, c *app.Controller, w, h int) string {
 }
 
 // deliverRightColResult applies a RelatedCheckResult for "ec2" to c via the
-// live ApplyDetailRelatedResultForResource seam (mirrors what
+// live ApplyDetailRelatedResultIn seam (mirrors what
 // DetailModel.Update's controller-backed path does for messages.RelatedCheckResult).
 func deliverRightColResult(c *app.Controller, displayName, targetType string, count int, err error) {
-	errMsg := ""
-	state := domain.RelatedResolved
-	if err != nil {
-		errMsg = err.Error()
-		state = domain.RelatedError
+	ids := make([]string, count)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("%s-%d", targetType, i)
 	}
-	c.ApplyDetailRelatedResultForResource("ec2", "i-test123", displayName, targetType, state, count, false, errMsg, false, nil, nil, "")
+	answer := resource.KnownRelated(targetType, ids, false)
+	switch {
+	case err != nil:
+		answer = resource.ErrorRelated(targetType, err)
+	case count == 0:
+		answer = resource.ProvenZero(targetType, "test")
+	}
+	c.ApplyDetailRelatedResultIn("ec2", "", "i-test123", displayName, answer)
 }
 
 func TestRightColumn_ToggleShowsRelatedHeader(t *testing.T) {
