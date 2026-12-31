@@ -18,17 +18,42 @@ type PolicyEnriched struct {
 	Document any `json:"Document,omitempty" yaml:"Document,omitempty"`
 }
 
-// enrichPolicy reads the policy through GetPolicy on every open, which
+// GroupPolicyRow is the RawStruct of a policy row that is a group's inline
+// policy: ListGroupPolicies returns names only, and the detail reads Document.
+type GroupPolicyRow struct {
+	GroupName  string
+	PolicyName string
+	Document   any `json:"Document,omitempty" yaml:"Document,omitempty"`
+}
+
+// enrichPolicy reads a managed policy through GetPolicy on every open, which
 // returns the members ListPolicies leaves out (the policy catalog entry's
 // ListOmits) and names the default version as it is now, and then that
-// version's document; with GetPolicy refused it is the listed version's. All
-// top-level policies are managed (Scope=Local), so only the managed document
-// path is needed. The answer and the document go through the session's policy
+// version's document; with GetPolicy refused it is the listed version's. A
+// group's inline policy has one document, which GetGroupPolicy returns. The
+// answers and the documents go through the session's policy
 // document cache the context delivers, where every role, user and group
 // verdict reads them.
 func enrichPolicy(ctx context.Context, clients any, res resource.Resource) (resource.Resource, error) {
 	iamClient := func(c *ServiceClients) any { return c.IAM }
-	return enrichDetail(ctx, clients, res, detailEnrichSpec[PolicyEnriched]{
+	return enrichDetail(ctx, clients, res, detailEnrichSpec[GroupPolicyRow]{
+		id: func(p GroupPolicyRow, _ resource.Resource) (string, error) {
+			return firstID("inline policy names no group", &p.GroupName)
+		},
+		reads: []detailRead[GroupPolicyRow]{{
+			op: "GetGroupPolicy", members: []string{"Document"},
+			read: readWith(iamClient, func(ctx context.Context, api IAMGetGroupPolicyAPI, id string, p *GroupPolicyRow) error {
+				docs, err := detailPolicyDocs(ctx)
+				if err != nil {
+					return err
+				}
+				p.Document, err = docs.load(ctx, holderInlineKey(holderGroup, id, p.PolicyName), func(ctx context.Context) (any, error) {
+					return fetchGroupInlinePolicy(ctx, api, id, p.PolicyName)
+				})
+				return err
+			}),
+		}},
+	}, detailEnrichSpec[PolicyEnriched]{
 		id: func(p PolicyEnriched, _ resource.Resource) (string, error) {
 			return firstID("policy has no ARN", p.Arn)
 		},

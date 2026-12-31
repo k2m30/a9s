@@ -11,7 +11,9 @@ detail_hashes:
   ARN: 55343400ae662083
   Description: 170fb1f14fe6d129
   DefaultAction: 28117c2afc1ac784
+  PreProcessFirewallManagerRuleGroups: 77db60def660a088
   Rules: 7c1b87dcc05c72a1
+  PostProcessFirewallManagerRuleGroups: 6163e9b39237c835
   LockToken: 94f100795d363f1a
 list:
   Name:
@@ -36,5 +38,7 @@ detail:
   - ARN
   - Description
   - DefaultAction
+  - PreProcessFirewallManagerRuleGroups
   - Rules
+  - PostProcessFirewallManagerRuleGroups
   - LockToken

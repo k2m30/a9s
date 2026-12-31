@@ -95,6 +95,9 @@ func (f *WAFFake) GetWebACL(_ context.Context, input *wafv2.GetWebACLInput, _ ..
 			Name:          input.Name,
 			Rules:         rules,
 			DefaultAction: defaultAction,
+
+			PreProcessFirewallManagerRuleGroups:  f.fix.PreProcessGroups[*input.Name],
+			PostProcessFirewallManagerRuleGroups: f.fix.PostProcessGroups[*input.Name],
 			// The console names an ACL's metric after the ACL.
 			VisibilityConfig: &wafv2types.VisibilityConfig{
 				MetricName: input.Name, CloudWatchMetricsEnabled: true, SampledRequestsEnabled: true,

@@ -379,6 +379,7 @@ func fetchInlineGroupPolicies(ctx context.Context, api IAMAPI) ([]resource.Resou
 					"path":             inlinePolicyPathPrefix + groupName,
 					"create_date":      "",
 				},
+				RawStruct: GroupPolicyRow{GroupName: groupName, PolicyName: name},
 			})
 		}
 	}

@@ -119,13 +119,14 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 	{
 		Name:      "IAM Policies",
 		ShortName: "policy",
-		RowTypes:  []reflect.Type{reflect.TypeFor[iamtypes.Policy]()},
+		RowTypes:  []reflect.Type{reflect.TypeFor[iamtypes.Policy](), reflect.TypeFor[GroupPolicyRow]()},
 		// Description "is not included in the response to the ListPolicies
 		// operation" (IAM Policy), and ListPolicies "does not return tags".
 		ListOmits: []string{"Description", "Tags"},
 		RefToID:   policyRefToID,
-		// Document is the version GetPolicyVersion returns and lands on
-		// PolicyEnriched when the detail opens.
+		// Document is the version GetPolicyVersion returns, or an inline
+		// policy's GetGroupPolicy answer, and lands on PolicyEnriched or
+		// GroupPolicyRow when the detail opens.
 		ComputedDetailPaths: []string{"Document"},
 		LifecycleKey:        "risk",
 		Aliases:             []string{"policy", "policies", "iam-policies", "iam_policies"},
@@ -379,7 +380,7 @@ var securityTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stat
 			{Key: "rules_summary", Title: "Rules", Width: 18},
 			{Key: "description", Title: "Description", Width: 36},
 		},
-		ComputedDetailPaths: []string{"DefaultAction", "Rules"},
+		ComputedDetailPaths: []string{"DefaultAction", "PreProcessFirewallManagerRuleGroups", "Rules", "PostProcessFirewallManagerRuleGroups"},
 		DetailEnrich:        enrichWAF,
 		Color:               colorWAF,
 		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.WAFv2} }),

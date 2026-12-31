@@ -8,6 +8,12 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
+type rolePolicyDocumentAPI interface {
+	IAMGetRolePolicyAPI
+	IAMGetPolicyAPI
+	IAMGetPolicyVersionAPI
+}
+
 // enrichRolePolicy fetches the policy document for a role_policies resource
 // and returns an enriched copy with Document set on RawStruct. Both kinds are
 // read through the session's policy document cache the context delivers, the
@@ -25,7 +31,7 @@ func enrichRolePolicy(ctx context.Context, clients any, res resource.Resource) (
 		},
 		reads: []detailRead[RolePolicyRow]{{
 			op: "GetRolePolicy or GetPolicyVersion", members: []string{"Document"},
-			read: readWith(func(c *ServiceClients) any { return c.IAM }, func(ctx context.Context, api IAMAPI, id string, row *RolePolicyRow) error {
+			read: readWith(func(c *ServiceClients) any { return c.IAM }, func(ctx context.Context, api rolePolicyDocumentAPI, id string, row *RolePolicyRow) error {
 				docs, err := detailPolicyDocs(ctx)
 				if err != nil {
 					return err

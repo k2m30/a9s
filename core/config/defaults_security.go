@@ -36,7 +36,8 @@ func securityDefaultViews() map[string]ViewDef {
 		"waf": {
 			Detail: []DetailField{
 				{Path: "Name"}, {Path: "Id"}, {Path: "ARN"}, {Path: "Description"},
-				{Path: "DefaultAction"}, {Path: "Rules"}, {Path: "LockToken"},
+				{Path: "DefaultAction"}, {Path: "PreProcessFirewallManagerRuleGroups"},
+				{Path: "Rules"}, {Path: "PostProcessFirewallManagerRuleGroups"}, {Path: "LockToken"},
 			},
 		},
 		"role_policies": {

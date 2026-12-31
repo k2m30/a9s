@@ -1012,6 +1012,7 @@ lt:  # core/aws.LTRaw
   - DefaultVersion.Operator.Principal
   - DefaultVersion.VersionDescription
   - DefaultVersion.VersionNumber
+  - UserData
 
 eks:  # eks/types.Cluster
   - AccessConfig.AuthenticationMode
@@ -3053,7 +3054,7 @@ role:  # iam/types.Role
   - Tags[].Key
   - Tags[].Value
 
-policy:  # iam/types.Policy
+policy:  # iam/types.Policy, core/aws.GroupPolicyRow
   - Arn
   - AttachmentCount
   - CreateDate
@@ -3067,6 +3068,8 @@ policy:  # iam/types.Policy
   - Tags[].Key
   - Tags[].Value
   - UpdateDate
+  - GroupName
+  - Document
 
 iam-user:  # iam/types.User
   - Arn

@@ -79,11 +79,6 @@ func FetchECSServicesPage(
 				runningCount := fmt.Sprintf("%d", svc.RunningCount)
 				launchType := string(svc.LaunchType)
 
-				taskDefinition := ""
-				if svc.TaskDefinition != nil {
-					taskDefinition = *svc.TaskDefinition
-				}
-
 				arn := ""
 				if svc.ServiceArn != nil {
 					arn = *svc.ServiceArn
@@ -101,7 +96,7 @@ func FetchECSServicesPage(
 						"desired_count":   desiredCount,
 						"running_count":   runningCount,
 						"launch_type":     launchType,
-						"task_definition": taskDefinition,
+						"task_definition": ecsServiceTaskDefinition(svc),
 						"arn":             arn,
 					},
 					RawStruct: svc,

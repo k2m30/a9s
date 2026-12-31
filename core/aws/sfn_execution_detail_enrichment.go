@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws/arn"
 	"github.com/aws/aws-sdk-go-v2/service/sfn"
 	sfntypes "github.com/aws/aws-sdk-go-v2/service/sfn/types"
 
@@ -31,9 +32,11 @@ func enrichSfnExecution(ctx context.Context, clients any, res resource.Resource)
 		reads: []detailRead[ExecutionEnriched]{{
 			op: "DescribeExecution", members: []string{"Error", "Cause", "Input", "Output", "RedriveStatus"},
 			read: readWith(func(c *ServiceClients) any { return c.SFN }, func(ctx context.Context, api SFNDescribeExecutionAPI, id string, e *ExecutionEnriched) error {
-				// DescribeExecution answers an express execution only when a
+				// An express execution's ARN has the resource part
+				// express:<machine>:<run>:<id>, a standard one's
+				// execution:<machine>:<run>. DescribeExecution answers an express execution only when a
 				// Map Run dispatched it.
-				if strings.Contains(id, ":express:") && e.MapRunArn == nil {
+				if parsed, err := arn.Parse(id); err == nil && strings.HasPrefix(parsed.Resource, "express:") && e.MapRunArn == nil {
 					return nil
 				}
 				out, err := api.DescribeExecution(ctx, &sfn.DescribeExecutionInput{ExecutionArn: &id})

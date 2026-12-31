@@ -59,6 +59,9 @@ type WAFFixtures struct {
 	// WebACLRules maps a Web ACL name to its rules; an ACL absent from it
 	// gets rules that carry a name only.
 	WebACLRules map[string][]wafv2types.Rule
+	// PreProcessGroups and PostProcessGroups map a Web ACL name to the rule
+	// groups a Firewall Manager policy adds before and after its own rules.
+	PreProcessGroups, PostProcessGroups map[string][]wafv2types.FirewallManagerRuleGroup
 }
 
 // NewWAFFixtures constructs WAFFixtures from the canonical demo data.
@@ -161,11 +164,30 @@ var sharedWAFFixtures = shared(func() *WAFFixtures {
 				},
 			},
 		},
+		PreProcessGroups: map[string][]wafv2types.FirewallManagerRuleGroup{
+			"acme-prod-api-waf": {wafFirewallManagerGroup("fms-baseline-first", "AWSManagedRulesKnownBadInputsRuleSet")},
+		},
+		PostProcessGroups: map[string][]wafv2types.FirewallManagerRuleGroup{
+			"acme-prod-api-waf": {wafFirewallManagerGroup("fms-baseline-last", "AWSManagedRulesAmazonIpReputationList")},
+		},
 		LogScopes: map[string]wafv2types.LogScope{
 			"arn:aws:wafv2:us-east-1:123456789012:regional/webacl/" + WAFSecurityLakeLogged + "/a1b2c3d4-5678-90ab-cdef-555555555555": wafv2types.LogScopeSecurityLake,
 		},
 	}
 })
+
+func wafFirewallManagerGroup(name, managed string) wafv2types.FirewallManagerRuleGroup {
+	return wafv2types.FirewallManagerRuleGroup{
+		Name:           aws.String(name),
+		OverrideAction: &wafv2types.OverrideAction{None: &wafv2types.NoneAction{}},
+		FirewallManagerStatement: &wafv2types.FirewallManagerStatement{ManagedRuleGroupStatement: &wafv2types.ManagedRuleGroupStatement{
+			VendorName: aws.String("AWS"), Name: aws.String(managed),
+		}},
+		VisibilityConfig: &wafv2types.VisibilityConfig{
+			MetricName: aws.String(name), CloudWatchMetricsEnabled: true, SampledRequestsEnabled: true,
+		},
+	}
+}
 
 func NewWAFFixtures() *WAFFixtures {
 	return sharedWAFFixtures()
