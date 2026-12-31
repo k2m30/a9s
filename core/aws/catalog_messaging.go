@@ -149,6 +149,7 @@ var messagingChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals /
 		Columns:      resource.SnsSubscriptionColumns(),
 		CopyField:    "endpoint",
 		Color:        colorAnyFindingOrHealthy,
+		FieldKinds:   map[string]domain.Kind{"RawMessageDelivery": domain.KindBool},
 		FieldKeys: []string{
 			"protocol", "endpoint", "confirmation_status", "owner", "subscription_arn", "topic_arn",
 		},
@@ -314,7 +315,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Category:      "MESSAGING",
 		CloudTrailKey: "ResourceName:Fields.subscription_arn",
 		ConsoleURL:    snsSubscriptionConsoleURL,
-		FieldKinds:    map[string]domain.Kind{"confirmed": domain.KindBool},
+		FieldKinds:    map[string]domain.Kind{"confirmed": domain.KindBool, "RawMessageDelivery": domain.KindBool},
 		Columns: []domain.Column{
 			{Key: "topic_arn", Title: "Topic ARN", Width: 48},
 			{Key: "state", Title: "Status", Width: 12},

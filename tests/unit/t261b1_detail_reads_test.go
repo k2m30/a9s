@@ -101,7 +101,7 @@ func TestT261_SNSSubscription_ShowsWhyItMissesMessages(t *testing.T) {
 	page, _ := t261b1Open(t, "sns-sub", t261b1OrderQueueSub)
 	page.wantShown(t, "FilterPolicy", "order.created")
 	page.wantShown(t, "FilterPolicyScope", "MessageAttributes")
-	page.wantShown(t, "RawMessageDelivery", "true")
+	page.wantShown(t, "RawMessageDelivery", "Yes")
 	page.wantShown(t, "RedrivePolicy", "data-pipeline-dlq")
 }
 
@@ -131,6 +131,6 @@ func TestT261_SNSTopicSubscriptions_ShowsWhyItMissesMessages(t *testing.T) {
 	page, _ := t261b1Open(t, "sns_subscriptions", t261b1OrderQueueSub)
 	page.wantShown(t, "FilterPolicy", "order.created")
 	page.wantShown(t, "FilterPolicyScope", "MessageAttributes")
-	page.wantShown(t, "RawMessageDelivery", "true")
+	page.wantShown(t, "RawMessageDelivery", "Yes")
 	page.wantShown(t, "RedrivePolicy", "data-pipeline-dlq")
 }

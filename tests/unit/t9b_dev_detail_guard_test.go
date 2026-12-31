@@ -201,6 +201,8 @@ func TestT9bDev_DetailPathsShowTheStructAtEveryLevel(t *testing.T) {
 					want = "not read: " + cause
 				} else if want == "" {
 					want = "-"
+				} else if k, ok := td.FieldKinds[df.Path]; ok {
+					want = domain.FormatValue(k, want, time.Now())
 				} else if t9bDevHumanizes(td, humanized, row.res.RawStruct, df.Path, df.DisplayLabel()) {
 					want = domain.HumanizeStatusPhrase(want)
 				}
