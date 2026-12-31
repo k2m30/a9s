@@ -17,7 +17,8 @@ func messagingDefaultViews() map[string]ViewDef {
 		"sns-sub": {
 			Detail: []DetailField{
 				{Path: "SubscriptionArn"}, {Path: "TopicArn"}, {Path: "Protocol"},
-				{Path: "Endpoint"}, {Path: "Owner"},
+				{Path: "Endpoint"}, {Path: "Owner"}, {Path: "FilterPolicy"}, {Path: "FilterPolicyScope"},
+				{Path: "RawMessageDelivery"}, {Path: "RedrivePolicy"},
 			},
 		},
 		"eb-rule": {

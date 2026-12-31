@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The detail of a Step Functions execution shows its error, cause, input,
   output and redrive status. This needs one more read permission,
   `states:DescribeExecution`, in `docs/iam-policy.json`.
+- The detail of an SNS subscription shows its filter policy and scope, raw
+  message delivery and redrive policy.
 
 ### Changed
 

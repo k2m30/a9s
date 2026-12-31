@@ -60,6 +60,9 @@ type SNSFixtures struct {
 	// backs the sns:kms and sns:role related-panel pivots (checkSNSKMS /
 	// checkSNSRole).
 	TopicAttributes map[string]map[string]string
+	// SubscriptionAttributes maps subscription ARN to what
+	// GetSubscriptionAttributes returns for it.
+	SubscriptionAttributes map[string]map[string]string
 }
 
 // NewSNSFixtures constructs SNSFixtures from the canonical demo data.
@@ -272,6 +275,14 @@ var sharedSNSFixtures = shared(func() *SNSFixtures {
 		Subscriptions:        subscriptions,
 		SubscriptionsByTopic: subsByTopic,
 		TopicAttributes:      topicAttributes,
+		SubscriptionAttributes: map[string]map[string]string{
+			"arn:aws:sns:us-east-1:123456789012:order-events:c3d4e5f6-a7b8-9012-cdef-123456789012": {
+				"FilterPolicy":       `{"eventType":["order.created","order.cancelled"]}`,
+				"FilterPolicyScope":  "MessageAttributes",
+				"RawMessageDelivery": "true",
+				"RedrivePolicy":      `{"deadLetterTargetArn":"arn:aws:sqs:us-east-1:123456789012:data-pipeline-dlq"}`,
+			},
+		},
 	}
 })
 

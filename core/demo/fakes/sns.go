@@ -55,9 +55,14 @@ func (f *SNSFake) GetTopicAttributes(_ context.Context, input *sns.GetTopicAttri
 	return &sns.GetTopicAttributesOutput{Attributes: f.fix.TopicAttributes[topicARN]}, nil
 }
 
-// GetSubscriptionAttributes returns an empty attributes map.
-func (f *SNSFake) GetSubscriptionAttributes(_ context.Context, _ *sns.GetSubscriptionAttributesInput, _ ...func(*sns.Options)) (*sns.GetSubscriptionAttributesOutput, error) {
-	return &sns.GetSubscriptionAttributesOutput{Attributes: map[string]string{}}, nil
+// GetSubscriptionAttributes returns the fixture's attributes of the
+// subscription; one it does not model has no filter or redrive policy.
+func (f *SNSFake) GetSubscriptionAttributes(_ context.Context, input *sns.GetSubscriptionAttributesInput, _ ...func(*sns.Options)) (*sns.GetSubscriptionAttributesOutput, error) {
+	attrs := f.fix.SubscriptionAttributes[aws.ToString(input.SubscriptionArn)]
+	if attrs == nil {
+		attrs = map[string]string{"RawMessageDelivery": "false"}
+	}
+	return &sns.GetSubscriptionAttributesOutput{Attributes: attrs}, nil
 }
 
 // ListTagsForResource returns an empty tag list.

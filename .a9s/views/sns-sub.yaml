@@ -12,6 +12,10 @@ detail_hashes:
   Protocol: 5ddfacccf8ff0910
   Endpoint: 2c68a2f6afefc792
   Owner: 75f8ac264d4c1d5a
+  FilterPolicy: 85ba6a874cce3b97
+  FilterPolicyScope: 6278c1e20545e4db
+  RawMessageDelivery: 077dd332b0e85df6
+  RedrivePolicy: 893546be5def98ca
 list:
   Topic ARN:
     key: topic_arn
@@ -38,3 +42,7 @@ detail:
   - Protocol
   - Endpoint
   - Owner
+  - FilterPolicy
+  - FilterPolicyScope
+  - RawMessageDelivery
+  - RedrivePolicy

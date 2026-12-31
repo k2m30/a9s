@@ -92,3 +92,36 @@ func TestT261_SFNExecution_ShowsWhyItFailedAndWithWhichInput(t *testing.T) {
 	page.wantShown(t, "Input", "ORD-88213")
 	page.wantShown(t, "RedriveStatus", "redrivable")
 }
+
+const t261b1OrderQueueSub = "arn:aws:sns:us-east-1:123456789012:order-events:c3d4e5f6-a7b8-9012-cdef-123456789012"
+
+// A filter policy drops messages that do not match it, and a redrive policy
+// says where the undeliverable ones went.
+func TestT261_SNSSubscription_ShowsWhyItMissesMessages(t *testing.T) {
+	page, _ := t261b1Open(t, "sns-sub", t261b1OrderQueueSub)
+	page.wantShown(t, "FilterPolicy", "order.created")
+	page.wantShown(t, "FilterPolicyScope", "MessageAttributes")
+	page.wantShown(t, "RawMessageDelivery", "true")
+	page.wantShown(t, "RedrivePolicy", "data-pipeline-dlq")
+}
+
+// An unconfirmed subscription has no ARN to ask by: nothing is read and nothing
+// fails.
+func TestT261_SNSSubscription_PendingConfirmationReadsNothing(t *testing.T) {
+	const typ = "sns-sub"
+	rows := t261Rows(t)[typ]
+	i := slices.IndexFunc(rows, func(r resource.Resource) bool {
+		return r.Fields["confirmed"] == "false" && r.Fields["subscription_arn"] == ""
+	})
+	if i < 0 {
+		t.Fatal("the demo has no pending subscription")
+	}
+	enrich := resource.GetDetailEnricher(typ)
+	if enrich == nil {
+		t.Fatalf("%s makes no detail read", typ)
+	}
+	dctx, inj := t261Demo()
+	if _, err := enrich(t.Context(), dctx, rows[i]); err != nil || len(inj.calls) != 0 {
+		t.Errorf("a pending subscription answers %v after calls %v, want neither", err, inj.calls)
+	}
+}

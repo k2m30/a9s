@@ -102,6 +102,16 @@ One row per signal from §3:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — the yellow row with `endpoint has not confirmed the subscription` in the Status column says plainly that the endpoint never acknowledged the subscribe request, so no messages are being delivered to it; the fix is out of a9s's read-only scope (re-send confirm or re-subscribe) but the diagnosis is complete on the list.
 
+### 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the subscription's attributes. List views are never affected.
+
+- AWS API: `GetSubscriptionAttributes`
+- Payload: filter policy and its scope, raw message delivery, redrive policy; JSON values render as structured YAML
+- No call for a subscription whose ARN is `PendingConfirmation` or `Deleted`: there is nothing to ask by
+- Cache: none — an operator watches a changed filter policy take effect
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (copied above).

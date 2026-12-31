@@ -341,6 +341,7 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 		Navigable: []domain.NavigableField{
 			{FieldPath: "TopicArn", TargetType: "sns"},
 		},
+		DetailEnrich: enrichSnsSub,
 		Findings: []catalog.FindingDef{
 			{Code: CodeSNSSubPendingConfirmation, Phrase: "endpoint has not confirmed the subscription", Severity: domain.SevWarn, Source: "wave1", Detail: "The subscription exists but the endpoint never confirmed it, so it receives nothing while the topic looks correctly wired. Resend the confirmation and have the endpoint accept it, or delete the subscription if it was a mistake."},
 			{Code: CodeSNSSubDeleted, Phrase: "endpoint deleted", Severity: domain.SevDim, Source: "wave1"},
