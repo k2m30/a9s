@@ -279,6 +279,10 @@ One row per signal from §3:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every non-healthy row carries a short cause in the Status column (`out of storage`, `unavailable`, `public endpoint`, `pending change queued`, `maintenance deferred`) rather than a bare state keyword; operator can triage without opening detail, and the detail line adds one sentence of context rather than repeating the column.
 
+## 4.2 Detail Page
+
+The detail also shows `PendingModifiedValues`, `ClusterParameterGroups` and `VpcSecurityGroups` from `DescribeClusters`: what changes at the next window, and with which parameters and groups. No read.
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (CloudWatch `PercentageDiskSpaceUsed`, `HealthStatus`).

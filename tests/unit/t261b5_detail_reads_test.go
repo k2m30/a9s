@@ -103,6 +103,13 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 		{"vpce", "vpce-0failed111111111e", map[string][]string{
 			"LastError": {"InsufficientFreeAddressesInSubnet", "insufficient free IP"},
 		}},
+		{"redshift", "warn-redshift-multi", map[string][]string{
+			"PendingModifiedValues":  {"ra3.4xlarge"},
+			"ClusterParameterGroups": {"in-sync"},
+		}},
+		{"redshift", "acme-warehouse", map[string][]string{
+			"VpcSecurityGroups": {"active"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]

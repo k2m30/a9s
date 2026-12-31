@@ -71,7 +71,7 @@ func databasesDefaultViews() map[string]ViewDef {
 				{Path: "ClusterIdentifier"}, {Path: "ClusterStatus"}, {Path: "NodeType"},
 				{Path: "NumberOfNodes"}, {Path: "DBName"}, {Path: "MasterUsername"},
 				{Path: "Endpoint"}, {Path: "ClusterCreateTime"}, {Path: "ClusterNamespaceArn"},
-				{Path: "VpcId"}, {Path: "AvailabilityZone"},
+				{Path: "VpcId"}, {Path: "AvailabilityZone"}, {Path: "PendingModifiedValues"}, {Path: "ClusterParameterGroups"}, {Path: "VpcSecurityGroups"},
 			},
 		},
 		"efs": {

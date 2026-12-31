@@ -19,6 +19,9 @@ detail_hashes:
   ClusterNamespaceArn: 659d146cd0654176
   VpcId: 2f6df9d3ec6df63c
   AvailabilityZone: 498a95b163a5e4df
+  PendingModifiedValues: f626f4fbcb6b3c15
+  ClusterParameterGroups: 5ccfbfba16156058
+  VpcSecurityGroups: 12d003d493563edd
 list:
   Cluster ID:
     key: cluster_id
@@ -54,3 +57,6 @@ detail:
   - ClusterNamespaceArn
   - VpcId
   - AvailabilityZone
+  - PendingModifiedValues
+  - ClusterParameterGroups
+  - VpcSecurityGroups

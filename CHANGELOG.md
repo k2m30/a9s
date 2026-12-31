@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of a Redshift cluster shows its pending changes, parameter groups
+  and security groups.
 - The detail of a VPC endpoint shows its DNS names and last error.
 - The detail of a DB instance shows its pending changes and parameter groups.
 - The detail of a CloudWatch alarm shows its extended statistic and the queries
