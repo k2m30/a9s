@@ -68,6 +68,7 @@ func cicdDefaultViews() map[string]ViewDef {
 				{Path: "ImageSizeInBytes"}, {Path: "ImageManifestMediaType"},
 				{Path: "ArtifactMediaType"}, {Path: "ImageScanStatus"},
 				{Path: "ImageScanFindingsSummary"}, {Path: "LastRecordedPullTime"},
+				{Path: "ScanFindings"}, {Path: "MoreFindings"},
 			},
 		},
 		"cfn_events": {

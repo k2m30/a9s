@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The detail of an ECR image names the 50 worst vulnerabilities of its scan,
+  with package and, under enhanced scanning, whether a fix exists, and how many
+  more there are.
 - The detail of an ECS service shows what its deployment runs: the containers
   of its task definition with image, command, health check, ports and log
   configuration, the task and execution roles, CPU, memory and volumes.

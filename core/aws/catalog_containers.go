@@ -280,6 +280,8 @@ var containersChildTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals 
 			"repository_name",
 			"status",
 		},
+		ComputedDetailPaths: []string{"ScanFindings", "MoreFindings"},
+		DetailEnrich:        enrichECRImage,
 		ChildFetcher: childFetcherWithClients(func(ctx context.Context, c *ServiceClients, parentCtx resource.ParentContext, continuationToken string) (resource.FetchResult, error) {
 			return FetchECRImages(ctx, c.ECR, parentCtx, continuationToken)
 		}),

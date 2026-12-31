@@ -1,0 +1,44 @@
+package unit_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/ecr"
+	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
+
+	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/resource"
+)
+
+// t261b3ECR is one page of 60 low findings, one critical after them, and a
+// further page AWS still holds.
+type t261b3ECR struct{ awsclient.ECRAPI }
+
+func (t261b3ECR) DescribeImageScanFindings(_ context.Context, _ *ecr.DescribeImageScanFindingsInput, _ ...func(*ecr.Options)) (*ecr.DescribeImageScanFindingsOutput, error) {
+	findings := make([]ecrtypes.ImageScanFinding, 60, 61)
+	for i := range findings {
+		findings[i] = ecrtypes.ImageScanFinding{Severity: ecrtypes.FindingSeverityLow}
+	}
+	findings = append(findings, ecrtypes.ImageScanFinding{Name: aws.String("CVE-0000-0001"), Severity: ecrtypes.FindingSeverityCritical})
+	return &ecr.DescribeImageScanFindingsOutput{ImageScanFindings: &ecrtypes.ImageScanFindings{Findings: findings}, NextToken: aws.String("more")}, nil
+}
+
+// DescribeImages counts an image's vulnerabilities and names none of them.
+func TestT261_ECRImage_ShowsWhichCVEIsCritical(t *testing.T) {
+	page, _ := t261b1Open(t, "ecr_images", "sha256:abc123def456")
+	for _, want := range []string{"CVE-2026-21001", "CRITICAL", "openssl", "3.0.11-1"} {
+		page.wantShown(t, "ScanFindings", want)
+	}
+
+	img := resource.Resource{ID: "sha256:1", Fields: map[string]string{"repository_name": "acme/api-service"}, RawStruct: ecrtypes.ImageDetail{ImageDigest: aws.String("sha256:1")}}
+	got, err := resource.GetDetailEnricher("ecr_images")(t.Context(), &awsclient.DetailEnrichmentCtx{Clients: &awsclient.ServiceClients{ECR: t261b3ECR{}}}, img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := got.RawStruct.(awsclient.ECRImageEnriched)
+	if len(e.ScanFindings) != 50 || e.ScanFindings[0].Name != "CVE-0000-0001" || e.MoreFindings != "11+" {
+		t.Errorf("shown %d, first %+v, more %q; want the 50 worst, critical first, and 11+ more", len(e.ScanFindings), e.ScanFindings[0], e.MoreFindings)
+	}
+}

@@ -16,6 +16,8 @@ detail_hashes:
   ImageScanStatus: 2ca6bec8486ef36e
   ImageScanFindingsSummary: bd378901519663af
   LastRecordedPullTime: 8d1cdaa18908ea58
+  ScanFindings: eff1b8bcc16e715c
+  MoreFindings: dd4c47c142d216a6
 list:
   Tag(s):
     key: image_tags
@@ -46,3 +48,5 @@ detail:
   - ImageScanStatus
   - ImageScanFindingsSummary
   - LastRecordedPullTime
+  - ScanFindings
+  - MoreFindings

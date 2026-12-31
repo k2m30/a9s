@@ -133,6 +133,15 @@ One bullet per distinct signal.
 - OUT OF SCOPE: the per-finding list `DescribeImageScanFindings` returns (`imageScanFindings.findings`), beyond its severity counts.
 - OUT OF SCOPE: `GetLifecyclePolicy` per repo (lifecycle policy inspection for cost/retention audit).
 
+### 3.4 On-Demand Detail Enrichment (`ecr_images`)
+
+Opening the detail, YAML, or JSON view of an image reads its scan findings. List views are never affected.
+
+- AWS API: `DescribeImageScanFindings`, one page of 1000
+- Payload: `ScanFindings`, the 50 worst by severity, each with its severity and what AWS names it by: CVE, link and package attributes under basic scanning; CVE, title, fix availability and vulnerable packages under enhanced. `MoreFindings` counts the rest, with a `+` when AWS holds further pages
+- Cache: none — a rescan changes the answer
+- Failure: a flash message; the rows show `not read: <cause>`. An image never scanned shows neither row
+
 ## 4. Issue Visualization
 
 Every signal from §3 lands on the surfaces S1–S5 that `docs/attention-signals.md § Visualization Surfaces` defines; that section is where the wave→surface mapping lives.
@@ -171,7 +180,7 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 
 ## 5. Out of Scope
 
-- All §3.3 Wave 3 signals (full per-finding detail, lifecycle policies).
+- All §3.3 Wave 3 signals (lifecycle policies).
 - Any UI element not listed in §4 — e.g. new columns, new icons, new views, new key bindings.
 - `ecs` as a related target — `docs/related-resources.md` § Explicitly excluded.
 - `eks` as a related target — image resolution lives in Kubernetes, not the EKS API; `ecr` → `ecs-task` covers ECS workloads, and EKS image usage is Wave 3.

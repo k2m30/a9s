@@ -402,6 +402,18 @@ func computeImageStatus(img ecrtypes.ImageDetail) string {
 	return ""
 }
 
+// ecrSeverities is the basic-scan severities, worst first.
+var ecrSeverities = []struct { //nolint:gochecknoglobals // static order
+	key  string
+	abbr string
+}{
+	{"CRITICAL", "C"},
+	{"HIGH", "H"},
+	{"MEDIUM", "M"},
+	{"LOW", "L"},
+	{"INFORMATIONAL", "I"},
+}
+
 // formatFindingCounts formats FindingSeverityCounts as "1C 3H 5M"
 // (only non-zero, sorted by severity: CRITICAL, HIGH, MEDIUM, LOW, INFORMATIONAL).
 func formatFindingCounts(counts map[string]int32, format func(n int) string) string {
@@ -409,19 +421,8 @@ func formatFindingCounts(counts map[string]int32, format func(n int) string) str
 		return ""
 	}
 
-	severityOrder := []struct {
-		key  string
-		abbr string
-	}{
-		{"CRITICAL", "C"},
-		{"HIGH", "H"},
-		{"MEDIUM", "M"},
-		{"LOW", "L"},
-		{"INFORMATIONAL", "I"},
-	}
-
 	var parts []string
-	for _, sev := range severityOrder {
+	for _, sev := range ecrSeverities {
 		if count, ok := counts[sev.key]; ok && count > 0 {
 			parts = append(parts, format(int(count))+sev.abbr)
 		}

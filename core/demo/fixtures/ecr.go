@@ -28,6 +28,10 @@ type ECRFixtures struct {
 	// RegistryScanning is the registry scanning configuration (for
 	// GetRegistryScanningConfiguration).
 	RegistryScanning *ecrtypes.RegistryScanningConfiguration
+	// ScanFindings maps an image digest to the findings its basic scan names.
+	// An image with a summary and none here is served one unnamed finding per
+	// count.
+	ScanFindings map[string][]ecrtypes.ImageScanFinding
 }
 
 // Repositories carrying the ecr posture findings. Each names the ONE demo
@@ -259,6 +263,7 @@ var sharedECRFixtures = shared(func() *ECRFixtures {
 				ImageScanFindingsSummary: &ecrtypes.ImageScanFindingsSummary{
 					FindingSeverityCounts: map[string]int32{
 						string(ecrtypes.FindingSeverityHigh): 3,
+						string(ecrtypes.FindingSeverityLow):  55,
 					},
 				},
 			},
@@ -332,6 +337,15 @@ var sharedECRFixtures = shared(func() *ECRFixtures {
 		Tags:              tags,
 		Policies:          policies,
 		LifecyclePolicies: lifecyclePolicies,
+		ScanFindings: map[string][]ecrtypes.ImageScanFinding{"sha256:abc123def456": {
+			basicScanFinding("CVE-2026-21001", ecrtypes.FindingSeverityCritical, "openssl", "3.0.11-1"),
+			basicScanFinding("CVE-2026-21002", ecrtypes.FindingSeverityCritical, "zlib1g", "1:1.2.13"),
+			basicScanFinding("CVE-2026-21003", ecrtypes.FindingSeverityHigh, "libc6", "2.36-9"),
+			basicScanFinding("CVE-2026-21004", ecrtypes.FindingSeverityHigh, "libexpat1", "2.5.0-1"),
+			basicScanFinding("CVE-2026-21005", ecrtypes.FindingSeverityHigh, "curl", "7.88.1-10"),
+			basicScanFinding("CVE-2026-21006", ecrtypes.FindingSeverityHigh, "libssh2-1", "1.10.0-3"),
+			basicScanFinding("CVE-2026-21007", ecrtypes.FindingSeverityHigh, "libxml2", "2.9.14"),
+		}},
 		RegistryScanning: &ecrtypes.RegistryScanningConfiguration{
 			ScanType: ecrtypes.ScanTypeBasic,
 			Rules: []ecrtypes.RegistryScanningRule{{
@@ -363,4 +377,15 @@ func NewECRFixtures() *ECRFixtures {
 
 func init() {
 	Register(Pin{ShortName: "ecr", Rows: 14, Issues: 1, CoverageGaps: []string{"dim"}})
+}
+
+// basicScanFinding is a finding as basic scanning reports one.
+func basicScanFinding(cve string, severity ecrtypes.FindingSeverity, pkg, version string) ecrtypes.ImageScanFinding {
+	return ecrtypes.ImageScanFinding{
+		Name: aws.String(cve), Severity: severity, Uri: aws.String("https://security-tracker.debian.org/tracker/" + cve),
+		Attributes: []ecrtypes.Attribute{
+			{Key: aws.String("package_name"), Value: aws.String(pkg)},
+			{Key: aws.String("package_version"), Value: aws.String(version)},
+		},
+	}
 }
