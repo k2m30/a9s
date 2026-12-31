@@ -15,12 +15,12 @@ import (
 )
 
 // checkSGVPC reads the vpc_id field directly from the SG resource.
-func checkSGVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkSGVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpcID := res.Fields["vpc_id"]
 	if vpcID == "" {
 		return foundNone("vpc", "vpcID")
 	}
-	return relatedResultTrunc("vpc", []string{vpcID}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{vpcID})
 }
 
 // checkSGEC2 scans the EC2 cache for instances whose SecurityGroups slice
@@ -117,7 +117,7 @@ func checkSGELB(ctx context.Context, clients any, res resource.Resource, cache r
 }
 
 // checkSGCFN checks the SG's tags for aws:cloudformation:stack-name.
-func checkSGCFN(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkSGCFN(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.SecurityGroup](res.RawStruct)
 	if !ok {
 		return NotRead("cfn")
@@ -126,19 +126,19 @@ func checkSGCFN(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 	if stackName == "" {
 		return foundNone("cfn", "stackName")
 	}
-	return relatedResultTrunc("cfn", []string{stackName}, false)
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // checkSGSG counts the security groups this group's own rules name: the
 // UserIdGroupPairs[].GroupId of its IpPermissions and IpPermissionsEgress
 // (https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_UserIdGroupPair.html).
-func checkSGSG(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkSGSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	sg, ok := assertStruct[ec2types.SecurityGroup](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
 	}
 	refs, foreign := sgRuleGroupIDs(sg)
-	return alsoPartial(relatedRefs("sg", refs, refContext(clients, cache, "sg")), foreign)
+	return alsoPartial(namedRelated(ctx, clients, cache, "sg", refs), foreign)
 }
 
 // checkSGLambda scans the Lambda cache for functions whose VpcConfig.SecurityGroupIds

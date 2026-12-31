@@ -100,8 +100,8 @@ func TestRelated_Lambda_Role_NotFound(t *testing.T) {
 	checker := lambdaCheckerByTarget(t, "role")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: role reference resolves by identity)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: the list lacks it and there is no client for its by-ID read", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -121,8 +121,8 @@ func TestRelated_Lambda_Role_CacheMissNoClients(t *testing.T) {
 	checker := lambdaCheckerByTarget(t, "role")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want -1 (unknown)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -473,7 +473,7 @@ func TestRelated_Lambda_SG_VPCFunction(t *testing.T) {
 		},
 	}
 	checker := lambdaCheckerByTarget(t, "sg")
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "sg", "sg-aaa111", "sg-bbb222"))
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
 	}
@@ -522,7 +522,7 @@ func TestRelated_Lambda_VPC_VPCFunction(t *testing.T) {
 		},
 	}
 	checker := lambdaCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "vpc", "vpc-12345678"))
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
 	}
@@ -587,7 +587,7 @@ func TestRelated_Lambda_KMS_WithKMSKey(t *testing.T) {
 		},
 	}
 	checker := lambdaCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "kms", "abcd-1234"))
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
 	}

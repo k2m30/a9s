@@ -179,7 +179,7 @@ func TestEC2RelatedCheckers_EBS_MatchesVolumeIDs(t *testing.T) {
 	}
 
 	checker := ec2CheckerByTarget(t, "ebs")
-	got := checker(context.Background(), nil, instance, resource.ResourceCache{})
+	got := checker(context.Background(), nil, instance, withRows(resource.ResourceCache{}, "ebs", "vol-abc", "vol-def"))
 
 	if got.Count() != 2 {
 		t.Errorf("checkEC2EBS: expected count=2, got %d", got.Count())
@@ -262,7 +262,7 @@ func TestEC2RelatedCheckers_EBS_SingleVolume(t *testing.T) {
 	}
 
 	checker := ec2CheckerByTarget(t, "ebs")
-	got := checker(context.Background(), nil, instance, resource.ResourceCache{})
+	got := checker(context.Background(), nil, instance, withRows(resource.ResourceCache{}, "ebs", "vol-only"))
 
 	if got.Count() != 1 {
 		t.Errorf("checkEC2EBS single volume: expected count=1, got %d", got.Count())
@@ -285,7 +285,7 @@ func TestEC2RelatedCheckers_EBS_DeduplicatesVolumeIDs(t *testing.T) {
 	}
 
 	checker := ec2CheckerByTarget(t, "ebs")
-	got := checker(context.Background(), nil, instance, resource.ResourceCache{})
+	got := checker(context.Background(), nil, instance, withRows(resource.ResourceCache{}, "ebs", "vol-dup"))
 
 	if got.Count() != 1 {
 		t.Errorf("checkEC2EBS should deduplicate volume IDs; expected count=1, got %d", got.Count())

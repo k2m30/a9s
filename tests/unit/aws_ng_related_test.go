@@ -205,8 +205,8 @@ func TestRelated_NG_Role_NotFound(t *testing.T) {
 	checker := ngCheckerByTarget(t, "role")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: role reference resolves by identity)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: the list lacks it and there is no client for its by-ID read", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -227,8 +227,8 @@ func TestRelated_NG_Role_CacheMissNoClients(t *testing.T) {
 	checker := ngCheckerByTarget(t, "role")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want -1 (unknown)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -367,7 +367,7 @@ func TestRelated_NG_AMI_Match(t *testing.T) {
 	res := ngSrcResourceWithLaunchTemplate(ltID, "1")
 
 	checker := ngCheckerByTarget(t, "ami")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "ami", "ami-0a1b2c3d4e5f60001"))
 
 	if result.Count() != 1 {
 		t.Fatalf("Count = %d, want 1", result.Count())
@@ -464,7 +464,7 @@ func TestRelated_NG_Subnet_Match(t *testing.T) {
 	}
 
 	checker := ngCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "subnet", "subnet-0a1b2c3d4e5f60001", "subnet-0a1b2c3d4e5f60002"))
 
 	if result.Count() != 2 {
 		t.Fatalf("Count = %d, want 2", result.Count())
@@ -529,7 +529,7 @@ func TestRelated_NG_SG_Found(t *testing.T) {
 	}
 
 	checker := ngCheckerByTarget(t, "sg")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sg", "sg-remote12345"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

@@ -184,7 +184,7 @@ func TestRel2DbcSubnetResolvesWhatItFinds(t *testing.T) {
 		},
 	}}}}
 	checker := dbcCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), clients, rel2DbcCluster("acme-aurora-subnet-group"), resource.ResourceCache{})
+	result := checker(context.Background(), clients, rel2DbcCluster("acme-aurora-subnet-group"), withRows(nil, "subnet", "subnet-prod-a", "subnet-prod-b"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())

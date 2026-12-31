@@ -68,7 +68,7 @@ func TestEC2Role_ResolvesRealRoleName_ViaGetInstanceProfile(t *testing.T) {
 	clients := &awsclient.ServiceClients{IAM: fake}
 
 	checker := ec2RoleCheckerByTarget(t)
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(nil, "role", "eks-test-node-role"))
 
 	if result.Count() != 1 {
 		t.Fatalf("Count = %d, want 1 (Err=%v)", result.Count(), result.Err())

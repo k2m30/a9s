@@ -511,7 +511,7 @@ func TestT11b_NodeGroupTemplateNamedByNameHasItsAMIRead(t *testing.T) {
 			if ami == nil {
 				t.Fatal("ng has no ami pivot")
 			}
-			got := ami.Checker(context.Background(), clients, row, nil)
+			got := ami.Checker(context.Background(), clients, row, withRows(nil, "ami", "ami-0acme000000000ng1"))
 			if ids := got.ResourceIDs(); len(ids) != 1 || ids[0] != "ami-0acme000000000ng1" {
 				t.Errorf("ng → ami pivot = %v (state %v), want [ami-0acme000000000ng1]", ids, got.State())
 			}

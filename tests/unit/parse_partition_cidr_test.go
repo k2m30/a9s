@@ -722,7 +722,7 @@ func TestEBRuleTargets_TargetsInTheSessionPartitionAreCounted(t *testing.T) {
 			}}}
 			result := checker(context.Background(), clients,
 				resource.Resource{ID: "default/acme-nightly", Name: "acme-nightly", Fields: map[string]string{"name": "acme-nightly", "event_bus": "default"}},
-				resource.ResourceCache{})
+				withRows(nil, "lambda", "acme-fn"))
 
 			if result.Count() != len(tc.wantIDs) {
 				t.Fatalf("Count = %d, want %d (ids %v)", result.Count(), len(tc.wantIDs), result.ResourceIDs())

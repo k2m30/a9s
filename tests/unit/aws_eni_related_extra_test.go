@@ -20,7 +20,7 @@ func TestRelated_ENI_VPC_Found(t *testing.T) {
 		Fields: map[string]string{"vpc_id": "vpc-0a1b2c3d4e5f60001"},
 	}
 	checker := eniCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "vpc", "vpc-0a1b2c3d4e5f60001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -62,7 +62,7 @@ func TestRelated_ENI_Subnet_Found(t *testing.T) {
 		},
 	}
 	checker := eniCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "subnet", "subnet-0abc001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -108,7 +108,7 @@ func TestRelated_ENI_ELB_ALBDescription(t *testing.T) {
 		},
 	}
 	checker := eniCheckerByTarget(t, "elb")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "elb", "acme-prod-web"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

@@ -208,7 +208,7 @@ func TestRelated_Logs_KMS_MatchByARN(t *testing.T) {
 	}
 
 	checker := logsCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "kms", "abcd-1234"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -228,7 +228,7 @@ func TestRelated_Logs_KMS_MatchByPlainKeyID(t *testing.T) {
 	}
 
 	checker := logsCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "kms", "mrk-abcd1234"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -443,7 +443,7 @@ func TestRelated_Logs_Kinesis_FoundViaSubscriptionFilter(t *testing.T) {
 	source := resource.Resource{ID: logGroupName}
 
 	checker := logsCheckerByTarget(t, "kinesis")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "kinesis", "acme-audit-stream"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -526,7 +526,7 @@ func TestRelated_Logs_S3_FoundViaSubscriptionFilter(t *testing.T) {
 	source := resource.Resource{ID: logGroupName}
 
 	checker := logsCheckerByTarget(t, "s3")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "s3", "acme-audit-logs-bucket"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -545,7 +545,7 @@ func TestRelated_Logs_S3_BucketWithPathPrefixExtractsBucketName(t *testing.T) {
 	source := resource.Resource{ID: "/aws/lambda/my-function"}
 
 	checker := logsCheckerByTarget(t, "s3")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "s3", "acme-audit-logs-bucket"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

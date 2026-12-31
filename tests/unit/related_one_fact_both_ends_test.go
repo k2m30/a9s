@@ -74,7 +74,7 @@ func TestRelatedOneFact_MultiAttachVolumeNamesEveryInstance(t *testing.T) {
 	}
 
 	row := ebsRowFor(t, vol)
-	got := ebsCheckerByTarget(t, "ec2")(context.Background(), nil, row, resource.ResourceCache{}).ResourceIDs()
+	got := ebsCheckerByTarget(t, "ec2")(context.Background(), nil, row, withRows(resource.ResourceCache{}, "ec2", "i-0a1b2c3d4e5f60001", "i-0a1b2c3d4e5f60002", "i-0a1b2c3d4e5f60003")).ResourceIDs()
 	slices.Sort(got)
 	if !slices.Equal(got, instances) {
 		t.Errorf("volume %s lists %v, want %v: a Multi-Attach volume is attached to all of them at once", volID, got, instances)
@@ -90,7 +90,7 @@ func TestRelatedOneFact_MultiAttachVolumeNamesEveryInstance(t *testing.T) {
 				},
 			},
 		}
-		ids := ec2RelatedChecker(t, "ebs")(context.Background(), nil, inst, resource.ResourceCache{}).ResourceIDs()
+		ids := ec2RelatedChecker(t, "ebs")(context.Background(), nil, inst, withRows(resource.ResourceCache{}, "ebs", "vol-0a1b2c3d4e5f60001")).ResourceIDs()
 		if !slices.Equal(ids, []string{volID}) {
 			t.Errorf("instance %s lists %v, want [%s]", id, ids, volID)
 		}
@@ -112,7 +112,7 @@ func TestRelatedOneFact_SingleAttachVolumeNamesOneInstance(t *testing.T) {
 			{VolumeId: aws.String(volID), InstanceId: aws.String(instID), State: ec2types.VolumeAttachmentStateAttached},
 		},
 	})
-	got := ebsCheckerByTarget(t, "ec2")(context.Background(), nil, row, resource.ResourceCache{}).ResourceIDs()
+	got := ebsCheckerByTarget(t, "ec2")(context.Background(), nil, row, withRows(resource.ResourceCache{}, "ec2", "i-0a1b2c3d4e5f60009")).ResourceIDs()
 	if !slices.Equal(got, []string{instID}) {
 		t.Errorf("volume %s lists %v, want [%s]", volID, got, instID)
 	}

@@ -148,14 +148,12 @@ func TestRelated_SSM_KMS_NilKeyId(t *testing.T) {
 }
 
 // TestRelated_SSM_NilClients: an alias no loaded key carries, with no client
-// to look it up, names no row; the count says one reference went unread.
-// The answer does not wait on the kms list, which never holds an AWS-managed
-// key.
+// to look it up, is not known to have a row or none.
 func TestRelated_SSM_NilClients(t *testing.T) {
 	checker := ssmCheckerByTarget(t, "kms")
 	result := checker(context.Background(), nil, ssmSecureRes(), resource.ResourceCache{})
 
-	if result.State() != domain.RelatedResolved || result.Count() != 0 || !result.Truncated() {
-		t.Errorf("State = %v, Count = %d, Truncated = %v, want resolved 0, truncated", result.State(), result.Count(), result.Truncated())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }

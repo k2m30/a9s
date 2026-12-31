@@ -8,6 +8,7 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	_ "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -104,8 +105,8 @@ func TestRelated_ENI_EC2_NotFound(t *testing.T) {
 	checker := eniCheckerByTarget(t, "ec2")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: the list lacks it and there is no client for its by-ID read", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -152,8 +153,8 @@ func TestRelated_ENI_EC2_CacheMissNoClients(t *testing.T) {
 	checker := eniCheckerByTarget(t, "ec2")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -218,8 +219,8 @@ func TestRelated_ENI_SG_NotFound(t *testing.T) {
 	checker := eniCheckerByTarget(t, "sg")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedResolved || result.Count() != 0 || result.Truncated() {
+		t.Errorf("State = %v, Count = %d, Truncated = %v, want an exact 0: the whole list holds no row of it", result.State(), result.Count(), result.Truncated())
 	}
 }
 
@@ -237,8 +238,8 @@ func TestRelated_ENI_SG_CacheMissNoClients(t *testing.T) {
 	checker := eniCheckerByTarget(t, "sg")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -319,7 +320,7 @@ func TestRelated_ENI_EIP_CacheMissNoClients(t *testing.T) {
 	checker := eniCheckerByTarget(t, "eip")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }

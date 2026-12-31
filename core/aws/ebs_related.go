@@ -14,12 +14,12 @@ import (
 )
 
 // checkEBSEC2 returns the EC2 instances this volume is attached to (Pattern F).
-func checkEBSEC2(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEBSEC2(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	attachedTo := res.Fields["attached_to"]
 	if attachedTo == "" {
 		return foundNone("ec2", "attachedTo")
 	}
-	return relatedResultTrunc("ec2", splitCSV(attachedTo), false)
+	return namedRelated(ctx, clients, cache, "ec2", splitCSV(attachedTo))
 }
 
 // checkEBSSnap searches the ebs-snap cache for snapshots of this volume (Pattern C).
@@ -53,7 +53,7 @@ func checkEBSKMS(ctx context.Context, clients any, res resource.Resource, cache 
 	if vol.KmsKeyId == nil || *vol.KmsKeyId == "" {
 		return foundNone("kms", "vol.KmsKeyId")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*vol.KmsKeyId})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*vol.KmsKeyId})
 }
 
 // checkEBSAlarm searches the alarm cache for alarms with a VolumeId dimension

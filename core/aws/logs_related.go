@@ -49,9 +49,7 @@ func subscribedRead(ctx context.Context, clients any, cache resource.ResourceCac
 	// A session without a CloudWatch Logs client leaves the subscriptions
 	// unread, not the relation: the other places it lives still answer.
 	read.noClient = false
-	ids, dropped := resolveRefs(target, destinationARNs(filters, service), refContext(clients, cache, target))
-	read.ids, read.partial = ids, read.partial || dropped
-	return read
+	return joinReads(read, namedTargets(ctx, clients, cache, target, destinationARNs(filters, service)))
 }
 
 // checkLogsAlarms reports the alarms watching this log group: the ones
@@ -149,7 +147,7 @@ func checkLogsKMS(ctx context.Context, clients any, res resource.Resource, cache
 	if keyID == "" {
 		return foundNone("kms", "lg.KmsKeyId")
 	}
-	return kmsRelated(ctx, clients, cache, []string{kmsRefFromField(keyID, res.Type)})
+	return namedByRegion(ctx, clients, cache, "kms", []string{kmsRefFromField(keyID, res.Type)})
 }
 
 // checkLogsAPIGW matches log groups whose name indicates API Gateway execution
@@ -296,8 +294,7 @@ func checkLogsS3(ctx context.Context, clients any, res resource.Resource, cache 
 			buckets = append(buckets, aws.ToString(t.Destination))
 		}
 	}
-	ids, dropped := resolveRefs("s3", buckets, refContext(clients, cache, "s3"))
-	return alsoRead(relatedResultTrunc("s3", ids, dropped), pagedRead(complete, err))
+	return alsoRead(namedRelated(ctx, clients, cache, "s3", buckets), pagedRead(complete, err))
 }
 
 // exportTaskWrites is the one predicate over ExportTaskStatus.code: a

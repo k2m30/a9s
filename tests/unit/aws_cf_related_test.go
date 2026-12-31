@@ -941,7 +941,7 @@ func TestRelated_CF_Lambda_DefaultBehaviorAssociation(t *testing.T) {
 
 	res := resource.Resource{ID: distID, Fields: map[string]string{}}
 	checker := cfCheckerByTarget(t, "lambda")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "lambda", "my-edge-fn"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -979,7 +979,7 @@ func TestRelated_CF_Lambda_CacheBehaviorAssociation(t *testing.T) {
 
 	res := resource.Resource{ID: distID, Fields: map[string]string{}}
 	checker := cfCheckerByTarget(t, "lambda")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "lambda", "cb-edge-fn"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

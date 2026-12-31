@@ -426,7 +426,7 @@ func TestRoleTrustPolicyPivotSubtractsDenyAndForeignUsers(t *testing.T) {
 			Path:     aws.String("/"),
 		},
 	}
-	got := relatedCheckerFor(t, "role", "iam-user")(context.Background(), nil, role, resource.ResourceCache{})
+	got := relatedCheckerFor(t, "role", "iam-user")(context.Background(), nil, role, withRows(nil, "iam-user", "alice", "bob", "carol"))
 	assertLocalPrincipals(t, got, "arn:aws:iam::123456789012:user/", []string{"alice"}, []string{"bob", "carol"})
 }
 
@@ -437,7 +437,7 @@ func TestSNSTopicPolicyPivotSubtractsDenyAndForeignRoles(t *testing.T) {
 		`{"Sid":"AllowPublishers","Effect":"Allow","Principal":{"AWS":["arn:aws:iam::123456789012:role/acme-publisher","arn:aws:iam::123456789012:role/acme-legacy","arn:aws:iam::210987654321:role/acme-auditor"]},"Action":"SNS:Publish","Resource":"`+arn+`"}`,
 		`{"Sid":"RetireLegacy","Effect":"Deny","Principal":{"AWS":"arn:aws:iam::123456789012:role/acme-legacy"},"Action":"SNS:Publish","Resource":"`+arn+`"}`,
 	)}
-	got := relatedCheckerFor(t, "sns", "role")(context.Background(), &awsclient.ServiceClients{SNS: f}, w5TopicRes("acme-alerts"), resource.ResourceCache{})
+	got := relatedCheckerFor(t, "sns", "role")(context.Background(), &awsclient.ServiceClients{SNS: f}, w5TopicRes("acme-alerts"), withRows(nil, "role", "acme-publisher", "acme-legacy", "acme-auditor"))
 	assertLocalPrincipals(t, got, "arn:aws:iam::123456789012:role/", []string{"acme-publisher"}, []string{"acme-legacy", "acme-auditor"})
 }
 

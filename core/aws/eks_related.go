@@ -115,8 +115,7 @@ func checkEKSLogs(ctx context.Context, clients any, res resource.Resource, cache
 
 // checkEKSSG extracts security group IDs from the EKS Cluster's
 // ResourcesVpcConfig (ClusterSecurityGroupId + SecurityGroupIds).
-// Pattern F — no cache needed.
-func checkEKSSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEKSSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ekstypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -133,12 +132,12 @@ func checkEKSSG(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 			ids = append(ids, sgID)
 		}
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkEKSVPC returns the VPC this EKS cluster runs in (Pattern R).
 // Reads ResourcesVpcConfig.VpcId from the Cluster RawStruct.
-func checkEKSVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEKSVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ekstypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("vpc")
@@ -146,12 +145,12 @@ func checkEKSVPC(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if raw.ResourcesVpcConfig == nil || raw.ResourcesVpcConfig.VpcId == nil || *raw.ResourcesVpcConfig.VpcId == "" {
 		return foundNone("vpc", "raw.ResourcesVpcConfig.VpcId")
 	}
-	return relatedResultTrunc("vpc", []string{*raw.ResourcesVpcConfig.VpcId}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{*raw.ResourcesVpcConfig.VpcId})
 }
 
 // checkEKSKMS extracts the KMS key ID from the EKS Cluster's EncryptionConfig.
 // The KeyArn has the form arn:aws:kms::ACCOUNT:key/KEY-ID; the key ID is the
-// last segment after "/". Pattern F — no cache needed.
+// last segment after "/".
 func checkEKSKMS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ekstypes.Cluster](res.RawStruct)
 	if !ok || len(raw.EncryptionConfig) == 0 ||
@@ -164,7 +163,7 @@ func checkEKSKMS(ctx context.Context, clients any, res resource.Resource, cache 
 		return foundNone("kms", "EncryptionConfig.Provider.KeyArn")
 	}
 	keyID := kmsRefFromField(*raw.EncryptionConfig[0].Provider.KeyArn, res.Type)
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // eksClusterRoles is the one reader of a cluster's role ARNs: Cluster.RoleArn,
@@ -179,10 +178,10 @@ func eksClusterRoles(cl ekstypes.Cluster) []string {
 	return roles
 }
 
-func checkEKSRole(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkEKSRole(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ekstypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("role")
 	}
-	return relatedRefs("role", eksClusterRoles(raw), refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", eksClusterRoles(raw))
 }

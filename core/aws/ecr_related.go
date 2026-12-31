@@ -187,7 +187,6 @@ func ecrCFNStackName(ctx context.Context, clients any, res resource.Resource) (s
 
 // checkECRKMS extracts the KMS key from the ECR Repository's
 // EncryptionConfiguration.KmsKey field. Returns the key ID (last segment after "/").
-// Pattern F — no cache needed.
 func checkECRKMS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	repo, ok := assertStruct[ecrtypes.Repository](res.RawStruct)
 	if !ok || repo.EncryptionConfiguration == nil || repo.EncryptionConfiguration.KmsKey == nil || *repo.EncryptionConfiguration.KmsKey == "" {
@@ -197,7 +196,7 @@ func checkECRKMS(ctx context.Context, clients any, res resource.Resource, cache 
 		return foundNone("kms", "repo.EncryptionConfiguration.KmsKey")
 	}
 	keyID := kmsRefFromField(*repo.EncryptionConfiguration.KmsKey, res.Type)
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkECREbRule counts the eb-rule rows whose event pattern matches an event

@@ -39,6 +39,7 @@ func efsW1Findings(lcs efstypes.LifeCycleState, numMT int32, encrypted *bool) ([
 // can also describe access points, each file system carries the IDs of its
 // access points (Fields["access_point_ids"]): a Lambda mounts an access point,
 // and only the file system's row can say which one is its own.
+// Fields["access_points_truncated"] is "true" when some of them went unread.
 func FetchEFSFileSystemsPage(ctx context.Context, api EFSDescribeFileSystemsAPI, continuationToken string) (resource.FetchResult, error) {
 	input := &efs.DescribeFileSystemsInput{
 		MaxItems: aws.Int32(DefaultPageSize),
@@ -57,9 +58,9 @@ func FetchEFSFileSystemsPage(ctx context.Context, api EFSDescribeFileSystemsAPI,
 	asked := 0
 	apAPI, listsAccessPoints := api.(EFSDescribeAccessPointsAPI)
 
-	for _, got := range readEach(ctx, output.FileSystems, func(ctx context.Context, fs efstypes.FileSystemDescription) ([]string, error) {
+	for _, got := range readEach(ctx, output.FileSystems, func(ctx context.Context, fs efstypes.FileSystemDescription) (pagedItems[string], error) {
 		if !listsAccessPoints || aws.ToString(fs.FileSystemId) == "" {
-			return nil, nil
+			return pagedItems[string]{}, nil
 		}
 		return efsAccessPointIDs(ctx, apAPI, *fs.FileSystemId)
 	}) {
@@ -107,7 +108,11 @@ func FetchEFSFileSystemsPage(ctx context.Context, api EFSDescribeFileSystemsAPI,
 			if got.err != nil {
 				failures = append(failures, FailedCall(fsID, got.err))
 			}
-			r.Fields["access_point_ids"] = strings.Join(got.answer, ",")
+			r.Fields["access_point_ids"] = strings.Join(got.answer.items, ",")
+			r.Fields["access_points_truncated"] = ""
+			if got.err != nil || !got.answer.complete {
+				r.Fields["access_points_truncated"] = "true"
+			}
 		}
 
 		resources = append(resources, r)
@@ -138,10 +143,10 @@ func FetchEFSFileSystemsPage(ctx context.Context, api EFSDescribeFileSystemsAPI,
 
 // efsAccessPointIDs: a walk stopped at PerParentPageCap (100 a page, against a quota of 10,000 access points per
 // file system) returns the IDs it read: a lower bound, and no call failed.
-func efsAccessPointIDs(ctx context.Context, api EFSDescribeAccessPointsAPI, fsID string) ([]string, error) {
+func efsAccessPointIDs(ctx context.Context, api EFSDescribeAccessPointsAPI, fsID string) (pagedItems[string], error) {
 	// DescribeAccessPoints pages by NextToken
 	// (https://docs.aws.amazon.com/efs/latest/ug/API_DescribeAccessPoints.html).
-	points, _, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]efstypes.AccessPointDescription, *string, error) {
+	points, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]efstypes.AccessPointDescription, *string, error) {
 		out, err := api.DescribeAccessPoints(ctx, &efs.DescribeAccessPointsInput{FileSystemId: &fsID, NextToken: token})
 		if err != nil {
 			return nil, nil, err
@@ -154,5 +159,5 @@ func efsAccessPointIDs(ctx context.Context, api EFSDescribeAccessPointsAPI, fsID
 			ids = append(ids, *ap.AccessPointId)
 		}
 	}
-	return ids, err
+	return pagedItems[string]{items: ids, complete: complete}, err
 }

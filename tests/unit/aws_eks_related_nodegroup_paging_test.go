@@ -96,7 +96,7 @@ func TestRelated_EKS_AMI_ReadsEveryNodegroupPage(t *testing.T) {
 	}
 
 	clients := &awsclient.ServiceClients{EKS: eksFake, EC2: ec2Fake}
-	result := eksCheckerByTarget(t, "ami")(context.Background(), clients, eksClusterSrcResource(), nil)
+	result := eksCheckerByTarget(t, "ami")(context.Background(), clients, eksClusterSrcResource(), withRows(nil, "ami", amiOne, amiTwo))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected Err: %v", result.Err())
@@ -145,7 +145,7 @@ func TestRelated_EKS_AMI_SinglePageDoesNotPageAgain(t *testing.T) {
 	}
 
 	clients := &awsclient.ServiceClients{EKS: eksFake, EC2: ec2Fake}
-	result := eksCheckerByTarget(t, "ami")(context.Background(), clients, eksClusterSrcResource(), nil)
+	result := eksCheckerByTarget(t, "ami")(context.Background(), clients, eksClusterSrcResource(), withRows(nil, "ami", "ami-0a1b2c3d4e5f60001"))
 
 	if calls != 1 {
 		t.Errorf("ListNodegroups called %d times, want 1 (no continuation token was returned)", calls)

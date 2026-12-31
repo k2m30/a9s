@@ -221,14 +221,14 @@ func TestDbcClusterMasterSecretARN_DualShape(t *testing.T) {
 func TestCheckDbcKMS_DualShape(t *testing.T) {
 	const kmsARN = "arn:aws:kms:us-east-1:123456789012:key/abcdef12-0000-0000-0000-000000000000"
 	const kmsUUID = "abcdef12-0000-0000-0000-000000000000"
-	emptyCache := resource.ResourceCache{}
+	keys := resource.ResourceCache{"kms": {Resources: []resource.Resource{{ID: kmsUUID}}}}
 
 	t.Run("docdb_extracts_uuid", func(t *testing.T) {
 		res := resource.Resource{
 			ID:        "prod-docdb",
 			RawStruct: docdbtypes.DBCluster{KmsKeyId: aws.String(kmsARN)},
 		}
-		result := checkDbcKMS(context.Background(), nil, res, emptyCache)
+		result := checkDbcKMS(context.Background(), nil, res, keys)
 		if result.TargetType() != "kms" {
 			t.Errorf("TargetType = %q, want kms", result.TargetType())
 		}
@@ -245,7 +245,7 @@ func TestCheckDbcKMS_DualShape(t *testing.T) {
 			ID:        "prod-aurora",
 			RawStruct: rdstypes.DBCluster{KmsKeyId: aws.String(kmsARN)},
 		}
-		result := checkDbcKMS(context.Background(), nil, res, emptyCache)
+		result := checkDbcKMS(context.Background(), nil, res, keys)
 		if result.Count() != 1 {
 			t.Errorf("Count = %d, want 1", result.Count())
 		}
@@ -259,7 +259,7 @@ func TestCheckDbcKMS_DualShape(t *testing.T) {
 			ID:        "prod-docdb-unencrypted",
 			RawStruct: docdbtypes.DBCluster{KmsKeyId: nil},
 		}
-		result := checkDbcKMS(context.Background(), nil, res, emptyCache)
+		result := checkDbcKMS(context.Background(), nil, res, keys)
 		if result.Count() != 0 {
 			t.Errorf("Count = %d, want 0 when KmsKeyId nil", result.Count())
 		}
@@ -270,7 +270,7 @@ func TestCheckDbcKMS_DualShape(t *testing.T) {
 			ID:        "prod-aurora-unencrypted",
 			RawStruct: rdstypes.DBCluster{KmsKeyId: nil},
 		}
-		result := checkDbcKMS(context.Background(), nil, res, emptyCache)
+		result := checkDbcKMS(context.Background(), nil, res, keys)
 		if result.Count() != 0 {
 			t.Errorf("Count = %d, want 0 when KmsKeyId nil", result.Count())
 		}

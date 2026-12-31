@@ -9,6 +9,7 @@ import (
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 
 	_ "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -87,8 +88,8 @@ func TestRelated_NAT_EIP_NoMatchWhenAllocIDNotInCache(t *testing.T) {
 	checker := natCheckerByTarget(t, "eip")
 	result := checker(context.Background(), nil, src, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedResolved || result.Count() != 0 || result.Truncated() {
+		t.Errorf("State = %v, Count = %d, Truncated = %v, want an exact 0: the whole list holds no row of it", result.State(), result.Count(), result.Truncated())
 	}
 }
 
@@ -101,7 +102,7 @@ func TestRelated_NAT_EIP_MatchByRawStructAllocationID(t *testing.T) {
 	src := natGatewaySource(natID, "vpc-0abc123def456789a", allocID, "eni-0aaa111111111111a")
 
 	checker := natCheckerByTarget(t, "eip")
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "eip", "eipalloc-0aaa111111111111a"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -162,8 +163,8 @@ func TestRelated_NAT_ENI_NoMatchWhenENINotInCache(t *testing.T) {
 	checker := natCheckerByTarget(t, "eni")
 	result := checker(context.Background(), nil, src, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: the list lacks it and there is no client for its by-ID read", result.State(), result.ResourceIDs())
 	}
 }
 

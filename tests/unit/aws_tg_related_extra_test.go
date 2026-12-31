@@ -15,7 +15,7 @@ import (
 func TestRelated_TG_VPC_Found(t *testing.T) {
 	res := tgSrcResource()
 	checker := tgCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "vpc", "vpc-abc123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -53,7 +53,7 @@ func TestRelated_TG_CFN_Found(t *testing.T) {
 	}
 
 	checker := tgCheckerByTarget(t, "cfn")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "cfn", "my-stack"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

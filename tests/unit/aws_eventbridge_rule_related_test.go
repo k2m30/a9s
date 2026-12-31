@@ -95,7 +95,7 @@ func TestNavigableFields_EbRule_RoleArn(t *testing.T) {
 func TestRelated_EbRule_Role_Match(t *testing.T) {
 	res := ebRuleRes("my-rule", "arn:aws:iam::123456789012:role/EventBridgeDeployRole")
 	checker := ebRuleCheckerByTarget(t, "role")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "role", "EventBridgeDeployRole"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -139,7 +139,7 @@ func TestRelated_EbRule_Kinesis_Match(t *testing.T) {
 		},
 	}
 	checker := ebRuleCheckerByTarget(t, "kinesis")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "kinesis", "my-stream"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -196,7 +196,7 @@ func TestRelated_EbRule_Lambda_Match(t *testing.T) {
 		},
 	}
 	checker := ebRuleCheckerByTarget(t, "lambda")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "lambda", "process-events"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -216,7 +216,7 @@ func TestRelated_EbRule_Lambda_NoVersion(t *testing.T) {
 		},
 	}
 	checker := ebRuleCheckerByTarget(t, "lambda")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "lambda", "my-func"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -236,7 +236,7 @@ func TestRelated_EbRule_Logs_Match(t *testing.T) {
 		},
 	}
 	checker := ebRuleCheckerByTarget(t, "logs")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "logs", "/aws/my-app"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -256,7 +256,7 @@ func TestRelated_EbRule_SFN_Match(t *testing.T) {
 		},
 	}
 	checker := ebRuleCheckerByTarget(t, "sfn")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "sfn", "my-state-machine"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -276,7 +276,7 @@ func TestRelated_EbRule_SNS_Match(t *testing.T) {
 		},
 	}
 	checker := ebRuleCheckerByTarget(t, "sns")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "sns", "arn:aws:sns:us-east-1:123456789012:my-alerts-topic"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -298,7 +298,7 @@ func TestRelated_EbRule_SQS_Match(t *testing.T) {
 		},
 	}
 	checker := ebRuleCheckerByTarget(t, "sqs")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "sqs", "my-queue"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

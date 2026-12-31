@@ -52,7 +52,7 @@ func TestInvalidateSESRuleSetCache(t *testing.T) {
 
 	checker := sesCheckerByTarget(t, "lambda")
 
-	result1 := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result1 := checker(context.Background(), clients, src, withRows(nil, "lambda", "ses-inbound"))
 	if result1.Err() != nil {
 		t.Fatalf("call 1: unexpected error: %v", result1.Err())
 	}
@@ -63,7 +63,7 @@ func TestInvalidateSESRuleSetCache(t *testing.T) {
 		t.Errorf("after call 1: mock.calls = %d, want 1", v1Mock.calls)
 	}
 
-	result2 := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result2 := checker(context.Background(), clients, src, withRows(nil, "lambda", "ses-inbound"))
 	if result2.Err() != nil {
 		t.Fatalf("call 2: unexpected error: %v", result2.Err())
 	}
@@ -78,7 +78,7 @@ func TestInvalidateSESRuleSetCache(t *testing.T) {
 	// cannot re-poison the active one.
 	clients.SetRuleSets(session.NewRuleSetStore())
 
-	result3 := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result3 := checker(context.Background(), clients, src, withRows(nil, "lambda", "ses-inbound"))
 	if result3.Err() != nil {
 		t.Fatalf("call 3: unexpected error: %v", result3.Err())
 	}
@@ -123,7 +123,7 @@ func TestHandleRefresh_SESDetailViewInvalidatesRuleSetCache(t *testing.T) {
 
 	checker := sesCheckerByTarget(t, "lambda")
 
-	r1 := checker(context.Background(), clients, src, resource.ResourceCache{})
+	r1 := checker(context.Background(), clients, src, withRows(nil, "lambda", "ses-handler"))
 	if r1.Count() != 1 {
 		t.Errorf("call 1: Count = %d, want 1", r1.Count())
 	}
@@ -131,7 +131,7 @@ func TestHandleRefresh_SESDetailViewInvalidatesRuleSetCache(t *testing.T) {
 		t.Fatalf("pre-condition: expected 1 API call after seeding cache, got %d", v1Mock.calls)
 	}
 
-	r2 := checker(context.Background(), clients, src, resource.ResourceCache{})
+	r2 := checker(context.Background(), clients, src, withRows(nil, "lambda", "ses-handler"))
 	if r2.Count() != 1 {
 		t.Errorf("call 2: Count = %d, want 1 (cached)", r2.Count())
 	}
@@ -169,7 +169,7 @@ func TestHandleRefresh_SESDetailViewInvalidatesRuleSetCache(t *testing.T) {
 	m = applyMsg(m, tea.KeyPressMsg{Code: -1, Text: "\x12"})
 	_ = m
 
-	r3 := checker(context.Background(), clients, src, resource.ResourceCache{})
+	r3 := checker(context.Background(), clients, src, withRows(nil, "lambda", "ses-handler"))
 	if r3.Count() != 1 {
 		t.Errorf("call 3: Count = %d, want 1 (fresh fetch)", r3.Count())
 	}

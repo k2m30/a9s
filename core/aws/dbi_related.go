@@ -15,7 +15,7 @@ import (
 )
 
 // checkDbiSG reads VpcSecurityGroups from the DBInstance RawStruct and returns their IDs.
-func checkDbiSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkDbiSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	db, ok := assertStruct[rdstypes.DBInstance](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -29,7 +29,7 @@ func checkDbiSG(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 	if len(ids) == 0 {
 		return foundNone("sg", "ids")
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkDbiKMS reads the KmsKeyId ARN from the DBInstance RawStruct and extracts the UUID suffix.
@@ -45,11 +45,11 @@ func checkDbiKMS(ctx context.Context, clients any, res resource.Resource, cache 
 	if keyID == "" {
 		return foundNone("kms", "keyID")
 	}
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkDbiSubnets reads DBSubnetGroup.Subnets from the DBInstance RawStruct and returns their IDs.
-func checkDbiSubnets(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkDbiSubnets(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	db, ok := assertStruct[rdstypes.DBInstance](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -66,7 +66,7 @@ func checkDbiSubnets(_ context.Context, _ any, res resource.Resource, _ resource
 	if len(ids) == 0 {
 		return foundNone("subnet", "ids")
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // checkDbiAlarm searches the alarm cache for alarms with a "DBInstanceIdentifier" dimension
@@ -158,7 +158,7 @@ func checkDbiSecrets(ctx context.Context, clients any, res resource.Resource, ca
 	return relatedResultTrunc("secrets", ids, truncated)
 }
 
-func checkDbiVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkDbiVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	inst, ok := assertStruct[rdstypes.DBInstance](res.RawStruct)
 	if !ok || inst.DBSubnetGroup == nil || inst.DBSubnetGroup.VpcId == nil || *inst.DBSubnetGroup.VpcId == "" {
 		if res.RawStruct == nil {
@@ -166,13 +166,13 @@ func checkDbiVPC(_ context.Context, _ any, res resource.Resource, _ resource.Res
 		}
 		return foundNone("vpc", "inst.DBSubnetGroup.VpcId")
 	}
-	return relatedResultTrunc("vpc", []string{*inst.DBSubnetGroup.VpcId}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{*inst.DBSubnetGroup.VpcId})
 }
 
 // checkDbiDBC returns the DB cluster this DB instance belongs to, if any.
 // DBInstance.DBClusterIdentifier is set only for cluster members; a member of
 // a cluster whose engine DB Clusters does not list has no row to open.
-func checkDbiDBC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkDbiDBC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	db, ok := assertStruct[rdstypes.DBInstance](res.RawStruct)
 	if !ok {
 		return NotRead("dbc")
@@ -184,13 +184,13 @@ func checkDbiDBC(_ context.Context, _ any, res resource.Resource, _ resource.Res
 		return foundNone("dbc", "db.Engine")
 	}
 	// In-body: DBClusterIdentifier IS the cluster's resource id (dbc keyed by identifier).
-	return relatedResultTrunc("dbc", []string{*db.DBClusterIdentifier}, false)
+	return namedRelated(ctx, clients, cache, "dbc", []string{*db.DBClusterIdentifier})
 }
 
 // checkDbiRole extracts IAM role ARNs from the DBInstance's AssociatedRoles
 // and MonitoringRoleArn fields. Each DBInstanceRole has a RoleArn; we extract
 // the role. MonitoringRoleArn is the enhanced monitoring role.
-func checkDbiRole(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkDbiRole(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	db, ok := assertStruct[rdstypes.DBInstance](res.RawStruct)
 	if !ok {
 		return NotRead("role")
@@ -204,7 +204,7 @@ func checkDbiRole(_ context.Context, clients any, res resource.Resource, cache r
 	if db.MonitoringRoleArn != nil && *db.MonitoringRoleArn != "" {
 		refs = append(refs, *db.MonitoringRoleArn)
 	}
-	return relatedRefs("role", refs, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", refs)
 }
 
 // checkDbiENI resolves the ENIs that RDS provisions for this DB instance via

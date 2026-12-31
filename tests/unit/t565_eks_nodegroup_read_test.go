@@ -42,7 +42,7 @@ func TestRelated_EKS_NodePivotsShareOneNodegroupRead(t *testing.T) {
 		"ami": {"ami-0aa1bb2cc3dd4ee01", "ami-0aa1bb2cc3dd4ee02", "ami-0aa1bb2cc3dd4ee05"},
 		"asg": {"acme-prod-workers", "eks-general-5ac9b2e4-0000-1111-2222-333344445555"},
 	} {
-		r := eksCheckerByTarget(t, target)(context.Background(), w.clients(), src, cache)
+		r := eksCheckerByTarget(t, target)(context.Background(), w.clients(), src, withRows(cache, "ami", "ami-0aa1bb2cc3dd4ee01", "ami-0aa1bb2cc3dd4ee02", "ami-0aa1bb2cc3dd4ee05"))
 		assertExactRelated(t, target, r, want)
 	}
 }

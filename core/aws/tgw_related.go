@@ -152,8 +152,8 @@ func checkTGWRole(ctx context.Context, clients any, res resource.Resource, cache
 	if out.Role == nil || out.Role.Arn == nil || *out.Role.Arn == "" {
 		return foundNone("role", "out.Role.Arn")
 	}
-	ids, dropped := resolveRefs("role", []string{*out.Role.Arn}, refContext(clients, cache, "role"))
-	return heuristicResult("role", ids, dropped)
+	read := associatedTargets(clients, cache, "role", []string{*out.Role.Arn})
+	return heuristicResult("role", read.ids, read.partial)
 }
 
 // checkTGWSubnet reports subnets this transit gateway is attached to via VPC

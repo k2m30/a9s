@@ -81,7 +81,7 @@ func TestRelated_SFN_Role_Found(t *testing.T) {
 	}
 
 	checker := sfnCheckerByTarget(t, "role")
-	result := checker(context.Background(), sfnClientsWithFake(fake), sfnExtSrc(sfnARN), resource.ResourceCache{})
+	result := checker(context.Background(), sfnClientsWithFake(fake), sfnExtSrc(sfnARN), withRows(resource.ResourceCache{}, "role", "sfn-execution-role"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -121,7 +121,7 @@ func TestRelated_SFN_KMS_Found(t *testing.T) {
 	}
 
 	checker := sfnCheckerByTarget(t, "kms")
-	result := checker(context.Background(), sfnClientsWithFake(fake), sfnExtSrc(sfnARN), resource.ResourceCache{})
+	result := checker(context.Background(), sfnClientsWithFake(fake), sfnExtSrc(sfnARN), withRows(resource.ResourceCache{}, "kms", "mrk-0123456789abcdef0123456789abcdef"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

@@ -20,7 +20,7 @@ import (
 )
 
 // checkLambdaSubnet extracts subnet IDs from Lambda VpcConfig.SubnetIds.
-func checkLambdaSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkLambdaSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	fn, ok := assertStruct[lambdatypes.FunctionConfiguration](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -34,12 +34,12 @@ func checkLambdaSubnet(_ context.Context, _ any, res resource.Resource, _ resour
 			ids = append(ids, s)
 		}
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // checkLambdaEFS reads the file systems behind Lambda FileSystemConfigs: each
 // Arn names an access point, which the efs resolver maps to its file system.
-func checkLambdaEFS(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkLambdaEFS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	fn, ok := assertStruct[lambdatypes.FunctionConfiguration](res.RawStruct)
 	if !ok {
 		return NotRead("efs")
@@ -50,7 +50,7 @@ func checkLambdaEFS(_ context.Context, clients any, res resource.Resource, cache
 			refs = append(refs, *cfg.Arn)
 		}
 	}
-	return relatedRefs("efs", refs, refContext(clients, cache, "efs"))
+	return namedRelated(ctx, clients, cache, "efs", refs)
 }
 
 // checkLambdaAPIGW reads which APIs invoke this function from their
@@ -144,7 +144,7 @@ func checkLambdaDDB(ctx context.Context, clients any, res resource.Resource, cac
 	if !ok || c == nil || c.Lambda == nil {
 		return NotRead("ddb")
 	}
-	return lambdaEventSourceRefs(ctx, c.Lambda, fnName, "ddb", "dynamodb", refContext(clients, cache, "ddb"))
+	return lambdaEventSourceRefs(ctx, c, cache, fnName, "ddb", "dynamodb")
 }
 
 // checkLambdaKinesis scans this Lambda's event source mappings for Kinesis
@@ -158,7 +158,7 @@ func checkLambdaKinesis(ctx context.Context, clients any, res resource.Resource,
 	if !ok || c == nil || c.Lambda == nil {
 		return NotRead("kinesis")
 	}
-	return lambdaEventSourceRefs(ctx, c.Lambda, fnName, "kinesis", "kinesis", refContext(clients, cache, "kinesis"))
+	return lambdaEventSourceRefs(ctx, c, cache, fnName, "kinesis", "kinesis")
 }
 
 // checkLambdaMSK scans this Lambda's event source mappings for MSK cluster
@@ -172,7 +172,7 @@ func checkLambdaMSK(ctx context.Context, clients any, res resource.Resource, cac
 	if !ok || c == nil || c.Lambda == nil {
 		return NotRead("msk")
 	}
-	return lambdaEventSourceRefs(ctx, c.Lambda, fnName, "msk", "kafka", refContext(clients, cache, "msk"))
+	return lambdaEventSourceRefs(ctx, c, cache, fnName, "msk", "kafka")
 }
 
 // The following checkers reverse-look the target cache for references back to
@@ -217,7 +217,7 @@ func checkLambdaSNS(ctx context.Context, clients any, res resource.Resource, cac
 		return keyMissing("sns", "res.ID")
 	}
 	rc := refContext(clients, cache, "lambda")
-	dlq := relatedRead{ids: lambdaDLQ(res, "sns")}
+	dlq := namedTargets(ctx, clients, cache, "sns", lambdaDLQ(res, "sns"))
 	subList, truncated, err := relatedResourcesFor(ctx, clients, cache, "sns-sub")
 	if subList == nil {
 		return relatedAnswer("sns", joinReads(dlq, unreadBy(err)))

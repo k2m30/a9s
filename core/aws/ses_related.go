@@ -281,7 +281,7 @@ func checkSESLambda(ctx context.Context, clients any, res resource.Resource, cac
 		return foundNone("lambda", "out")
 	}
 	filtered := sesActiveRulesFor(out.Rules, res.ID)
-	return relatedRefs("lambda", sesLambdaARNsFromRules(filtered), refContext(clients, cache, "lambda"))
+	return namedRelated(ctx, clients, cache, "lambda", sesLambdaARNsFromRules(filtered))
 }
 
 // checkSESS3 discovers S3 buckets where SES v1 inbound receipt rules deposit
@@ -289,7 +289,7 @@ func checkSESLambda(ctx context.Context, clients any, res resource.Resource, cac
 // (SES v1) once per fetch batch, filters by Recipients scoping, then walks
 // Rules[].Actions[].S3Action.BucketName. Returns Count: 0 for accounts with no
 // active receipt rule set — operator-honest absence.
-func checkSESS3(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkSESS3(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil {
 		return NotRead("s3")
@@ -304,7 +304,7 @@ func checkSESS3(ctx context.Context, clients any, res resource.Resource, _ resou
 	}
 	filtered := sesActiveRulesFor(out.Rules, res.ID)
 	buckets := sesS3BucketsFromRules(filtered)
-	return relatedResultTrunc("s3", buckets, false)
+	return namedRelated(ctx, clients, cache, "s3", buckets)
 }
 
 // sesLambdaARNsFromRules walks ReceiptRule actions and collects
@@ -346,7 +346,7 @@ func sesS3BucketsFromRules(rules []sestypes.ReceiptRule) []string {
 // checkSESSns checks the SES identity's configuration-set event destinations for
 // SNS topics (SnsDestination.TopicArn).
 // API: sesv2:GetEmailIdentity → ConfigurationSetName → sesv2:GetConfigurationSetEventDestinations → SnsDestination.TopicArn.
-func checkSESSns(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkSESSns(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	identityName := res.ID
 	if identityName == "" {
 		return keyMissing("sns", "identityName")
@@ -381,7 +381,7 @@ func checkSESSns(ctx context.Context, clients any, res resource.Resource, _ reso
 			ids = append(ids, *dest.SnsDestination.TopicArn)
 		}
 	}
-	return relatedResultTrunc("sns", ids, false)
+	return namedRelated(ctx, clients, cache, "sns", ids)
 }
 
 // truncatedResultSES returns a RelatedCheckResult with Truncated=true when the

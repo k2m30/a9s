@@ -24,7 +24,7 @@ func TestRelated_EIP_CFN_Found(t *testing.T) {
 		},
 	}
 	checker := eipCheckerByTarget(t, "cfn")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "cfn", "prod-network-stack"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -109,7 +109,7 @@ func TestRelated_EIP_ASG_FoundViaInstanceTag(t *testing.T) {
 	}
 
 	checker := eipCheckerByTarget(t, "asg")
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "asg", "prod-app-asg"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

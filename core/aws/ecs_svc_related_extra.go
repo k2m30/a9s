@@ -58,7 +58,7 @@ func checkECSSvcTasks(ctx context.Context, clients any, res resource.Resource, c
 
 // checkECSSvcSubnet extracts subnet IDs from Service's
 // NetworkConfiguration.AwsvpcConfiguration.Subnets. Pattern F.
-func checkECSSvcSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkECSSvcSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ecstypes.Service](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -72,7 +72,7 @@ func checkECSSvcSubnet(_ context.Context, _ any, res resource.Resource, _ resour
 			ids = append(ids, s)
 		}
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // checkECSSvcVPC derives the VPC from the service's subnets. Pattern C:
@@ -229,7 +229,7 @@ func checkECSSvcSecrets(ctx context.Context, clients any, res resource.Resource,
 	}
 
 	refs, _ := ecsSecretRefs(out.TaskDefinition)
-	return listedRelated(ctx, clients, cache, "secrets", refs, false)
+	return namedRelated(ctx, clients, cache, "secrets", refs)
 }
 
 // checkECSSvcSFN is a reverse-scan checker for the ecs-svc→sfn relationship.

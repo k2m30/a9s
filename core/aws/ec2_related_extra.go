@@ -14,7 +14,7 @@ import (
 
 // checkEC2AMI returns the AMI this EC2 instance was launched from (Pattern F).
 // Reads ImageId from the Instance RawStruct.
-func checkEC2AMI(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEC2AMI(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.Instance](res.RawStruct)
 	if !ok {
 		return NotRead("ami")
@@ -22,12 +22,12 @@ func checkEC2AMI(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if raw.ImageId == nil || *raw.ImageId == "" {
 		return foundNone("ami", "raw.ImageId")
 	}
-	return relatedResultTrunc("ami", []string{*raw.ImageId}, false)
+	return namedRelated(ctx, clients, cache, "ami", []string{*raw.ImageId})
 }
 
 // checkEC2ENI extracts network interface IDs from the EC2 Instance's
-// NetworkInterfaces slice (Pattern F — no cache needed).
-func checkEC2ENI(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+// NetworkInterfaces slice.
+func checkEC2ENI(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.Instance](res.RawStruct)
 	if !ok {
 		return NotRead("eni")
@@ -38,12 +38,12 @@ func checkEC2ENI(_ context.Context, _ any, res resource.Resource, _ resource.Res
 			ids = append(ids, *eni.NetworkInterfaceId)
 		}
 	}
-	return relatedResultTrunc("eni", ids, false)
+	return namedRelated(ctx, clients, cache, "eni", ids)
 }
 
 // checkEC2Subnet returns the subnet this EC2 instance runs in (Pattern F).
 // Reads SubnetId from the Instance RawStruct.
-func checkEC2Subnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEC2Subnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.Instance](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -51,7 +51,7 @@ func checkEC2Subnet(_ context.Context, _ any, res resource.Resource, _ resource.
 	if raw.SubnetId == nil || *raw.SubnetId == "" {
 		return foundNone("subnet", "raw.SubnetId")
 	}
-	return relatedResultTrunc("subnet", []string{*raw.SubnetId}, false)
+	return namedRelated(ctx, clients, cache, "subnet", []string{*raw.SubnetId})
 }
 
 // checkEC2KMS returns the KMS keys encrypting any EBS volumes attached to this
@@ -91,7 +91,7 @@ func checkEC2KMS(ctx context.Context, clients any, res resource.Resource, cache 
 			refs = append(refs, *vol.KmsKeyId)
 		}
 	}
-	reads := kmsReads(ctx, clients, cache, "", refs)
+	reads := namedReads(ctx, clients, cache, "kms", refsByRegion(refs))
 	reads[""] = joinReads(reads[""], relatedRead{partial: truncated})
 	return regionalAnswer(clients, "kms", reads)
 }

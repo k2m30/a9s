@@ -56,5 +56,5 @@ func checkCodeartifactKMS(ctx context.Context, clients any, res resource.Resourc
 	if out.Domain.EncryptionKey == nil || *out.Domain.EncryptionKey == "" {
 		return foundNone("kms", "out.Domain.EncryptionKey")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*out.Domain.EncryptionKey})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*out.Domain.EncryptionKey})
 }

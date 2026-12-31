@@ -267,7 +267,7 @@ func TestRelated_Redis_KMS(t *testing.T) {
 	}
 
 	checker := redisCheckerByTarget(t, "kms")
-	result := checker(context.Background(), clients, redisGraphRoot(), resource.ResourceCache{})
+	result := checker(context.Background(), clients, redisGraphRoot(), withRows(resource.ResourceCache{}, "kms", "11111111-1111-1111-1111-111111111111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -609,7 +609,7 @@ func TestRelated_Redis_VPC(t *testing.T) {
 	}
 
 	checker := redisCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), clients, redisGraphRoot(), resource.ResourceCache{})
+	result := checker(context.Background(), clients, redisGraphRoot(), withRows(resource.ResourceCache{}, "vpc", "vpc-prod-main"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -698,7 +698,7 @@ func TestRelated_Redis_Registration_KMSVPCNoTargetCache(t *testing.T) {
 		"sg":        true,
 		"sns":       true,
 		"subnet":    true,
-		"vpc":       false,
+		"vpc":       true,
 	}
 
 	defs := resource.GetRelated("redis")
@@ -797,7 +797,7 @@ func TestRelated_Redis_Alarm_TruncatedCacheNoMatches_ReturnsTruncatedResult(t *t
 	}
 }
 
-func TestRelated_Redis_Logs_TruncatedCacheWithMatches_ReturnsTruncated(t *testing.T) {
+func TestRelated_Redis_Logs_TruncatedCacheWithMatch_IsExact(t *testing.T) {
 	const logGroupName = "/aws/elasticache/redis/prod-redis-sessions/slow-log"
 	logRes := resource.Resource{
 		ID:     logGroupName,
@@ -817,7 +817,7 @@ func TestRelated_Redis_Logs_TruncatedCacheWithMatches_ReturnsTruncated(t *testin
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
 	}
-	if !result.Truncated() {
-		t.Errorf("Truncated = false, want true (truncated cache must propagate Truncated flag)")
+	if result.Truncated() {
+		t.Errorf("Truncated = true, want false: the one log group the source names has its row, so no unread page holds another")
 	}
 }

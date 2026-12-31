@@ -213,7 +213,7 @@ func TestRelated_SES_Sns_FixtureGraphRootMatchesOne(t *testing.T) {
 	src := sesFixtureSrcIdentity(fixtures.SESGraphRootIdentity)
 
 	checker := sesCheckerByTarget(t, "sns")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "sns", "arn:aws:sns:us-east-1:123456789012:ses-bounces"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (one SnsDestination in fixture)", result.Count())
@@ -515,7 +515,7 @@ func TestCheckSESLambda_ScopesByRecipient(t *testing.T) {
 			clients := sesV1Clients(&fakeSESV1{
 				responses: []sesV1Response{{output: ruleSetOutput, err: nil}},
 			})
-			result := checker(context.Background(), clients, st.resource, resource.ResourceCache{})
+			result := checker(context.Background(), clients, st.resource, withRows(nil, "lambda", "global-router", "sales-router", "support-router"))
 			if result.Err() != nil {
 				t.Fatalf("unexpected error: %v", result.Err())
 			}
@@ -575,7 +575,7 @@ func TestCheckSESLambda_ExtractsFunctionNameFromARN(t *testing.T) {
 	}
 
 	checker := sesCheckerByTarget(t, "lambda")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(nil, "lambda", "billing-webhook"))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected error: %v", result.Err())
@@ -651,7 +651,7 @@ func TestCheckSESS3_ScopesByRecipient(t *testing.T) {
 			clients := sesV1Clients(&fakeSESV1{
 				responses: []sesV1Response{{output: ruleSetOutput, err: nil}},
 			})
-			result := checker(context.Background(), clients, st.resource, resource.ResourceCache{})
+			result := checker(context.Background(), clients, st.resource, withRows(nil, "s3", sesBucketName("global"), sesBucketName("sales"), sesBucketName("support")))
 			if result.Err() != nil {
 				t.Fatalf("unexpected error: %v", result.Err())
 			}
@@ -708,12 +708,12 @@ func TestSESActiveReceiptRuleSet_RetriesAfterTransientError(t *testing.T) {
 
 	checker := sesCheckerByTarget(t, "lambda")
 
-	result1 := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result1 := checker(context.Background(), clients, src, withRows(nil, "lambda", "inbound-handler"))
 	if result1.State() != domain.RelatedError {
 		t.Errorf("call 1: State = %v, want RelatedError (transient API error)", result1.State())
 	}
 
-	result2 := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result2 := checker(context.Background(), clients, src, withRows(nil, "lambda", "inbound-handler"))
 	if result2.Count() != 1 {
 		t.Errorf("call 2: Count = %d, want 1 (error should not be cached — must retry after transient failure)", result2.Count())
 	}
@@ -721,7 +721,7 @@ func TestSESActiveReceiptRuleSet_RetriesAfterTransientError(t *testing.T) {
 		t.Errorf("call 2: unexpected error: %v", result2.Err())
 	}
 
-	result3 := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result3 := checker(context.Background(), clients, src, withRows(nil, "lambda", "inbound-handler"))
 	if result3.Count() != 1 {
 		t.Errorf("call 3: Count = %d, want 1 (success cached from call 2)", result3.Count())
 	}

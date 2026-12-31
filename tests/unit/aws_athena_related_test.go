@@ -104,7 +104,7 @@ func TestRelated_Athena_S3_Match(t *testing.T) {
 		Athena: newFakeAthenaWithS3URI("s3://my-athena-results/prefix/"),
 	}
 	checker := athenaCheckerByTarget(t, "s3")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "s3", "my-athena-results"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -137,7 +137,7 @@ func TestRelated_Athena_KMS_Match(t *testing.T) {
 		Athena: newFakeAthenaWithKMSKey("arn:aws:kms:us-east-1:123456789012:key/a1b2c3d4-1234-5678-abcd-111111111111"),
 	}
 	checker := athenaCheckerByTarget(t, "kms")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "kms", "a1b2c3d4-1234-5678-abcd-111111111111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -185,7 +185,7 @@ func TestRelated_Athena_Role_Match(t *testing.T) {
 		Athena: newFakeAthenaWithExecutionRole("arn:aws:iam::123456789012:role/AthenaSparkExecutionRole"),
 	}
 	checker := athenaCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "role", "AthenaSparkExecutionRole"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -217,7 +217,7 @@ func TestRelated_Athena_S3_PrimaryWorkgroup_NotUnknown(t *testing.T) {
 	res := resource.Resource{ID: "primary", Name: "primary", Fields: map[string]string{}}
 	clients := &awsclient.ServiceClients{Athena: fakes.NewAthena()}
 	checker := athenaCheckerByTarget(t, "s3")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "s3", "a9s-demo-healthy"))
 
 	if result.State() == domain.RelatedUnknown {
 		t.Errorf("checkAthenaS3(%q) with demo fixtures: State = RelatedUnknown, want resolved "+

@@ -138,7 +138,7 @@ func checkEC2EIP(ctx context.Context, clients any, res resource.Resource, cache 
 	return relatedResultTrunc("eip", ids, truncated)
 }
 
-func checkEC2EBS(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEC2EBS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	ids := ec2VolumeIDs(res)
 	if len(ids) == 0 {
 		return unreadZero(res, foundNone("ebs", "ids"))
@@ -148,7 +148,7 @@ func checkEC2EBS(_ context.Context, _ any, res resource.Resource, _ resource.Res
 		ordered = append(ordered, id)
 	}
 	sort.Strings(ordered)
-	return unreadZero(res, relatedResultTrunc("ebs", ordered, false))
+	return unreadZero(res, namedRelated(ctx, clients, cache, "ebs", ordered))
 }
 
 // checkEC2NodeGroups checks for EKS node groups associated with this EC2 instance.
@@ -228,15 +228,14 @@ func ec2AMISnapshots(ctx context.Context, clients any, cache resource.ResourceCa
 	}
 	for _, a := range amis {
 		if img, ok := assertStruct[ec2types.Image](a.RawStruct); ok && a.ID == imageID {
-			return relatedRead{ids: amiSnapshotIDs(img), failure: err}
+			return joinReads(namedTargets(ctx, clients, cache, "ebs-snap", amiSnapshotIDs(img)), relatedRead{failure: err})
 		}
 	}
 	return relatedRead{partial: truncated, failure: err}
 }
 
 // checkEC2SG extracts security group IDs from the EC2 Instance's SecurityGroups slice.
-// Pattern F — no cache needed.
-func checkEC2SG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEC2SG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.Instance](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -247,7 +246,7 @@ func checkEC2SG(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 			ids = append(ids, *sg.GroupId)
 		}
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 func ec2Identity(res resource.Resource) (instanceID, vpcID, stackName string) {
@@ -302,12 +301,12 @@ func tagValue(tags []ec2types.Tag, key string) string {
 
 // checkEC2VPC returns the VPC this EC2 instance runs in (Pattern F).
 // Reads vpc_id from Fields which is populated by the EC2 fetcher.
-func checkEC2VPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEC2VPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpcID := res.Fields["vpc_id"]
 	if vpcID == "" {
 		return foundNone("vpc", "vpcID")
 	}
-	return relatedResultTrunc("vpc", []string{vpcID}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{vpcID})
 }
 
 // checkEC2Role resolves the IAM role backing the EC2 Instance's instance
@@ -353,6 +352,5 @@ func checkEC2Role(ctx context.Context, clients any, res resource.Resource, cache
 			refs = append(refs, cmp.Or(aws.ToString(r.Arn), aws.ToString(r.RoleName)))
 		}
 	}
-	ids, dropped := resolveRefs("role", refs, refContext(clients, cache, "role"))
-	return relatedResultTrunc("role", ids, dropped)
+	return namedRelated(ctx, clients, cache, "role", refs)
 }

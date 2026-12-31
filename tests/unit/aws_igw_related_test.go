@@ -146,8 +146,8 @@ func TestRelated_IGW_VPC_CacheMissNoClients(t *testing.T) {
 	checker := igwCheckerByTarget(t, "vpc")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 

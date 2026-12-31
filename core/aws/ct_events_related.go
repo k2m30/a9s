@@ -101,7 +101,8 @@ func ctEventsMatchTarget(ctx context.Context, clients any, cache resource.Resour
 	}
 	rc := refContext(clients, cache, target)
 	rc.AccountID = cmp.Or(rc.AccountID, res.Fields["_ct.recipient_account"])
-	ids, _ := listedRefs(target, refs, rc, list)
+	rc.Targets = list
+	ids, _, _ := matchRefs(target, refs, rc)
 	return relatedResultTrunc(target, ids, truncated)
 }
 

@@ -58,7 +58,7 @@ func checkSFNLogs(ctx context.Context, clients any, res resource.Resource, cache
 			refs = append(refs, aws.ToString(g.LogGroupArn))
 		}
 	}
-	return relatedRefs("logs", refs, refContext(clients, cache, "logs"))
+	return namedRelated(ctx, clients, cache, "logs", refs)
 }
 
 func checkSFNAlarm(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
@@ -82,7 +82,7 @@ func checkSFNRole(ctx context.Context, clients any, res resource.Resource, cache
 	if out.RoleArn == nil || *out.RoleArn == "" {
 		return foundNone("role", "out.RoleArn")
 	}
-	return relatedRefs("role", []string{*out.RoleArn}, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", []string{*out.RoleArn})
 }
 
 // checkSFNKMS resolves the state machine's encryption KMS key via DescribeStateMachine
@@ -103,7 +103,7 @@ func checkSFNKMS(ctx context.Context, clients any, res resource.Resource, cache 
 		*out.EncryptionConfiguration.KmsKeyId == "" {
 		return foundNone("kms", "out")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*out.EncryptionConfiguration.KmsKeyId})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*out.EncryptionConfiguration.KmsKeyId})
 }
 
 // checkSFNLambda parses the state machine's ASL definition JSON (returned by
@@ -127,7 +127,7 @@ func checkSFNLambda(ctx context.Context, clients any, res resource.Resource, cac
 
 	var refs []string
 	sfnCollectLambdaRefs([]byte(*out.Definition), &refs)
-	return listedRelated(ctx, clients, cache, "lambda", refs, false)
+	return namedRelated(ctx, clients, cache, "lambda", refs)
 }
 
 // sfnCollectLambdaRefs walks an ASL definition JSON and appends to refs the

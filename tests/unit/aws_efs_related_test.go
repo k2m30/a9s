@@ -140,7 +140,7 @@ func TestRelated_EFS_KMS_GraphRoot(t *testing.T) {
 	source := efsGraphRootSource()
 	checker := efsCheckerByTarget(t, "kms")
 
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "kms", "efs-prod-app-data-key"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (ProdEFSKmsKeyID); RawStruct = %+v", result.Count(), source.RawStruct)

@@ -143,7 +143,7 @@ func TestRelated_LT_GraphRootPatternF(t *testing.T) {
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			checker := checkerByTarget(t, "lt", tc.target)
-			result := checker(context.Background(), nil, res, resource.ResourceCache{})
+			result := checker(context.Background(), nil, res, withRows(withRows(withRows(resource.ResourceCache{}, "ami", "ami-0a1b2c3d4e5f60001"), "kms", "a1b2c3d4-5678-90ab-cdef-111111111111"), "sg", "sg-0aaa111111111111a", "sg-0bbb222222222222b"))
 			if result.Count() != tc.want {
 				t.Errorf("Count = %d, want %d", result.Count(), tc.want)
 			}
@@ -187,7 +187,7 @@ func TestRelated_LT_EKSNodeRootCounts(t *testing.T) {
 
 	t.Run("subnet", func(t *testing.T) {
 		checker := checkerByTarget(t, "lt", "subnet")
-		result := checker(context.Background(), nil, res, resource.ResourceCache{})
+		result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "subnet", "subnet-0aaa111111111111a"))
 		if result.Count() != 1 {
 			t.Errorf("Count = %d, want 1", result.Count())
 		}
@@ -198,7 +198,7 @@ func TestRelated_LT_EKSNodeRootCounts(t *testing.T) {
 
 	t.Run("sg_via_network_interfaces_union", func(t *testing.T) {
 		checker := checkerByTarget(t, "lt", "sg")
-		result := checker(context.Background(), nil, res, resource.ResourceCache{})
+		result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sg", "sg-0bbb222222222222b"))
 		if result.Count() != 1 {
 			t.Errorf("Count = %d, want 1 (NetworkInterfaces[].Groups union)", result.Count())
 		}

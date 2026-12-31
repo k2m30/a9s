@@ -188,7 +188,7 @@ func TestMWAAS3_BucketNameIsUnchangedAndEveryPartitionResolves(t *testing.T) {
 				Name:            aws.String("acme-airflow"),
 				SourceBucketArn: aws.String(tc.arn),
 			}}
-			got := checker(context.Background(), parseClients("us-east-1"), res, resource.ResourceCache{})
+			got := checker(context.Background(), parseClients("us-east-1"), res, withRows(nil, "s3", "acme-airflow-dags"))
 			if got.Count() != len(tc.wantIDs) {
 				t.Fatalf("Count = %d, want %d (ids %v)", got.Count(), len(tc.wantIDs), got.ResourceIDs())
 			}

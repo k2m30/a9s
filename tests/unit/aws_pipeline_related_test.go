@@ -96,7 +96,7 @@ func TestRelated_Pipeline_CB_Match(t *testing.T) {
 		}),
 	}
 	checker := pipelineCheckerByTarget(t, "cb")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "cb", "my-build-project"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -159,7 +159,7 @@ func TestRelated_Pipeline_Role_Match(t *testing.T) {
 		}),
 	}
 	checker := pipelineCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "role", "CodePipelineServiceRole"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -208,7 +208,7 @@ func TestRelated_Pipeline_CFN_Match(t *testing.T) {
 		}),
 	}
 	checker := pipelineCheckerByTarget(t, "cfn")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "cfn", "prod-infra-stack"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -238,7 +238,7 @@ func TestRelated_Pipeline_ECR_Match(t *testing.T) {
 		}),
 	}
 	checker := pipelineCheckerByTarget(t, "ecr")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "ecr", "my-app-image"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -258,7 +258,7 @@ func TestRelated_Pipeline_ECSSvc_Match(t *testing.T) {
 		}),
 	}
 	checker := pipelineCheckerByTarget(t, "ecs-svc")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "ecs-svc", "acme-prod/my-production-service"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -281,7 +281,7 @@ func TestRelated_Pipeline_KMS_Match(t *testing.T) {
 		}),
 	}
 	checker := pipelineCheckerByTarget(t, "kms")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "kms", "deadbeef-aaaa-bbbb-cccc-000000000001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -317,7 +317,7 @@ func TestRelated_Pipeline_Lambda_Match(t *testing.T) {
 		}),
 	}
 	checker := pipelineCheckerByTarget(t, "lambda")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "lambda", "my-gate-function"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -337,7 +337,7 @@ func TestRelated_Pipeline_S3_ArtifactStore(t *testing.T) {
 		}),
 	}
 	checker := pipelineCheckerByTarget(t, "s3")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "s3", "my-pipeline-artifacts"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -357,7 +357,7 @@ func TestRelated_Pipeline_S3_DeployAction(t *testing.T) {
 		}),
 	}
 	checker := pipelineCheckerByTarget(t, "s3")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "s3", "my-website-bucket"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -377,7 +377,7 @@ func TestRelated_Pipeline_SNS_Match(t *testing.T) {
 		}),
 	}
 	checker := pipelineCheckerByTarget(t, "sns")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "sns", "arn:aws:sns:us-east-1:123456789012:pipeline-approvals"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

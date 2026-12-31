@@ -338,7 +338,7 @@ func TestDDB_Related_Kinesis_OneDestination(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{DynamoDB: kinesisClient}
 
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "kinesis", "orders-prod-cdc"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

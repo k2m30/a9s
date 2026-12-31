@@ -66,7 +66,7 @@ func checkAMIKMS(ctx context.Context, clients any, res resource.Resource, cache 
 			read.partial = true
 		}
 	}
-	reads := kmsReads(ctx, clients, cache, "", refs)
+	reads := namedReads(ctx, clients, cache, "kms", refsByRegion(refs))
 	reads[""] = joinReads(reads[""], read)
 	return regionalAnswer(clients, "kms", reads)
 }

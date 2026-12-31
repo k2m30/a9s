@@ -14,7 +14,7 @@ import (
 
 // checkIGWVPC extracts Attachments[0].VpcId from the IGW RawStruct and searches
 // the vpc cache for a matching resource.
-func checkIGWVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkIGWVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.InternetGateway](res.RawStruct)
 	if !ok {
 		return NotRead("vpc")
@@ -23,7 +23,7 @@ func checkIGWVPC(_ context.Context, _ any, res resource.Resource, _ resource.Res
 		return foundNone("vpc", "raw.Attachments[0].VpcId")
 	}
 	// The IGW's own Attachments[0].VpcId is the attached VPC.
-	return relatedResultTrunc("vpc", []string{*raw.Attachments[0].VpcId}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{*raw.Attachments[0].VpcId})
 }
 
 // checkIGWRTB searches the rtb cache for route tables that contain a route

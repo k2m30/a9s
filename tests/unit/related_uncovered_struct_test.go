@@ -325,7 +325,7 @@ func TestRelated_DBI_SG_ExtractsSecurityGroups(t *testing.T) {
 			},
 		},
 	}
-	got := checker(context.Background(), nil, res, nil)
+	got := checker(context.Background(), nil, res, withRows(nil, "sg", "sg-abc123"))
 	if got.Count() != 1 {
 		t.Errorf("expected Count=1, got %d", got.Count())
 	}
@@ -371,7 +371,7 @@ func TestRelated_DBC_SG_ExtractsSecurityGroups(t *testing.T) {
 			},
 		},
 	}
-	got := checker(context.Background(), nil, res, nil)
+	got := checker(context.Background(), nil, res, withRows(nil, "sg", "sg-docdb1"))
 	if got.Count() != 1 {
 		t.Errorf("expected Count=1, got %d", got.Count())
 	}
@@ -423,7 +423,7 @@ func TestRelated_DbcSnap_KMS_ExtractsKey(t *testing.T) {
 			KmsKeyId: aws.String("arn:aws:kms:us-east-1:123456789012:key/abc-def"),
 		},
 	}
-	got := checker(context.Background(), nil, res, nil)
+	got := checker(context.Background(), nil, res, withRows(nil, "kms", "abc-def"))
 	if got.Count() != 1 {
 		t.Errorf("expected Count=1, got %d", got.Count())
 	}
@@ -458,7 +458,7 @@ func TestRelated_MSK_SG_ExtractsFromProvisioned(t *testing.T) {
 			},
 		},
 	}
-	got := checker(context.Background(), nil, res, nil)
+	got := checker(context.Background(), nil, res, withRows(nil, "sg", "sg-msk1", "sg-msk2"))
 	if got.Count() != 2 {
 		t.Errorf("expected Count=2, got %d", got.Count())
 	}
@@ -489,7 +489,7 @@ func TestRelated_EbRule_Role_ExtractsRoleName(t *testing.T) {
 			RoleArn: aws.String("arn:aws:iam::123456789012:role/my-role"),
 		},
 	}
-	got := checker(context.Background(), nil, res, nil)
+	got := checker(context.Background(), nil, res, withRows(nil, "role", "my-role"))
 	if got.Count() != 1 {
 		t.Errorf("expected Count=1, got %d", got.Count())
 	}
@@ -531,7 +531,7 @@ func TestRelated_OpenSearch_Logs_ExtractsLogGroups(t *testing.T) {
 			},
 		},
 	}
-	got := checker(context.Background(), nil, res, nil)
+	got := checker(context.Background(), nil, res, withRows(nil, "logs", "/aws/opensearch/domains/my-domain/index-slow-logs"))
 	if got.Count() != 1 {
 		t.Errorf("expected Count=1, got %d", got.Count())
 	}

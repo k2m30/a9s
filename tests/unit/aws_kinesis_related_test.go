@@ -537,7 +537,7 @@ func TestRelated_Kinesis_KMS_BareKeyID(t *testing.T) {
 	source := resource.Resource{ID: streamName, Name: streamName}
 
 	checker := kinesisCheckerByTarget(t, "kms")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "kms", "mrk-00112233445566778899aabbccddeeff"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (bare key ID)", result.Count())

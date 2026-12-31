@@ -258,7 +258,7 @@ func TestRelated_OpenSearch_KMS(t *testing.T) {
 	cache := resource.ResourceCache{}
 
 	checker := opensearchCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, osGraphRootResource(), cache)
+	result := checker(context.Background(), nil, osGraphRootResource(), withRows(cache, "kms", "acme-opensearch-key"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -310,7 +310,7 @@ func TestRelated_OpenSearch_SG(t *testing.T) {
 	cache := resource.ResourceCache{}
 
 	checker := opensearchCheckerByTarget(t, "sg")
-	result := checker(context.Background(), nil, osGraphRootResource(), cache)
+	result := checker(context.Background(), nil, osGraphRootResource(), withRows(cache, "sg", "sg-demo-a1", "sg-demo-a2"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2 (two SGs in graph-root VPCOptions)", result.Count())
@@ -334,7 +334,7 @@ func TestRelated_OpenSearch_Subnet(t *testing.T) {
 	cache := resource.ResourceCache{}
 
 	checker := opensearchCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, osGraphRootResource(), cache)
+	result := checker(context.Background(), nil, osGraphRootResource(), withRows(cache, "subnet", "subnet-demo-a1", "subnet-demo-a2"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2 (two subnets in graph-root VPCOptions)", result.Count())
@@ -358,7 +358,7 @@ func TestRelated_OpenSearch_VPC(t *testing.T) {
 	cache := resource.ResourceCache{}
 
 	checker := opensearchCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, osGraphRootResource(), cache)
+	result := checker(context.Background(), nil, osGraphRootResource(), withRows(cache, "vpc", "vpc-demo-a"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

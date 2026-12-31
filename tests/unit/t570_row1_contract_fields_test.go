@@ -608,7 +608,7 @@ func TestT570_EC2EBSSnap_CountsTheAMIRootSnapshot(t *testing.T) {
 				imgs[i].BlockDeviceMappings = []ec2types.BlockDeviceMapping{{
 					DeviceName: aws.String("/dev/xvda"),
 					Ebs: &ec2types.EbsBlockDevice{
-						SnapshotId:          aws.String("snap-0orphan00000000c"),
+						SnapshotId:          aws.String("snap-orphan00000000c"),
 						VolumeSize:          aws.Int32(20),
 						VolumeType:          ec2types.VolumeTypeGp3,
 						DeleteOnTermination: aws.Bool(true),
@@ -620,7 +620,7 @@ func TestT570_EC2EBSSnap_CountsTheAMIRootSnapshot(t *testing.T) {
 		return imgs
 	}}
 	inst := t570Row(t, c, "ec2", "i-0a1b2c3d4e5f60003")
-	t570Contains(t, t570Pivot(t, c, inst, "ec2", "ebs-snap"), []string{"snap-0orphan00000000c"}, nil)
+	t570Contains(t, t570Pivot(t, c, inst, "ec2", "ebs-snap"), []string{"snap-orphan00000000c"}, nil)
 }
 
 type t570ELB struct {

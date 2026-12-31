@@ -25,5 +25,5 @@ func checkSSMKMS(ctx context.Context, clients any, res resource.Resource, cache 
 	if param.KeyId == nil || *param.KeyId == "" {
 		return foundNone("kms", "param.KeyId")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*param.KeyId})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*param.KeyId})
 }

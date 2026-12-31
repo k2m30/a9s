@@ -61,23 +61,23 @@ func checkDbcSnapKMS(ctx context.Context, clients any, res resource.Resource, ca
 	if keyID == "" {
 		return foundNone("kms", "keyID")
 	}
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkDbcSnapVPC reads VpcId from the DBClusterSnapshot RawStruct.
 // Handles both docdbtypes.DBClusterSnapshot and rdstypes.DBClusterSnapshot shapes.
-func checkDbcSnapVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkDbcSnapVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	if snap, ok := assertStruct[docdbtypes.DBClusterSnapshot](res.RawStruct); ok {
 		if snap.VpcId == nil || *snap.VpcId == "" {
 			return unreadZero(res, foundNone("vpc", "snap.VpcId"))
 		}
-		return unreadZero(res, relatedResultTrunc("vpc", []string{*snap.VpcId}, false))
+		return unreadZero(res, namedRelated(ctx, clients, cache, "vpc", []string{*snap.VpcId}))
 	}
 	if snap, ok := assertStruct[rdstypes.DBClusterSnapshot](res.RawStruct); ok {
 		if snap.VpcId == nil || *snap.VpcId == "" {
 			return unreadZero(res, foundNone("vpc", "snap.VpcId"))
 		}
-		return unreadZero(res, relatedResultTrunc("vpc", []string{*snap.VpcId}, false))
+		return unreadZero(res, namedRelated(ctx, clients, cache, "vpc", []string{*snap.VpcId}))
 	}
 	return unreadZero(res, foundNone("vpc", "the lookup completed"))
 }

@@ -56,20 +56,20 @@ func checkRoleEKS(ctx context.Context, clients any, res resource.Resource, cache
 // checkRoleIamGroup lists the IAM groups this role's trust policy grants.
 // The trust document is already fetched and URL-decoded by the role fetcher
 // and lives in Fields["assume_role_policy_document"]: 0 API calls.
-func checkRoleIamGroup(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	return roleTrustPrincipals(clients, res, cache, "iam-group", "group/")
+func checkRoleIamGroup(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+	return roleTrustPrincipals(ctx, clients, res, cache, "iam-group", "group/")
 }
 
 // checkRoleIamUser lists the IAM users this role's trust policy grants.
 // 0-call path.
-func checkRoleIamUser(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	return roleTrustPrincipals(clients, res, cache, "iam-user", "user/")
+func checkRoleIamUser(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+	return roleTrustPrincipals(ctx, clients, res, cache, "iam-user", "user/")
 }
 
 // roleTrustPrincipals resolves the principals of kind the role's trust
 // policy grants to target rows. A trust policy that does not parse leaves
 // the pivot unknown.
-func roleTrustPrincipals(clients any, res resource.Resource, cache resource.ResourceCache, target, kind string) resource.RelatedCheckResult {
+func roleTrustPrincipals(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache, target, kind string) resource.RelatedCheckResult {
 	doc := res.Fields["assume_role_policy_document"]
 	if doc == "" {
 		return foundNone(target, "assume_role_policy_document")
@@ -83,7 +83,7 @@ func roleTrustPrincipals(clients any, res resource.Resource, cache resource.Reso
 	if !ok {
 		return NotRead(target)
 	}
-	return relatedRefs(target, refs, rc)
+	return relatedAnswer(target, namedTargetsAs(ctx, clients, cache, target, refs, rc))
 }
 
 // roleNameFromARN is the role a role reference names (role.ID), or the

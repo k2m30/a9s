@@ -503,7 +503,7 @@ func TestT564_DBClusterListIsScopedByEngine(t *testing.T) {
 			}
 		}
 		docdbBefore, rdsBefore := ep.docdbSubnetGroupHit, ep.rdsSubnetGroupHit
-		got := subnetDef.Checker(context.Background(), clients, r, resource.ResourceCache{}).ResourceIDs()
+		got := subnetDef.Checker(context.Background(), clients, r, withRows(nil, "subnet", "subnet-0rdsside00000001")).ResourceIDs()
 		if !slices.Equal(got, []string{"subnet-0rdsside00000001"}) || ep.docdbSubnetGroupHit != docdbBefore || ep.rdsSubnetGroupHit == rdsBefore {
 			t.Errorf("%s subnet pivot %v (DocumentDB calls +%d, RDS calls +%d), want the RDS subnet group's subnet", id, got, ep.docdbSubnetGroupHit-docdbBefore, ep.rdsSubnetGroupHit-rdsBefore)
 		}

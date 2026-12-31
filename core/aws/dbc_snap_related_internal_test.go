@@ -166,6 +166,10 @@ func TestDbcSnapHelpers_DualShape(t *testing.T) {
 	const parentID = "prod-cluster"
 	const parentARN = "arn:aws:rds:us-east-1:123456789012:cluster:prod-cluster"
 	emptyCache := resource.ResourceCache{}
+	held := resource.ResourceCache{
+		"kms": {Resources: []resource.Resource{{ID: kmsUUID}}},
+		"vpc": {Resources: []resource.Resource{{ID: vpcID}}},
+	}
 
 	t.Run("checkDbcSnapDBC_docdb", func(t *testing.T) {
 		snap := docdbtypes.DBClusterSnapshot{
@@ -202,7 +206,7 @@ func TestDbcSnapHelpers_DualShape(t *testing.T) {
 	t.Run("checkDbcSnapKMS_docdb", func(t *testing.T) {
 		snap := docdbtypes.DBClusterSnapshot{KmsKeyId: aws.String(kmsARN)}
 		res := resource.Resource{ID: "snap-4", RawStruct: snap}
-		result := checkDbcSnapKMS(context.Background(), nil, res, emptyCache)
+		result := checkDbcSnapKMS(context.Background(), nil, res, held)
 		if result.TargetType() != "kms" {
 			t.Errorf("TargetType = %q, want kms", result.TargetType())
 		}
@@ -217,7 +221,7 @@ func TestDbcSnapHelpers_DualShape(t *testing.T) {
 	t.Run("checkDbcSnapKMS_rds", func(t *testing.T) {
 		snap := rdstypes.DBClusterSnapshot{KmsKeyId: aws.String(kmsARN)}
 		res := resource.Resource{ID: "snap-5", RawStruct: snap}
-		result := checkDbcSnapKMS(context.Background(), nil, res, emptyCache)
+		result := checkDbcSnapKMS(context.Background(), nil, res, held)
 		if result.Count() != 1 {
 			t.Errorf("Count = %d, want 1", result.Count())
 		}
@@ -229,7 +233,7 @@ func TestDbcSnapHelpers_DualShape(t *testing.T) {
 	t.Run("checkDbcSnapKMS_no_key", func(t *testing.T) {
 		snap := docdbtypes.DBClusterSnapshot{KmsKeyId: nil}
 		res := resource.Resource{ID: "snap-6", RawStruct: snap}
-		result := checkDbcSnapKMS(context.Background(), nil, res, emptyCache)
+		result := checkDbcSnapKMS(context.Background(), nil, res, held)
 		if result.Count() != 0 {
 			t.Errorf("Count = %d, want 0 when KmsKeyId nil", result.Count())
 		}
@@ -238,7 +242,7 @@ func TestDbcSnapHelpers_DualShape(t *testing.T) {
 	t.Run("checkDbcSnapVPC_docdb", func(t *testing.T) {
 		snap := docdbtypes.DBClusterSnapshot{VpcId: aws.String(vpcID)}
 		res := resource.Resource{ID: "snap-7", RawStruct: snap}
-		result := checkDbcSnapVPC(context.Background(), nil, res, emptyCache)
+		result := checkDbcSnapVPC(context.Background(), nil, res, held)
 		if result.TargetType() != "vpc" {
 			t.Errorf("TargetType = %q, want vpc", result.TargetType())
 		}
@@ -253,7 +257,7 @@ func TestDbcSnapHelpers_DualShape(t *testing.T) {
 	t.Run("checkDbcSnapVPC_rds", func(t *testing.T) {
 		snap := rdstypes.DBClusterSnapshot{VpcId: aws.String(vpcID)}
 		res := resource.Resource{ID: "snap-8", RawStruct: snap}
-		result := checkDbcSnapVPC(context.Background(), nil, res, emptyCache)
+		result := checkDbcSnapVPC(context.Background(), nil, res, held)
 		if result.Count() != 1 {
 			t.Errorf("Count = %d, want 1", result.Count())
 		}

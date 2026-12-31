@@ -155,6 +155,9 @@ func FetchKMSKeysByIDs(ctx context.Context, c *ServiceClients, ids []string) ([]
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	if c.KMS == nil {
+		return nil, errClientMissing
+	}
 
 	// Soft-fallback: aliases become empty strings, but any ListAliases
 	// failure is recorded so operators know aliases may be missing.

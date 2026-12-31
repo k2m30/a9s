@@ -60,7 +60,7 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Wave2:     IssueEnricher{Priority: 100, Signals: secretsSignals},
 		FieldKeys: []string{"secret_name", "description", "last_accessed", "last_changed", "rotation_enabled", "arn", "status"},
 		Related: []domain.RelatedDef{
-			{TargetType: "kms", DisplayName: "KMS Keys", Checker: checkSecretsKMS, NeedsTargetCache: true, Truncated: true, Mirror: true},
+			{TargetType: "kms", DisplayName: "KMS Keys", Checker: checkSecretsKMS, Truncated: true, Mirror: true},
 			{TargetType: "lambda", DisplayName: "Lambda (rotation)", Checker: checkSecretsLambda, NeedsTargetCache: true, Truncated: true, Distinct: "the rotation function in SecretListEntry.RotationLambdaARN"},
 			{TargetType: "cfn", DisplayName: "CloudFormation", Checker: checkSecretsCFN, NeedsTargetCache: true, Truncated: true},
 			{TargetType: "dbi", DisplayName: "RDS Instances", Checker: checkSecretsDBI, NeedsTargetCache: true, Truncated: true, Mirror: true},
@@ -68,9 +68,9 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 			{TargetType: "codeartifact", DisplayName: "CodeArtifact Repositories", Checker: checkSecretsCodeArtifact},
 			{TargetType: "eb", DisplayName: "Elastic Beanstalk", Checker: checkSecretsEB, NeedsTargetCache: true, Truncated: true},
 			{TargetType: "ecs-task", DisplayName: "ECS Tasks", Checker: checkSecretsECSTask, NeedsTargetCache: true, Truncated: true, Mirror: true},
-			{TargetType: "logs", DisplayName: "Log Groups", Checker: checkSecretsLogs, Truncated: true},
+			{TargetType: "logs", DisplayName: "Log Groups", Checker: checkSecretsLogs, NeedsTargetCache: true, Truncated: true},
 			{TargetType: "role", DisplayName: "IAM Roles", Checker: checkSecretsRole, Truncated: true},
-			{TargetType: "sns", DisplayName: "SNS Topics", Checker: checkSecretsSNS},
+			{TargetType: "sns", DisplayName: "SNS Topics", Checker: checkSecretsSNS, NeedsTargetCache: true, Truncated: true},
 			{TargetType: "ct-events", DisplayName: "CloudTrail Events", Checker: ctEventsCheckerFor("secrets")},
 		},
 		Navigable: []domain.NavigableField{
@@ -126,7 +126,7 @@ var secretsTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		}),
 		FieldKeys: []string{"name", "type", "version", "last_modified", "description"},
 		Related: []domain.RelatedDef{
-			{TargetType: "kms", DisplayName: "KMS Key", Checker: checkSSMKMS, NeedsTargetCache: true, Truncated: true},
+			{TargetType: "kms", DisplayName: "KMS Key", Checker: checkSSMKMS, Truncated: true},
 			{TargetType: "ct-events", DisplayName: "CloudTrail Events", Checker: ctEventsCheckerFor("ssm")},
 		},
 		Navigable: []domain.NavigableField{

@@ -47,25 +47,7 @@ func checkSNSSubLambda(ctx context.Context, clients any, res resource.Resource, 
 		return foundNone("lambda", "endpoint")
 	}
 
-	lambdaList, truncated, err := relatedResourcesFor(ctx, clients, cache, "lambda")
-	if err != nil {
-		return ReadFailed("lambda", err)
-	}
-	if lambdaList == nil {
-		return NotRead("lambda")
-	}
-	funcName, local := resource.ResolveRef("lambda", endpoint, refContext(clients, cache, "lambda"))
-	if !local {
-		return relatedResultTrunc("lambda", nil, true)
-	}
-
-	var ids []string
-	for _, lambdaRes := range lambdaList {
-		if lambdaRes.ID == funcName || lambdaRes.Name == funcName {
-			ids = append(ids, lambdaRes.ID)
-		}
-	}
-	return relatedResultTrunc("lambda", ids, truncated)
+	return namedRelated(ctx, clients, cache, "lambda", []string{endpoint})
 }
 
 // checkSNSSubSQS checks the sqs cache for the queue this subscription delivers to.
@@ -81,23 +63,5 @@ func checkSNSSubSQS(ctx context.Context, clients any, res resource.Resource, cac
 		return foundNone("sqs", "endpoint")
 	}
 
-	sqsList, truncated, err := relatedResourcesFor(ctx, clients, cache, "sqs")
-	if err != nil {
-		return ReadFailed("sqs", err)
-	}
-	if sqsList == nil {
-		return NotRead("sqs")
-	}
-	queueName, local := resource.ResolveRef("sqs", endpoint, refContext(clients, cache, "sqs"))
-	if !local {
-		return relatedResultTrunc("sqs", nil, true)
-	}
-
-	var ids []string
-	for _, sqsRes := range sqsList {
-		if sqsRes.ID == queueName || sqsRes.Name == queueName {
-			ids = append(ids, sqsRes.ID)
-		}
-	}
-	return relatedResultTrunc("sqs", ids, truncated)
+	return namedRelated(ctx, clients, cache, "sqs", []string{endpoint})
 }

@@ -249,7 +249,7 @@ func TestRelated_VPC_CFN_HasTag(t *testing.T) {
 	}
 
 	checker := vpcCheckerByTarget(t, "cfn")
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "cfn", "vpc-stack"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (VPC has CFN tag)", result.Count())

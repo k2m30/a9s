@@ -118,7 +118,7 @@ func dbcClusterMasterSecretARN(raw any) string {
 
 // checkDbcSG reads VpcSecurityGroups[] from the DBCluster RawStruct and returns their IDs.
 // Handles both docdb_types.DBCluster and rdstypes.DBCluster shapes.
-func checkDbcSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkDbcSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	ids, ok := dbcClusterVpcSecurityGroupIDs(res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -126,7 +126,7 @@ func checkDbcSG(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 	if len(ids) == 0 {
 		return foundNone("sg", "ids")
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkDbcAlarm searches the alarm cache for alarms with a "DBClusterIdentifier" dimension
@@ -222,7 +222,7 @@ func checkDbcDbcSnap(ctx context.Context, clients any, res resource.Resource, ca
 // concrete Subnets slice. For rdstypes.DBCluster (Aurora) shapes the call goes
 // to c.RDS; for docdb_types.DBCluster shapes it goes to c.DocDB.
 // See docs/resources/dbc.md.
-func checkDbcSubnet(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkDbcSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	sng, err := dbcSubnetGroup(ctx, clients, res)
 	if err != nil {
 		return ReadFailed("subnet", err)
@@ -236,13 +236,13 @@ func checkDbcSubnet(ctx context.Context, clients any, res resource.Resource, _ r
 			ids = append(ids, *s.SubnetIdentifier)
 		}
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // checkDbcVPC resolves the VPC that hosts the cluster's subnet group via a
 // single DescribeDBSubnetGroups call. Engine dispatch mirrors
 // checkDbcSubnet — Aurora rows use c.RDS, DocDB rows use c.DocDB.
-func checkDbcVPC(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkDbcVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	sng, err := dbcSubnetGroup(ctx, clients, res)
 	if err != nil {
 		return ReadFailed("vpc", err)
@@ -253,7 +253,7 @@ func checkDbcVPC(ctx context.Context, clients any, res resource.Resource, _ reso
 	if sng.VpcId == nil || *sng.VpcId == "" {
 		return foundNone("vpc", "sng.VpcId")
 	}
-	return relatedResultTrunc("vpc", []string{*sng.VpcId}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{*sng.VpcId})
 }
 
 // dbcSubnetGroup dispatches to the appropriate engine-specific helper based on
@@ -394,5 +394,5 @@ func checkDbcKMS(ctx context.Context, clients any, res resource.Resource, cache 
 		return unreadZero(res, foundNone("kms", "keyID"))
 	}
 	keyID = kmsRefFromField(keyID, res.Type)
-	return unreadZero(res, kmsRelated(ctx, clients, cache, []string{keyID}))
+	return unreadZero(res, namedByRegion(ctx, clients, cache, "kms", []string{keyID}))
 }

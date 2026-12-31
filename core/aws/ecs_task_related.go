@@ -15,7 +15,7 @@ import (
 
 // checkECSTaskService returns the ECS service this task belongs to (Pattern F).
 // For service-managed tasks, the Group field has the format "service:{service-name}".
-func checkECSTaskService(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkECSTaskService(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ecstypes.Task](res.RawStruct)
 	if !ok {
 		return NotRead("ecs-svc")
@@ -24,18 +24,18 @@ func checkECSTaskService(_ context.Context, clients any, res resource.Resource, 
 	if !ofService {
 		return foundNone("ecs-svc", "raw.Group")
 	}
-	return relatedRefs("ecs-svc", []string{ref}, refContext(clients, cache, "ecs-svc"))
+	return namedRelated(ctx, clients, cache, "ecs-svc", []string{ref})
 }
 
 // checkECSTaskCluster returns the ECS cluster this task belongs to (Pattern F):
 // ClusterArn, falling back to Fields["cluster"] (the cluster name) when the
 // RawStruct carries none.
-func checkECSTaskCluster(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkECSTaskCluster(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster := res.Fields["cluster"]
 	if raw, ok := assertStruct[ecstypes.Task](res.RawStruct); ok && raw.ClusterArn != nil && *raw.ClusterArn != "" {
 		cluster = *raw.ClusterArn
 	}
-	return relatedRefs("ecs", []string{cluster}, refContext(clients, cache, "ecs"))
+	return namedRelated(ctx, clients, cache, "ecs", []string{cluster})
 }
 
 // checkECSTaskLogs reports the log groups the containers of the task's
@@ -76,13 +76,5 @@ func checkECSTaskRole(ctx context.Context, clients any, res resource.Resource, c
 		return foundNone("role", "arns")
 	}
 
-	roleList, _, err := relatedResourcesFor(ctx, clients, cache, "role")
-	if err != nil {
-		return ReadFailed("role", err)
-	}
-	if roleList == nil {
-		return NotRead("role")
-	}
-	ids, lowerBound := listedRefs("role", arns, refContext(clients, cache, "role"), roleList)
-	return relatedResultTrunc("role", ids, lowerBound)
+	return namedRelated(ctx, clients, cache, "role", arns)
 }

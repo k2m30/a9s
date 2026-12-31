@@ -57,7 +57,7 @@ func checkECSASG(ctx context.Context, clients any, res resource.Resource, cache 
 			refs = append(refs, aws.ToString(p.AutoScalingGroupProvider.AutoScalingGroupArn))
 		}
 	}
-	return alsoRead(listedRelated(ctx, clients, cache, "asg", refs, failed), pagedRead(complete, err))
+	return alsoRead(alsoPartial(namedRelated(ctx, clients, cache, "asg", refs), failed), pagedRead(complete, err))
 }
 
 // checkECSEC2 reports the EC2 instances registered with this cluster as
@@ -117,7 +117,7 @@ func checkECSEC2(ctx context.Context, clients any, res resource.Resource, cache 
 	if err := errors.Join(batchErrs...); err != nil {
 		described = unreadBy(err)
 	}
-	return alsoRead(listedRelated(ctx, clients, cache, "ec2", ids, false), joinReads(listed, described))
+	return alsoRead(namedRelated(ctx, clients, cache, "ec2", ids), joinReads(listed, described))
 }
 
 // ecsContainerInstanceMember is the one predicate over ContainerInstance.Status
@@ -187,13 +187,5 @@ func checkECSLogs(ctx context.Context, clients any, res resource.Resource, cache
 	if group == "" {
 		return foundNone("logs", "the cluster's exec-command log configuration")
 	}
-	logList, _, err := relatedResourcesFor(ctx, clients, cache, "logs")
-	if err != nil {
-		return ReadFailed("logs", err)
-	}
-	if logList == nil {
-		return NotRead("logs")
-	}
-	ids, lowerBound := listedRefs("logs", []string{group}, refContext(clients, cache, "logs"), logList)
-	return relatedResultTrunc("logs", ids, lowerBound)
+	return namedRelated(ctx, clients, cache, "logs", []string{group})
 }

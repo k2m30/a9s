@@ -77,7 +77,7 @@ func TestRelated_Lambda_Subnet_VPCFunction(t *testing.T) {
 		},
 	}
 	checker := lambdaExtraCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "subnet", "subnet-aaa111", "subnet-bbb222"))
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
 	}
@@ -126,7 +126,7 @@ func TestRelated_Lambda_Subnet_EmptySubnetIDs(t *testing.T) {
 		},
 	}
 	checker := lambdaExtraCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "subnet", "subnet-valid"))
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (empty subnet ID skipped)", result.Count())
 	}

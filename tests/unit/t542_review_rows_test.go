@@ -482,7 +482,7 @@ func TestKMSRole_GrantToAnAssumedRoleSessionCountsTheRole(t *testing.T) {
 	clients := &awsclient.ServiceClients{KMS: kmsFake, Region: refRegion}
 	key := resource.Resource{ID: keyID, Name: "alias/acme-deploy-key", Type: "kms", RawStruct: kmstypes.KeyMetadata{KeyId: aws.String(keyID), Arn: aws.String(keyARN)}}
 
-	got := refChecker(t, "kms", "role")(context.Background(), clients, key, resource.ResourceCache{})
+	got := refChecker(t, "kms", "role")(context.Background(), clients, key, withRows(nil, "role", "acme-app", "acme-deployer"))
 	if ids := sortedIDs(got); !slices.Equal(ids, []string{"acme-app", "acme-deployer"}) || got.Truncated() || got.EffectiveState() != domain.RelatedResolved {
 		t.Errorf("kms → role = %v (state %v, truncated %v), want exactly [acme-app acme-deployer]", ids, got.EffectiveState(), got.Truncated())
 	}

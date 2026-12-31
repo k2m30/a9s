@@ -69,7 +69,7 @@ func TestRelated_MSK_KMS_Found(t *testing.T) {
 		},
 	}
 	checker := mskCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "kms", "mrk-abc1234567890123456789012345678"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -135,7 +135,7 @@ func TestRelated_MSK_Subnet_Found(t *testing.T) {
 		},
 	}
 	checker := mskCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "subnet", "subnet-aaa111", "subnet-bbb222", "subnet-ccc333"))
 
 	if result.Count() != 3 {
 		t.Errorf("Count = %d, want 3", result.Count())
@@ -275,7 +275,7 @@ func TestRelated_MSK_Logs_Found(t *testing.T) {
 		},
 	}
 	checker := mskCheckerByTarget(t, "logs")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "logs", "/msk/analytics-kafka-cluster/broker"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -353,7 +353,7 @@ func TestRelated_MSK_S3_Found(t *testing.T) {
 		},
 	}
 	checker := mskCheckerByTarget(t, "s3")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "s3", "my-msk-logs-bucket"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

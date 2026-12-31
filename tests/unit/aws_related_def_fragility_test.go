@@ -80,7 +80,7 @@ func TestCheckEKSAMI_SkipsDeletedLaunchTemplate(t *testing.T) {
 	clients := &awsclient.ServiceClients{EKS: fakeEKS, EC2: fakeEC2}
 	res := eksClusterSrcResource()
 	checker := eksCheckerByTarget(t, "ami")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "ami", amiGood))
 
 	if result.Count() != 1 {
 		t.Fatalf("Count = %d, want 1 (good NG contributes AMI even though deleted-LT NG was skipped); ResourceIDs=%v Err=%v",

@@ -24,13 +24,13 @@ func checkMSKAlarms(ctx context.Context, clients any, res resource.Resource, cac
 // checkMSKSG returns the security groups of the cluster's network: the
 // broker nodes' of a provisioned cluster, the VPC configurations' of a
 // serverless one.
-func checkMSKSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkMSKSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[kafkatypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
 	}
 	_, sgs := mskNetwork(cluster)
-	return relatedResultTrunc("sg", sgs, false)
+	return namedRelated(ctx, clients, cache, "sg", sgs)
 }
 
 // mskNetwork returns the subnets and security groups a cluster's network is
@@ -102,13 +102,13 @@ func checkMSKCFN(ctx context.Context, clients any, res resource.Resource, cache 
 }
 
 // checkMSKSubnet returns the subnets of the cluster's network (mskNetwork).
-func checkMSKSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkMSKSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[kafkatypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
 	}
 	subnets, _ := mskNetwork(cluster)
-	return relatedResultTrunc("subnet", subnets, false)
+	return namedRelated(ctx, clients, cache, "subnet", subnets)
 }
 
 // checkMSKVPC returns the VPCs that host the cluster's subnets, read off each
@@ -154,7 +154,7 @@ func checkMSKVPC(ctx context.Context, clients any, res resource.Resource, cache 
 // logs in LoggingInfo.BrokerLogs.CloudWatchLogs.LogGroup. ListClustersV2
 // returns kafkatypes.Cluster that carries LoggingInfo when set on the cluster;
 // when unset, Count: 0. This is a forward lookup.
-func checkMSKLogs(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkMSKLogs(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[kafkatypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("logs")
@@ -169,12 +169,12 @@ func checkMSKLogs(_ context.Context, _ any, res resource.Resource, _ resource.Re
 	if cw.Enabled == nil || !*cw.Enabled || cw.LogGroup == nil || *cw.LogGroup == "" {
 		return foundNone("logs", "cw.LogGroup")
 	}
-	return relatedResultTrunc("logs", []string{*cw.LogGroup}, false)
+	return namedRelated(ctx, clients, cache, "logs", []string{*cw.LogGroup})
 }
 
 // checkMSKS3 extracts the S3 bucket configured for broker log delivery in
 // LoggingInfo.BrokerLogs.S3.Bucket. Forward lookup from kafkatypes.Cluster.
-func checkMSKS3(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkMSKS3(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[kafkatypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("s3")
@@ -189,7 +189,7 @@ func checkMSKS3(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 	if s3Log.Enabled == nil || !*s3Log.Enabled || s3Log.Bucket == nil || *s3Log.Bucket == "" {
 		return foundNone("s3", "s3Log.Bucket")
 	}
-	return relatedResultTrunc("s3", []string{*s3Log.Bucket}, false)
+	return namedRelated(ctx, clients, cache, "s3", []string{*s3Log.Bucket})
 }
 
 // checkMSKSecrets returns the Secrets Manager secrets associated with the
@@ -232,7 +232,7 @@ func checkMSKSecrets(ctx context.Context, clients any, res resource.Resource, ca
 	if err != nil && isAWSRefusal(err) {
 		read = relatedRead{unread: true}
 	}
-	return alsoRead(listedRelated(ctx, clients, cache, "secrets", arns, false), read)
+	return alsoRead(namedRelated(ctx, clients, cache, "secrets", arns), read)
 }
 
 // mskSCRAMEnabled reports whether a provisioned cluster accepts SASL/SCRAM.
@@ -256,5 +256,5 @@ func checkMSKKMS(ctx context.Context, clients any, res resource.Resource, cache 
 		}
 		return foundNone("kms", "EncryptionAtRest.DataVolumeKMSKeyId")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*cluster.Provisioned.EncryptionInfo.EncryptionAtRest.DataVolumeKMSKeyId})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*cluster.Provisioned.EncryptionInfo.EncryptionAtRest.DataVolumeKMSKeyId})
 }

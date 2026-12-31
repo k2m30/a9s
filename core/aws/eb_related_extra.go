@@ -54,7 +54,7 @@ func checkEbELB(ctx context.Context, clients any, res resource.Resource, cache r
 	for _, lb := range out.EnvironmentResources.LoadBalancers {
 		refs = append(refs, aws.ToString(lb.Name))
 	}
-	return listedRelated(ctx, clients, cache, "elb", refs, false)
+	return namedRelated(ctx, clients, cache, "elb", refs)
 }
 
 // checkEbTG resolves target groups for this EB environment.
@@ -160,7 +160,7 @@ func checkEbTG(ctx context.Context, clients any, res resource.Resource, cache re
 // elasticbeanstalk:DescribeConfigurationSettings OptionSettings:
 //   - aws:autoscaling:launchconfiguration / SecurityGroups (comma-separated IDs)
 //   - aws:elbv2:loadbalancer / SecurityGroups (comma-separated IDs)
-func checkEbSG(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEbSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	eb, ok := assertStruct[ebtypes.EnvironmentDescription](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -224,7 +224,7 @@ func checkEbSG(ctx context.Context, clients any, res resource.Resource, _ resour
 			}
 		}
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkEbRole resolves IAM roles for this EB environment via configuration settings.
@@ -296,9 +296,8 @@ func checkEbRole(ctx context.Context, clients any, res resource.Resource, cache 
 		}
 	}
 	roles, read := instanceProfileRoles(ctx, clients, "eb-related: GetInstanceProfile", profiles)
-	ids, dropped := resolveRefs("role", append(refs, roles...), refContext(clients, cache, "role"))
 	read.unread = read.partial
-	return relatedAnswer("role", joinReads(relatedRead{ids: ids, partial: dropped}, read))
+	return relatedAnswer("role", joinReads(namedTargets(ctx, clients, cache, "role", append(refs, roles...)), read))
 }
 
 // checkEbS3 reports the bucket of the source bundle this environment runs:
@@ -307,7 +306,7 @@ func checkEbRole(ctx context.Context, clients any, res resource.Resource, cache 
 // (https://docs.aws.amazon.com/elasticbeanstalk/latest/api/API_EnvironmentDescription.html),
 // read with DescribeApplicationVersions. The application's other versions are
 // not deployed here.
-func checkEbS3(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEbS3(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	eb, ok := assertStruct[ebtypes.EnvironmentDescription](res.RawStruct)
 	if !ok {
 		return NotRead("s3")
@@ -340,5 +339,5 @@ func checkEbS3(ctx context.Context, clients any, res resource.Resource, _ resour
 			buckets = append(buckets, *av.SourceBundle.S3Bucket)
 		}
 	}
-	return alsoRead(relatedResultTrunc("s3", buckets, false), pagedRead(complete, err))
+	return alsoRead(namedRelated(ctx, clients, cache, "s3", buckets), pagedRead(complete, err))
 }

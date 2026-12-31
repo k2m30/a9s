@@ -20,7 +20,7 @@ func checkRedshiftAlarms(ctx context.Context, clients any, res resource.Resource
 
 // checkRedshiftSG extracts security group IDs from the Redshift Cluster's
 // VpcSecurityGroups slice.
-func checkRedshiftSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkRedshiftSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[redshifttypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -31,12 +31,12 @@ func checkRedshiftSG(_ context.Context, _ any, res resource.Resource, _ resource
 			ids = append(ids, *vsg.VpcSecurityGroupId)
 		}
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkRedshiftVPC returns the VPC this Redshift cluster runs in.
 // Reads Cluster.VpcId from the RawStruct.
-func checkRedshiftVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkRedshiftVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[redshifttypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("vpc")
@@ -44,11 +44,11 @@ func checkRedshiftVPC(_ context.Context, _ any, res resource.Resource, _ resourc
 	if cluster.VpcId == nil || *cluster.VpcId == "" {
 		return foundNone("vpc", "cluster.VpcId")
 	}
-	return relatedResultTrunc("vpc", []string{*cluster.VpcId}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{*cluster.VpcId})
 }
 
 // checkRedshiftRole extracts IAM role ARNs from the Redshift Cluster's IamRoles slice.
-func checkRedshiftRole(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkRedshiftRole(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[redshifttypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("role")
@@ -62,7 +62,7 @@ func checkRedshiftRole(_ context.Context, clients any, res resource.Resource, ca
 			refs = append(refs, *r.IamRoleArn)
 		}
 	}
-	return relatedRefs("role", refs, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", refs)
 }
 
 // checkRedshiftKMS extracts the KMS key ID from the Redshift Cluster's KmsKeyId
@@ -76,7 +76,7 @@ func checkRedshiftKMS(ctx context.Context, clients any, res resource.Resource, c
 		return foundNone("kms", "KmsKeyId")
 	}
 	keyID := kmsRefFromField(*cluster.KmsKeyId, res.Type)
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkRedshiftCFN checks the Cluster's Tags for aws:cloudformation:stack-name
@@ -153,7 +153,7 @@ func checkRedshiftSecrets(ctx context.Context, clients any, res resource.Resourc
 // redshift:DescribeLoggingStatus call. When LogDestinationType
 // is cloudwatch, one log-group ID is emitted per enabled LogExports[] entry
 // following the /aws/redshift/cluster/{clusterID}/{logExport} naming convention.
-func checkRedshiftLogs(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkRedshiftLogs(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	status, err := redshiftLoggingStatus(ctx, clients, res)
 	if err != nil {
 		return ReadFailed("logs", err)
@@ -182,13 +182,13 @@ func checkRedshiftLogs(ctx context.Context, clients any, res resource.Resource, 
 	for _, export := range status.LogExports {
 		ids = append(ids, "/aws/redshift/cluster/"+clusterID+"/"+export)
 	}
-	return relatedResultTrunc("logs", ids, false)
+	return namedRelated(ctx, clients, cache, "logs", ids)
 }
 
 // checkRedshiftS3 resolves the audit-log S3 bucket via a single
 // redshift:DescribeLoggingStatus call. BucketName is set only
 // when the cluster logs to S3 (not CloudWatch).
-func checkRedshiftS3(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkRedshiftS3(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	status, err := redshiftLoggingStatus(ctx, clients, res)
 	if err != nil {
 		return ReadFailed("s3", err)
@@ -202,12 +202,12 @@ func checkRedshiftS3(ctx context.Context, clients any, res resource.Resource, _ 
 	if status.BucketName == nil || *status.BucketName == "" {
 		return foundNone("s3", "status.BucketName")
 	}
-	return relatedResultTrunc("s3", []string{*status.BucketName}, false)
+	return namedRelated(ctx, clients, cache, "s3", []string{*status.BucketName})
 }
 
 // checkRedshiftSubnet resolves the cluster's subnet-group members via a
 // single redshift:DescribeClusterSubnetGroups call.
-func checkRedshiftSubnet(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkRedshiftSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[redshifttypes.Cluster](res.RawStruct)
 	if !ok || cluster.ClusterSubnetGroupName == nil || *cluster.ClusterSubnetGroupName == "" {
 		return NotRead("subnet")
@@ -239,7 +239,7 @@ func checkRedshiftSubnet(ctx context.Context, clients any, res resource.Resource
 			ids = append(ids, *sn.SubnetIdentifier)
 		}
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // redshiftLoggingStatus performs a single DescribeLoggingStatus call for this

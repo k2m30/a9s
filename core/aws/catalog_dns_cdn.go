@@ -136,7 +136,7 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 			{TargetType: "acm", DisplayName: "ACM Certificates", Checker: checkCfACM, Truncated: true, Mirror: true},
 			{TargetType: "r53", DisplayName: "Route 53 Zones", Checker: checkCfR53, Truncated: true, Mirror: true},
 			{TargetType: "alarm", DisplayName: "CloudWatch Alarms", Checker: checkCfAlarm, Truncated: true},
-			{TargetType: "lambda", DisplayName: "Lambda@Edge", Checker: checkCfLambda, Mirror: true},
+			{TargetType: "lambda", DisplayName: "Lambda@Edge", Checker: checkCfLambda, Truncated: true, Mirror: true},
 			{TargetType: "ct-events", DisplayName: "CloudTrail Events", Checker: ctEventsCheckerFor("cf")},
 		},
 		Findings: []catalog.FindingDef{
@@ -249,11 +249,11 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 		IssueEnricherFieldKeys: signalFields(apigwSignals...),
 		Related: []domain.RelatedDef{
 			{TargetType: "logs", DisplayName: "Log Groups", Checker: checkApigwLogs, NeedsTargetCache: true, Truncated: true, Distinct: "groups named for this API by convention, API-Gateway-Execution-Logs_<id>/ or /aws/apigateway/<name>"},
-			{TargetType: "lambda", DisplayName: "Lambda Functions", Checker: checkApigwLambda, Truncated: true, Distinct: "the functions this API's integrations invoke, from each integration's URI"},
-			{TargetType: "acm", DisplayName: "ACM Certificates", Checker: checkApigwACM, Truncated: true, Distinct: "the certificates on this API's mapped custom domains, from DomainNameConfigurations"},
+			{TargetType: "lambda", DisplayName: "Lambda Functions", Checker: checkApigwLambda, NeedsTargetCache: true, Truncated: true, Distinct: "the functions this API's integrations invoke, from each integration's URI"},
+			{TargetType: "acm", DisplayName: "ACM Certificates", Checker: checkApigwACM, NeedsTargetCache: true, Truncated: true, Distinct: "the certificates on this API's mapped custom domains, from DomainNameConfigurations"},
 			{TargetType: "alarm", DisplayName: "CloudWatch Alarms", Checker: checkApigwAlarm, NeedsTargetCache: true, Truncated: true},
 			{TargetType: "cf", DisplayName: "CloudFront", Checker: checkApigwCF, Truncated: true},
-			{TargetType: "elb", DisplayName: "Load Balancers", Checker: checkApigwELB, Truncated: true},
+			{TargetType: "elb", DisplayName: "Load Balancers", Checker: checkApigwELB, NeedsTargetCache: true, Truncated: true},
 			// API Gateway has no direct KMS field; Lambda integrations are followed
 			// as a best effort.
 			{TargetType: "kms", DisplayName: "KMS Keys", Checker: checkApigwKMS, NeedsTargetCache: false, Truncated: true},

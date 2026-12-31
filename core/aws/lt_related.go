@@ -33,7 +33,7 @@ import (
 // checkLTAMI reads DefaultVersion.LaunchTemplateData.ImageId directly;
 // pivots only when the value matches "ami-" — a "resolve:ssm:" reference
 // is a display fact, not a pivot (docs/resources/lt.md).
-func checkLTAMI(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkLTAMI(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[LTRaw](res.RawStruct)
 	if !ok || raw.DefaultVersion.LaunchTemplateData == nil {
 		return NotRead("ami")
@@ -42,7 +42,7 @@ func checkLTAMI(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 	if !strings.HasPrefix(imageID, "ami-") {
 		return foundNone("ami", "imageID")
 	}
-	return relatedResultTrunc("ami", []string{imageID}, false)
+	return namedRelated(ctx, clients, cache, "ami", []string{imageID})
 }
 
 // checkLTKMS reads DefaultVersion.LaunchTemplateData.BlockDeviceMappings[].Ebs.KmsKeyId
@@ -65,21 +65,21 @@ func checkLTKMS(ctx context.Context, clients any, res resource.Resource, cache r
 		}
 		ids = append(ids, kmsRefFromField(keyRef, "lt"))
 	}
-	return kmsRelated(ctx, clients, cache, ids)
+	return namedByRegion(ctx, clients, cache, "kms", ids)
 }
 
-func checkLTSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkLTSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[LTRaw](res.RawStruct)
 	if !ok || raw.DefaultVersion.LaunchTemplateData == nil {
 		return NotRead("sg")
 	}
-	return relatedResultTrunc("sg", ltSecurityGroupIDs(raw.DefaultVersion.LaunchTemplateData), false)
+	return namedRelated(ctx, clients, cache, "sg", ltSecurityGroupIDs(raw.DefaultVersion.LaunchTemplateData))
 }
 
 // checkLTSubnet reads DefaultVersion.LaunchTemplateData.NetworkInterfaces[].SubnetId
 // directly; usually empty by design (docs/resources/lt.md — the subnet
 // normally comes from the ASG/NG side).
-func checkLTSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkLTSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[LTRaw](res.RawStruct)
 	if !ok || raw.DefaultVersion.LaunchTemplateData == nil {
 		return NotRead("subnet")
@@ -90,7 +90,7 @@ func checkLTSubnet(_ context.Context, _ any, res resource.Resource, _ resource.R
 			ids = append(ids, *ni.SubnetId)
 		}
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // checkLTASG scans the already-loaded "asg" cache for groups referencing

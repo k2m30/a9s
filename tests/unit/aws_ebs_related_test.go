@@ -55,7 +55,7 @@ func TestRelated_EBS_EC2_Found(t *testing.T) {
 		Fields: map[string]string{"attached_to": "i-0a1b2c3d4e5f60001"},
 	}
 	checker := ebsCheckerByTarget(t, "ec2")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "ec2", "i-0a1b2c3d4e5f60001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -166,7 +166,7 @@ func TestRelated_EBS_KMS_Found(t *testing.T) {
 		},
 	}
 	checker := ebsCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "kms", "a1b2c3d4-5678-90ab-cdef-111111111111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

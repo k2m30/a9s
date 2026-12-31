@@ -17,12 +17,12 @@ import (
 )
 
 // checkASGEC2 reads Instances[] from the ASG RawStruct and returns their IDs.
-func checkASGEC2(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkASGEC2(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	asg, ok := assertStruct[asgtypes.AutoScalingGroup](res.RawStruct)
 	if !ok {
 		return NotRead("ec2")
 	}
-	return relatedResultTrunc("ec2", asgMembers(asg), false)
+	return namedRelated(ctx, clients, cache, "ec2", asgMembers(asg))
 }
 
 // checkASGAlarm searches the alarm cache for alarms with an "AutoScalingGroupName" dimension
@@ -67,14 +67,13 @@ func checkASGNG(ctx context.Context, clients any, res resource.Resource, cache r
 }
 
 // checkASGAMI reports the images the group's launch sources launch from.
-func checkASGAMI(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkASGAMI(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	asg, ok := assertStruct[asgtypes.AutoScalingGroup](res.RawStruct)
 	if !ok {
 		return NotRead("ami")
 	}
 	launch, read := readASGLaunch(ctx, clients, asg)
-	ids, dropped := resolveRefs("ami", launch.images, refContext(clients, nil, "ami"))
-	return relatedAnswer("ami", joinReads(read, relatedRead{ids: ids, partial: dropped}))
+	return relatedAnswer("ami", joinReads(read, namedTargets(ctx, clients, cache, "ami", launch.images)))
 }
 
 // checkASGELB resolves the ALB/NLB behind this ASG's TargetGroupARNs via
@@ -106,8 +105,7 @@ func checkASGELB(ctx context.Context, clients any, res resource.Resource, cache 
 	for _, tg := range tgs {
 		refs = append(refs, tg.LoadBalancerArns...)
 	}
-	ids, dropped := resolveRefs("elb", refs, refContext(clients, cache, "elb"))
-	return alsoRead(relatedResultTrunc("elb", ids, dropped), pagedRead(complete, err))
+	return alsoRead(namedRelated(ctx, clients, cache, "elb", refs), pagedRead(complete, err))
 }
 
 // checkASGRole reports the group's roles: its service-linked role, and the
@@ -121,8 +119,7 @@ func checkASGRole(ctx context.Context, clients any, res resource.Resource, cache
 	refs := []string{aws.ToString(asg.ServiceLinkedRoleARN)}
 	launch, read := readASGLaunch(ctx, clients, asg)
 	roles, profiles := instanceProfileRoles(ctx, clients, "asg-related: GetInstanceProfile", launch.profiles)
-	ids, dropped := resolveRefs("role", append(refs, roles...), refContext(clients, cache, "role"))
-	return relatedAnswer("role", joinReads(read, profiles, relatedRead{ids: ids, partial: dropped}))
+	return relatedAnswer("role", joinReads(read, profiles, namedTargets(ctx, clients, cache, "role", append(refs, roles...))))
 }
 
 // instanceProfileRoles is the role ARNs of the instance profiles, by name or

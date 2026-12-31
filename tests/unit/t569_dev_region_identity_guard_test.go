@@ -248,8 +248,8 @@ func t569DevReaches(funcs map[string]*ast.FuncDecl, targets, skip []string) map[
 func TestT569Dev_OtherRegionAnswersGoThroughTheOwner(t *testing.T) {
 	funcs, fileOf := t569DevAWSFuncs(t)
 	owners := []string{"related_shared.go", "related_fetch.go", "ref_ids.go"}
-	private := []string{"relatedListIn", "refContextIn", "clientsIn", "inRegion", "elsewhere"}
-	readers := []string{"readListIn", "refReadsIn", "kmsReads"}
+	private := []string{"relatedListIn", "clientsIn", "inRegion", "elsewhere"}
+	readers := []string{"readListIn", "namedReads"}
 	answers := []string{"regionalAnswer", "answerIn"}
 	for name, fn := range funcs {
 		var calls []string
@@ -275,7 +275,7 @@ func TestT569Dev_OtherRegionAnswersGoThroughTheOwner(t *testing.T) {
 			t.Errorf("%s:%s reads Regions but answers without regionalAnswer, so its row drills into none of them", fileOf[name], name)
 		}
 	}
-	regional := t569DevReaches(funcs, append([]string{"relatedRefsByRegion"}, answers...), nil)
+	regional := t569DevReaches(funcs, append([]string{"namedByRegion"}, answers...), nil)
 	for name, fn := range funcs {
 		for _, call := range t569DevCalls(fn) {
 			if t569DevCallName(call) != "readOf" || len(call.Args) != 1 {
@@ -286,7 +286,7 @@ func TestT569Dev_OtherRegionAnswersGoThroughTheOwner(t *testing.T) {
 			}
 		}
 	}
-	if !regional["checkCfACM"] || !regional["kmsRelated"] {
+	if !regional["checkCfACM"] || !regional["checkCfLambda"] {
 		t.Fatal("the scan no longer reaches the cross-Region checkers")
 	}
 }

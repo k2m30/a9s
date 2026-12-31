@@ -56,8 +56,18 @@ func relatedRowsByID(ctx context.Context, clients any, cache resource.ResourceCa
 		}
 		return resources, entry.IsTruncated, nil
 	}
-	pf := resource.GetPaginatedFetcher(target)
-	if pf == nil {
+	resources, truncated, err := firstRows(ctx, clients, target)
+	if resources != nil {
+		err = nil
+	}
+	return resources, truncated, err
+}
+
+// firstRows reads target's first page: the rows, whether they are a subset of
+// the list, and the read's error, which may come with rows. Nil rows were not
+// read.
+func firstRows(ctx context.Context, clients any, target string) ([]resource.Resource, bool, error) {
+	if resource.GetPaginatedFetcher(target) == nil {
 		return nil, false, nil
 	}
 	result, err := FirstPage(ctx, clients, target)
@@ -68,7 +78,7 @@ func relatedRowsByID(ctx context.Context, clients any, cache resource.ResourceCa
 	if resources == nil {
 		resources = []resource.Resource{}
 	}
-	return resources, FetchIsPartial(result, err), nil
+	return resources, FetchIsPartial(result, err), err
 }
 
 // CachedList returns target's cache entry when it holds the type's list. An
@@ -184,6 +194,9 @@ func anyDegraded(list []resource.Resource) bool {
 // report, they never build a count, a lower bound or a proven zero themselves.
 type relatedRead struct {
 	ids []string
+	// rows are the rows of ids a by-ID read returned, which the session's
+	// list may not hold (namedTargets).
+	rows []resource.Resource
 	// partial: a place was read only in part — a target list that is a
 	// subset, a walk stopped at its cap, a call that failed beside ones that
 	// answered — so more rows may exist.
@@ -211,7 +224,7 @@ type relatedRead struct {
 // in several places folds each place's answer into one relatedAnswer.
 func readOf(r resource.RelatedCheckResult) relatedRead {
 	if r.State() == domain.RelatedResolved {
-		return relatedRead{ids: r.ResourceIDs(), partial: r.Truncated(), failure: r.Failure(), heuristic: r.Coverage() == resource.CoverageHeuristic}
+		return relatedRead{ids: r.ResourceIDs(), rows: r.Rows(), partial: r.Truncated(), failure: r.Failure(), heuristic: r.Coverage() == resource.CoverageHeuristic}
 	}
 	return relatedRead{unread: true, failure: cmp.Or(r.Err(), r.Failure()), failed: r.State() == domain.RelatedError}
 }
@@ -245,6 +258,7 @@ func joinReads(reads ...relatedRead) relatedRead {
 	var failures []error
 	for _, r := range reads {
 		out.ids = append(out.ids, r.ids...)
+		out.rows = append(out.rows, r.rows...)
 		out.partial = out.partial || r.partial
 		out.unread = out.unread || r.unread
 		out.failed = out.failed || r.failed
@@ -264,7 +278,7 @@ func joinReads(reads ...relatedRead) relatedRead {
 // read and nothing was found, that place's error when its one call failed; a
 // proven 0 only when everything was read and held nothing.
 func relatedAnswer(target string, r relatedRead) resource.RelatedCheckResult {
-	res := relatedState(target, r)
+	res := relatedState(target, r).WithRows(r.rows)
 	if r.failure == nil {
 		return res
 	}

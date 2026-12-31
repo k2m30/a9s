@@ -103,7 +103,7 @@ func checkAthenaLogsFor(t *testing.T, api awsclient.AthenaAPI, wg string) resour
 		Fields:    map[string]string{},
 		RawStruct: athenatypes.WorkGroupSummary{Name: aws.String(wg), State: athenatypes.WorkGroupStateEnabled},
 	}
-	return athenaCheckerByTarget(t, "logs")(context.Background(), &awsclient.ServiceClients{Athena: api}, src, resource.ResourceCache{})
+	return athenaCheckerByTarget(t, "logs")(context.Background(), &awsclient.ServiceClients{Athena: api}, src, withRows(resource.ResourceCache{}, "logs", "/acme/athena/spark-driver"))
 }
 
 func TestRelated_Athena_Logs_ReadsConfiguredLogGroup(t *testing.T) {

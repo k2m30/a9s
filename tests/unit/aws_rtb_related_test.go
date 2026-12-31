@@ -95,8 +95,8 @@ func TestRelated_RTB_Subnet_NotFound(t *testing.T) {
 	checker := rtbCheckerByTarget(t, "subnet")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedResolved || result.Count() != 0 || result.Truncated() {
+		t.Errorf("State = %v, Count = %d, Truncated = %v, want an exact 0: the whole list holds no row of it", result.State(), result.Count(), result.Truncated())
 	}
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -118,8 +118,8 @@ func TestRelated_RTB_Subnet_CacheMissNoClients(t *testing.T) {
 	checker := rtbCheckerByTarget(t, "subnet")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -225,8 +225,8 @@ func TestRelated_RTB_NAT_NotFound(t *testing.T) {
 	checker := rtbCheckerByTarget(t, "nat")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedResolved || result.Count() != 0 || result.Truncated() {
+		t.Errorf("State = %v, Count = %d, Truncated = %v, want an exact 0: the whole list holds no row of it", result.State(), result.Count(), result.Truncated())
 	}
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -248,8 +248,8 @@ func TestRelated_RTB_NAT_CacheMissNoClients(t *testing.T) {
 	checker := rtbCheckerByTarget(t, "nat")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -304,8 +304,8 @@ func TestRelated_RTB_IGW_NotFound(t *testing.T) {
 	checker := rtbCheckerByTarget(t, "igw")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedResolved || result.Count() != 0 || result.Truncated() {
+		t.Errorf("State = %v, Count = %d, Truncated = %v, want an exact 0: the whole list holds no row of it", result.State(), result.Count(), result.Truncated())
 	}
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -327,8 +327,8 @@ func TestRelated_RTB_IGW_CacheMissNoClients(t *testing.T) {
 	checker := rtbCheckerByTarget(t, "igw")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -478,7 +478,7 @@ func TestRelated_RTB_VPC_Present(t *testing.T) {
 	}
 
 	checker := rtbCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "vpc", "vpc-0123456789abcdef0"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (vpc_id present)", result.Count())
@@ -548,8 +548,8 @@ func TestRelated_RTB_ENI_NotFound(t *testing.T) {
 	checker := rtbCheckerByTarget(t, "eni")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: the list lacks it and there is no client for its by-ID read", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -623,8 +623,8 @@ func TestRelated_RTB_TGW_NotFound(t *testing.T) {
 	checker := rtbCheckerByTarget(t, "tgw")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedResolved || result.Count() != 0 || result.Truncated() {
+		t.Errorf("State = %v, Count = %d, Truncated = %v, want an exact 0: the whole list holds no row of it", result.State(), result.Count(), result.Truncated())
 	}
 }
 

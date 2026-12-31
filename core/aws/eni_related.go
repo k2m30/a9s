@@ -15,7 +15,7 @@ import (
 
 // checkENIEC2 extracts Attachment.InstanceId from the ENI RawStruct and searches
 // the ec2 cache for a matching instance.
-func checkENIEC2(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkENIEC2(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.NetworkInterface](res.RawStruct)
 	if !ok {
 		return NotRead("ec2")
@@ -23,12 +23,12 @@ func checkENIEC2(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if raw.Attachment == nil || raw.Attachment.InstanceId == nil || *raw.Attachment.InstanceId == "" {
 		return foundNone("ec2", "raw.Attachment.InstanceId")
 	}
-	return relatedResultTrunc("ec2", []string{*raw.Attachment.InstanceId}, false)
+	return namedRelated(ctx, clients, cache, "ec2", []string{*raw.Attachment.InstanceId})
 }
 
 // checkENISG extracts Groups[].GroupId from the ENI RawStruct and searches
 // the sg cache for matching security groups.
-func checkENISG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkENISG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.NetworkInterface](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -39,7 +39,7 @@ func checkENISG(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 			ids = append(ids, *g.GroupId)
 		}
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkENIEIP extracts the allocation IDs associated with the ENI and searches
@@ -48,7 +48,7 @@ func checkENISG(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 // a secondary private address appears only in that address's own entry under
 // PrivateIpAddresses, while Address.NetworkInterfaceId names the interface
 // either way.
-func checkENIEIP(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkENIEIP(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.NetworkInterface](res.RawStruct)
 	if !ok {
 		return NotRead("eip")
@@ -70,21 +70,21 @@ func checkENIEIP(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if len(ids) == 0 {
 		return foundNone("eip", "raw.Association.AllocationId")
 	}
-	return relatedResultTrunc("eip", ids, false)
+	return namedRelated(ctx, clients, cache, "eip", ids)
 }
 
 // checkENIVPC returns the VPC this network interface belongs to (Pattern F).
 // Reads vpc_id from Fields which is populated by the ENI fetcher.
-func checkENIVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkENIVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpcID := res.Fields["vpc_id"]
 	if vpcID == "" {
 		return foundNone("vpc", "vpcID")
 	}
-	return relatedResultTrunc("vpc", []string{vpcID}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{vpcID})
 }
 
 // checkENISubnet returns the subnet this ENI sits in (Pattern F).
-func checkENISubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkENISubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.NetworkInterface](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -92,14 +92,14 @@ func checkENISubnet(_ context.Context, _ any, res resource.Resource, _ resource.
 	if raw.SubnetId == nil || *raw.SubnetId == "" {
 		return foundNone("subnet", "raw.SubnetId")
 	}
-	return relatedResultTrunc("subnet", []string{*raw.SubnetId}, false)
+	return namedRelated(ctx, clients, cache, "subnet", []string{*raw.SubnetId})
 }
 
 // checkENIELB reports load balancers that own this ENI. ELBs create "owned"
 // ENIs via RequesterId "amazon-elb" with Description like "ELB app/NAME/HASH".
 // We detect the ELB name from the Description when RequesterManaged+RequesterId
 // indicates ELB, and map to the ELB resource by name.
-func checkENIELB(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkENIELB(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.NetworkInterface](res.RawStruct)
 	if !ok {
 		return NotRead("elb")
@@ -118,7 +118,7 @@ func checkENIELB(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if name == "" {
 		return foundNone("elb", "name")
 	}
-	return relatedResultTrunc("elb", []string{name}, false)
+	return namedRelated(ctx, clients, cache, "elb", []string{name})
 }
 
 // checkENILambda reports the Lambda functions that use this Hyperplane ENI:

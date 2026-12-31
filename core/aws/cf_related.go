@@ -42,19 +42,7 @@ func checkCfS3(ctx context.Context, clients any, res resource.Resource, cache re
 			buckets = append(buckets, bucket)
 		}
 	}
-	if len(buckets) == 0 {
-		return relatedResultTrunc("s3", nil, cfgErr != nil)
-	}
-
-	s3List, _, err := relatedResourcesFor(ctx, clients, cache, "s3")
-	if err != nil {
-		return ReadFailed("s3", err)
-	}
-	if s3List == nil {
-		return NotRead("s3")
-	}
-	ids, lowerBound := listedRefs("s3", buckets, refContext(clients, cache, "s3"), s3List)
-	return relatedResultTrunc("s3", ids, lowerBound || cfgErr != nil)
+	return alsoPartial(namedRelated(ctx, clients, cache, "s3", buckets), cfgErr != nil)
 }
 
 // cfDistributionConfig reads the distribution's full config, which the list
@@ -282,5 +270,5 @@ func checkCfLambda(ctx context.Context, clients any, res resource.Resource, cach
 	// session reads ("The Lambda function must be in the US East (N. Virginia)
 	// Region", https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/lambda-at-edge-function-restrictions.html#lambda-at-edge-restrictions-region),
 	// and its association names it by an ARN of that Region.
-	return relatedRefsByRegion(clients, cache, "lambda", arns)
+	return namedByRegion(ctx, clients, cache, "lambda", arns)
 }

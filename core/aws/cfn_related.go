@@ -26,7 +26,7 @@ func checkCfnRole(ctx context.Context, clients any, res resource.Resource, cache
 	}
 	// In-body: the stack's service RoleARN normalizes to the role name (== the
 	// role's Resource.ID). Resolve by identity — no role-list fetch.
-	return relatedRefs("role", []string{*stack.RoleARN}, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", []string{*stack.RoleARN})
 }
 
 // checkCFNCFN finds related CloudFormation stacks — parent and child (nested) stacks.
@@ -90,7 +90,7 @@ func checkCFNCFN(ctx context.Context, clients any, res resource.Resource, cache 
 
 // checkCfnSNS extracts notification ARNs from the CloudFormation Stack's
 // NotificationARNs field and returns SNS topic identifiers.
-func checkCfnSNS(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkCfnSNS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	stack, ok := assertStruct[cfntypes.Stack](res.RawStruct)
 	if !ok {
 		return NotRead("sns")
@@ -104,7 +104,7 @@ func checkCfnSNS(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if len(ids) == 0 {
 		return foundNone("sns", "ids")
 	}
-	return relatedResultTrunc("sns", ids, false)
+	return namedRelated(ctx, clients, cache, "sns", ids)
 }
 
 // cfnStackResourcesByType walks cloudformation:ListStackResources(stack) and
@@ -169,6 +169,5 @@ func checkCfnEBRule(ctx context.Context, clients any, res resource.Resource, cac
 	if !ok {
 		return NotRead("eb-rule")
 	}
-	ids, dropped := resolveRefs("eb-rule", refs, refContext(clients, cache, "eb-rule"))
-	return relatedResultTrunc("eb-rule", ids, truncated || dropped)
+	return relatedAnswer("eb-rule", joinReads(associatedTargets(clients, cache, "eb-rule", refs), relatedRead{partial: truncated}))
 }

@@ -16,17 +16,17 @@ import (
 
 // checkECSSvcCluster returns the ECS cluster this service belongs to (Pattern F).
 // Extracts the cluster name from the Fields["cluster"] key populated by the fetcher.
-func checkECSSvcCluster(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkECSSvcCluster(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	clusterName := res.Fields["cluster"]
 	if clusterName == "" {
 		return keyMissing("ecs", "clusterName")
 	}
-	return relatedResultTrunc("ecs", []string{clusterName}, false)
+	return namedRelated(ctx, clients, cache, "ecs", []string{clusterName})
 }
 
 // checkECSSvcTargetGroups returns the target groups attached to this ECS service (Pattern F).
 // It reads the TargetGroupArn of each LoadBalancers entry through the tg resolver.
-func checkECSSvcTargetGroups(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkECSSvcTargetGroups(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ecstypes.Service](res.RawStruct)
 	if !ok {
 		return NotRead("tg")
@@ -39,7 +39,7 @@ func checkECSSvcTargetGroups(_ context.Context, clients any, res resource.Resour
 	for _, lb := range raw.LoadBalancers {
 		arns = append(arns, aws.ToString(lb.TargetGroupArn))
 	}
-	return relatedRefs("tg", arns, refContext(clients, cache, "tg"))
+	return namedRelated(ctx, clients, cache, "tg", arns)
 }
 
 // checkECSSvcAlarms reports the CloudWatch alarms on this service. A service
@@ -193,8 +193,7 @@ func checkECSSvcLogs(ctx context.Context, clients any, res resource.Resource, ca
 
 // checkECSSvcSG extracts security group IDs from the ECS Service's
 // NetworkConfiguration.AwsvpcConfiguration.SecurityGroups slice (awsvpc mode).
-// Pattern F — no cache needed.
-func checkECSSvcSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkECSSvcSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ecstypes.Service](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -209,7 +208,7 @@ func checkECSSvcSG(_ context.Context, _ any, res resource.Resource, _ resource.R
 			ids = append(ids, sgID)
 		}
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkECSSvcRole counts the service's roles: Service.RoleArn, and its task
@@ -231,5 +230,5 @@ func checkECSSvcRole(ctx context.Context, clients any, res resource.Resource, ca
 			refs = append(refs, aws.ToString(taskDef.TaskRoleArn), aws.ToString(taskDef.ExecutionRoleArn))
 		}
 	}
-	return relatedAnswer("role", joinReads(def, readOf(relatedRefs("role", refs, refContext(clients, cache, "role")))))
+	return relatedAnswer("role", joinReads(def, namedTargets(ctx, clients, cache, "role", refs)))
 }

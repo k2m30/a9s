@@ -12,14 +12,13 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
 // checkLambdaRole extracts the Role ARN from the Lambda FunctionConfiguration RawStruct.
 // It extracts the role name from the last path segment of the ARN (after the last "/")
 // and searches the role cache by name.
-func checkLambdaRole(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkLambdaRole(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	fn, ok := assertStruct[lambdatypes.FunctionConfiguration](res.RawStruct)
 	if !ok {
 		return NotRead("role")
@@ -30,7 +29,7 @@ func checkLambdaRole(_ context.Context, clients any, res resource.Resource, cach
 	// The execution Role ARN normalizes to the role name, which is the role's
 	// Resource.ID (roles keyed by name; role FetchByIDs drives the drill), so
 	// it resolves by identity.
-	return relatedRefs("role", []string{*fn.Role}, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", []string{*fn.Role})
 }
 
 func checkLambdaAlarms(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
@@ -73,7 +72,7 @@ func checkLambdaLogs(ctx context.Context, clients any, res resource.Resource, ca
 
 // checkLambdaSG extracts security group IDs from the Lambda FunctionConfiguration's
 // VpcConfig.SecurityGroupIds (only present for VPC-attached functions).
-func checkLambdaSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkLambdaSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	fn, ok := assertStruct[lambdatypes.FunctionConfiguration](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -87,13 +86,13 @@ func checkLambdaSG(_ context.Context, _ any, res resource.Resource, _ resource.R
 			ids = append(ids, sgID)
 		}
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkLambdaVPC returns the VPC this Lambda function runs in.
 // Reads FunctionConfiguration.VpcConfig.VpcId from the RawStruct.
 // Returns Count: 0 for functions not attached to a VPC.
-func checkLambdaVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkLambdaVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	fn, ok := assertStruct[lambdatypes.FunctionConfiguration](res.RawStruct)
 	if !ok {
 		return NotRead("vpc")
@@ -101,7 +100,7 @@ func checkLambdaVPC(_ context.Context, _ any, res resource.Resource, _ resource.
 	if fn.VpcConfig == nil || fn.VpcConfig.VpcId == nil || *fn.VpcConfig.VpcId == "" {
 		return foundNone("vpc", "fn.VpcConfig.VpcId")
 	}
-	return relatedResultTrunc("vpc", []string{*fn.VpcConfig.VpcId}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{*fn.VpcConfig.VpcId})
 }
 
 // checkLambdaKMS extracts the KMS key ARN from the Lambda FunctionConfiguration
@@ -116,7 +115,7 @@ func checkLambdaKMS(ctx context.Context, clients any, res resource.Resource, cac
 		return foundNone("kms", "fn.KMSKeyArn")
 	}
 	keyID := kmsRefFromField(*fn.KMSKeyArn, res.Type)
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkLambdaSQS counts the queues that trigger this function
@@ -134,10 +133,9 @@ func checkLambdaSQS(ctx context.Context, clients any, res resource.Resource, cac
 	if !ok || c == nil || c.Lambda == nil {
 		return NotRead("sqs")
 	}
-	rc := refContext(clients, cache, "sqs")
 	return relatedAnswer("sqs", joinReads(
-		readOf(lambdaEventSourceRefs(ctx, c.Lambda, functionName, "sqs", "sqs", rc)),
-		readOf(listedRelated(ctx, clients, cache, "sqs", lambdaDLQ(res, "sqs"), false)),
+		readOf(lambdaEventSourceRefs(ctx, c, cache, functionName, "sqs", "sqs")),
+		namedTargets(ctx, clients, cache, "sqs", lambdaDLQ(res, "sqs")),
 	))
 }
 
@@ -171,10 +169,9 @@ func lambdaDLQUsers(ctx context.Context, clients any, cache resource.ResourceCac
 // lambdaEventSourceRefs is the result of an event-source pivot of a function:
 // the sources of every mapping whose ARN is service's, read through target's
 // resolver.
-func lambdaEventSourceRefs(ctx context.Context, api LambdaListEventSourceMappingsAPI, functionName, target, service string, rc domain.RefContext) resource.RelatedCheckResult {
-	mappings, complete, err := listEventSourceMappings(ctx, api, lambda.ListEventSourceMappingsInput{FunctionName: &functionName})
-	ids, dropped := resolveRefs(target, eventSourceARNs(mappings, service), rc)
-	return alsoRead(relatedResultTrunc(target, ids, dropped), pagedRead(complete, err))
+func lambdaEventSourceRefs(ctx context.Context, c *ServiceClients, cache resource.ResourceCache, functionName, target, service string) resource.RelatedCheckResult {
+	mappings, complete, err := listEventSourceMappings(ctx, c.Lambda, lambda.ListEventSourceMappingsInput{FunctionName: &functionName})
+	return relatedAnswer(target, joinReads(associatedTargets(c, cache, target, eventSourceARNs(mappings, service)), pagedRead(complete, err)))
 }
 
 // listEventSourceMappings walks ListEventSourceMappings for the function or

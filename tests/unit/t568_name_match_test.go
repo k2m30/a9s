@@ -134,7 +134,7 @@ func TestNameMatch_SESRecipientFollowsTheReceiptRuleDomainRule(t *testing.T) {
 	}}
 	identity := resource.Resource{ID: "x@sub.acme.com", Name: "x@sub.acme.com", Type: "ses",
 		Fields: map[string]string{"identity_type": "email address", "verification_status": "Success"}}
-	got := refChecker(t, "ses", "lambda")(context.Background(), &awsclient.ServiceClients{SES: fake, Region: "us-east-1"}, identity, resource.ResourceCache{})
+	got := refChecker(t, "ses", "lambda")(context.Background(), &awsclient.ServiceClients{SES: fake, Region: "us-east-1"}, identity, withRows(nil, "lambda", "ses-parent", "ses-subdomains", "ses-sub", "ses-address", "ses-other", "ses-all"))
 	t568RequireExact(t, "ses x@sub.acme.com → lambda", got, "ses-address", "ses-all", "ses-sub", "ses-subdomains")
 }
 

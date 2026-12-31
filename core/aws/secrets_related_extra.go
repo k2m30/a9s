@@ -304,7 +304,7 @@ func checkSecretsLogs(ctx context.Context, clients any, res resource.Resource, c
 		*out.Configuration.LoggingConfig.LogGroup != "" {
 		logGroup = *out.Configuration.LoggingConfig.LogGroup
 	}
-	return relatedResultTrunc("logs", []string{logGroup}, false)
+	return namedRelated(ctx, clients, cache, "logs", []string{logGroup})
 }
 
 // checkSecretsRole resolves IAM roles associated with this secret via two paths:
@@ -335,6 +335,7 @@ func checkSecretsRole(ctx context.Context, clients any, res resource.Resource, c
 	rc := policyRefContext(clients, cache, "role", secretID)
 
 	// Path 1: resource-based policy
+	var refs []string
 	policy := relatedRead{}
 	smAPI, ok := c.SecretsManager.(SecretsManagerGetResourcePolicyAPI)
 	if !ok {
@@ -346,8 +347,8 @@ func checkSecretsRole(ctx context.Context, clients any, res resource.Resource, c
 		if err != nil {
 			policy = unreadBy(err)
 		} else if policyOut != nil && policyOut.ResourcePolicy != nil && *policyOut.ResourcePolicy != "" {
-			refs, parsed := grantedPrincipalRefs(*policyOut.ResourcePolicy, "role/")
-			policy = relatedRead{ids: refs, partial: !parsed}
+			granted, parsed := grantedPrincipalRefs(*policyOut.ResourcePolicy, "role/")
+			refs, policy = granted, relatedRead{partial: !parsed}
 		}
 	}
 
@@ -364,15 +365,13 @@ func checkSecretsRole(ctx context.Context, clients any, res resource.Resource, c
 			if err != nil {
 				rotation = unreadBy(err)
 			} else if out != nil && out.Configuration != nil {
-				rotation = relatedRead{ids: nonEmpty(aws.ToString(out.Configuration.Role))}
+				refs = append(refs, aws.ToString(out.Configuration.Role))
 			}
 		}
 	}
 
-	read := joinReads(policy, rotation)
-	ids, dropped := resolveRefs("role", read.ids, rc)
-	read.ids, read.partial = ids, read.partial || dropped
-	return unreadZero(res, relatedAnswer("role", read))
+	roles := namedTargetsAs(ctx, clients, cache, "role", refs, rc)
+	return unreadZero(res, relatedAnswer("role", joinReads(roles, policy, rotation)))
 }
 
 // checkSecretsSNS checks whether the rotation Lambda for this secret has an SNS
@@ -380,7 +379,7 @@ func checkSecretsRole(ctx context.Context, clients any, res resource.Resource, c
 // Weak pair (3-sometimes/2-no). No direct SecretsManager→SNS API; check rotation
 // lambda's DLQ if SNS.
 // If no RotationLambdaARN, Count: 0.
-func checkSecretsSNS(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkSecretsSNS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	secret, ok := assertStruct[secretstypes.SecretListEntry](res.RawStruct)
 	if !ok {
 		return NotRead("sns")
@@ -418,5 +417,5 @@ func checkSecretsSNS(ctx context.Context, clients any, res resource.Resource, _ 
 	if _, isTopic := ARNForService(*dlc.TargetArn, "sns"); !isTopic {
 		return foundNone("sns", "isTopic")
 	}
-	return relatedResultTrunc("sns", []string{*dlc.TargetArn}, false)
+	return namedRelated(ctx, clients, cache, "sns", []string{*dlc.TargetArn})
 }

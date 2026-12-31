@@ -160,6 +160,12 @@ func TestTrace_ConcurrentRelatedFanout_ProducesWellFormedNonInterleavedJSONLines
 
 	_, core := newTestControllerAndCore(t)
 	core.Session().Clients = &awsclient.ServiceClients{SFN: decorated}
+	for _, target := range []string{"lambda", "logs"} {
+		resource.SetPaginatedForTest(target, func(context.Context, any, string) (resource.FetchResult, error) {
+			return resource.FetchResult{}, nil
+		})
+		t.Cleanup(func() { resource.CleanupPaginatedForTest(target) })
+	}
 
 	var buf bytes.Buffer
 	trace.Enable(&buf)

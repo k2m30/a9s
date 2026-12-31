@@ -66,7 +66,7 @@ func checkApigwKMS(ctx context.Context, clients any, res resource.Resource, cach
 	// Every function refusing its read established nothing about any of
 	// them, which is a fetch failure; some refusing leave what was read a
 	// lower bound.
-	reads := kmsReads(ctx, clients, cache, "", refs)
+	reads := namedReads(ctx, clients, cache, "kms", refsByRegion(refs))
 	functions := relatedRead{partial: len(failures) > 0}
 	if aggErr := AggregateFailures("apigw-related: GetFunction", failures, total); aggErr != nil && len(failures) == total {
 		functions = relatedRead{unread: true, failure: aggErr, failed: true}
@@ -216,7 +216,7 @@ func checkApigwLambda(ctx context.Context, clients any, res resource.Resource, c
 	for _, item := range items {
 		arns = append(arns, lambdaIntegrationARN(item.uri))
 	}
-	return alsoRead(listedRelated(ctx, clients, cache, "lambda", arns, false), pagedRead(complete, err))
+	return alsoRead(namedRelated(ctx, clients, cache, "lambda", arns), pagedRead(complete, err))
 }
 
 // checkApigwACM reports ACM certificates attached to this API's custom domain names.
@@ -266,8 +266,8 @@ func checkApigwACM(ctx context.Context, clients any, res resource.Resource, cach
 			}
 		}
 	}
-	ids, dropped := resolveRefs("acm", refs, refContext(clients, cache, "acm"))
-	if len(ids) == 0 {
+	certs := namedTargets(ctx, clients, cache, "acm", refs)
+	if len(certs.ids) == 0 {
 		// Every domain refused its read: nothing was established about any of
 		// them, which is a fetch failure rather than a lower bound over what
 		// was read.
@@ -278,7 +278,7 @@ func checkApigwACM(ctx context.Context, clients any, res resource.Resource, cach
 	// Some GetApiMappings calls may have failed: ids is a proven subset, not
 	// necessarily exhaustive. Truncated (not Errored) keeps the row
 	// actionable rather than discarding confirmed matches as a dead end.
-	return alsoRead(relatedResultTrunc("acm", ids, dropped || len(failures) > 0 || !complete), walk)
+	return relatedAnswer("acm", joinReads(certs, relatedRead{partial: len(failures) > 0 || !complete}, walk))
 }
 
 // apigwDomainAPIs is the one reader of the APIs a custom domain sends
@@ -434,7 +434,7 @@ func checkApigwELB(ctx context.Context, clients any, res resource.Resource, cach
 	for _, item := range items {
 		refs = append(refs, item.loadBalancers...)
 	}
-	return alsoRead(listedRelated(ctx, clients, cache, "elb", refs, false), pagedRead(complete, err))
+	return alsoRead(namedRelated(ctx, clients, cache, "elb", refs), pagedRead(complete, err))
 }
 
 // checkApigwRole reports IAM roles this API assumes to call an integration's
@@ -451,8 +451,7 @@ func checkApigwRole(ctx context.Context, clients any, res resource.Resource, cac
 	for _, item := range items {
 		refs = append(refs, item.credentials)
 	}
-	ids, dropped := resolveRefs("role", refs, refContext(clients, cache, "role"))
-	return relatedAnswer("role", joinReads(integrations, authorizers, relatedRead{ids: ids, partial: dropped}))
+	return relatedAnswer("role", joinReads(integrations, authorizers, namedTargets(ctx, clients, cache, "role", refs)))
 }
 
 // apigwAuthorizerRoles reads the roles the API's authorizers run as: a REST

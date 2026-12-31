@@ -215,7 +215,7 @@ func TestRelated_Apigw_KMS_Match(t *testing.T) {
 		Lambda:       newFakeLambdaWithKMSKey(keyARN),
 	}
 	checker := apigwCheckerByTarget(t, "kms")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "kms", "a1b2c3d4-1234-5678-abcd-111111111111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -344,7 +344,7 @@ func TestCheckApigwACM_ResolvesCertArn(t *testing.T) {
 	res := resource.Resource{ID: apiID, Fields: map[string]string{}}
 
 	checker := apigwCheckerByTarget(t, "acm")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(nil, "acm", certARNa, certARNb))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

@@ -41,8 +41,7 @@ func checkBackupRole(ctx context.Context, clients any, res resource.Resource, ca
 	for _, sel := range sels {
 		refs = append(refs, aws.ToString(sel.IamRoleArn))
 	}
-	ids, dropped := resolveRefs("role", refs, refContext(clients, cache, "role"))
-	return alsoRead(relatedResultTrunc("role", ids, dropped), pagedRead(complete, err))
+	return alsoRead(namedRelated(ctx, clients, cache, "role", refs), pagedRead(complete, err))
 }
 
 // checkBackupKMS resolves the KMS key(s) encrypting this plan's target
@@ -74,7 +73,7 @@ func checkBackupKMS(ctx context.Context, clients any, res resource.Resource, cac
 		}
 	}
 	read := relatedRead{unread: len(failures) > 0, failed: len(failures) > 0, failure: AggregateFailures("backup-related: DescribeBackupVault", failures, len(vaults))}
-	return alsoRead(kmsRelated(ctx, clients, cache, without(refs, []string{""})), read)
+	return alsoRead(namedByRegion(ctx, clients, cache, "kms", without(refs, []string{""})), read)
 }
 
 // checkBackupSNS resolves the SNS topic(s) configured for this plan's target
@@ -119,8 +118,8 @@ func checkBackupSNS(ctx context.Context, clients any, res resource.Resource, cac
 		seen[arn] = struct{}{}
 		topicARNs = append(topicARNs, arn)
 	}
-	ids, dropped := resolveRefs("sns", topicARNs, refContext(clients, cache, "sns"))
-	return reads.answer("sns", "backup-related: GetBackupVaultNotifications", ids, dropped)
+	vaultReads := readOf(reads.answer("sns", "backup-related: GetBackupVaultNotifications", nil, false))
+	return relatedAnswer("sns", joinReads(vaultReads, namedTargets(ctx, clients, cache, "sns", topicARNs)))
 }
 
 // backupPlanVaults returns the unique TargetBackupVaultName values from the

@@ -22,7 +22,7 @@ func checkDdbKMS(ctx context.Context, clients any, res resource.Resource, cache 
 	if table.SSEDescription == nil || table.SSEDescription.KMSMasterKeyArn == nil {
 		return foundNone("kms", "table.SSEDescription.KMSMasterKeyArn")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*table.SSEDescription.KMSMasterKeyArn})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*table.SSEDescription.KMSMasterKeyArn})
 }
 
 func checkDdbAlarm(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
@@ -82,7 +82,7 @@ func checkDdbKinesis(ctx context.Context, clients any, res resource.Resource, ca
 			arns = append(arns, aws.ToString(dest.StreamArn))
 		}
 	}
-	return relatedRefs("kinesis", arns, refContext(clients, cache, "kinesis"))
+	return namedRelated(ctx, clients, cache, "kinesis", arns)
 }
 
 // ddbDestinationLive is the one liveness predicate over a streaming

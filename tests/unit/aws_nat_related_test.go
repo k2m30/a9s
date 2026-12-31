@@ -124,8 +124,8 @@ func TestRelated_NAT_VPC_NotFound(t *testing.T) {
 	checker := natCheckerByTarget(t, "vpc")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedResolved || result.Count() != 0 || result.Truncated() {
+		t.Errorf("State = %v, Count = %d, Truncated = %v, want an exact 0: the whole list holds no row of it", result.State(), result.Count(), result.Truncated())
 	}
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -154,8 +154,8 @@ func TestRelated_NAT_VPC_CacheMissNoClients(t *testing.T) {
 	checker := natCheckerByTarget(t, "vpc")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -236,8 +236,8 @@ func TestRelated_NAT_Subnet_NotFound(t *testing.T) {
 	checker := natCheckerByTarget(t, "subnet")
 	result := checker(context.Background(), nil, source, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: source names the target, no fetch)", result.Count())
+	if result.State() != domain.RelatedResolved || result.Count() != 0 || result.Truncated() {
+		t.Errorf("State = %v, Count = %d, Truncated = %v, want an exact 0: the whole list holds no row of it", result.State(), result.Count(), result.Truncated())
 	}
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -266,8 +266,8 @@ func TestRelated_NAT_Subnet_CacheMissNoClients(t *testing.T) {
 	checker := natCheckerByTarget(t, "subnet")
 	result := checker(context.Background(), nil, source, resource.ResourceCache{})
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived, no fetch)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 

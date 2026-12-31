@@ -719,7 +719,7 @@ func TestRelated_ECR_Role_Match(t *testing.T) {
 	}
 
 	checker := ecrCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, source, nil)
+	result := checker(context.Background(), clients, source, withRows(nil, "role", "ci-role", "deploy-role"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -961,7 +961,7 @@ func TestRelated_ECR_KMS_Match(t *testing.T) {
 	}
 
 	checker := ecrCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "kms", "mrk-abc1234567890def"))
 
 	if result.TargetType() != "kms" {
 		t.Errorf("TargetType = %q, want %q", result.TargetType(), "kms")

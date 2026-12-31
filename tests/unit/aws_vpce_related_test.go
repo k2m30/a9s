@@ -63,7 +63,7 @@ func vpceSrcGatewayResource() resource.Resource {
 func TestRelated_VPCE_Subnet_HasIDs(t *testing.T) {
 	res := vpceSrcInterfaceResource()
 	checker := vpceCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "subnet", "subnet-1", "subnet-2"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -86,7 +86,7 @@ func TestRelated_VPCE_Subnet_Empty(t *testing.T) {
 func TestRelated_VPCE_SG_HasGroups(t *testing.T) {
 	res := vpceSrcInterfaceResource()
 	checker := vpceCheckerByTarget(t, "sg")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sg", "sg-1"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -109,7 +109,7 @@ func TestRelated_VPCE_SG_Empty(t *testing.T) {
 func TestRelated_VPCE_RTB_HasIDs(t *testing.T) {
 	res := vpceSrcGatewayResource()
 	checker := vpceCheckerByTarget(t, "rtb")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "rtb", "rtb-1", "rtb-2"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -132,7 +132,7 @@ func TestRelated_VPCE_RTB_Empty(t *testing.T) {
 func TestRelated_VPCE_ENI_HasIDs(t *testing.T) {
 	res := vpceSrcInterfaceResource()
 	checker := vpceCheckerByTarget(t, "eni")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "eni", "eni-1"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -182,7 +182,7 @@ func TestNavigableFields_VPCE(t *testing.T) {
 func TestRelated_VPCE_VPC_HasVPCID(t *testing.T) {
 	res := vpceSrcInterfaceResource()
 	checker := vpceCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "vpc", "vpc-abc123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

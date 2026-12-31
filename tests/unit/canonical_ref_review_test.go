@@ -505,7 +505,7 @@ func refKMSPivotRun(t *testing.T, b refBench, f *refKMSLookupFake, refs []string
 
 // TestKMSPivots_PartialLookupFailureKeepsWhatResolved: a key reference the
 // loaded list answers is known whatever happens to the alias lookups beside
-// it. A deleted alias names no key (dropped, not an error); a failed lookup
+// it. A deleted alias has no row and leaves the count exact; a failed lookup
 // leaves the count a lower bound; only a pivot that resolved nothing reports
 // the failure as its answer.
 func TestKMSPivots_PartialLookupFailureKeepsWhatResolved(t *testing.T) {
@@ -528,9 +528,9 @@ func TestKMSPivots_PartialLookupFailureKeepsWhatResolved(t *testing.T) {
 		wantTruncated bool
 		wantError     bool
 	}{
-		{"deleted alias beside a listed key", []string{refKeyA1ARN, aliasARN("alias/acme-retired")}, nil, []string{refKeyA1}, true, false},
+		{"deleted alias beside a listed key", []string{refKeyA1ARN, aliasARN("alias/acme-retired")}, nil, []string{refKeyA1}, false, false},
 		{"failed alias lookup beside a listed key", []string{refKeyA1ARN, aliasARN("alias/acme-flaky")}, nil, []string{refKeyA1}, true, false},
-		{"ListAliases refused, DescribeKey answered", []string{aliasARN("alias/acme-orders")}, errors.New("AccessDeniedException: kms:ListAliases"), []string{aws.ToString(orders.KeyId)}, true, false},
+		{"ListAliases refused, DescribeKey answered", []string{aliasARN("alias/acme-orders")}, errors.New("AccessDeniedException: kms:ListAliases"), []string{aws.ToString(orders.KeyId)}, false, false},
 		{"nothing resolved", []string{aliasARN("alias/acme-flaky")}, nil, nil, false, true},
 	}
 	for _, tc := range cases {
@@ -791,8 +791,8 @@ func (f *refR53Fake) ListResourceRecordSets(context.Context, *route53.ListResour
 
 // TestR53APIGW_ExecuteAPIHostsReadThroughTheResolver: a zone's alias records
 // name APIs by their execute-api host. The API a host names is counted by its
-// row ID, and a host naming an API the list does not hold makes the count a
-// lower bound instead of a proven number.
+// row ID, and a host naming an API the whole list does not hold has no row to
+// open and leaves the count exact.
 func TestR53APIGW_ExecuteAPIHostsReadThroughTheResolver(t *testing.T) {
 	b := newRefBench(t)
 	zone := b.byType["r53"][0]
@@ -803,7 +803,7 @@ func TestR53APIGW_ExecuteAPIHostsReadThroughTheResolver(t *testing.T) {
 		"d111111abcdef8.cloudfront.net",
 	}}
 	got := refChecker(t, "r53", "apigw")(context.Background(), clients, zone, b.cache)
-	if ids := sortedIDs(got); !slices.Equal(ids, []string{"abc123def4"}) || !got.Truncated() {
-		t.Errorf("r53 → API Gateways = %v truncated=%v, want [abc123def4] truncated=true", ids, got.Truncated())
+	if ids := sortedIDs(got); !slices.Equal(ids, []string{"abc123def4"}) || got.Truncated() {
+		t.Errorf("r53 → API Gateways = %v truncated=%v, want [abc123def4] truncated=false", ids, got.Truncated())
 	}
 }

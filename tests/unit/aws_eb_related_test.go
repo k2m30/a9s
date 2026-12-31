@@ -181,7 +181,7 @@ func TestRelated_Eb_Role_MatchByIamInstanceProfile(t *testing.T) {
 	}
 
 	checker := ebCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "role", "aws-elasticbeanstalk-ec2-role"))
 
 	if result.Count() < 1 {
 		t.Errorf("Count = %d, want >= 1 (role from IamInstanceProfile)", result.Count())
@@ -294,7 +294,7 @@ func TestRelated_Eb_S3_MatchBySourceBundle(t *testing.T) {
 	}
 
 	checker := ebCheckerByTarget(t, "s3")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "s3", "elasticbeanstalk-us-east-1-123456789012"))
 
 	if ids := result.ResourceIDs(); len(ids) != 1 || ids[0] != s3Bucket {
 		t.Errorf("ResourceIDs = %v, want [%s] (the running version's bundle only)", ids, s3Bucket)
@@ -374,7 +374,7 @@ func TestRelated_Eb_SG_MatchByLaunchConfigSecurityGroups(t *testing.T) {
 	}
 
 	checker := ebCheckerByTarget(t, "sg")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "sg", "sg-0abc111111111111a"))
 
 	if result.Count() < 1 {
 		t.Errorf("Count = %d, want >= 1 (SG from launchconfiguration option)", result.Count())

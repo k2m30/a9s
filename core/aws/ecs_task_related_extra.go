@@ -51,8 +51,7 @@ func checkECSTaskEC2(ctx context.Context, clients any, res resource.Resource, ca
 			ids = append(ids, *ci.Ec2InstanceId)
 		}
 	}
-	ids, dropped := resolveRefs("ec2", ids, refContext(clients, cache, "ec2"))
-	return relatedResultTrunc("ec2", ids, dropped || len(out.Failures) > 0)
+	return relatedAnswer("ec2", joinReads(associatedTargets(clients, cache, "ec2", ids), relatedRead{partial: len(out.Failures) > 0}))
 }
 
 // checkECSTaskECR reads the ECR repositories of the task's container image
@@ -72,7 +71,7 @@ func checkECSTaskECR(ctx context.Context, clients any, res resource.Resource, ca
 }
 
 // checkECSTaskENI extracts ENI IDs from task.Attachments (awsvpc mode). Pattern F.
-func checkECSTaskENI(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkECSTaskENI(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	task, ok := assertStruct[ecstypes.Task](res.RawStruct)
 	if !ok {
 		return NotRead("eni")
@@ -90,7 +89,7 @@ func checkECSTaskENI(_ context.Context, _ any, res resource.Resource, _ resource
 	if len(ids) == 0 {
 		return foundNone("eni", "ids")
 	}
-	return relatedResultTrunc("eni", ids, false)
+	return namedRelated(ctx, clients, cache, "eni", ids)
 }
 
 // checkECSTaskSecrets reads Fields["secret_arns"] (a comma-joined list of
@@ -107,16 +106,7 @@ func checkECSTaskSecrets(ctx context.Context, clients any, res resource.Resource
 	if joined == "" {
 		return foundNone("secrets", "joined")
 	}
-	secretList, _, err := relatedResourcesFor(ctx, clients, cache, "secrets")
-	if err != nil {
-		return ReadFailed("secrets", err)
-	}
-	if secretList == nil {
-		return NotRead("secrets")
-	}
-
-	ids, lowerBound := listedRefs("secrets", strings.Split(joined, ","), refContext(clients, cache, "secrets"), secretList)
-	return relatedResultTrunc("secrets", ids, lowerBound)
+	return namedRelated(ctx, clients, cache, "secrets", strings.Split(joined, ","))
 }
 
 // checkECSTaskSSM resolves the SSM parameter references the task definition
@@ -133,15 +123,7 @@ func checkECSTaskSSM(ctx context.Context, clients any, res resource.Resource, ca
 	if joined == "" {
 		return foundNone("ssm", "joined")
 	}
-	ssmList, _, err := relatedResourcesFor(ctx, clients, cache, "ssm")
-	if err != nil {
-		return ReadFailed("ssm", err)
-	}
-	if ssmList == nil {
-		return NotRead("ssm")
-	}
-	ids, lowerBound := listedRefs("ssm", strings.Split(joined, ","), refContext(clients, cache, "ssm"), ssmList)
-	return relatedResultTrunc("ssm", ids, lowerBound)
+	return namedRelated(ctx, clients, cache, "ssm", strings.Split(joined, ","))
 }
 
 // checkECSTaskSG chains Task -> ENI -> SG per docs/resources/ecs-task.md:
@@ -216,7 +198,7 @@ func checkECSTaskSG(ctx context.Context, clients any, res resource.Resource, cac
 }
 
 // checkECSTaskSubnet extracts subnet IDs from task.Attachments (awsvpc). Pattern F.
-func checkECSTaskSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkECSTaskSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	task, ok := assertStruct[ecstypes.Task](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -238,5 +220,5 @@ func checkECSTaskSubnet(_ context.Context, _ any, res resource.Resource, _ resou
 	if len(ids) == 0 {
 		return foundNone("subnet", "ids")
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }

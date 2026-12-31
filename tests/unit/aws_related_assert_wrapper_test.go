@@ -28,14 +28,14 @@ func TestRelatedChecker_AssertStructOnWrapper_EC2SG(t *testing.T) {
 	}
 
 	rawRes := resource.Resource{ID: "i-0abc123def4567890", RawStruct: raw}
-	wantResult := checker(context.Background(), nil, rawRes, nil)
+	wantResult := checker(context.Background(), nil, rawRes, withRows(nil, "sg", "sg-0abc123", "sg-0def456"))
 	if wantResult.Count() != 2 {
 		t.Fatalf("sanity check failed: checker(raw) Count = %d, want 2 — fixture is wrong", wantResult.Count())
 	}
 
 	wrapped := awsclient.InstanceEnriched{Instance: raw, UserData: "#!/bin/bash\necho hi\n"}
 	wrappedRes := resource.Resource{ID: "i-0abc123def4567890", RawStruct: wrapped}
-	gotResult := checker(context.Background(), nil, wrappedRes, nil)
+	gotResult := checker(context.Background(), nil, wrappedRes, withRows(nil, "sg", "sg-0abc123", "sg-0def456"))
 
 	if gotResult.Count() != wantResult.Count() {
 		t.Errorf("checker(InstanceEnriched) Count = %d, want %d (identical to raw ec2types.Instance) — "+

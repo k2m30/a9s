@@ -15,8 +15,7 @@ import (
 )
 
 // checkEbRuleRole reads RoleArn from the Rule RawStruct.
-// Pattern F — no cache needed.
-func checkEbRuleRole(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkEbRuleRole(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	rule, ok := assertStruct[eventbridgetypes.Rule](res.RawStruct)
 	if !ok {
 		return NotRead("role")
@@ -24,7 +23,7 @@ func checkEbRuleRole(_ context.Context, clients any, res resource.Resource, cach
 	if rule.RoleArn == nil || *rule.RoleArn == "" {
 		return foundNone("role", "rule.RoleArn")
 	}
-	return relatedRefs("role", []string{*rule.RoleArn}, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", []string{*rule.RoleArn})
 }
 
 // ebRuleTargets calls events:ListTargetsByRule(rule) and returns, as target,
@@ -52,8 +51,7 @@ func ebRuleTargets(ctx context.Context, clients any, cache resource.ResourceCach
 			}
 		}
 	}
-	ids, dropped := resolveRefs(target, arns, refContext(clients, cache, target))
-	return alsoRead(relatedResultTrunc(target, ids, dropped), walk)
+	return alsoRead(namedRelated(ctx, clients, cache, target, arns), walk)
 }
 
 func checkEbRuleKinesis(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {

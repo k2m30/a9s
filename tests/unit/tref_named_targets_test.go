@@ -246,12 +246,7 @@ type trefCase struct {
 	name, target, gone string
 	src                func(id string) resource.Resource
 	byID               bool
-	readsList          bool // the pivot reads the target's list when none is held
 }
-
-// blind reports whether no read shows the target's row: no list is held, the
-// type has no by-ID read, and the pivot reads no list.
-func (c trefCase) blind(list bool) bool { return !list && !c.byID && !c.readsList }
 
 func (c trefCase) def(t *testing.T) resource.RelatedDef {
 	return refRelatedDef(t, c.src(c.gone).Type, c.target)
@@ -265,7 +260,7 @@ func trefCases() []trefCase {
 			}},
 		{name: "instance names its image", target: "ami", gone: "ami-0dead00000000beef", byID: true,
 			src: func(id string) resource.Resource { return trefInstance(id) }},
-		{name: "function names its dead-letter queue", target: "sqs", gone: "acme-billing-dlq", readsList: true,
+		{name: "function names its dead-letter queue", target: "sqs", gone: "acme-billing-dlq",
 			src: func(id string) resource.Resource {
 				fn := trefLambda(func(f *lambdatypes.FunctionConfiguration) {
 					f.DeadLetterConfig = &lambdatypes.DeadLetterConfig{TargetArn: aws.String(trefQueueARN(id))}
@@ -280,7 +275,7 @@ func trefCases() []trefCase {
 					RawStruct: ec2types.Snapshot{SnapshotId: aws.String("snap-0a1b2c3d4e5f6a7b8"), VolumeId: aws.String(id),
 						State: ec2types.SnapshotStateCompleted, OwnerId: aws.String(refAccount)}}
 			}},
-		{name: "snapshot names its database", target: "dbi", gone: "acme-orders-old", readsList: true,
+		{name: "snapshot names its database", target: "dbi", gone: "acme-orders-old",
 			src: func(id string) resource.Resource {
 				return resource.Resource{ID: "acme-orders-final", Name: "acme-orders-final", Type: "dbi-snap", Fields: map[string]string{},
 					RawStruct: rdstypes.DBSnapshot{DBSnapshotIdentifier: aws.String("acme-orders-final"), DBInstanceIdentifier: aws.String(id),
@@ -303,7 +298,7 @@ func eachTrefOrder(t *testing.T, only func(tc trefCase, list bool) bool, fn func
 	}
 }
 
-func trefShown(tc trefCase, list bool) bool { return !tc.blind(list) }
+func trefEvery(trefCase, bool) bool { return true }
 
 func (w *trefWorld) cache(list bool, missing ...string) resource.ResourceCache {
 	if list {
@@ -376,7 +371,7 @@ func (w *trefWorld) deleted(ids ...string) {
 // failure, so nothing is reported, and a list the session holds is not read
 // again for it.
 func TestTrefGone_TargetWithoutARowInEitherLoadOrder(t *testing.T) {
-	eachTrefOrder(t, trefShown, func(t *testing.T, tc trefCase, list bool) {
+	eachTrefOrder(t, trefEvery, func(t *testing.T, tc trefCase, list bool) {
 		w := newTrefWorld(t, tc.target)
 		w.deleted(tc.gone)
 		got := trefRun(w.clients, "", tc.src(tc.gone), tc.def(t), w.cache(list))
@@ -441,13 +436,16 @@ func TestTrefMixed_Batch(t *testing.T) {
 // Control: a target the account holds is counted, and a list that already
 // holds it is not read again.
 func TestTrefControl_ExistingTargetIsCounted(t *testing.T) {
-	eachTrefOrder(t, trefShown, func(t *testing.T, tc trefCase, list bool) {
+	eachTrefOrder(t, trefEvery, func(t *testing.T, tc trefCase, list bool) {
 		w := newTrefWorld(t, tc.target)
 		id := w.page[0].ID
 		got := trefRun(w.clients, "", tc.src(id), tc.def(t), w.cache(list))
 		trefWantRow(t, got, "(1)", id)
 		if err := trefReported(got); err != nil {
 			t.Errorf("reported %v, want nothing", err)
+		}
+		if _, kept := got.CachedPages[tc.target]; !list && !tc.byID && !kept {
+			t.Errorf("the %s page read for the row is not kept for the session", tc.target)
 		}
 		if list && (w.reads() != 0 || w.calls("GetRole")+w.calls("DescribeImages") != 0) {
 			t.Errorf("the loaded %s list holds %s and AWS was asked for it again", tc.target, id)
@@ -540,31 +538,9 @@ func TestTrefUnresolved_TruncatedListIsAPlus(t *testing.T) {
 	})
 }
 
-// With no list held, no by-ID read and a pivot that reads no list, nothing
-// shows whether the target has a row: a "+", and still no read is made.
-func TestTrefUnresolved_NoListHeldIsAPlus(t *testing.T) {
-	for _, tc := range trefCases() {
-		if !tc.blind(false) {
-			continue
-		}
-		t.Run(tc.target+"/"+tc.name, func(t *testing.T) {
-			w := newTrefWorld(t, tc.target)
-			for _, id := range []string{tc.gone, w.page[0].ID} {
-				trefWantRow(t, trefRun(w.clients, "", tc.src(id), tc.def(t), resource.ResourceCache{}), "(0+)")
-			}
-			if w.reads() != 0 {
-				t.Errorf("the %s list was read %d time(s), want 0", tc.target, w.reads())
-			}
-		})
-	}
-}
-
 // A refused read shows no row and rules none out.
 func TestTrefUnresolved_FailedReadIsNeverZero(t *testing.T) {
 	for _, tc := range trefCases() {
-		if tc.blind(false) {
-			continue
-		}
 		t.Run(tc.target+"/"+tc.name, func(t *testing.T) {
 			w := newTrefWorld(t, tc.target)
 			failure := w.fail(tc.byID)

@@ -166,7 +166,7 @@ func TestS3_Related_SNS_Found(t *testing.T) {
 	cache := resource.ResourceCache{
 		"sns": resource.ResourceCacheEntry{
 			Resources: []resource.Resource{
-				{ID: fixtures.S3EventsTopicName, Name: fixtures.S3EventsTopicName},
+				{ID: "arn:aws:sns:us-east-1:123456789012:" + fixtures.S3EventsTopicName, Name: fixtures.S3EventsTopicName},
 			},
 		},
 	}

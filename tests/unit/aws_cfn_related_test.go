@@ -117,8 +117,8 @@ func TestRelated_CFN_Role_NoMatch(t *testing.T) {
 	checker := cfnCheckerByTarget(t, "role")
 	result := checker(context.Background(), nil, res, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: role reference resolves by identity)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: the list lacks it and there is no client for its by-ID read", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -162,8 +162,8 @@ func TestRelated_CFN_Role_NilCache(t *testing.T) {
 	checker := cfnCheckerByTarget(t, "role")
 	result := checker(context.Background(), nil, res, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want -1 (empty cache, no clients)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -336,7 +336,7 @@ func TestRelated_CFN_SNS_FoundARNs(t *testing.T) {
 	}
 
 	checker := cfnCheckerByTarget(t, "sns")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sns", "arn:aws:sns:us-east-1:123456789012:cfn-alert-topic", "arn:aws:sns:us-east-1:123456789012:cfn-deploy-topic"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())

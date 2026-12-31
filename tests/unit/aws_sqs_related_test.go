@@ -376,7 +376,7 @@ func TestRelated_SQS_KMS_Present(t *testing.T) {
 	}
 
 	checker := sqsCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "kms", "mrk-abc1234567890def"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (kms_key_id present)", result.Count())

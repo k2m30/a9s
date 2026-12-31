@@ -4,6 +4,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -41,9 +42,8 @@ func s3BenignAbsenceErr(err error, code string) bool {
 }
 
 // s3NotificationRelated turns one of the bucket fetcher's comma-joined
-// notification fields into a related result. Forward lookup (Pattern F): no
-// cache needed, but the fetcher must have run with the notification API
-// enabled for the fields to be set.
+// notification fields into a related result. The fetcher must have run with
+// the notification API enabled for the fields to be set.
 //
 // The lookup either answered (a list, empty when the bucket notifies nothing
 // of this kind), was refused, or could not be made from this client's region.
@@ -53,6 +53,7 @@ func s3BenignAbsenceErr(err error, code string) bool {
 // idOf maps a destination ARN to the target type's Resource.ID and rejects a
 // shape that would navigate nowhere.
 func s3NotificationRelated(
+	ctx context.Context,
 	target, field string,
 	clients any,
 	res resource.Resource,
@@ -64,25 +65,25 @@ func s3NotificationRelated(
 	if res.Fields["notification_truncated"] == "true" {
 		return relatedResultTrunc(target, nil, true)
 	}
-	return relatedRefs(target, arnsOnly(strings.Split(res.Fields[field], ",")), refContext(clients, cache, target))
+	return namedRelated(ctx, clients, cache, target, arnsOnly(strings.Split(res.Fields[field], ",")))
 }
 
 // checkS3Lambda returns the Lambda functions this bucket's notification
 // configuration targets.
-func checkS3Lambda(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	return s3NotificationRelated("lambda", "notification_lambda", clients, res, cache)
+func checkS3Lambda(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+	return s3NotificationRelated(ctx, "lambda", "notification_lambda", clients, res, cache)
 }
 
 // checkS3SNS returns the SNS topics this bucket's notification configuration
 // targets.
-func checkS3SNS(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	return s3NotificationRelated("sns", "notification_sns", clients, res, cache)
+func checkS3SNS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+	return s3NotificationRelated(ctx, "sns", "notification_sns", clients, res, cache)
 }
 
 // checkS3SQS returns the SQS queues this bucket's notification configuration
 // targets.
-func checkS3SQS(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
-	return s3NotificationRelated("sqs", "notification_sqs", clients, res, cache)
+func checkS3SQS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+	return s3NotificationRelated(ctx, "sqs", "notification_sqs", clients, res, cache)
 }
 
 // s3BucketTags reads a bucket's tags; NoSuchTagSet is a bucket with none.
@@ -223,7 +224,12 @@ func checkS3KMS(ctx context.Context, clients any, res resource.Resource, cache r
 		// AWS-managed aliases like "alias/aws/s3"), or a bare ID/alias.
 		ids = append(ids, kmsRefFromField(keyID, res.Type))
 	}
-	return kmsRelatedIn(ctx, c, cache, bucketRegion, ids)
+	byRegion := map[string][]string{}
+	for _, id := range ids {
+		region := cmp.Or(arnRegionOf(id, "kms"), bucketRegion)
+		byRegion[region] = append(byRegion[region], id)
+	}
+	return regionalAnswer(c, "kms", namedReads(ctx, c, cache, "kms", byRegion))
 }
 
 // checkS3Logs calls s3:GetBucketLogging and returns the destination S3 bucket
@@ -232,7 +238,7 @@ func checkS3KMS(ctx context.Context, clients any, res resource.Resource, cache r
 // BUCKET (not CloudWatch Log Groups), so the pivot targets `s3` — the
 // destination resource kind — and the navigation ID is the destination
 // bucket name.
-func checkS3Logs(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkS3Logs(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	bucket := res.ID
 	if bucket == "" {
 		return keyMissing("s3", "bucket")
@@ -261,7 +267,7 @@ func checkS3Logs(ctx context.Context, clients any, res resource.Resource, _ reso
 	if out.LoggingEnabled == nil || out.LoggingEnabled.TargetBucket == nil || *out.LoggingEnabled.TargetBucket == "" {
 		return foundNone("s3", "out.LoggingEnabled.TargetBucket")
 	}
-	return relatedResultTrunc("s3", []string{*out.LoggingEnabled.TargetBucket}, false)
+	return namedRelated(ctx, clients, cache, "s3", []string{*out.LoggingEnabled.TargetBucket})
 }
 
 // checkS3Athena scans the athena cache for WorkGroups whose enriched
@@ -469,25 +475,11 @@ func checkS3Role(ctx context.Context, clients any, res resource.Resource, cache 
 
 	// A bucket ARN names no account, so only the session's can tell a
 	// foreign role from a local one.
-	rc := refContext(clients, cache, "role")
 	roleARNs, ok := grantedPrincipalRefs(*out.Policy, "role/")
 	if !ok {
 		return NotRead("role")
 	}
-	if len(roleARNs) == 0 {
-		return foundNone("role", "roleARNs")
-	}
-
-	roleList, _, rerr := relatedResourcesFor(ctx, clients, cache, "role")
-	if rerr != nil {
-		return ReadFailed("role", rerr)
-	}
-	if roleList == nil {
-		return NotRead("role")
-	}
-
-	ids, lowerBound := listedRefs("role", roleARNs, rc, roleList)
-	return relatedResultTrunc("role", ids, lowerBound)
+	return namedRelated(ctx, clients, cache, "role", roleARNs)
 }
 
 // checkS3Trail searches the trail cache for trails whose S3BucketName matches

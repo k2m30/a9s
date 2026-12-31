@@ -347,7 +347,7 @@ func TestRelated_DbcSnapVPC_RDSType_ReturnsVpcID(t *testing.T) {
 		RawStruct: rdstypes.DBClusterSnapshot{VpcId: aws.String("vpc-rds9999")},
 	}
 	checker := fieldExtractionChecker(t, "dbc-snap", "vpc")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "vpc", "vpc-rds9999"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -469,7 +469,7 @@ func TestRelated_EIPECSSvc_Match_ReturnsServiceName(t *testing.T) {
 		"ecs-task": resource.ResourceCacheEntry{Resources: []resource.Resource{matchedTask}},
 	}
 	checker := eipCheckerByTarget(t, "ecs-svc")
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "ecs-svc", "acme-services/prod-web-svc"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -524,7 +524,7 @@ func TestRelated_EIPECS_Match_ReturnsClusterNameFromArn(t *testing.T) {
 		"ecs-task": resource.ResourceCacheEntry{Resources: []resource.Resource{matchedTask}},
 	}
 	checker := eipCheckerByTarget(t, "ecs")
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "ecs", wantClusterName))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -586,7 +586,7 @@ func TestRelated_VPCELogs_MatchByExplicitLogGroupName(t *testing.T) {
 	res := vpceSrcInterfaceResource()
 
 	checker := vpceCheckerByTarget(t, "logs")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "logs", "/aws/vpc/flow-logs/vpce-abc123"))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected error: %v", result.Err())
@@ -609,7 +609,7 @@ func TestRelated_VPCELogs_MatchByLogDestinationARN_WithTrailingColon(t *testing.
 	res := vpceSrcInterfaceResource()
 
 	checker := vpceCheckerByTarget(t, "logs")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "logs", "/aws/vpc/flow-logs/vpce-abc123"))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected error: %v", result.Err())
@@ -632,7 +632,7 @@ func TestRelated_VPCELogs_MatchByLogDestinationARN_NoTrailingColon(t *testing.T)
 	res := vpceSrcInterfaceResource()
 
 	checker := vpceCheckerByTarget(t, "logs")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "logs", "/aws/vpc/flow-logs/vpce-noColon"))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected error: %v", result.Err())
@@ -656,7 +656,7 @@ func TestRelated_VPCELogs_DedupSameNameAcrossFlowLogs(t *testing.T) {
 	res := vpceSrcInterfaceResource()
 
 	checker := vpceCheckerByTarget(t, "logs")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "logs", "/aws/vpc/flow-logs/shared"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (deduped log group name)", result.Count())

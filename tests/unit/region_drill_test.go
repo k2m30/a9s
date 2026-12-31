@@ -435,14 +435,14 @@ func TestRegionRow_FailedBucketLocationLookupIsAskedAgain(t *testing.T) {
 	ctx := context.Background()
 
 	w.denyAccess("s3", "us-east-1")
-	if got := rwChecker(t, "s3", "s3")(ctx, clients, assets, resource.ResourceCache{}); got.EffectiveState() == domain.RelatedResolved {
+	if got := rwChecker(t, "s3", "s3")(ctx, clients, assets, withRows(nil, "s3", "acme-access-logs-eu")); got.EffectiveState() == domain.RelatedResolved {
 		t.Fatalf("state = %v while the session endpoint refused every call, want an unresolved answer", got.EffectiveState())
 	}
 
 	w.mu.Lock()
 	delete(w.deny, "s3@us-east-1")
 	w.mu.Unlock()
-	got := rwChecker(t, "s3", "s3")(ctx, clients, assets, resource.ResourceCache{})
+	got := rwChecker(t, "s3", "s3")(ctx, clients, assets, withRows(nil, "s3", "acme-access-logs-eu"))
 	rwRequireResolved(t, got, "acme-access-logs-eu")
 }
 

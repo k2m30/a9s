@@ -28,7 +28,7 @@ func TestRelated_EKS_Subnet_ReturnsSubnetIDs(t *testing.T) {
 	}
 
 	checker := eksCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "subnet", "subnet-0aaa111111111111a", "subnet-0bbb222222222222b"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())

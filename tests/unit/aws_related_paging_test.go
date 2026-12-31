@@ -474,12 +474,12 @@ func TestRelatedPaging_EventBridgeRuleTargets(t *testing.T) {
 	t.Run("exact", func(t *testing.T) {
 		targets := &pagedList{total: 7, size: 5}
 		clients := &awsclient.ServiceClients{EventBridge: &pagedEventBridge{targets: targets}}
-		assertPagedExact(t, pagedChecker(t, "eb-rule", "lambda")(context.Background(), clients, rule, resource.ResourceCache{}), pagedIDs(7, pagedFnName))
+		assertPagedExact(t, pagedChecker(t, "eb-rule", "lambda")(context.Background(), clients, rule, withRows(resource.ResourceCache{}, "lambda", "dispatch-0000", "dispatch-0001", "dispatch-0002", "dispatch-0003", "dispatch-0004", "dispatch-0005", "dispatch-0006")), pagedIDs(7, pagedFnName))
 	})
 	t.Run("capped", func(t *testing.T) {
 		targets := &pagedList{total: pagedEndless, size: 5}
 		clients := &awsclient.ServiceClients{EventBridge: &pagedEventBridge{targets: targets}}
-		assertPagedCapped(t, pagedChecker(t, "eb-rule", "lambda")(context.Background(), clients, rule, resource.ResourceCache{}), targets, pagedFnName)
+		assertPagedCapped(t, pagedChecker(t, "eb-rule", "lambda")(context.Background(), clients, rule, withRows(resource.ResourceCache{}, "lambda", "dispatch-0000", "dispatch-0001", "dispatch-0002", "dispatch-0003", "dispatch-0004", "dispatch-0005", "dispatch-0006", "dispatch-0007", "dispatch-0008", "dispatch-0009", "dispatch-0010", "dispatch-0011", "dispatch-0012", "dispatch-0013", "dispatch-0014", "dispatch-0015", "dispatch-0016", "dispatch-0017", "dispatch-0018", "dispatch-0019", "dispatch-0020", "dispatch-0021", "dispatch-0022", "dispatch-0023", "dispatch-0024", "dispatch-0025", "dispatch-0026", "dispatch-0027", "dispatch-0028", "dispatch-0029", "dispatch-0030", "dispatch-0031", "dispatch-0032", "dispatch-0033", "dispatch-0034", "dispatch-0035", "dispatch-0036", "dispatch-0037", "dispatch-0038", "dispatch-0039", "dispatch-0040", "dispatch-0041", "dispatch-0042", "dispatch-0043", "dispatch-0044", "dispatch-0045", "dispatch-0046", "dispatch-0047", "dispatch-0048", "dispatch-0049")), targets, pagedFnName)
 	})
 }
 
@@ -642,7 +642,11 @@ func pagedOtherAPI(int) string { return "z9y8x7w6v5" }
 func pagedApigwACM(t *testing.T, f *pagedAPIGW) resource.RelatedCheckResult {
 	t.Helper()
 	clients := &awsclient.ServiceClients{APIGatewayV2: f}
-	return pagedChecker(t, "apigw", "acm")(context.Background(), clients, resource.Resource{ID: pagedAPIID, Name: "orders-http-api"}, resource.ResourceCache{})
+	certs := make([]string, min(f.domains.total, awsclient.PerParentPageCap*f.domains.size))
+	for i := range certs {
+		certs[i] = pagedCertARN(i)
+	}
+	return pagedChecker(t, "apigw", "acm")(context.Background(), clients, resource.Resource{ID: pagedAPIID, Name: "orders-http-api"}, withRows(nil, "acm", certs...))
 }
 
 // A custom domain listed on the second page of GetDomainNames that maps to

@@ -433,7 +433,7 @@ func TestRelated_ASG_EC2_MatchByInstances(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "ec2")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "ec2", "i-0abc111111111111a", "i-0bbb222222222222b"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -570,7 +570,7 @@ func TestRelated_ASG_Subnets_ParsesMultiple(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "subnet", "subnet-0aaa111111111111a", "subnet-0bbb222222222222b", "subnet-0ccc333333333333c"))
 
 	if result.Count() != 3 {
 		t.Errorf("Count = %d, want 3 (3 subnets)", result.Count())
@@ -655,7 +655,7 @@ func TestRelated_ASG_AMI_MatchByLaunchTemplate(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "ami")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "ami", "ami-0abc111111111111a"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -802,7 +802,7 @@ func TestRelated_ASG_Role_MatchByServiceLinkedRole(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "role", "AWSServiceRoleForAutoScaling"))
 
 	if result.Count() < 1 {
 		t.Errorf("Count = %d, want >= 1 (service-linked role found)", result.Count())
@@ -851,7 +851,7 @@ func TestRelated_ASG_Role_MatchByLaunchConfigInstanceProfile(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "role", "my-ec2-role"))
 
 	if result.Count() < 1 {
 		t.Errorf("Count = %d, want >= 1 (role from instance profile)", result.Count())
@@ -1212,7 +1212,7 @@ func TestRelated_ASG_ELB_MatchByTargetGroupARNs(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "elb")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "elb", "my-alb"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (one ALB from TG ARN)", result.Count())
@@ -1259,7 +1259,7 @@ func TestRelated_ASG_ELB_TGARNs_BothClassicAndALB(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "elb")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "elb", "my-alb"))
 
 	// The ALB is counted by its name, the elb row ID.
 	if ids := result.ResourceIDs(); len(ids) != 1 || ids[0] != "my-alb" {
@@ -1315,7 +1315,7 @@ func TestRelated_ASG_Role_MatchByLaunchTemplateInstanceProfile(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "role", "ec2-role-from-lt"))
 
 	if result.Count() < 1 {
 		t.Errorf("Count = %d, want >= 1 (role from LT instance profile ARN)", result.Count())

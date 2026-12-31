@@ -266,7 +266,7 @@ func TestRelated_Subnet_CFN_HasTag(t *testing.T) {
 	}
 
 	checker := subnetCheckerByTarget(t, "cfn")
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "cfn", "my-stack"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (has CFN tag)", result.Count())
@@ -308,7 +308,7 @@ func TestNavigableFields_Subnet(t *testing.T) {
 func TestRelated_Subnet_VPC_Found(t *testing.T) {
 	res := subnetSrcResource()
 	checker := subnetCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "vpc", "vpc-11111111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (vpc_id present)", result.Count())

@@ -4,7 +4,6 @@ package aws
 
 import (
 	"cmp"
-	"context"
 	"regexp"
 	"slices"
 	"strings"
@@ -44,76 +43,6 @@ func policyRefContext(clients any, cache resource.ResourceCache, target, resourc
 	rc := refContext(clients, cache, target)
 	rc.AccountID = ownAccountOf(rc.AccountID, resourceARN)
 	return rc
-}
-
-// relatedRefs is the result of a checker that found refs to target: each ref
-// read through the target's resolver, de-duplicated. A ref that names no
-// local row is left out and makes the count a lower bound.
-func relatedRefs(target string, refs []string, rc domain.RefContext) resource.RelatedCheckResult {
-	ids, dropped := resolveRefs(target, refs, rc)
-	return relatedResultTrunc(target, ids, dropped)
-}
-
-// resolveRefs is relatedRefs for a checker that has a truncation of its own
-// to fold in: the resolved, de-duplicated IDs, and whether any ref was left
-// out.
-func resolveRefs(target string, refs []string, rc domain.RefContext) (ids []string, dropped bool) {
-	seen := make(map[string]bool, len(refs))
-	for _, ref := range refs {
-		if ref == "" {
-			continue
-		}
-		id, ok := resource.ResolveRef(target, ref, rc)
-		if !ok {
-			dropped = true
-			continue
-		}
-		if !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
-		}
-	}
-	return ids, dropped
-}
-
-// listedRefs is resolveRefs kept to the rows of list, for a checker whose
-// pivot counts only what the target list holds.
-//
-// lowerBound says the answer is missing a row. The references are a closed
-// set the source names, so a page of the target list nobody read can hold
-// more rows of that type but none this source named: when every named
-// reference produced a row the count is exact however far the list was read.
-// A reference that produced none — unreadable, or naming a row this list does
-// not hold — is a row missing from the answer, and the resolvers are
-// syntactic, so a bare name or an ARN of an account the session has not
-// learned yet resolves without proving the row is there.
-func listedRefs(target string, refs []string, rc domain.RefContext, list []resource.Resource) (ids []string, lowerBound bool) {
-	rc.Targets = list
-	names, dropped := resolveRefs(target, refs, rc)
-	for _, r := range list {
-		if slices.Contains(names, r.ID) && !slices.Contains(ids, r.ID) {
-			ids = append(ids, r.ID)
-		}
-	}
-	return ids, dropped || len(ids) < len(names)
-}
-
-// listedRelated is the result of a checker whose refs only the target list
-// can confirm: the refs that resolve to a listed row, a lower bound when one
-// did not or truncated is set, and unknown when the list cannot be read.
-func listedRelated(ctx context.Context, clients any, cache resource.ResourceCache, target string, refs []string, truncated bool) resource.RelatedCheckResult {
-	if !slices.ContainsFunc(refs, func(r string) bool { return r != "" }) {
-		return relatedResultTrunc(target, nil, truncated)
-	}
-	list, _, err := FetchRelatedTarget(ctx, clients, cache, target)
-	if list == nil {
-		if err != nil {
-			return ReadFailed(target, err)
-		}
-		return NotRead(target)
-	}
-	ids, lowerBound := listedRefs(target, refs, refContext(clients, cache, target), list)
-	return relatedResultTrunc(target, ids, truncated || lowerBound)
 }
 
 // localARN reads ref as an ARN of service. isARN is false for anything that
@@ -250,7 +179,7 @@ func lambdaRefToID(ref string, rc domain.RefContext) (string, bool) {
 		res = rest
 	}
 	name, _, _ := strings.Cut(res, ":")
-	return name, lambdaFunctionName.MatchString(name)
+	return readAs(name, lambdaFunctionName.MatchString(name))
 }
 
 // s3RefToID reads a bucket ARN, an s3://bucket/key URI or a bare
@@ -291,7 +220,7 @@ func ecsSvcRefToID(ref string, rc domain.RefContext) (string, bool) {
 		res, _ = strings.CutPrefix(res, "service:")
 	}
 	if cluster, name, qualified := strings.Cut(res, "/"); qualified {
-		return ecsSvcID(cluster, name), cluster != "" && name != ""
+		return readAs(ecsSvcID(cluster, name), cluster != "" && name != "")
 	}
 	return idOrLoadedName(res, rc)
 }
@@ -357,9 +286,9 @@ func iamNameRef(ref string, rc domain.RefContext, kind string) (string, bool) {
 }
 
 // kmsRefToID reads a key ARN or bare key ID as the key ID, and an alias (bare
-// or ARN) as the key among rc.Targets that carries it. With the list loaded,
-// an alias no target carries names no row; kmsRefContext adds the key a local
-// alias names.
+// or ARN) as the key among rc.Targets that carries it. The kms list holds
+// customer keys only, and an alias may be newer than the list: one no target
+// carries is read by the kms by-ID read, which accepts an alias.
 func kmsRefToID(ref string, rc domain.RefContext) (string, bool) {
 	res, isARN, ok := localARN(ref, rc, "kms")
 	if !ok {
@@ -371,7 +300,7 @@ func kmsRefToID(ref string, rc domain.RefContext) (string, bool) {
 		}
 	}
 	if !strings.HasPrefix(res, "alias/") {
-		return res, !isARN && (isKMSKeyID(res) || rc.Targets != nil && listHolds(rc, res))
+		return readAs(res, !isARN && (isKMSKeyID(res) || rc.Targets != nil && listHolds(rc, res)))
 	}
 	for _, t := range rc.Targets {
 		if t.Fields["alias"] == res || t.Name == res || slices.Contains(strings.Split(t.Fields["aliases"], ","), res) {
@@ -379,86 +308,8 @@ func kmsRefToID(ref string, rc domain.RefContext) (string, bool) {
 		}
 	}
 	// With no key list to read it against, a customer alias names its key by
-	// itself: the kms by-ID read (DescribeKey) accepts an alias and returns
-	// the key's own row. An AWS-managed alias names a key no kms row lists.
-	if rc.Targets == nil && !strings.HasPrefix(res, "alias/aws/") {
-		return ref, true
-	}
-	return "", false
-}
-
-// kmsRefContext is refContext for the kms target in region, with the key
-// behind every local alias no loaded row carries added to Targets. The
-// session's cache holds its own Region's keys and none of another's, so a
-// read elsewhere goes through that Region's clients with no list. The kms list holds
-// customer keys only, so an AWS-managed alias (alias/aws/*) is never on it,
-// and an alias may be newer than the list. The keys come from the kms type's
-// own by-ID lookup: DescribeKey accepts an alias name or alias ARN. Another
-// account's alias is never looked up. The error is the lookup's; the rows it
-// did return are in Targets either way.
-func kmsRefContext(ctx context.Context, clients any, cache resource.ResourceCache, region string, refs []string) (domain.RefContext, error) {
-	rc := refContextIn(clients, cache, "kms", region)
-	clients = clientsIn(clients, region)
-	var missing []string
-	for _, ref := range refs {
-		res, _, local := localARN(ref, rc, "kms")
-		if id, known := resource.ResolveRef("kms", ref, rc); local && strings.HasPrefix(res, "alias/") && (!known || id == ref) {
-			missing = append(missing, ref)
-		}
-	}
-	if len(missing) == 0 {
-		return rc, nil
-	}
-	// A non-nil target list makes the panel count an alias only through the
-	// key that carries it, never the alias itself.
-	targets := append(make([]resource.Resource, 0, len(rc.Targets)), rc.Targets...)
-	var err error
-	if c, ok := clients.(*ServiceClients); ok && c != nil && c.KMS != nil {
-		var rows []resource.Resource
-		rows, err = resource.GetFetchByIDs("kms")(ctx, c, missing)
-		targets = append(targets, rows...)
-	}
-	rc.Targets = targets
-	return rc, err
-}
-
-// kmsResolve resolves refs to kms row IDs through kmsRefContext, in region.
-// A lookup that failed leaves what did resolve as a lower bound; its error is
-// the answer only when nothing resolved.
-func kmsResolve(ctx context.Context, clients any, cache resource.ResourceCache, region string, refs []string) (ids []string, lowerBound bool, err error) {
-	rc, err := kmsRefContext(ctx, clients, cache, region, refs)
-	ids, dropped := resolveRefs("kms", refs, rc)
-	if len(ids) == 0 && err != nil {
-		return nil, false, err
-	}
-	return ids, dropped || err != nil, nil
-}
-
-// kmsReads resolves refs to kms row IDs through kmsResolve, each in the
-// Region its ARN names, a bare key ID or alias in region.
-func kmsReads(ctx context.Context, clients any, cache resource.ResourceCache, region string, refs []string) map[string]relatedRead {
-	byRegion := map[string][]string{}
-	for _, ref := range refs {
-		r := cmp.Or(arnRegionOf(ref, "kms"), region)
-		byRegion[r] = append(byRegion[r], ref)
-	}
-	reads := make(map[string]relatedRead, len(byRegion))
-	for r, group := range byRegion {
-		ids, lowerBound, err := kmsResolve(ctx, clients, cache, r, group)
-		reads[r] = relatedRead{ids: ids, partial: lowerBound, unread: err != nil, failure: err, failed: err != nil}
-	}
-	return reads
-}
-
-// kmsRelated is kmsRelatedIn for keys named where the clients read.
-func kmsRelated(ctx context.Context, clients any, cache resource.ResourceCache, refs []string) resource.RelatedCheckResult {
-	return kmsRelatedIn(ctx, clients, cache, "", refs)
-}
-
-// kmsRelatedIn is relatedRefs for the kms target through kmsReads, for keys
-// that a bare ID or alias names in region.
-func kmsRelatedIn(ctx context.Context, clients any, cache resource.ResourceCache, region string, refs []string) resource.RelatedCheckResult {
-	return regionalAnswer(clients, "kms", kmsReads(ctx, clients, cache, region, refs))
+	// itself. An AWS-managed alias names a key no kms row lists.
+	return ref, rc.Targets == nil && !strings.HasPrefix(res, kmsPredefinedAliasPrefix)
 }
 
 // isKMSKeyID reports whether s has the shape of a key ID: a UUID, or
@@ -509,7 +360,7 @@ func secretsRefToID(ref string, rc domain.RefContext) (string, bool) {
 			return t.ID, true
 		}
 	}
-	return "", false
+	return full, false
 }
 
 // secretSuffix is the shape of the "-" and six characters Secrets Manager
@@ -525,11 +376,11 @@ var secretSuffix = regexp.MustCompile(`-[A-Za-z0-9]{6}$`)
 func elbRefToID(ref string, rc domain.RefContext) (string, bool) {
 	res, isARN, ok := localARN(ref, rc, "elasticloadbalancing")
 	if !ok || !isARN {
-		return res, ok && !strings.Contains(res, "/")
+		return readAs(res, ok && !strings.Contains(res, "/"))
 	}
 	if rest, isListener := afterPrefix(res, "listener/"); isListener {
 		parts := strings.Split(rest, "/")
-		return parts[min(1, len(parts)-1)], len(parts) == 4
+		return readAs(parts[min(1, len(parts)-1)], len(parts) == 4)
 	}
 	rest, ok := afterPrefix(res, "loadbalancer/")
 	if !ok {
@@ -539,11 +390,13 @@ func elbRefToID(ref string, rc domain.RefContext) (string, bool) {
 	if len(parts) == 3 {
 		return parts[1], true
 	}
-	return parts[0], len(parts) == 1
+	return readAs(parts[0], len(parts) == 1)
 }
 
 // efsRefToID reads a file system ARN as its ID, and an access point (ARN or
-// fsap- ID) as the file system the loaded list says it belongs to.
+// fsap- ID) as the file system the loaded list says it belongs to. A file
+// system whose access points were not all read may be the one, so an access
+// point no row carries cannot be read against such a list.
 func efsRefToID(ref string, rc domain.RefContext) (string, bool) {
 	res, isARN, ok := localARN(ref, rc, "elasticfilesystem")
 	if !ok {
@@ -560,14 +413,19 @@ func efsRefToID(ref string, rc domain.RefContext) (string, bool) {
 	if !strings.HasPrefix(res, "fsap-") {
 		return res, true
 	}
+	whole := true
 	for _, t := range rc.Targets {
 		for ap := range strings.SplitSeq(t.Fields["access_point_ids"], ",") {
 			if ap == res {
 				return t.ID, true
 			}
 		}
+		whole = whole && t.Fields["access_points_truncated"] == ""
 	}
-	return "", false
+	if !whole {
+		return "", false
+	}
+	return res, false
 }
 
 // logsRefToID reads a log group ARN, with or without the ":*" AWS appends
@@ -597,13 +455,13 @@ func r53RefToID(ref string, rc domain.RefContext) (string, bool) {
 	if isARN && id == res {
 		return "", false
 	}
-	return "/hostedzone/" + id, id != ""
+	return readAs("/hostedzone/"+id, id != "")
 }
 
 // igwRefToID accepts only an internet gateway ID: a route's GatewayId also
 // names "local" and virtual private gateways, which are no IGW.
 func igwRefToID(ref string, _ domain.RefContext) (string, bool) {
-	return ref, strings.HasPrefix(ref, "igw-")
+	return readAs(ref, strings.HasPrefix(ref, "igw-"))
 }
 
 // apigwRefToID reads an API Gateway ARN ("/restapis/<id>/...", "/apis/<id>/...")
@@ -618,7 +476,7 @@ func apigwRefToID(ref string, rc domain.RefContext) (string, bool) {
 	}
 	if !isARN {
 		if rc.Targets == nil && !apigwID.MatchString(ref) {
-			return "", false
+			return ref, false
 		}
 		return idOrLoadedName(ref, rc)
 	}
@@ -712,7 +570,7 @@ func asgRefToID(ref string, rc domain.RefContext) (string, bool) {
 		return res, ok
 	}
 	_, name, found := strings.Cut(res, ":autoScalingGroupName/")
-	return name, found && strings.HasPrefix(res, "autoScalingGroup:") && name != ""
+	return readAs(name, found && strings.HasPrefix(res, "autoScalingGroup:"))
 }
 
 // ngRefToID reads a node group ARN ("nodegroup/<cluster>/<name>/<uuid>") as
@@ -757,7 +615,18 @@ func ebRefToID(ref string, rc domain.RefContext) (string, bool) {
 			return t.ID, true
 		}
 	}
-	return "", false
+	return ref, false
+}
+
+// readAs is a resolver's answer for a reference it reads by its form alone:
+// id, or "" when the form is none of the target's. A resolver that answers a
+// non-empty id with ok false reads a reference only a loaded row can turn into
+// an ID, and no loaded row carries it (matchRefs).
+func readAs(id string, ok bool) (string, bool) {
+	if !ok {
+		return "", false
+	}
+	return id, id != ""
 }
 
 // listHolds reports whether the loaded target list holds id; with no list
@@ -766,23 +635,19 @@ func listHolds(rc domain.RefContext, id string) bool {
 	return rc.Targets == nil || slices.ContainsFunc(rc.Targets, func(r resource.Resource) bool { return r.ID == id })
 }
 
-// dbiRefToID reads a DB instance ARN ("db:<identifier>") or identifier. A
-// snapshot outlives the instance it was taken from, so an identifier the
-// loaded list does not hold names no row.
+// dbiRefToID reads a DB instance ARN ("db:<identifier>") or identifier.
 func dbiRefToID(ref string, rc domain.RefContext) (string, bool) {
 	id, isARN, ok := localARN(ref, rc, "rds")
 	if ok && isARN {
 		id, ok = afterPrefix(id, "db:")
 	}
-	return id, ok && listHolds(rc, id)
+	return readAs(id, ok)
 }
 
-// ebsRefToID reads a volume ARN ("volume/<id>") or volume ID. A snapshot
-// outlives the volume it was taken from, so an ID the loaded list does not
-// hold names no row.
+// ebsRefToID reads a volume ARN ("volume/<id>") or volume ID.
 func ebsRefToID(ref string, rc domain.RefContext) (string, bool) {
 	id, ok := ec2ARNRef("volume/", "vol-")(ref, rc)
-	return id, ok && id != copiedSnapshotVolumeID && listHolds(rc, id)
+	return readAs(id, ok && id != copiedSnapshotVolumeID)
 }
 
 // copiedSnapshotVolumeID is the volume ID a snapshot made by CopySnapshot
@@ -807,7 +672,7 @@ func wafRefToID(ref string, rc domain.RefContext) (string, bool) {
 	}
 	if isARN {
 		parts := strings.Split(res, "/")
-		return parts[len(parts)-1], len(parts) == 4 && parts[1] == "webacl"
+		return readAs(parts[len(parts)-1], len(parts) == 4 && parts[1] == "webacl")
 	}
 	return idOrLoadedName(ref, rc)
 }
@@ -831,7 +696,7 @@ func idOrLoadedName(ref string, rc domain.RefContext) (string, bool) {
 func ecrRefToID(ref string, rc domain.RefContext) (string, bool) {
 	if res, isARN, ok := localARN(ref, rc, "ecr"); isARN {
 		name, found := afterPrefix(res, "repository/")
-		return name, ok && found
+		return readAs(name, ok && found)
 	}
 	host, repo, isURI := strings.Cut(ref, "/")
 	account, rest, isECR := strings.Cut(host, ".dkr.ecr.")
@@ -858,7 +723,7 @@ func ec2ARNRef(kind, idPrefix string) func(string, domain.RefContext) (string, b
 		if ok && isARN {
 			id, ok = afterPrefix(id, kind)
 		}
-		return id, ok && strings.HasPrefix(id, idPrefix)
+		return readAs(id, ok && strings.HasPrefix(id, idPrefix))
 	}
 }
 
@@ -873,5 +738,5 @@ var (
 // VPCZoneIdentifier joins several IDs with commas; that names no one row.
 func subnetRefToID(ref string, rc domain.RefContext) (string, bool) {
 	id, ok := subnetARNToID(ref, rc)
-	return id, ok && !strings.Contains(id, ",")
+	return readAs(id, ok && !strings.Contains(id, ","))
 }

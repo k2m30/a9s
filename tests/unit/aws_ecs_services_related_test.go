@@ -40,7 +40,7 @@ func TestRelated_ECSSvc_Cluster_FromFields(t *testing.T) {
 		ID:     "api-gateway",
 		Fields: map[string]string{"cluster": "acme-services"},
 	}
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "ecs", "acme-services"))
 	if result.Count() != 1 {
 		t.Fatalf("expected Count=1, got %d", result.Count())
 	}
@@ -78,7 +78,7 @@ func TestRelated_ECSSvc_TargetGroups_FromLoadBalancers(t *testing.T) {
 	}
 
 	checker := ecsSvcCheckerByTarget(t, "tg")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "tg", "api-tg"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -952,7 +952,7 @@ func TestRelated_ECSSvc_Subnet_FromRawStruct(t *testing.T) {
 	}
 
 	checker := ecsSvcCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "subnet", "subnet-aaa111", "subnet-bbb222"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -1100,7 +1100,7 @@ func TestRelated_ECSSvc_SG_Found(t *testing.T) {
 	}
 
 	checker := ecsSvcCheckerByTarget(t, "sg")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "sg", "sg-aaabbb111", "sg-cccddd222"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())

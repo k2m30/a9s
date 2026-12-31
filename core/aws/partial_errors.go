@@ -249,7 +249,7 @@ func (e failuresErr) Unwrap() error { return e.error }
 // failed read: nil when err only names IDs AWS says do not exist. unread
 // reports whether the read of id is among what failed; an ID with neither a
 // row nor a failed read has no row.
-func readFailure(err error) (failure error, unread func(id string) bool) {
+func readFailure(err error) (unread func(id string) bool, failure error) {
 	var failed []Failure
 	opaque := false
 	var walk func(err error)
@@ -270,9 +270,9 @@ func readFailure(err error) (failure error, unread func(id string) bool) {
 	if !opaque && len(failed) == 0 {
 		err = nil
 	}
-	return err, func(id string) bool {
+	return func(id string) bool {
 		return opaque || slices.ContainsFunc(failed, func(f Failure) bool { return f.ID == id })
-	}
+	}, err
 }
 
 // isPhrased reports whether err is a composite AggregateFailures has already

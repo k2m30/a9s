@@ -84,7 +84,7 @@ func checkSNSKMS(ctx context.Context, clients any, res resource.Resource, cache 
 	if keyID == "" {
 		return foundNone("kms", "keyID")
 	}
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkSNSRole lists the IAM roles the SNS topic's access policy
@@ -110,5 +110,5 @@ func checkSNSRole(ctx context.Context, clients any, res resource.Resource, cache
 	if !ok {
 		return NotRead("role")
 	}
-	return relatedRefs("role", refs, rc)
+	return relatedAnswer("role", namedTargetsAs(ctx, clients, cache, "role", refs, rc))
 }

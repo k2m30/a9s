@@ -15,6 +15,7 @@ package aws
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
@@ -224,4 +225,14 @@ var ebsSnapCrossRef = SnapshotCrossRefConfig{ //nolint:gochecknoglobals // stati
 func ebsSnapParentIsLocal(raw any) bool {
 	snap, ok := assertStruct[ec2types.Snapshot](raw)
 	return !ok || aws.ToString(snap.VolumeId) != copiedSnapshotVolumeID
+}
+
+// ebsSnapVolumeRow is the volume row a snapshot's VolumeId opens. A snapshot
+// outlives the volume it was taken from, so a volume the loaded list lacks is
+// none.
+func ebsSnapVolumeRow(_ resource.Resource, volumeID string, volumes []resource.Resource) string {
+	if volumes != nil && !slices.ContainsFunc(volumes, func(v resource.Resource) bool { return v.ID == volumeID }) {
+		return ""
+	}
+	return volumeID
 }

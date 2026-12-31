@@ -47,7 +47,7 @@ func TestRelated_SG_VPC_Found(t *testing.T) {
 	cache := resource.ResourceCache{}
 
 	checker := sgCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "vpc", "vpc-123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -294,7 +294,7 @@ func TestRelated_SG_CFN_Found(t *testing.T) {
 	cache := resource.ResourceCache{}
 
 	checker := sgCheckerByTarget(t, "cfn")
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "cfn", "my-stack"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

@@ -181,7 +181,7 @@ func checkSQSKMS(ctx context.Context, clients any, res resource.Resource, cache 
 	if keyID == "" {
 		return foundNone("kms", "keyID")
 	}
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkSQSEbRule counts the EventBridge rules that deliver into this queue:

@@ -18,7 +18,7 @@ import (
 
 // checkVPCESubnet reads SubnetIds from the VpcEndpoint RawStruct directly.
 // Pattern F: all data is in RawStruct.
-func checkVPCESubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkVPCESubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpce, ok := assertStruct[ec2types.VpcEndpoint](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -26,12 +26,12 @@ func checkVPCESubnet(_ context.Context, _ any, res resource.Resource, _ resource
 	if len(vpce.SubnetIds) == 0 {
 		return foundNone("subnet", "vpce.SubnetIds")
 	}
-	return relatedResultTrunc("subnet", vpce.SubnetIds, false)
+	return namedRelated(ctx, clients, cache, "subnet", vpce.SubnetIds)
 }
 
 // checkVPCESG reads Groups[].GroupId from the VpcEndpoint RawStruct directly.
 // Pattern F: all data is in RawStruct.
-func checkVPCESG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkVPCESG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpce, ok := assertStruct[ec2types.VpcEndpoint](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -45,12 +45,12 @@ func checkVPCESG(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if len(ids) == 0 {
 		return foundNone("sg", "ids")
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkVPCERTB reads RouteTableIds from the VpcEndpoint RawStruct directly.
 // Pattern F: all data is in RawStruct (gateway-type endpoints).
-func checkVPCERTB(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkVPCERTB(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpce, ok := assertStruct[ec2types.VpcEndpoint](res.RawStruct)
 	if !ok {
 		return NotRead("rtb")
@@ -58,12 +58,12 @@ func checkVPCERTB(_ context.Context, _ any, res resource.Resource, _ resource.Re
 	if len(vpce.RouteTableIds) == 0 {
 		return foundNone("rtb", "vpce.RouteTableIds")
 	}
-	return relatedResultTrunc("rtb", vpce.RouteTableIds, false)
+	return namedRelated(ctx, clients, cache, "rtb", vpce.RouteTableIds)
 }
 
 // checkVPCEENI reads NetworkInterfaceIds from the VpcEndpoint RawStruct directly.
 // Pattern F: all data is in RawStruct (interface-type endpoints).
-func checkVPCEENI(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkVPCEENI(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpce, ok := assertStruct[ec2types.VpcEndpoint](res.RawStruct)
 	if !ok {
 		return NotRead("eni")
@@ -71,17 +71,17 @@ func checkVPCEENI(_ context.Context, _ any, res resource.Resource, _ resource.Re
 	if len(vpce.NetworkInterfaceIds) == 0 {
 		return foundNone("eni", "vpce.NetworkInterfaceIds")
 	}
-	return relatedResultTrunc("eni", vpce.NetworkInterfaceIds, false)
+	return namedRelated(ctx, clients, cache, "eni", vpce.NetworkInterfaceIds)
 }
 
 // checkVPCEVPC returns the VPC this endpoint is attached to (Pattern F).
 // Reads vpc_id from Fields which is populated by the VPC endpoints fetcher.
-func checkVPCEVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkVPCEVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpcID := res.Fields["vpc_id"]
 	if vpcID == "" {
 		return foundNone("vpc", "vpcID")
 	}
-	return relatedResultTrunc("vpc", []string{vpcID}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{vpcID})
 }
 
 // checkVPCEAlarm reports CloudWatch alarms on this VPC endpoint.
@@ -134,8 +134,7 @@ func checkVPCELogs(ctx context.Context, clients any, res resource.Resource, cach
 			}
 		}
 	}
-	ids, dropped := resolveRefs("logs", refs, refContext(clients, cache, "logs"))
-	return alsoRead(relatedResultTrunc("logs", ids, dropped), pagedRead(complete, err))
+	return alsoRead(namedRelated(ctx, clients, cache, "logs", refs), pagedRead(complete, err))
 }
 
 // checkVPCER53 reports Route 53 private hosted zones associated with this VPC
@@ -178,6 +177,5 @@ func checkVPCER53(ctx context.Context, clients any, res resource.Resource, cache
 	for _, z := range zones {
 		refs = append(refs, aws.ToString(z.HostedZoneId))
 	}
-	ids, dropped := resolveRefs("r53", refs, refContext(clients, cache, "r53"))
-	return alsoRead(relatedResultTrunc("r53", ids, dropped), pagedRead(complete, err))
+	return relatedAnswer("r53", joinReads(associatedTargets(clients, cache, "r53", refs), pagedRead(complete, err)))
 }

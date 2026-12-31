@@ -58,16 +58,6 @@ func elsewhere(clients any) bool {
 	return ok && c != nil && c.parent != nil
 }
 
-// refContextIn is refContext for references that name region: they resolve
-// against that Region, never against the session's cached list.
-func refContextIn(clients any, cache resource.ResourceCache, target, region string) domain.RefContext {
-	clients = clientsIn(clients, region)
-	if elsewhere(clients) {
-		cache = nil
-	}
-	return refContext(clients, cache, target)
-}
-
 // FirstPage reads target's first page through clients. A page of another
 // Region is read once per session through the session's per-Region store, and
 // none of its rows enter the session's own list of the type.
@@ -145,15 +135,173 @@ func regionalAnswer(clients any, target string, reads map[string]relatedRead) re
 	return inRegion(clients, pick, relatedAnswer(target, r))
 }
 
-// refReadsIn resolves each Region's references against that Region
-// (refContextIn).
-func refReadsIn(clients any, cache resource.ResourceCache, target string, byRegion map[string][]string) map[string]relatedRead {
-	reads := make(map[string]relatedRead, len(byRegion))
-	for region, group := range byRegion {
-		ids, dropped := resolveRefs(target, group, refContextIn(clients, cache, target, region))
-		reads[region] = relatedRead{ids: ids, partial: dropped}
+// associatedTargets reads refs an AWS answer returned as the association
+// itself — an event source mapping, a target's health, the resources a web ACL
+// protects — as target row IDs: AWS says those targets are there, so no row of
+// theirs is looked for. A ref that names no local row makes the count a lower
+// bound. A reference a resource's own configuration names goes through
+// namedTargets.
+func associatedTargets(clients any, cache resource.ResourceCache, target string, refs []string) relatedRead {
+	rc := refContext(clients, cache, target)
+	var out relatedRead
+	for _, ref := range nonEmpty(refs...) {
+		id, ok := resource.ResolveRef(target, ref, rc)
+		if !ok {
+			out.partial = true
+			continue
+		}
+		out.ids = append(out.ids, id)
 	}
-	return reads
+	return out
+}
+
+// namedRef is a reference that names no row read so far. id is the target
+// resolver's reading of it; byRow says only a row that carries ref (a name, an
+// alias, an access point) tells the target's ID, and no row read so far does.
+type namedRef struct {
+	ref, id string
+	byRow   bool
+}
+
+// matchRefs sorts refs by what rc.Targets shows of them: the IDs of the rows
+// they name, the references no row answers yet, and whether one of them names
+// no target this read can see at all — another account's or Region's, or one
+// the resolver cannot read.
+func matchRefs(target string, refs []string, rc domain.RefContext) (ids []string, left []namedRef, unreadable bool) {
+	for _, ref := range refs {
+		if ref == "" {
+			continue
+		}
+		id, ok := resource.ResolveRef(target, ref, rc)
+		switch {
+		case id == "":
+			unreadable = true
+		case ok && slices.ContainsFunc(rc.Targets, func(r resource.Resource) bool { return r.ID == id }):
+			ids = append(ids, id)
+		default:
+			left = append(left, namedRef{ref: ref, id: id, byRow: !ok})
+		}
+	}
+	return ids, left, unreadable
+}
+
+// namedTargets is the one place a reference a resource names becomes an
+// answer: refs are the references to target it holds, and a target counts when
+// it has a row — in the list the session holds, else from the type's by-ID
+// read, else, for a type without one, in the list's first page. A target
+// without a row leaves the count when the read that would show it was whole
+// and did not fail; anything else named makes the count a lower bound. It
+// reads where clients read (namedReads runs it per Region).
+func namedTargets(ctx context.Context, clients any, cache resource.ResourceCache, target string, refs []string) relatedRead {
+	return namedTargetsAs(ctx, clients, cache, target, refs, refContext(clients, cache, target))
+}
+
+// namedTargetsAs is namedTargets for references read as account rc.AccountID
+// names them (policyRefContext).
+func namedTargetsAs(ctx context.Context, clients any, cache resource.ResourceCache, target string, refs []string, rc domain.RefContext) relatedRead {
+	if elsewhere(clients) {
+		cache = nil
+	}
+	list, held := CachedList(cache, target)
+	if !held && !list.Partial {
+		list = resource.ResourceCacheEntry{}
+	}
+	var out relatedRead
+	match := func(rows []resource.Resource, refs []string) []namedRef {
+		rc.Targets = rows
+		ids, left, unreadable := matchRefs(target, refs, rc)
+		out.ids = append(out.ids, ids...)
+		out.partial = out.partial || unreadable
+		return left
+	}
+	left := match(list.Resources, refs)
+	if len(left) == 0 {
+		return out
+	}
+	missing := make([]string, len(left))
+	for i, l := range left {
+		missing[i] = l.ref
+	}
+
+	if byID := resource.GetFetchByIDs(target); byID != nil {
+		ids := make([]string, len(left))
+		for i, l := range left {
+			ids[i] = l.id
+		}
+		asked := distinct(ids)
+		rows, err := byID(ctx, clients, asked)
+		// A degraded row stands for a read that failed.
+		rows = slices.DeleteFunc(slices.Clone(rows), func(r resource.Resource) bool { return r.Fields[DegradedFindingField] != "" })
+		known := len(out.ids)
+		left = match(rows, missing)
+		for _, r := range rows {
+			if slices.Contains(out.ids[known:], r.ID) {
+				out.rows = append(out.rows, r)
+			}
+		}
+		unread, failure := readFailure(err)
+		unanswered := len(left)
+		left = slices.DeleteFunc(left, func(l namedRef) bool { return !unread(l.id) })
+		read := unreadBy(failure)
+		if failure == nil || len(left) < unanswered || len(out.ids) > 0 {
+			read = relatedRead{partial: len(left) > 0, failure: read.failure}
+		}
+		return joinReads(out, read)
+	}
+
+	rows, truncated := list.Resources, list.IsTruncated
+	if !held {
+		var err error
+		if rows, truncated, err = firstRows(ctx, clients, target); rows == nil {
+			return joinReads(out, unreadBy(err))
+		}
+		out.failure = err
+		left = match(rows, missing)
+	}
+	degraded := anyDegraded(rows)
+	out.partial = out.partial || len(left) > 0 && truncated ||
+		slices.ContainsFunc(left, func(l namedRef) bool { return l.byRow && degraded })
+	return out
+}
+
+// heldTargets is namedTargets for a pivot whose contract forbids a call: the
+// session's list alone answers, and without one nothing was read.
+func heldTargets(clients any, cache resource.ResourceCache, target string, refs []string) relatedRead {
+	_, truncated, held := cachedRelatedList(cache, target)
+	if !held || elsewhere(clients) {
+		return relatedRead{unread: true}
+	}
+	rc := refContext(clients, cache, target)
+	ids, left, unreadable := matchRefs(target, refs, rc)
+	return relatedRead{ids: ids, partial: unreadable || len(left) > 0 && truncated}
+}
+
+// namedRelated is the answer of a checker whose relation is refs and nothing
+// else.
+func namedRelated(ctx context.Context, clients any, cache resource.ResourceCache, target string, refs []string) resource.RelatedCheckResult {
+	return relatedAnswer(target, namedTargets(ctx, clients, cache, target, refs))
+}
+
+// namedReads is namedTargets for references of several Regions, keyed by
+// Region: each is looked up where it is, and regionalAnswer takes the reads.
+func namedReads(ctx context.Context, clients any, cache resource.ResourceCache, target string, byRegion map[string][]string) map[string]relatedRead {
+	// The clients' own Region under its name and under "" is one read.
+	grouped := map[string][]string{}
+	for region, refs := range byRegion {
+		if clientsIn(clients, region) == clients {
+			region = ""
+		}
+		grouped[region] = append(grouped[region], refs...)
+	}
+	return readRegions(ctx, grouped, func(ctx context.Context, region string, refs []string) relatedRead {
+		return namedTargets(ctx, clientsIn(clients, region), cache, target, refs)
+	})
+}
+
+// namedByRegion is namedRelated for references that may name several Regions:
+// an ARN is looked up in the Region it names, a bare name in the clients' own.
+func namedByRegion(ctx context.Context, clients any, cache resource.ResourceCache, target string, refs []string) resource.RelatedCheckResult {
+	return regionalAnswer(clients, target, namedReads(ctx, clients, cache, target, refsByRegion(refs)))
 }
 
 // refsByRegion groups references by the Region their ARN names, "" for a bare
@@ -165,13 +313,6 @@ func refsByRegion(refs []string) map[string][]string {
 		byRegion[region] = append(byRegion[region], ref)
 	}
 	return byRegion
-}
-
-// relatedRefsByRegion is relatedRefs for references that may name several
-// Regions: each ARN resolves in the Region it names, a bare name in the
-// clients' own.
-func relatedRefsByRegion(clients any, cache resource.ResourceCache, target string, refs []string) resource.RelatedCheckResult {
-	return regionalAnswer(clients, target, refReadsIn(clients, cache, target, refsByRegion(refs)))
 }
 
 // inRegion marks a result with the region it was read in, when that is not

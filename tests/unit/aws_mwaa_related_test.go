@@ -121,7 +121,7 @@ func TestRelated_MWAA_GraphRootCounts(t *testing.T) {
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			checker := checkerByTarget(t, "mwaa", tc.target)
-			result := checker(context.Background(), nil, res, resource.ResourceCache{})
+			result := checker(context.Background(), nil, res, withRows(withRows(withRows(withRows(withRows(withRows(resource.ResourceCache{}, "kms", "a1b2c3d4-5678-90ab-cdef-111111111111"), "logs", "airflow-prod-airflow-etl-DAGProcessing", "airflow-prod-airflow-etl-Scheduler", "airflow-prod-airflow-etl-Task", "airflow-prod-airflow-etl-WebServer", "airflow-prod-airflow-etl-Worker"), "role", "acme-lambda-execution"), "s3", "a9s-demo-healthy"), "sg", "sg-0bbb222222222222b", "sg-0ccc333333333333c"), "subnet", "subnet-0ccc333333333333c", "subnet-0ddd444444444444d"))
 			if result.Count() != tc.want {
 				t.Errorf("Count = %d, want %d (%s)", result.Count(), tc.want, tc.field)
 			}

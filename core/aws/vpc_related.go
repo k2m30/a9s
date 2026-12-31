@@ -220,7 +220,7 @@ func checkVPCVPCE(ctx context.Context, clients any, res resource.Resource, cache
 }
 
 // checkVPCCFN checks the VPC's tags for aws:cloudformation:stack-name.
-func checkVPCCFN(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkVPCCFN(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.Vpc](res.RawStruct)
 	if !ok {
 		return NotRead("cfn")
@@ -229,7 +229,7 @@ func checkVPCCFN(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if stackName == "" {
 		return foundNone("cfn", "stackName")
 	}
-	return relatedResultTrunc("cfn", []string{stackName}, false)
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // checkVPCENI searches the eni cache for network interfaces whose vpc_id

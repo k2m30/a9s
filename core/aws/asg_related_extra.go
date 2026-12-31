@@ -17,7 +17,7 @@ import (
 )
 
 // checkASGSubnets parses VPCZoneIdentifier (comma-separated subnet IDs) from the ASG.
-func checkASGSubnets(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkASGSubnets(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	asg, ok := assertStruct[asgtypes.AutoScalingGroup](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -36,7 +36,7 @@ func checkASGSubnets(_ context.Context, _ any, res resource.Resource, _ resource
 	if len(ids) == 0 {
 		return foundNone("subnet", "ids")
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // checkASGTG checks the cache for target groups referencing this ASG via TargetGroupARNs.

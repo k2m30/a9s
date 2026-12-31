@@ -966,13 +966,16 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 		localCache, mainCacheKeys = resource.ResourceCache{}, nil
 	}
 	var cachedPages map[string]resource.ResourceCacheEntry
+	var lazyAddError error
 	if def.NeedsTargetCache {
 		if _, inMain := mainCacheKeys[def.TargetType]; !inMain {
 			if resource.GetPaginatedFetcher(def.TargetType) != nil {
 				entry, ok, err := prefetchFirstPage(checkCtx, op.Clients, def.TargetType)
 				switch {
 				case ok:
-					// A partially-visible target cache beats an unknown "?" row.
+					// A partially-visible target cache beats an unknown "?" row,
+					// and what the page lacks is reported beside it.
+					lazyAddError = err
 					enriched := make(resource.ResourceCache, len(localCache)+1)
 					maps.Copy(enriched, localCache)
 					enriched[def.TargetType] = entry
@@ -1013,26 +1016,33 @@ func RunRelatedDef(ctx context.Context, op DetailOperation, cacheSnap resource.R
 		checkResult = checkResult.WithRegion(op.Region)
 	}
 
-	var lazyAdded map[string][]resource.Resource
-	var lazyAddError error
+	// The rows a named target was read by travel with the answer; what is
+	// left to read here are targets AWS itself answered with, which the
+	// checker looked up no row of.
+	extra := checkResult.Rows()
+	checkResult = checkResult.WithRows(nil)
 	// CloudTrail-event pivots are event-derived: the ids come straight from
 	// the event body, so the count needs no fetch. Skip the eager prefetch —
 	// the drill fetches on demand (KindFetchByIDDetail) — so a cross-account
 	// target (an AssumeRole role in another account) does not surface a
 	// "FetchByIDs failed" header error at detail open.
 	// Rows of another Region are no rows of the session's lists.
+	var lazyAdded map[string][]resource.Resource
 	if op.ResourceType != "ct-events" && checkResult.Region() == "" && len(checkResult.ResourceIDs()) > 0 {
 		if ff := resource.GetFetchByIDs(def.TargetType); ff != nil {
-			missing := MissingFromCache(localCache, def.TargetType, checkResult.ResourceIDs())
+			missing := slices.DeleteFunc(MissingFromCache(localCache, def.TargetType, checkResult.ResourceIDs()), func(id string) bool {
+				return slices.ContainsFunc(extra, func(r resource.Resource) bool { return r.ID == id })
+			})
 			if len(missing) > 0 {
-				extra, fetchErr := ff(checkCtx, op.Clients, missing)
+				rows, fetchErr := ff(checkCtx, op.Clients, missing)
 				if fetchErr != nil && !errors.Is(fetchErr, domain.ErrClientMissing) {
-					lazyAddError = fetchErr
+					lazyAddError = errors.Join(lazyAddError, fetchErr)
 				}
-				if len(extra) > 0 {
-					lazyAdded = map[string][]resource.Resource{def.TargetType: extra}
-				}
+				extra = append(extra, rows...)
 			}
+		}
+		if len(extra) > 0 {
+			lazyAdded = map[string][]resource.Resource{def.TargetType: extra}
 		}
 	}
 

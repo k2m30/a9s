@@ -13,7 +13,7 @@ import (
 )
 
 // checkEIPEC2 returns the EC2 instance associated with this Elastic IP (Pattern F).
-func checkEIPEC2(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEIPEC2(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.Address](res.RawStruct)
 	if !ok {
 		return NotRead("ec2")
@@ -21,11 +21,11 @@ func checkEIPEC2(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if raw.InstanceId == nil || *raw.InstanceId == "" {
 		return foundNone("ec2", "raw.InstanceId")
 	}
-	return relatedResultTrunc("ec2", []string{*raw.InstanceId}, false)
+	return namedRelated(ctx, clients, cache, "ec2", []string{*raw.InstanceId})
 }
 
 // checkEIPENI returns the network interface associated with this Elastic IP (Pattern F).
-func checkEIPENI(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEIPENI(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.Address](res.RawStruct)
 	if !ok {
 		return NotRead("eni")
@@ -33,7 +33,7 @@ func checkEIPENI(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if raw.NetworkInterfaceId == nil || *raw.NetworkInterfaceId == "" {
 		return foundNone("eni", "raw.NetworkInterfaceId")
 	}
-	return relatedResultTrunc("eni", []string{*raw.NetworkInterfaceId}, false)
+	return namedRelated(ctx, clients, cache, "eni", []string{*raw.NetworkInterfaceId})
 }
 
 // checkEIPNAT checks the NAT gateway cache for NAT gateways using this Elastic IP
@@ -80,7 +80,7 @@ func checkEIPNAT(ctx context.Context, clients any, res resource.Resource, cache 
 
 // checkEIPCFN returns the CloudFormation stack that owns this EIP via
 // aws:cloudformation:stack-name tag on the Address Tags slice.
-func checkEIPCFN(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEIPCFN(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.Address](res.RawStruct)
 	if !ok {
 		return NotRead("cfn")
@@ -89,7 +89,7 @@ func checkEIPCFN(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	if stackName == "" {
 		return foundNone("cfn", "stackName")
 	}
-	return relatedResultTrunc("cfn", []string{stackName}, false)
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // checkEIPASG reports Auto Scaling Groups whose instances hold this EIP.
@@ -128,7 +128,7 @@ func checkEIPASG(ctx context.Context, clients any, res resource.Resource, cache 
 		break
 	}
 	if asgName != "" {
-		return relatedResultTrunc("asg", []string{asgName}, false)
+		return namedRelated(ctx, clients, cache, "asg", []string{asgName})
 	}
 	// The instance was located and read: its ASG membership is definitively
 	// empty, regardless of whether other EC2 pages were truncated.
@@ -221,7 +221,7 @@ func checkEIPECSSvc(ctx context.Context, clients any, res resource.Resource, cac
 	if !ofService {
 		return unreadZero(res, foundNone("ecs-svc", "task.Group"))
 	}
-	return unreadZero(res, relatedRefs("ecs-svc", []string{ref}, refContext(clients, cache, "ecs-svc")))
+	return unreadZero(res, relatedAnswer("ecs-svc", heldTargets(clients, cache, "ecs-svc", []string{ref})))
 }
 
 // checkEIPECS reports the ECS cluster whose task currently holds this EIP,
@@ -243,5 +243,5 @@ func checkEIPECS(ctx context.Context, clients any, res resource.Resource, cache 
 	if !ok || task.ClusterArn == nil || *task.ClusterArn == "" {
 		return unreadZero(res, foundNone("ecs", "task.ClusterArn"))
 	}
-	return unreadZero(res, relatedRefs("ecs", []string{*task.ClusterArn}, refContext(clients, cache, "ecs")))
+	return unreadZero(res, relatedAnswer("ecs", heldTargets(clients, cache, "ecs", []string{*task.ClusterArn})))
 }

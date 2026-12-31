@@ -187,7 +187,7 @@ func checkSubnetRTB(ctx context.Context, clients any, res resource.Resource, cac
 }
 
 // checkSubnetCFN checks the subnet's tags for aws:cloudformation:stack-name.
-func checkSubnetCFN(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkSubnetCFN(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.Subnet](res.RawStruct)
 	if !ok {
 		return NotRead("cfn")
@@ -196,17 +196,17 @@ func checkSubnetCFN(_ context.Context, _ any, res resource.Resource, _ resource.
 	if stackName == "" {
 		return foundNone("cfn", "stackName")
 	}
-	return relatedResultTrunc("cfn", []string{stackName}, false)
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
 // checkSubnetVPC returns the VPC this subnet belongs to (Pattern F).
 // Reads vpc_id from Fields which is populated by the subnet fetcher.
-func checkSubnetVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkSubnetVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpcID := res.Fields["vpc_id"]
 	if vpcID == "" {
 		return foundNone("vpc", "vpcID")
 	}
-	return relatedResultTrunc("vpc", []string{vpcID}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{vpcID})
 }
 
 // checkSubnetASG scans the ASG cache for groups whose VPCZoneIdentifier

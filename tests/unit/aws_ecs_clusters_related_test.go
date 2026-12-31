@@ -693,7 +693,7 @@ func TestRelated_ECS_KMS_FoundFullARN(t *testing.T) {
 	}
 
 	checker := ecsCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "kms", "abcd1234-5678-90ab-cdef-111111111111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -718,7 +718,7 @@ func TestRelated_ECS_KMS_PlainKeyID(t *testing.T) {
 	}
 
 	checker := ecsCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "kms", "abcd1234-5678-90ab-cdef-111111111111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

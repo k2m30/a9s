@@ -155,7 +155,7 @@ func checkKinesisKMS(ctx context.Context, clients any, res resource.Resource, ca
 		return foundNone("kms", "out.StreamDescriptionSummary.KeyId")
 	}
 	keyID := kmsRefFromField(*out.StreamDescriptionSummary.KeyId, res.Type)
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkKinesisDDB is a reverse-scan checker for the kinesis→ddb relationship.

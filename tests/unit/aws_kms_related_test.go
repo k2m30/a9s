@@ -310,7 +310,7 @@ func TestRelated_KMS_Role_Match(t *testing.T) {
 		}),
 	}
 	checker := kmsCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "role", "my-ec2-role", "my-lambda-role"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())

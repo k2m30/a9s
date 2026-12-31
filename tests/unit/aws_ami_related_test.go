@@ -94,7 +94,7 @@ func TestRelated_AMI_EBSSnaps_Found(t *testing.T) {
 	res := resource.Resource{ID: "ami-0abc123", RawStruct: img}
 
 	checker := amiCheckerByTarget(t, "ebs-snap")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "ebs-snap", "snap-0abc123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -354,7 +354,7 @@ func TestRelated_AMI_KMS_MatchByARN(t *testing.T) {
 	source := resource.Resource{ID: "ami-0abc1234def56789", RawStruct: img}
 
 	checker := amiCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, source, amiSnapCache(keyARN, "snap-0aaa1111bbbb2222c"))
+	result := checker(context.Background(), nil, source, withRows(amiSnapCache(keyARN, "snap-0aaa1111bbbb2222c"), "kms", "mrk-abcd1234"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -379,7 +379,7 @@ func TestRelated_AMI_KMS_Deduplicated(t *testing.T) {
 	source := resource.Resource{ID: "ami-0abc1234def56789", RawStruct: img}
 
 	checker := amiCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, source, amiSnapCache(keyARN, "snap-0aaa1111bbbb2222c", "snap-0ddd3333eeee4444f"))
+	result := checker(context.Background(), nil, source, withRows(amiSnapCache(keyARN, "snap-0aaa1111bbbb2222c", "snap-0ddd3333eeee4444f"), "kms", "mrk-abcd1234"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (deduplicated)", result.Count())

@@ -78,7 +78,7 @@ func TestRelatedFieldExtraction_EC2_VPC_ReturnsVpcID(t *testing.T) {
 		Fields: map[string]string{"vpc_id": "vpc-abc123"},
 	}
 	checker := fieldExtractionChecker(t, "ec2", "vpc")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "vpc", "vpc-abc123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -128,7 +128,7 @@ func TestRelatedFieldExtraction_ELB_VPC_ReturnsVpcID(t *testing.T) {
 		Fields: map[string]string{"vpc_id": "vpc-abc123"},
 	}
 	checker := fieldExtractionChecker(t, "elb", "vpc")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "vpc", "vpc-abc123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -167,7 +167,7 @@ func TestRelatedFieldExtraction_DBI_VPC_ReturnsVpcID(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "dbi", "vpc")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "vpc", "vpc-abc123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -234,7 +234,7 @@ func TestRelatedFieldExtraction_DbcSnap_VPC_ReturnsVpcID(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "dbc-snap", "vpc")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "vpc", "vpc-abc123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -286,7 +286,7 @@ func TestRelatedFieldExtraction_EC2_SG_ExtractsGroupIDs(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "ec2", "sg")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sg", "sg-111aaa", "sg-222bbb"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -334,7 +334,7 @@ func TestRelatedFieldExtraction_EC2_SG_SkipsNilGroupID(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "ec2", "sg")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sg", "sg-valid111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (only non-empty group IDs)", result.Count())
@@ -367,7 +367,7 @@ func TestRelatedFieldExtraction_ELB_SG_ExtractsSGIDs(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "elb", "sg")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sg", "sg-111aaa", "sg-222bbb"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -411,7 +411,7 @@ func TestRelatedFieldExtraction_ELB_SG_SkipsEmptyStringIDs(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "elb", "sg")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sg", "sg-valid222"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (only non-empty IDs)", result.Count())
@@ -446,7 +446,7 @@ func TestRelatedFieldExtraction_EKS_SG_ExtractsClusterSGID(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "eks", "sg")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sg", "sg-cluster111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -471,7 +471,7 @@ func TestRelatedFieldExtraction_EKS_SG_ExtractsCombinedSGs(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "eks", "sg")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sg", "sg-cluster111", "sg-extra222", "sg-extra333"))
 
 	if result.Count() != 3 {
 		t.Errorf("Count = %d, want 3 (cluster SG + 2 additional)", result.Count())
@@ -526,7 +526,7 @@ func TestRelatedFieldExtraction_DBI_KMS_ExtractsKeyIDFromARN(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "dbi", "kms")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "kms", "abc-123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -576,7 +576,7 @@ func TestRelatedFieldExtraction_DbcSnap_KMS_ExtractsKeyIDFromARN(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "dbc-snap", "kms")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "kms", "abc-123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -626,7 +626,7 @@ func TestRelatedFieldExtraction_EBS_KMS_ExtractsKeyIDFromARN(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "ebs", "kms")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "kms", "abc-123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -690,7 +690,7 @@ func TestRelatedFieldExtraction_Lambda_KMS_ExtractsKeyIDFromARN(t *testing.T) {
 		},
 	}
 	checker := fieldExtractionChecker(t, "lambda", "kms")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "kms", "abc-123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -739,7 +739,7 @@ func TestRelatedFieldExtraction_ECSSvc_Role_ExtractsRoleNameFromARN(t *testing.T
 		},
 	}
 	checker := fieldExtractionChecker(t, "ecs-svc", "role")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "role", "my-role"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -905,7 +905,7 @@ func TestRelatedFieldExtraction_Trail_Role_ExtractsRoleNameFromARN(t *testing.T)
 		},
 	}
 	checker := fieldExtractionChecker(t, "trail", "role")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "role", "trail-role"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

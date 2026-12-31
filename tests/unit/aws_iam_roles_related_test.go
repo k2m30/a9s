@@ -650,7 +650,7 @@ func TestRelated_Role_IamGroup_Found(t *testing.T) {
 	}
 
 	checker := roleCheckerByTarget(t, "iam-group")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "iam-group", "dev-team"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (group principal in trust policy)", result.Count())
@@ -687,7 +687,7 @@ func TestRelated_Role_IamGroup_MultipleGroups(t *testing.T) {
 	}
 
 	checker := roleCheckerByTarget(t, "iam-group")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "iam-group", "dev-team", "ops-team"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2 (two group principals)", result.Count())
@@ -743,7 +743,7 @@ func TestRelated_Role_IamUser_Found(t *testing.T) {
 	}
 
 	checker := roleCheckerByTarget(t, "iam-user")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "iam-user", "alice"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (user principal in trust policy)", result.Count())

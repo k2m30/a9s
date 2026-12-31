@@ -39,12 +39,12 @@ func checkAMIEC2(ctx context.Context, clients any, res resource.Resource, cache 
 
 // checkAMIEBSSnaps reads the backing snapshot IDs from the AMI's block device mappings.
 // The data is in RawStruct.
-func checkAMIEBSSnaps(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkAMIEBSSnaps(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	img, ok := assertStruct[ec2types.Image](res.RawStruct)
 	if !ok {
 		return NotRead("ebs-snap")
 	}
-	return relatedResultTrunc("ebs-snap", amiSnapshotIDs(img), false)
+	return namedRelated(ctx, clients, cache, "ebs-snap", amiSnapshotIDs(img))
 }
 
 // amiSnapshotRows reads the snapshot rows the AMI is registered from out of

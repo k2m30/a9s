@@ -15,7 +15,7 @@ import (
 
 // checkNATVPC extracts VpcId from the NAT Gateway RawStruct and searches the
 // vpc cache for a matching resource.
-func checkNATVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkNATVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.NatGateway](res.RawStruct)
 	if !ok {
 		return NotRead("vpc")
@@ -25,12 +25,12 @@ func checkNATVPC(_ context.Context, _ any, res resource.Resource, _ resource.Res
 	}
 	// The NAT gateway's own VpcId is the related VPC; it resolves by
 	// identity.
-	return relatedResultTrunc("vpc", []string{*raw.VpcId}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{*raw.VpcId})
 }
 
 // checkNATSubnet extracts SubnetId from the NAT Gateway RawStruct and searches
 // the subnet cache for a matching resource.
-func checkNATSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkNATSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.NatGateway](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -39,7 +39,7 @@ func checkNATSubnet(_ context.Context, _ any, res resource.Resource, _ resource.
 		return foundNone("subnet", "raw.SubnetId")
 	}
 	// The NAT gateway's own SubnetId is the related subnet.
-	return relatedResultTrunc("subnet", []string{*raw.SubnetId}, false)
+	return namedRelated(ctx, clients, cache, "subnet", []string{*raw.SubnetId})
 }
 
 // checkNATRTB searches the rtb cache for route tables that contain a route
@@ -98,7 +98,7 @@ func natLiveAddresses(nat ec2types.NatGateway) []ec2types.NatGatewayAddress {
 
 // checkNATEIP extracts AllocationId values from the NAT gateway's
 // NatGatewayAddresses slice and searches the eip cache for matching EIPs.
-func checkNATEIP(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkNATEIP(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.NatGateway](res.RawStruct)
 	if !ok {
 		return NotRead("eip")
@@ -111,12 +111,12 @@ func checkNATEIP(_ context.Context, _ any, res resource.Resource, _ resource.Res
 			ids = append(ids, *addr.AllocationId)
 		}
 	}
-	return relatedResultTrunc("eip", ids, false)
+	return namedRelated(ctx, clients, cache, "eip", ids)
 }
 
 // checkNATENI extracts NetworkInterfaceId values from the NAT gateway's
 // NatGatewayAddresses slice and searches the eni cache for matching interfaces.
-func checkNATENI(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkNATENI(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.NatGateway](res.RawStruct)
 	if !ok {
 		return NotRead("eni")
@@ -128,7 +128,7 @@ func checkNATENI(_ context.Context, _ any, res resource.Resource, _ resource.Res
 			ids = append(ids, *addr.NetworkInterfaceId)
 		}
 	}
-	return relatedResultTrunc("eni", ids, false)
+	return namedRelated(ctx, clients, cache, "eni", ids)
 }
 
 func checkNATAlarm(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {

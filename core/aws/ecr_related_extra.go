@@ -146,5 +146,5 @@ func checkECRRole(ctx context.Context, clients any, res resource.Resource, cache
 	if !ok {
 		return NotRead("role")
 	}
-	return relatedRefs("role", refs, rc)
+	return relatedAnswer("role", namedTargetsAs(ctx, clients, cache, "role", refs, rc))
 }

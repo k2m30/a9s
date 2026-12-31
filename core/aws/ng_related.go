@@ -55,7 +55,7 @@ func checkNGRole(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 	// The node group's NodeRole ARN normalizes to the role name (== the
 	// role's Resource.ID), so it resolves by identity.
-	return relatedRefs("role", []string{*ng.NodeRole}, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", []string{*ng.NodeRole})
 }
 
 // checkNGASG extracts Resources.AutoScalingGroups from the Node Group RawStruct
@@ -160,7 +160,7 @@ func matchingNGInstances(ec2List []typedRow[ec2types.Instance], nodegroupName, c
 // remote-access group EKS creates and the client groups it admits
 // (docs/resources/ng.md), and the groups the launch template names, on the
 // instance or on its network interfaces.
-func checkNGSG(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkNGSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	ng, ok := assertStruct[ekstypes.Nodegroup](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -178,19 +178,19 @@ func checkNGSG(ctx context.Context, clients any, res resource.Resource, _ resour
 		template = unreadBy(err)
 	}
 	if data != nil {
-		template.ids = append(template.ids, data.SecurityGroupIds...)
+		ids = append(ids, data.SecurityGroupIds...)
 		for _, ni := range data.NetworkInterfaces {
-			template.ids = append(template.ids, ni.Groups...)
+			ids = append(ids, ni.Groups...)
 		}
 	}
-	return relatedAnswer("sg", joinReads(relatedRead{ids: ids}, template))
+	return relatedAnswer("sg", joinReads(namedTargets(ctx, clients, cache, "sg", ids), template))
 }
 
 // checkNGAMI resolves the AMI of the launch template the node group names,
 // with ec2:DescribeLaunchTemplateVersions. A node group on no template of its
 // own, or on one that names no image, runs the EKS-optimised image of its
 // AmiType and release version, which no image id here names.
-func checkNGAMI(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkNGAMI(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	ng, ok := assertStruct[ekstypes.Nodegroup](res.RawStruct)
 	if !ok {
 		return NotRead("ami")
@@ -206,7 +206,7 @@ func checkNGAMI(ctx context.Context, clients any, res resource.Resource, _ resou
 	case err != nil || data == nil || aws.ToString(data.ImageId) == "":
 		return relatedAnswer("ami", relatedRead{unread: true})
 	}
-	return relatedRefs("ami", []string{*data.ImageId}, refContext(clients, nil, "ami"))
+	return namedRelated(ctx, clients, cache, "ami", []string{*data.ImageId})
 }
 
 // ngTemplateAPI is the EC2 client a node group's launch template is read
@@ -255,7 +255,7 @@ func checkNGEBS(_ context.Context, _ any, res resource.Resource, cache resource.
 
 // checkNGSubnet returns the subnet IDs this node group deploys into.
 // The data is in Subnets[] on the Nodegroup struct.
-func checkNGSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkNGSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	ng, ok := assertStruct[ekstypes.Nodegroup](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -269,5 +269,5 @@ func checkNGSubnet(_ context.Context, _ any, res resource.Resource, _ resource.R
 	if len(ids) == 0 {
 		return foundNone("subnet", "ids")
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }

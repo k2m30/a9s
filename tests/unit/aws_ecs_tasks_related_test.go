@@ -41,7 +41,7 @@ func TestRelated_ECSTask_Service_FromGroup(t *testing.T) {
 		RawStruct: task,
 	}
 
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "ecs-svc", "acme-services/api-gateway"))
 
 	if result.Count() != 1 {
 		t.Fatalf("expected Count=1, got %d", result.Count())
@@ -118,7 +118,7 @@ func TestRelated_ECSTask_Cluster_FromArn(t *testing.T) {
 		RawStruct: task,
 	}
 
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "ecs", "acme-services"))
 
 	if result.Count() != 1 {
 		t.Fatalf("expected Count=1, got %d", result.Count())
@@ -142,7 +142,7 @@ func TestRelated_ECSTask_Cluster_NilArn(t *testing.T) {
 		RawStruct: task,
 	}
 
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "ecs", "acme-services"))
 
 	if result.Count() != 1 {
 		t.Fatalf("expected Count=1, got %d", result.Count())
@@ -596,7 +596,7 @@ func TestRelated_ECSTask_ENI_MatchFromAttachment(t *testing.T) {
 	res := resource.Resource{ID: "task-abc", RawStruct: task}
 
 	checker := ecsTaskCheckerByTarget(t, "eni")
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "eni", "eni-0a1b2c3d4e5f67890"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -654,7 +654,7 @@ func TestRelated_ECSTask_Subnet_MatchFromAttachment(t *testing.T) {
 	res := resource.Resource{ID: "task-abc", RawStruct: task}
 
 	checker := ecsTaskCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "subnet", "subnet-0a1b2c3d"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

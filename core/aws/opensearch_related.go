@@ -23,7 +23,7 @@ func checkOpenSearchAlarms(ctx context.Context, clients any, res resource.Resour
 // enabled LogPublishingOptions: Enabled is "whether the log should be
 // published"
 // (https://docs.aws.amazon.com/opensearch-service/latest/APIReference/API_LogPublishingOption.html).
-func checkOpenSearchLogs(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkOpenSearchLogs(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	domain, ok := assertStruct[opensearchtypes.DomainStatus](res.RawStruct)
 	if !ok {
 		return NotRead("logs")
@@ -38,12 +38,12 @@ func checkOpenSearchLogs(_ context.Context, clients any, res resource.Resource, 
 			arns = append(arns, *opt.CloudWatchLogsLogGroupArn)
 		}
 	}
-	return relatedRefs("logs", arns, refContext(clients, cache, "logs"))
+	return namedRelated(ctx, clients, cache, "logs", arns)
 }
 
 // checkOpenSearchSG extracts security group IDs from the OpenSearch Domain's
 // VPCOptions.SecurityGroupIds slice (only present for VPC-attached domains).
-func checkOpenSearchSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkOpenSearchSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	domain, ok := assertStruct[opensearchtypes.DomainStatus](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -57,13 +57,13 @@ func checkOpenSearchSG(_ context.Context, _ any, res resource.Resource, _ resour
 			ids = append(ids, sgID)
 		}
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkOpenSearchVPC returns the VPC this OpenSearch domain is attached to.
 // Reads VPCOptions.VPCId from the DomainStatus RawStruct.
 // Returns Count: 0 for public domains not attached to a VPC.
-func checkOpenSearchVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkOpenSearchVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	domain, ok := assertStruct[opensearchtypes.DomainStatus](res.RawStruct)
 	if !ok {
 		return NotRead("vpc")
@@ -71,7 +71,7 @@ func checkOpenSearchVPC(_ context.Context, _ any, res resource.Resource, _ resou
 	if domain.VPCOptions == nil || domain.VPCOptions.VPCId == nil || *domain.VPCOptions.VPCId == "" {
 		return foundNone("vpc", "domain.VPCOptions.VPCId")
 	}
-	return relatedResultTrunc("vpc", []string{*domain.VPCOptions.VPCId}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{*domain.VPCOptions.VPCId})
 }
 
 // checkOpenSearchKMS extracts the KMS key ID from the OpenSearch domain's
@@ -92,7 +92,7 @@ func checkOpenSearchKMS(ctx context.Context, clients any, res resource.Resource,
 		return foundNone("kms", "EncryptionAtRestOptions.KmsKeyId")
 	}
 	keyID := kmsRefFromField(*domain.EncryptionAtRestOptions.KmsKeyId, res.Type)
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkOpenSearchCFN calls opensearch:ListTags(ARN=DomainStatus.ARN) and
@@ -150,7 +150,7 @@ func checkOpenSearchCFN(ctx context.Context, clients any, res resource.Resource,
 
 // checkOpenSearchSubnet returns the subnets the VPC-attached domain is deployed
 // into (VPCOptions.SubnetIds).
-func checkOpenSearchSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkOpenSearchSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	domain, ok := assertStruct[opensearchtypes.DomainStatus](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -164,7 +164,7 @@ func checkOpenSearchSubnet(_ context.Context, _ any, res resource.Resource, _ re
 			ids = append(ids, id)
 		}
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // checkOpenSearchACM reports the certificate on the domain's custom endpoint,
@@ -182,5 +182,5 @@ func checkOpenSearchACM(ctx context.Context, clients any, res resource.Resource,
 	if opts == nil || !aws.ToBool(opts.CustomEndpointEnabled) {
 		return foundNone("acm", "DomainEndpointOptions.CustomEndpointEnabled")
 	}
-	return listedRelated(ctx, clients, cache, "acm", []string{aws.ToString(opts.CustomEndpointCertificateArn)}, false)
+	return namedRelated(ctx, clients, cache, "acm", []string{aws.ToString(opts.CustomEndpointCertificateArn)})
 }

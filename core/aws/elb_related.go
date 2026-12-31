@@ -60,8 +60,7 @@ func checkELBAlarms(ctx context.Context, clients any, res resource.Resource, cac
 
 // checkELBSG extracts security group IDs from the ELBv2 LoadBalancer's
 // SecurityGroups slice (ALBs only; NLBs and GLBs return an empty list).
-// Pattern F — no cache needed.
-func checkELBSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkELBSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[elbv2types.LoadBalancer](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -72,23 +71,23 @@ func checkELBSG(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 			ids = append(ids, sgID)
 		}
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkELBVPC returns the VPC this load balancer runs in (Pattern F).
 // Reads vpc_id from Fields which is populated by the ELB fetcher.
-func checkELBVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkELBVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpcID := res.Fields["vpc_id"]
 	if vpcID == "" {
 		return foundNone("vpc", "vpcID")
 	}
-	return relatedResultTrunc("vpc", []string{vpcID}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{vpcID})
 }
 
 // checkELBCFN reports the CloudFormation stack owning this ELB via the
 // aws:cloudformation:stack-name tag. Pattern C: one elbv2:DescribeTags call
 // keyed by the LoadBalancer ARN.
-func checkELBCFN(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkELBCFN(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	elbARN := res.Fields["load_balancer_arn"]
 	if elbARN == "" {
 		raw, ok := assertStruct[elbv2types.LoadBalancer](res.RawStruct)
@@ -114,7 +113,7 @@ func checkELBCFN(ctx context.Context, clients any, res resource.Resource, _ reso
 	for _, td := range out.TagDescriptions {
 		for _, tag := range td.Tags {
 			if tag.Key != nil && *tag.Key == "aws:cloudformation:stack-name" && tag.Value != nil && *tag.Value != "" {
-				return relatedResultTrunc("cfn", []string{*tag.Value}, false)
+				return namedRelated(ctx, clients, cache, "cfn", []string{*tag.Value})
 			}
 		}
 	}
@@ -275,7 +274,7 @@ func checkELBENI(ctx context.Context, clients any, res resource.Resource, cache 
 // if access logs are enabled" and so can outlive them, counts only while
 // "access_logs.s3.enabled" is true
 // (https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/API_LoadBalancerAttribute.html).
-func checkELBS3(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkELBS3(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	elbARN := res.Fields["load_balancer_arn"]
 	if elbARN == "" {
 		raw, ok := assertStruct[elbv2types.LoadBalancer](res.RawStruct)
@@ -301,11 +300,11 @@ func checkELBS3(ctx context.Context, clients any, res resource.Resource, _ resou
 	if attrs["access_logs.s3.enabled"] != "true" {
 		return foundNone("s3", "access_logs.s3.enabled")
 	}
-	return relatedResultTrunc("s3", nonEmpty(attrs["access_logs.s3.bucket"]), false)
+	return namedRelated(ctx, clients, cache, "s3", nonEmpty(attrs["access_logs.s3.bucket"]))
 }
 
 // checkELBSubnet extracts subnet IDs from the LB's AvailabilityZones slice.
-func checkELBSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkELBSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[elbv2types.LoadBalancer](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -322,7 +321,7 @@ func checkELBSubnet(_ context.Context, _ any, res resource.Resource, _ resource.
 		seen[*az.SubnetId] = true
 		ids = append(ids, *az.SubnetId)
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // checkELBWAF reports the WAF Web ACL attached to this ELB.

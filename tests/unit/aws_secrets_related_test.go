@@ -81,9 +81,8 @@ func TestRelated_Secrets_KMS_Found(t *testing.T) {
 	}
 }
 
-// A key the resource names by ID is counted by that ID whether or not the kms
-// list holds it — AWS-managed keys never are — and the related drill
-// lazy-adds it.
+// A key the source names counts when a read shows its row, and nothing here can
+// read one.
 func TestRelated_Secrets_KMS_NotFound(t *testing.T) {
 	kmsRes := resource.Resource{
 		ID:   "ffffffff-ffff-ffff-ffff-ffffffffffff",
@@ -96,20 +95,19 @@ func TestRelated_Secrets_KMS_NotFound(t *testing.T) {
 	checker := secretsCheckerByTarget(t, "kms")
 	result := checker(context.Background(), nil, secretsSource(), cache)
 
-	if ids := result.ResourceIDs(); len(ids) != 1 || ids[0] != "a1b2c3d4-5678-90ab-cdef-111111111111" {
-		t.Errorf("ResourceIDs = %v, want [a1b2c3d4-5678-90ab-cdef-111111111111]", ids)
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: the list lacks it and there is no client for its by-ID read", result.State(), result.ResourceIDs())
 	}
 }
 
-// A key the resource names by ID is counted by that ID whether or not the kms
-// list holds it — AWS-managed keys never are — and the related drill
-// lazy-adds it.
+// A key the source names counts when a read shows its row, and nothing here can
+// read one.
 func TestRelated_Secrets_KMS_CacheMissNoClients(t *testing.T) {
 	checker := secretsCheckerByTarget(t, "kms")
 	result := checker(context.Background(), nil, secretsSource(), resource.ResourceCache{})
 
-	if ids := result.ResourceIDs(); result.State() != domain.RelatedResolved || len(ids) != 1 || ids[0] != "a1b2c3d4-5678-90ab-cdef-111111111111" {
-		t.Errorf("State = %v, IDs = %v, want resolved [a1b2c3d4-5678-90ab-cdef-111111111111]", result.State(), ids)
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 

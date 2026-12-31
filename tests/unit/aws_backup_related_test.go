@@ -91,7 +91,7 @@ func TestBackup_Related_GraphRoot_RoleResolvesAtLeastOne(t *testing.T) {
 	res := graphRootResource()
 	clients := backupClientsFake()
 
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "role", "AcmeBackupRoleProd"))
 
 	if result.Count() < 1 {
 		t.Fatalf("role pivot must resolve >= 1 for graph-root plan (plan-broken-2failed); got Count=%d", result.Count())
@@ -115,7 +115,7 @@ func TestBackup_Related_GraphRoot_KMSResolvesAtLeastOne(t *testing.T) {
 	res := graphRootResource()
 	clients := backupClientsFake()
 
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "kms", "acme-prod-master-key"))
 
 	if result.Count() < 1 {
 		t.Fatalf("kms pivot must resolve >= 1 for graph-root plan; got Count=%d", result.Count())
@@ -140,7 +140,7 @@ func TestBackup_Related_GraphRoot_SNSResolvesAtLeastOne(t *testing.T) {
 	res := graphRootResource()
 	clients := backupClientsFake()
 
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "sns", "arn:aws:sns:us-east-1:123456789012:acme-backup-alerts"))
 
 	if result.Count() < 1 {
 		t.Fatalf("sns pivot must resolve >= 1 for graph-root plan; got Count=%d", result.Count())
@@ -197,7 +197,7 @@ func TestBackup_Related_HealthyPlan_Role_DefaultServiceRole_Resolves(t *testing.
 	res := healthyPlanResource()
 	clients := backupClientsFake()
 
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "role", "AWSBackupDefaultServiceRole"))
 
 	if result.Count() < 1 {
 		t.Fatal("role pivot must resolve >= 1 for healthy plan (uses AWSBackupDefaultServiceRole)")

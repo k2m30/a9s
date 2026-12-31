@@ -253,6 +253,7 @@ func (f *t570ASG) DescribeLaunchConfigurations(ctx context.Context, in *autoscal
 
 type t570IAM struct {
 	awsclient.IAMAPI
+	awsclient.IAMGetRoleAPI
 }
 
 func (f *t570IAM) GetInstanceProfile(ctx context.Context, in *iam.GetInstanceProfileInput, opt ...func(*iam.Options)) (*iam.GetInstanceProfileOutput, error) {
@@ -280,7 +281,7 @@ func t570ASGClients() *awsclient.ServiceClients {
 	c := t570Demo()
 	c.EC2 = &t570EC2LT{EC2API: c.EC2}
 	c.AutoScaling = &t570ASG{ASGAPI: c.AutoScaling}
-	c.IAM = &t570IAM{IAMAPI: c.IAM}
+	c.IAM = &t570IAM{IAMAPI: c.IAM, IAMGetRoleAPI: c.IAM.(awsclient.IAMGetRoleAPI)}
 	return c
 }
 

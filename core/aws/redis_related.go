@@ -12,7 +12,6 @@ import (
 	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
 	elasticachetypes "github.com/aws/aws-sdk-go-v2/service/elasticache/types"
 	smtypes "github.com/aws/aws-sdk-go-v2/service/secretsmanager/types"
@@ -68,35 +67,10 @@ func checkRedisCFN(ctx context.Context, clients any, res resource.Resource, cach
 		return foundNone("cfn", "stackName")
 	}
 
-	cfnList, truncated, err := relatedResourcesFor(ctx, clients, cache, "cfn")
-	if err != nil {
-		return ReadFailed("cfn", err)
-	}
-	if cfnList == nil {
-		return NotRead("cfn")
-	}
-	var ids []string
-	for _, cfnRes := range cfnList {
-		if cfnRes.ID == stackName || cfnRes.Name == stackName || cfnRes.Fields["stack_name"] == stackName {
-			ids = append(ids, cfnRes.ID)
-			continue
-		}
-		raw, rawOK := assertStruct[cfntypes.Stack](cfnRes.RawStruct)
-		if rawOK && raw.StackName != nil && *raw.StackName == stackName {
-			ids = append(ids, cfnRes.ID)
-		}
-	}
-	if len(ids) == 0 && truncated {
-		return relatedResultTrunc("cfn", nil, true)
-	}
-	if truncated {
-		return relatedResultTrunc("cfn", ids, true)
-	}
-	return relatedResultTrunc("cfn", ids, false)
+	return namedRelated(ctx, clients, cache, "cfn", []string{stackName})
 }
 
-// checkRedisKMS reads KmsKeyId directly from the ReplicationGroup RawStruct.
-// No extra API call required — KmsKeyId is on the list-response struct.
+// checkRedisKMS reads KmsKeyId from the ReplicationGroup RawStruct.
 func checkRedisKMS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	rg, ok := assertStruct[elasticachetypes.ReplicationGroup](res.RawStruct)
 	if !ok {
@@ -107,7 +81,7 @@ func checkRedisKMS(ctx context.Context, clients any, res resource.Resource, cach
 		return foundNone("kms", "rg.KmsKeyId")
 	}
 	keyID := kmsRefFromField(*rg.KmsKeyId, res.Type)
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkRedisLogs reads LogDeliveryConfigurations directly from the ReplicationGroup
@@ -134,35 +108,7 @@ func checkRedisLogs(ctx context.Context, clients any, res resource.Resource, cac
 		return foundNone("logs", "names")
 	}
 
-	logList, truncated, err := relatedResourcesFor(ctx, clients, cache, "logs")
-	if err != nil {
-		return ReadFailed("logs", err)
-	}
-	if logList == nil {
-		return NotRead("logs")
-	}
-
-	wanted := make(map[string]struct{}, len(names))
-	for _, n := range names {
-		wanted[n] = struct{}{}
-	}
-	var ids []string
-	for _, logRes := range logList {
-		if _, ok := wanted[logRes.ID]; ok {
-			ids = append(ids, logRes.ID)
-			continue
-		}
-		if _, ok := wanted[logRes.Name]; ok {
-			ids = append(ids, logRes.ID)
-		}
-	}
-	if len(ids) == 0 && truncated {
-		return relatedResultTrunc("logs", nil, true)
-	}
-	if truncated {
-		return relatedResultTrunc("logs", ids, true)
-	}
-	return relatedResultTrunc("logs", ids, false)
+	return namedRelated(ctx, clients, cache, "logs", names)
 }
 
 // checkRedisSecrets scans the loaded secrets cache for secrets whose name
@@ -231,14 +177,6 @@ func checkRedisSG(ctx context.Context, clients any, res resource.Resource, cache
 	if cc == nil {
 		return foundNone("sg", "cc")
 	}
-	sgList, truncated, err := relatedResourcesFor(ctx, clients, cache, "sg")
-	if err != nil {
-		return ReadFailed("sg", err)
-	}
-	if sgList == nil {
-		return NotRead("sg")
-	}
-
 	var sgIDs []string
 	for _, sg := range cc.SecurityGroups {
 		if sg.SecurityGroupId != nil && *sg.SecurityGroupId != "" {
@@ -249,23 +187,7 @@ func checkRedisSG(ctx context.Context, clients any, res resource.Resource, cache
 		return foundNone("sg", "sgIDs")
 	}
 
-	wantedSet := make(map[string]struct{}, len(sgIDs))
-	for _, id := range sgIDs {
-		wantedSet[id] = struct{}{}
-	}
-	var ids []string
-	for _, sgRes := range sgList {
-		if _, ok := wantedSet[sgRes.ID]; ok {
-			ids = append(ids, sgRes.ID)
-		}
-	}
-	if len(ids) == 0 && truncated {
-		return relatedResultTrunc("sg", nil, true)
-	}
-	if truncated {
-		return relatedResultTrunc("sg", ids, true)
-	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", sgIDs)
 }
 
 // checkRedisSNS extracts the SNS topic ARN from the member cluster's
@@ -285,18 +207,7 @@ func checkRedisSNS(ctx context.Context, clients any, res resource.Resource, cach
 	if n := cc.NotificationConfiguration; n == nil || aws.ToString(n.TopicArn) == "" || aws.ToString(n.TopicStatus) != "active" {
 		return foundNone("sns", "cc.NotificationConfiguration")
 	}
-	topicARN := *cc.NotificationConfiguration.TopicArn
-
-	snsList, _, err := relatedResourcesFor(ctx, clients, cache, "sns")
-	if err != nil {
-		return ReadFailed("sns", err)
-	}
-	if snsList == nil {
-		return NotRead("sns")
-	}
-
-	ids, lowerBound := listedRefs("sns", []string{topicARN}, refContext(clients, cache, "sns"), snsList)
-	return relatedResultTrunc("sns", ids, lowerBound)
+	return namedRelated(ctx, clients, cache, "sns", []string{*cc.NotificationConfiguration.TopicArn})
 }
 
 // checkRedisSubnet resolves the subnets for the replication group by calling
@@ -311,14 +222,6 @@ func checkRedisSubnet(ctx context.Context, clients any, res resource.Resource, c
 		return foundNone("subnet", "sng")
 	}
 
-	subnetList, truncated, err := relatedResourcesFor(ctx, clients, cache, "subnet")
-	if err != nil {
-		return ReadFailed("subnet", err)
-	}
-	if subnetList == nil {
-		return NotRead("subnet")
-	}
-
 	var subnetIDs []string
 	for _, s := range sng.Subnets {
 		if s.SubnetIdentifier != nil && *s.SubnetIdentifier != "" {
@@ -329,28 +232,12 @@ func checkRedisSubnet(ctx context.Context, clients any, res resource.Resource, c
 		return foundNone("subnet", "subnetIDs")
 	}
 
-	wantedSet := make(map[string]struct{}, len(subnetIDs))
-	for _, id := range subnetIDs {
-		wantedSet[id] = struct{}{}
-	}
-	var ids []string
-	for _, subRes := range subnetList {
-		if _, ok := wantedSet[subRes.ID]; ok {
-			ids = append(ids, subRes.ID)
-		}
-	}
-	if len(ids) == 0 && truncated {
-		return relatedResultTrunc("subnet", nil, true)
-	}
-	if truncated {
-		return relatedResultTrunc("subnet", ids, true)
-	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", subnetIDs)
 }
 
 // checkRedisVPC resolves the VPC for the replication group via the same
 // DescribeCacheSubnetGroups call used by checkRedisSubnet.
-func checkRedisVPC(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkRedisVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	sng, err := redisSubnetGroup(ctx, clients, res)
 	if err != nil {
 		return ReadFailed("vpc", err)
@@ -361,7 +248,7 @@ func checkRedisVPC(ctx context.Context, clients any, res resource.Resource, _ re
 	if sng.VpcId == nil || *sng.VpcId == "" {
 		return foundNone("vpc", "sng.VpcId")
 	}
-	return relatedResultTrunc("vpc", []string{*sng.VpcId}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{*sng.VpcId})
 }
 
 // redisMemberCluster calls DescribeCacheClusters on MemberClusters[0] of the

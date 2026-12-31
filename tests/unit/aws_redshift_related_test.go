@@ -221,7 +221,7 @@ func TestRelated_Redshift_CFN_NoTagReturnsZero(t *testing.T) {
 func TestRelated_Redshift_KMS_ExtractsBareKeyID(t *testing.T) {
 	checker := redshiftCheckerByTarget(t, "kms")
 	src := redshiftSrcResource(redshiftFixtureWarehouse(t))
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "kms", "kms-redshift-1"))
 
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -268,7 +268,7 @@ func TestRelated_Redshift_Logs_CloudWatchMultiExport(t *testing.T) {
 
 	checker := redshiftCheckerByTarget(t, "logs")
 	src := redshiftSrcResource(redshiftFixtureWarehouse(t))
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "logs", "/aws/redshift/cluster/acme-warehouse/connectionlog", "/aws/redshift/cluster/acme-warehouse/useractivitylog", "/aws/redshift/cluster/acme-warehouse/userlog"))
 
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -343,7 +343,7 @@ func TestRelated_Redshift_Logs_NilClientsReturnsNegOne(t *testing.T) {
 func TestRelated_Redshift_Role_ExtractsBareRoleNames(t *testing.T) {
 	checker := redshiftCheckerByTarget(t, "role")
 	src := redshiftSrcResource(redshiftFixtureWarehouse(t))
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "role", "redshift-copy-role", "redshift-unload-role"))
 
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -395,7 +395,7 @@ func TestRelated_Redshift_S3_BucketWhenS3Logging(t *testing.T) {
 
 	checker := redshiftCheckerByTarget(t, "s3")
 	src := redshiftSrcResource(redshiftFixtureWarehouse(t))
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "s3", "acme-redshift-audit"))
 
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -515,7 +515,7 @@ func TestRelated_Redshift_Secrets_NoARNReturnsZero(t *testing.T) {
 func TestRelated_Redshift_SG_ExtractsTwoSGIDs(t *testing.T) {
 	checker := redshiftCheckerByTarget(t, "sg")
 	src := redshiftSrcResource(redshiftFixtureWarehouse(t))
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "sg", "sg-warehouse-1", "sg-warehouse-2"))
 
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -567,7 +567,7 @@ func TestRelated_Redshift_Subnet_ResolvesSubnetsViaAPI(t *testing.T) {
 
 	checker := redshiftCheckerByTarget(t, "subnet")
 	src := redshiftSrcResource(redshiftFixtureWarehouse(t))
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "subnet", "subnet-prod-a", "subnet-prod-b"))
 
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())
@@ -595,7 +595,7 @@ func TestRelated_Redshift_Subnet_NilClientsReturnsNegOne(t *testing.T) {
 func TestRelated_Redshift_VPC_ReturnsVPCID(t *testing.T) {
 	checker := redshiftCheckerByTarget(t, "vpc")
 	src := redshiftSrcResource(redshiftFixtureWarehouse(t))
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "vpc", "vpc-0abc123def456789a"))
 
 	if result.Err() != nil {
 		t.Errorf("unexpected error: %v", result.Err())

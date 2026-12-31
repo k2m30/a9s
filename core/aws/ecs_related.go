@@ -96,7 +96,7 @@ func checkECSCFN(ctx context.Context, clients any, res resource.Resource, cache 
 
 // checkECSKMS extracts the KMS key from the ECS Cluster's
 // Configuration.ExecuteCommandConfiguration.KmsKeyId field.
-// Returns the key ID (last segment after "/"). Pattern F — no cache needed.
+// Returns the key ID (last segment after "/").
 func checkECSKMS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[ecstypes.Cluster](res.RawStruct)
 	if !ok || cluster.Configuration == nil ||
@@ -109,5 +109,5 @@ func checkECSKMS(ctx context.Context, clients any, res resource.Resource, cache 
 		return foundNone("kms", "Configuration.ExecuteCommandConfiguration.KmsKeyId")
 	}
 	keyID := kmsRefFromField(*cluster.Configuration.ExecuteCommandConfiguration.KmsKeyId, res.Type)
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }

@@ -153,7 +153,7 @@ func TestRelated_EBSSnap_EBS_Found(t *testing.T) {
 	}
 
 	checker := ebsSnapCheckerByTarget(t, "ebs")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "ebs", "vol-abc"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -238,7 +238,7 @@ func TestRelated_EBSSnap_KMS_Found(t *testing.T) {
 	}
 
 	checker := ebsSnapCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "kms", "abc-123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

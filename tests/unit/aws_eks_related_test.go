@@ -395,7 +395,7 @@ func TestRelated_EKS_AMI_Match(t *testing.T) {
 	res := eksClusterSrcResource()
 
 	checker := eksCheckerByTarget(t, "ami")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "ami", ami1, ami2))
 
 	if result.Count() != 2 {
 		t.Fatalf("Count = %d, want 2; ResourceIDs: %v", result.Count(), result.ResourceIDs())
@@ -504,7 +504,7 @@ func TestRelated_EKS_AMI_SoftSkipsDeletedLaunchTemplate(t *testing.T) {
 	res := eksClusterSrcResource()
 
 	checker := eksCheckerByTarget(t, "ami")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "ami", "ami-0a1b2c3d4e5f60001"))
 
 	if result.Err() != nil {
 		t.Errorf("Err = %v, want nil (deleted LT must be soft-skipped, not surfaced as error)", result.Err())
@@ -647,7 +647,7 @@ func TestRelated_EKS_KMS_Match(t *testing.T) {
 	}
 
 	checker := eksCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "kms", "mrk-aabbcc112233"))
 
 	if result.TargetType() != "kms" {
 		t.Errorf("TargetType = %q, want %q", result.TargetType(), "kms")
@@ -715,7 +715,7 @@ func TestRelated_EKS_Role_Match(t *testing.T) {
 	}
 
 	checker := eksCheckerByTarget(t, "role")
-	result := checker(context.Background(), nil, res, nil)
+	result := checker(context.Background(), nil, res, withRows(nil, "role", "eks-cluster-role"))
 
 	if result.TargetType() != "role" {
 		t.Errorf("TargetType = %q, want %q", result.TargetType(), "role")

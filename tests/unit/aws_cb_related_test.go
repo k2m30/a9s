@@ -123,8 +123,8 @@ func TestRelated_CB_Role_NoMatch(t *testing.T) {
 	checker := cbCheckerByTarget(t, "role")
 	result := checker(context.Background(), nil, res, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (event-derived: role reference resolves by identity)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: the list lacks it and there is no client for its by-ID read", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -168,8 +168,8 @@ func TestRelated_CB_Role_NilCache(t *testing.T) {
 	checker := cbCheckerByTarget(t, "role")
 	result := checker(context.Background(), nil, res, cache)
 
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want -1 (empty cache, no clients)", result.Count())
+	if result.State() != domain.RelatedUnknown || len(result.ResourceIDs()) != 0 {
+		t.Errorf("State = %v, ResourceIDs = %v, want unknown and none: no list is held and there is no client to read one", result.State(), result.ResourceIDs())
 	}
 }
 
@@ -325,7 +325,7 @@ func TestRelated_CB_SG_Match(t *testing.T) {
 		},
 	}
 	checker := cbCheckerByTarget(t, "sg")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "sg", "sg-aaa111", "sg-bbb222"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -375,7 +375,7 @@ func TestRelated_CB_VPC_Match(t *testing.T) {
 		},
 	}
 	checker := cbCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "vpc", "vpc-abc123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -412,7 +412,7 @@ func TestRelated_CB_KMS_Match(t *testing.T) {
 		},
 	}
 	checker := cbCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "kms", "a1b2c3d4-5678-abcd-ef01-234567890abc"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -451,7 +451,7 @@ func TestRelated_CB_Subnet_Match(t *testing.T) {
 		},
 	}
 	checker := cbCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "subnet", "subnet-11111111", "subnet-22222222"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -730,7 +730,7 @@ func TestRelated_CB_SSM_Match(t *testing.T) {
 	}
 
 	checker := cbCheckerByTarget(t, "ssm")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "ssm", "/prod/api/key"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

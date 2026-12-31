@@ -102,7 +102,7 @@ func TestRelated_Transfer_GraphRootCounts(t *testing.T) {
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			checker := checkerByTarget(t, "transfer", tc.target)
-			result := checker(context.Background(), nil, res, resource.ResourceCache{})
+			result := checker(context.Background(), nil, res, withRows(withRows(withRows(withRows(withRows(withRows(withRows(resource.ResourceCache{}, "acm", "arn:aws:acm:us-east-1:123456789012:certificate/a1b2c3d4-5678-90ab-cdef-111111111111"), "eip", "eipalloc-0a1b2c3d4e5f60a1a", "eipalloc-0a1b2c3d4e5f60a1b", "eipalloc-0a1b2c3d4e5f60a1c"), "logs", "/aws/transfer/prod-as2-gateway", "/aws/transfer/prod-as2-gateway/partner-audit"), "role", "acme-lambda-execution"), "subnet", "subnet-0aaa111111111111a", "subnet-0bbb222222222222b", "subnet-0ccc333333333333c"), "vpc", "vpc-0abc123def456789a"), "vpce", "vpce-0transfer1111a"))
 			if result.Count() != tc.want {
 				t.Errorf("Count = %d, want %d (%s)", result.Count(), tc.want, tc.field)
 			}
@@ -115,7 +115,7 @@ func TestRelated_Transfer_GraphRootCounts(t *testing.T) {
 func TestRelated_Transfer_LambdaOnAuthFixture(t *testing.T) {
 	res := transferResourceByID(t, fixtures.SftpLambdaAuthID)
 	checker := checkerByTarget(t, "transfer", "lambda")
-	result := checker(context.Background(), nil, res, resource.ResourceCache{})
+	result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "lambda", "api-gateway-authorizer"))
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (IdentityProviderDetails.Function)", result.Count())
 	}
@@ -141,7 +141,7 @@ func TestRelated_Transfer_PublicEndpointConditionalPivotsAbsent(t *testing.T) {
 	} {
 		t.Run(tc.target, func(t *testing.T) {
 			checker := checkerByTarget(t, "transfer", tc.target)
-			result := checker(context.Background(), nil, res, resource.ResourceCache{})
+			result := checker(context.Background(), nil, res, withRows(resource.ResourceCache{}, "role", "acme-lambda-execution"))
 			if result.Count() != tc.want {
 				t.Errorf("Count = %d, want %d", result.Count(), tc.want)
 			}

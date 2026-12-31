@@ -391,7 +391,7 @@ func TestRelated_Secrets_Logs_MatchByRotationLambda(t *testing.T) {
 	}
 
 	checker := secretsCheckerByTarget(t, "logs")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "logs", "/aws/lambda/rotate-docdb-credentials"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (one log group for rotation Lambda)", result.Count())
@@ -470,7 +470,7 @@ func TestRelated_Secrets_Role_MatchByResourcePolicy(t *testing.T) {
 	}
 
 	checker := secretsCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "role", "api-service-role", "batch-processor-role"))
 
 	if result.Count() < 2 {
 		t.Errorf("Count = %d, want >= 2 (two role ARNs in resource policy)", result.Count())
@@ -515,7 +515,7 @@ func TestRelated_Secrets_Role_MatchIncludesRotationLambdaRole(t *testing.T) {
 	}
 
 	checker := secretsCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "role", "rotate-db-creds-execution-role"))
 
 	if result.Count() < 1 {
 		t.Errorf("Count = %d, want >= 1 (rotation Lambda execution role)", result.Count())
@@ -559,7 +559,7 @@ func TestRelated_Secrets_Role_CrossAccountExcluded(t *testing.T) {
 	clients := &awsclient.ServiceClients{SecretsManager: fakeSM}
 
 	checker := secretsCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "role", "local-access-role"))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected error: %v", result.Err())
@@ -630,7 +630,7 @@ func TestRelated_Secrets_Sns_MatchByDLQ(t *testing.T) {
 	}
 
 	checker := secretsCheckerByTarget(t, "sns")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "sns", "arn:aws:sns:us-east-1:123456789012:rotation-dlq-topic"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (rotation Lambda DLQ is SNS topic)", result.Count())

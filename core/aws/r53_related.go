@@ -16,7 +16,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/route53"
 	r53types "github.com/aws/aws-sdk-go-v2/service/route53/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -150,10 +149,7 @@ func checkR53APIGW(ctx context.Context, clients any, res resource.Resource, cach
 			apiIDs = append(apiIDs, id)
 		}
 	}
-	if len(apiIDs) == 0 {
-		return relatedResultTrunc("apigw", nil, recordsTruncated)
-	}
-	return listedRelated(ctx, clients, cache, "apigw", apiIDs, recordsTruncated)
+	return alsoPartial(namedRelated(ctx, clients, cache, "apigw", apiIDs), recordsTruncated)
 }
 
 // checkR53S3 reports the S3 buckets this zone's S3-website alias records
@@ -283,12 +279,11 @@ func checkR53Logs(ctx context.Context, clients any, res resource.Resource, cache
 	}
 	// Route 53 is a global service and writes public-zone query logs to a
 	// us-east-1 log group; each config's ARN names the Region holding it.
-	reads := readRegions(ctx, refsByRegion(arns), func(ctx context.Context, region string, group []string) relatedRead {
-		return readListIn(ctx, clients, cache, "logs", region, func(logList []resource.Resource, rc domain.RefContext, _ bool) relatedRead {
-			ids, lowerBound := listedRefs("logs", group, rc, logList)
-			return relatedRead{ids: ids, partial: lowerBound || walk.partial || walk.unread}
-		})
-	})
+	reads := namedReads(ctx, clients, cache, "logs", refsByRegion(arns))
+	for region, read := range reads {
+		read.partial = read.partial || walk.partial || walk.unread
+		reads[region] = read
+	}
 	if _, read := reads[""]; !read {
 		reads[""] = walk
 	}

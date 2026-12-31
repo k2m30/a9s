@@ -6,7 +6,6 @@ package aws
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -17,12 +16,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 
-	"github.com/k2m30/a9s/v3/core/domain"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
 // checkEKSSubnet extracts subnet IDs from ResourcesVpcConfig.SubnetIds.
-func checkEKSSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEKSSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[ekstypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -36,7 +34,7 @@ func checkEKSSubnet(_ context.Context, _ any, res resource.Resource, _ resource.
 			ids = append(ids, s)
 		}
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // checkEKSASG resolves the cluster's Auto Scaling groups: those of its
@@ -77,7 +75,7 @@ func checkEKSASG(ctx context.Context, clients any, res resource.Resource, cache 
 	for _, name := range nodegroupASGNames(ngs) {
 		seen[name] = struct{}{}
 	}
-	return nodeSourcesResult("asg", seen, partial || ngPartial, errors.Join(err, ngErr))
+	return nodeSourcesResult("asg", associatedTargets(clients, cache, "asg", mapKeys(seen)), partial || ngPartial, errors.Join(err, ngErr))
 }
 
 // clusterTaggedNodes returns the EC2 instances whose tags name clusterName —
@@ -166,12 +164,12 @@ func clusterTaggedNodes(ctx context.Context, clients any, clusterName string) (n
 // nodeSourcesResult is the related row over every place a cluster's nodes are
 // recorded. err is a source that could not be read at all: with nothing found
 // elsewhere the row is that error, otherwise what was found is a lower bound.
-func nodeSourcesResult(target string, ids map[string]struct{}, partial bool, err error) resource.RelatedCheckResult {
-	if len(ids) == 0 && err != nil {
+func nodeSourcesResult(target string, found relatedRead, partial bool, err error) resource.RelatedCheckResult {
+	if len(found.ids) == 0 && err != nil {
 		return ReadFailed(target, err)
 	}
-	resolved, dropped := resolveRefs(target, slices.Collect(maps.Keys(ids)), domain.RefContext{})
-	return relatedResultTrunc(target, resolved, partial || dropped || err != nil)
+	found.partial = found.partial || partial || err != nil
+	return relatedAnswer(target, found)
 }
 
 // listClusterNodegroups walks the ListNodegroups pages of one cluster.
@@ -194,7 +192,7 @@ func listClusterNodegroups(ctx context.Context, api EKSAPI, clusterName string) 
 // LaunchTemplateData.ImageId of its versions. A managed node group without a
 // launch template records AmiType+ReleaseVersion only; its AMI is found
 // through its nodes' tags.
-func checkEKSAMI(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEKSAMI(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[ekstypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("ami")
@@ -221,7 +219,7 @@ func checkEKSAMI(ctx context.Context, clients any, res resource.Resource, _ reso
 	}
 	ngs, ngPartial, ngErr := clusterNodegroups(ctx, c, clusterName)
 	ltPartial, ltErr := nodegroupLaunchTemplateAMIs(ctx, c, ngs, amiSet)
-	return nodeSourcesResult("ami", amiSet, partial || ngPartial || ltPartial, errors.Join(nodesErr, ngErr, ltErr))
+	return nodeSourcesResult("ami", namedTargets(ctx, clients, cache, "ami", mapKeys(amiSet)), partial || ngPartial || ltPartial, errors.Join(nodesErr, ngErr, ltErr))
 }
 
 // clusterNodegroups reads the cluster's managed node groups:
@@ -308,7 +306,7 @@ const asgNamesPerDescribe = 50
 
 // checkEKSEC2 resolves the cluster's EC2 nodes: every tagged node, and the
 // members of each managed node group's Auto Scaling groups.
-func checkEKSEC2(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkEKSEC2(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cluster, ok := assertStruct[ekstypes.Cluster](res.RawStruct)
 	if !ok {
 		return NotRead("ec2")
@@ -333,7 +331,7 @@ func checkEKSEC2(ctx context.Context, clients any, res resource.Resource, _ reso
 	}
 	ngs, ngPartial, ngErr := clusterNodegroups(ctx, c, clusterName)
 	asgPartial, asgErr := asgInstances(ctx, c, nodegroupASGNames(ngs), seen)
-	return nodeSourcesResult("ec2", seen, partial || ngPartial || asgPartial, errors.Join(nodesErr, ngErr, asgErr))
+	return nodeSourcesResult("ec2", associatedTargets(clients, cache, "ec2", mapKeys(seen)), partial || ngPartial || asgPartial, errors.Join(nodesErr, ngErr, asgErr))
 }
 
 // asgInstances adds the members of the named Auto Scaling groups to seen.

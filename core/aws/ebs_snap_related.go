@@ -40,11 +40,11 @@ func checkEBSSnapAMI(ctx context.Context, clients any, res resource.Resource, ca
 }
 
 // checkEBSSnapEBS reads the source volume ID from Fields["volume_id"] (Pattern F).
-func checkEBSSnapEBS(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkEBSSnapEBS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	if !ebsSnapParentIsLocal(res.RawStruct) {
 		return foundNone("ebs", "snap.VolumeId")
 	}
-	return relatedRefs("ebs", []string{res.Fields["volume_id"]}, refContext(clients, cache, "ebs"))
+	return namedRelated(ctx, clients, cache, "ebs", []string{res.Fields["volume_id"]})
 }
 
 // checkEBSSnapEC2 parses the snapshot Description for "Created by
@@ -75,7 +75,7 @@ func checkEBSSnapKMS(ctx context.Context, clients any, res resource.Resource, ca
 	if snap.KmsKeyId == nil || *snap.KmsKeyId == "" {
 		return foundNone("kms", "snap.KmsKeyId")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*snap.KmsKeyId})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*snap.KmsKeyId})
 }
 
 // checkEBSSnapBackup scans this snapshot's own Description and Tags for the

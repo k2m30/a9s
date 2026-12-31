@@ -132,22 +132,18 @@ func actionRegion(clients any, a cptypes.ActionDeclaration) string {
 
 // pipelineNamed is the answer of a pipeline pivot whose actions name their
 // targets by the IDs the targets' rows carry.
-func pipelineNamed(clients any, target string, refs map[string][]string) resource.RelatedCheckResult {
-	reads := make(map[string]relatedRead, len(refs))
-	for region, names := range refs {
-		reads[region] = relatedRead{ids: names}
-	}
-	return regionalAnswer(clients, target, reads)
+func pipelineNamed(ctx context.Context, clients any, cache resource.ResourceCache, target string, refs map[string][]string) resource.RelatedCheckResult {
+	return regionalAnswer(clients, target, namedReads(ctx, clients, cache, target, refs))
 }
 
 // checkPipelineCB resolves CodeBuild projects referenced by this pipeline's actions.
 // Action Provider=CodeBuild → Configuration["ProjectName"] holds the project name.
-func checkPipelineCB(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkPipelineCB(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	p, err := pipelineGetDeclaration(ctx, clients, res.ID)
 	if err != nil {
 		return pipelineRelatedOnErr("cb", err)
 	}
-	return pipelineNamed(clients, "cb", pipelineActionRefs(clients, p, "CodeBuild", "ProjectName"))
+	return pipelineNamed(ctx, clients, cache, "cb", pipelineActionRefs(clients, p, "CodeBuild", "ProjectName"))
 }
 
 // checkPipelineRole returns the pipeline's service role (Pipeline.RoleArn) and
@@ -166,27 +162,27 @@ func checkPipelineRole(ctx context.Context, clients any, res resource.Resource, 
 			names = append(names, *a.RoleArn)
 		}
 	})
-	return relatedRefs("role", names, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", names)
 }
 
 // checkPipelineCFN resolves CloudFormation stacks deployed by this pipeline.
 // Provider=CloudFormation → Configuration["StackName"].
-func checkPipelineCFN(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkPipelineCFN(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	p, err := pipelineGetDeclaration(ctx, clients, res.ID)
 	if err != nil {
 		return pipelineRelatedOnErr("cfn", err)
 	}
-	return pipelineNamed(clients, "cfn", pipelineActionRefs(clients, p, "CloudFormation", "StackName"))
+	return pipelineNamed(ctx, clients, cache, "cfn", pipelineActionRefs(clients, p, "CloudFormation", "StackName"))
 }
 
 // checkPipelineECR resolves ECR repositories referenced as Source action inputs.
 // Provider=ECR (source action) → Configuration["RepositoryName"].
-func checkPipelineECR(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkPipelineECR(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	p, err := pipelineGetDeclaration(ctx, clients, res.ID)
 	if err != nil {
 		return pipelineRelatedOnErr("ecr", err)
 	}
-	return pipelineNamed(clients, "ecr", pipelineActionRefs(clients, p, "ECR", "RepositoryName"))
+	return pipelineNamed(ctx, clients, cache, "ecr", pipelineActionRefs(clients, p, "ECR", "RepositoryName"))
 }
 
 // checkPipelineECSSvc resolves ECS services deployed by this pipeline.
@@ -214,7 +210,7 @@ func checkPipelineECSSvc(ctx context.Context, clients any, res resource.Resource
 			}
 		}
 	})
-	reads := refReadsIn(clients, cache, "ecs-svc", refs)
+	reads := namedReads(ctx, clients, cache, "ecs-svc", refs)
 	for region := range blueGreen {
 		reads[region] = joinReads(reads[region], relatedRead{unread: true})
 	}
@@ -238,23 +234,23 @@ func checkPipelineKMS(ctx context.Context, clients any, res resource.Resource, c
 	for _, st := range p.ArtifactStores {
 		addKey(&st)
 	}
-	return kmsRelated(ctx, clients, cache, refs)
+	return namedByRegion(ctx, clients, cache, "kms", refs)
 }
 
 // checkPipelineLambda resolves Lambda functions invoked by Lambda deploy/invoke actions.
 // Provider=Lambda → Configuration["FunctionName"].
-func checkPipelineLambda(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkPipelineLambda(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	p, err := pipelineGetDeclaration(ctx, clients, res.ID)
 	if err != nil {
 		return pipelineRelatedOnErr("lambda", err)
 	}
-	return pipelineNamed(clients, "lambda", pipelineActionRefs(clients, p, "Lambda", "FunctionName"))
+	return pipelineNamed(ctx, clients, cache, "lambda", pipelineActionRefs(clients, p, "Lambda", "FunctionName"))
 }
 
 // checkPipelineS3 resolves the S3 artifact bucket(s) for this pipeline.
 // Pipeline.ArtifactStore.Location and per-region ArtifactStores[].Location hold
 // bucket names.
-func checkPipelineS3(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkPipelineS3(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	p, err := pipelineGetDeclaration(ctx, clients, res.ID)
 	if err != nil {
 		return pipelineRelatedOnErr("s3", err)
@@ -282,7 +278,7 @@ func checkPipelineS3(ctx context.Context, clients any, res resource.Resource, _ 
 			}
 		}
 	})
-	return relatedResultTrunc("s3", mapKeys(seen), false)
+	return namedRelated(ctx, clients, cache, "s3", mapKeys(seen))
 }
 
 // checkPipelineSNS resolves SNS approval topics configured on Approval actions.
@@ -298,7 +294,7 @@ func checkPipelineSNS(ctx context.Context, clients any, res resource.Resource, c
 			arns = append(arns, arn)
 		}
 	})
-	return relatedRefsByRegion(clients, cache, "sns", arns)
+	return namedByRegion(ctx, clients, cache, "sns", arns)
 }
 
 // mapKeys returns the keys of a map[string]struct{} as a slice (order-independent —

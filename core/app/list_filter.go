@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -158,7 +159,11 @@ func listSortResources(columns []ColumnDef, td *resource.ResourceTypeDef, ls *Li
 // checker left over from a popped related list. typeName only keys the synthetic
 // cache the checker scans.
 func (c *Controller) reapplyCheckerAgainst(ls *ListState, typeName string, newPage []resource.Resource) {
-	if ls == nil || ls.reapplyChecker == nil || len(newPage) == 0 {
+	if ls == nil || ls.reapplyChecker == nil {
+		return
+	}
+	c.keepCountedRows(ls, typeName)
+	if len(newPage) == 0 {
 		return
 	}
 	synth := resource.ResourceCache{
@@ -177,6 +182,26 @@ func (c *Controller) reapplyCheckerAgainst(ls *ListState, typeName string, newPa
 		}
 	}
 	ls.rowsVersion++
+}
+
+// keepCountedRows puts the rows the related row counted on the list its drill
+// opened: one read by ID may be on no page of the type's list (a key AWS
+// manages, another account's image), and a page load replaces the rows. The
+// session holds no row of another Region.
+func (c *Controller) keepCountedRows(ls *ListState, typeName string) {
+	if ls.Region != "" || len(ls.RelatedIDSet) == 0 {
+		return
+	}
+	var kept []resource.Resource
+	for _, r := range c.core.AnyLaneResources(typeName) {
+		if _, counted := ls.RelatedIDSet[r.ID]; counted && !slices.ContainsFunc(ls.Rows, func(row resource.Resource) bool { return row.ID == r.ID }) {
+			kept = append(kept, r)
+		}
+	}
+	if len(kept) > 0 {
+		ls.Rows = slices.Concat(ls.Rows, kept)
+		ls.rowsVersion++
+	}
 }
 
 // ApplyEnrichmentState stores Wave-2 enrichment results for typeName.

@@ -206,7 +206,7 @@ func TestRegionRouting_S3RelatedReadsBucketRegion(t *testing.T) {
 	if kms.EffectiveState() != domain.RelatedResolved || kms.Truncated() || kms.Count() != 1 {
 		t.Errorf("s3 → kms = state %v truncated=%v count=%d, want exactly the bucket's one KMS key", kms.EffectiveState(), kms.Truncated(), kms.Count())
 	}
-	rwRequireResolved(t, rwChecker(t, "s3", "s3")(ctx, clients, assets, resource.ResourceCache{}), "acme-access-logs-eu")
+	rwRequireResolved(t, rwChecker(t, "s3", "s3")(ctx, clients, assets, withRows(nil, "s3", "acme-access-logs-eu")), "acme-access-logs-eu")
 	w.requireCallsOnlyIn(t, "s3", rwAssetsBucket, "eu-west-1")
 }
 

@@ -100,7 +100,7 @@ func checkACMELB(ctx context.Context, clients any, res resource.Resource, cache 
 			refs = append(refs, arn)
 		}
 	}
-	return unreadZero(res, relatedRefs("elb", refs, refContext(clients, cache, "elb")))
+	return unreadZero(res, relatedAnswer("elb", associatedTargets(clients, cache, "elb", refs)))
 }
 
 // checkACMAPIGW reports the APIs served with this certificate. InUseBy names
@@ -128,9 +128,7 @@ func checkACMAPIGW(ctx context.Context, clients any, res resource.Resource, cach
 	}) {
 		mapped = joinReads(mapped, got.answer)
 	}
-	ids, dropped := resolveRefs("apigw", append(refs, mapped.ids...), refContext(clients, cache, "apigw"))
-	mapped.ids, mapped.partial = ids, mapped.partial || dropped
-	return unreadZero(res, relatedAnswer("apigw", mapped))
+	return unreadZero(res, relatedAnswer("apigw", joinReads(associatedTargets(clients, cache, "apigw", refs), mapped)))
 }
 
 // checkACMR53 reports Route 53 hosted zones containing DNS validation

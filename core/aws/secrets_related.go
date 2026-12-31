@@ -24,12 +24,11 @@ func checkSecretsKMS(ctx context.Context, clients any, res resource.Resource, ca
 	if secret.KmsKeyId == nil || *secret.KmsKeyId == "" {
 		return foundNone("kms", "secret.KmsKeyId")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*secret.KmsKeyId})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*secret.KmsKeyId})
 }
 
 // checkSecretsLambda returns the Lambda rotation function associated with this
-// secret (Pattern F): RotationLambdaARN read through the lambda resolver and
-// kept to the lambda list.
+// secret, which RotationLambdaARN names.
 func checkSecretsLambda(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	secret, ok := assertStruct[smtypes.SecretListEntry](res.RawStruct)
 	if !ok {
@@ -38,16 +37,7 @@ func checkSecretsLambda(ctx context.Context, clients any, res resource.Resource,
 	if secret.RotationLambdaARN == nil || *secret.RotationLambdaARN == "" {
 		return foundNone("lambda", "secret.RotationLambdaARN")
 	}
-	lambdaList, _, err := relatedResourcesFor(ctx, clients, cache, "lambda")
-	if err != nil {
-		return ReadFailed("lambda", err)
-	}
-	if lambdaList == nil {
-		return NotRead("lambda")
-	}
-
-	ids, lowerBound := listedRefs("lambda", []string{*secret.RotationLambdaARN}, refContext(clients, cache, "lambda"), lambdaList)
-	return relatedResultTrunc("lambda", ids, lowerBound)
+	return namedRelated(ctx, clients, cache, "lambda", []string{*secret.RotationLambdaARN})
 }
 
 // checkSecretsCFN checks the secret's Tags for aws:cloudformation:stack-name

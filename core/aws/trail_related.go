@@ -85,12 +85,7 @@ func checkTrailSNS(ctx context.Context, clients any, res resource.Resource, cach
 	}
 	// A multi-region trail publishes to a topic in its home region, which the
 	// topic's ARN names.
-	topicARN := *trail.SnsTopicARN
-	region := arnRegionOf(topicARN, "sns")
-	return answerIn(clients, "sns", region, readListIn(ctx, clients, cache, "sns", region, func(snsList []resource.Resource, rc domain.RefContext, truncated bool) relatedRead {
-		ids, lowerBound := listedRefs("sns", []string{topicARN}, rc, snsList)
-		return relatedRead{ids: ids, partial: truncated && lowerBound}
-	}))
+	return namedByRegion(ctx, clients, cache, "sns", []string{*trail.SnsTopicARN})
 }
 
 // checkTrailKMS returns the key in the trail's KmsKeyId (a key ARN or alias).
@@ -102,12 +97,11 @@ func checkTrailKMS(ctx context.Context, clients any, res resource.Resource, cach
 		}
 		return foundNone("kms", "trail.KmsKeyId")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*trail.KmsKeyId})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*trail.KmsKeyId})
 }
 
 // checkTrailRole returns the IAM role in the trail's CloudWatchLogsRoleArn.
-// Pattern F — no cache needed.
-func checkTrailRole(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkTrailRole(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	trail, ok := assertStruct[cloudtrailtypes.Trail](res.RawStruct)
 	if !ok || trail.CloudWatchLogsRoleArn == nil || *trail.CloudWatchLogsRoleArn == "" {
 		if res.RawStruct == nil {
@@ -115,5 +109,5 @@ func checkTrailRole(_ context.Context, clients any, res resource.Resource, cache
 		}
 		return foundNone("role", "trail.CloudWatchLogsRoleArn")
 	}
-	return relatedRefs("role", arnsOnly([]string{*trail.CloudWatchLogsRoleArn}), refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", arnsOnly([]string{*trail.CloudWatchLogsRoleArn}))
 }

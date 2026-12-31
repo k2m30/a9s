@@ -241,6 +241,9 @@ type RelatedCheckResult struct {
 	// failure is a read that failed beside the answer: it is reported, and
 	// the row's state stays what was read.
 	failure error
+	// rows are the rows of resourceIDs the lookup read one by one: no list the
+	// session holds may carry them, and the drill opens them.
+	rows []Resource
 }
 
 // RelatedCoverage states how far a related lookup searched, and so whether a
@@ -333,6 +336,15 @@ func (r RelatedCheckResult) Failure() error { return r.failure }
 // beside the answer, leaving its state as it is.
 func (r RelatedCheckResult) WithFailure(err error) RelatedCheckResult {
 	r.failure = err
+	return r
+}
+
+// Rows returns the rows of the related resources the lookup read by ID.
+func (r RelatedCheckResult) Rows() []Resource { return r.rows }
+
+// WithRows returns a copy of r carrying the rows the lookup read by ID.
+func (r RelatedCheckResult) WithRows(rows []Resource) RelatedCheckResult {
+	r.rows = rows
 	return r
 }
 

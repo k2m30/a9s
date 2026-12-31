@@ -93,7 +93,7 @@ func TestRelated_DBC_SG_Found(t *testing.T) {
 	}
 
 	checker := dbcCheckerByTarget(t, "sg")
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "sg", "sg-0aaa111111111111a", "sg-0bbb222222222222b"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -486,7 +486,7 @@ func TestRelated_DBC_KMS_Found(t *testing.T) {
 	}
 
 	checker := dbcCheckerByTarget(t, "kms")
-	result := checker(context.Background(), nil, src, resource.ResourceCache{})
+	result := checker(context.Background(), nil, src, withRows(resource.ResourceCache{}, "kms", "a1b2c3d4-5678-90ab-cdef-111111111111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

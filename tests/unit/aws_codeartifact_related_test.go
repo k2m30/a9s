@@ -48,7 +48,7 @@ func TestRelated_Codeartifact_KMS_Match(t *testing.T) {
 		CodeArtifact: newFakeCodeArtifactWithKMSKey(keyARN),
 	}
 	checker := codeartifactCheckerByTarget(t, "kms")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "kms", "a1b2c3d4-1234-5678-abcd-111111111111"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

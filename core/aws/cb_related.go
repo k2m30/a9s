@@ -25,7 +25,7 @@ func checkCbRole(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 	// In-body: the project's ServiceRole ARN normalizes to the role name (== the
 	// role's Resource.ID). Resolve by identity — no role-list fetch.
-	return relatedRefs("role", []string{*project.ServiceRole}, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", []string{*project.ServiceRole})
 }
 
 // checkCbLogs searches the logs cache for the CloudWatch log group associated
@@ -69,7 +69,7 @@ func checkCbLogs(ctx context.Context, clients any, res resource.Resource, cache 
 }
 
 // checkCbSG extracts security group IDs from the CodeBuild Project's VpcConfig.
-func checkCbSG(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkCbSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	project, ok := assertStruct[cbtypes.Project](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
@@ -83,13 +83,13 @@ func checkCbSG(_ context.Context, _ any, res resource.Resource, _ resource.Resou
 			ids = append(ids, sgID)
 		}
 	}
-	return relatedResultTrunc("sg", ids, false)
+	return namedRelated(ctx, clients, cache, "sg", ids)
 }
 
 // checkCbVPC returns the VPC this CodeBuild project runs in.
 // Reads Project.VpcConfig.VpcId from the RawStruct.
 // Returns Count: 0 for projects not configured with VPC access.
-func checkCbVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkCbVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	project, ok := assertStruct[cbtypes.Project](res.RawStruct)
 	if !ok {
 		return NotRead("vpc")
@@ -97,7 +97,7 @@ func checkCbVPC(_ context.Context, _ any, res resource.Resource, _ resource.Reso
 	if project.VpcConfig == nil || project.VpcConfig.VpcId == nil || *project.VpcConfig.VpcId == "" {
 		return foundNone("vpc", "project.VpcConfig.VpcId")
 	}
-	return relatedResultTrunc("vpc", []string{*project.VpcConfig.VpcId}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{*project.VpcConfig.VpcId})
 }
 
 // checkCbKMS extracts the KMS key from the CodeBuild Project's EncryptionKey field.
@@ -111,11 +111,11 @@ func checkCbKMS(ctx context.Context, clients any, res resource.Resource, cache r
 		return foundNone("kms", "project.EncryptionKey")
 	}
 	keyID := kmsRefFromField(*project.EncryptionKey, res.Type)
-	return kmsRelated(ctx, clients, cache, []string{keyID})
+	return namedByRegion(ctx, clients, cache, "kms", []string{keyID})
 }
 
 // checkCbSubnet extracts subnet IDs from cbtypes.Project.VpcConfig.Subnets.
-func checkCbSubnet(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkCbSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	project, ok := assertStruct[cbtypes.Project](res.RawStruct)
 	if !ok {
 		return NotRead("subnet")
@@ -129,7 +129,7 @@ func checkCbSubnet(_ context.Context, _ any, res resource.Resource, _ resource.R
 			ids = append(ids, sid)
 		}
 	}
-	return relatedResultTrunc("subnet", ids, false)
+	return namedRelated(ctx, clients, cache, "subnet", ids)
 }
 
 // checkCbAlarm scans the alarm cache for CloudWatch alarms with a "ProjectName"
@@ -191,15 +191,7 @@ func checkCbS3(ctx context.Context, clients any, res resource.Resource, cache re
 		return foundNone("s3", "locations")
 	}
 
-	s3List, _, err := relatedResourcesFor(ctx, clients, cache, "s3")
-	if err != nil {
-		return ReadFailed("s3", err)
-	}
-	if s3List == nil {
-		return NotRead("s3")
-	}
-	ids, lowerBound := listedRefs("s3", locations, refContext(clients, cache, "s3"), s3List)
-	return relatedResultTrunc("s3", ids, lowerBound)
+	return namedRelated(ctx, clients, cache, "s3", locations)
 }
 
 // checkCbSecrets extracts Secrets Manager secret references from project environment
@@ -219,12 +211,12 @@ func checkCbSecrets(ctx context.Context, clients any, res resource.Resource, cac
 			refs = append(refs, aws.ToString(env.Value))
 		}
 	}
-	return listedRelated(ctx, clients, cache, "secrets", refs, false)
+	return namedRelated(ctx, clients, cache, "secrets", refs)
 }
 
 // checkCbSSM extracts SSM parameter references from project environment variables
 // (Type=PARAMETER_STORE).
-func checkCbSSM(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkCbSSM(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	project, ok := assertStruct[cbtypes.Project](res.RawStruct)
 	if !ok {
 		return NotRead("ssm")
@@ -241,5 +233,5 @@ func checkCbSSM(_ context.Context, clients any, res resource.Resource, cache res
 			ids = append(ids, *env.Value)
 		}
 	}
-	return relatedRefs("ssm", ids, refContext(clients, cache, "ssm"))
+	return namedRelated(ctx, clients, cache, "ssm", ids)
 }

@@ -88,7 +88,7 @@ func findEmbeddedStruct[T any](rv reflect.Value) (T, bool) {
 }
 
 // kmsRefFromField returns the KMS key reference a source field holds, for
-// relatedRefs to read. A thin, cache-seeded source resource with no real
+// namedTargets to read. A thin, cache-seeded source resource with no real
 // encryption data can hand a checker a bare value that collides with the
 // source's own resource-type short name (an s3 bucket's "KMSMasterKeyID"
 // reading "s3"); no key ID, key ARN, alias name or alias ARN is ever a bare
@@ -143,12 +143,7 @@ func ecsTaskDefLogGroups(ctx context.Context, clients any, cache resource.Resour
 		return logGroupsNaming(ctx, clients, cache, family)
 	}
 	byRegion, whole := ecsContainerLogGroups(def, sessionRegion(clients))
-	reads := readRegions(ctx, byRegion, func(ctx context.Context, region string, groups []string) relatedRead {
-		return readListIn(ctx, clients, cache, "logs", region, func(logList []resource.Resource, rc domain.RefContext, _ bool) relatedRead {
-			ids, lowerBound := listedRefs("logs", groups, rc, logList)
-			return relatedRead{ids: ids, partial: lowerBound}
-		})
-	})
+	reads := namedReads(ctx, clients, cache, "logs", byRegion)
 	reads[""] = joinReads(relatedRead{unread: !whole}, reads[""])
 	return regionalAnswer(clients, "logs", reads)
 }
@@ -392,8 +387,7 @@ func lambdaEventSourceMappingsNaming(ctx context.Context, clients any, cache res
 		}
 		functionArns = append(functionArns, aws.ToString(m.FunctionArn))
 	}
-	ids, dropped := resolveRefs("lambda", functionArns, refContext(clients, cache, "lambda"))
-	return alsoRead(relatedResultTrunc("lambda", ids, dropped), pagedRead(complete, err))
+	return relatedAnswer("lambda", joinReads(associatedTargets(clients, cache, "lambda", functionArns), pagedRead(complete, err)))
 }
 
 // eventSourceARNs returns the EventSourceArn of every mapping whose source is

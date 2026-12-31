@@ -43,7 +43,7 @@ func TestRelated_Pipeline_S3_SourceAction(t *testing.T) {
 	}
 	src := resource.Resource{ID: pipelineName, Name: pipelineName, Fields: map[string]string{}}
 
-	result := pipelineCheckerByTarget(t, "s3")(context.Background(), clients, src, resource.ResourceCache{})
+	result := pipelineCheckerByTarget(t, "s3")(context.Background(), clients, src, withRows(resource.ResourceCache{}, "s3", "acme-release-drops"))
 
 	if want := []string{sourceBucket}; !slices.Equal(result.ResourceIDs(), want) {
 		t.Errorf("ResourceIDs = %v, want %v", result.ResourceIDs(), want)

@@ -30,7 +30,7 @@ func checkGlueRole(ctx context.Context, clients any, res resource.Resource, cach
 	}
 	// The job's Role ARN normalizes to the role name, which is the role's
 	// Resource.ID, so it resolves by identity.
-	return relatedRefs("role", []string{*job.Role}, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", []string{*job.Role})
 }
 
 func checkGlueAlarms(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
@@ -121,7 +121,7 @@ func checkGlueCFN(ctx context.Context, clients any, res resource.Resource, cache
 // checkGlueS3 extracts the S3 bucket referenced by the job's
 // Command.ScriptLocation (s3://bucket/path/to/script.py). Forward lookup
 // from gluetypes.Job.
-func checkGlueS3(_ context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+func checkGlueS3(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	job, ok := assertStruct[gluetypes.Job](res.RawStruct)
 	if !ok {
 		return NotRead("s3")
@@ -129,7 +129,7 @@ func checkGlueS3(_ context.Context, clients any, res resource.Resource, cache re
 	if job.Command == nil || job.Command.ScriptLocation == nil || *job.Command.ScriptLocation == "" {
 		return foundNone("s3", "job.Command.ScriptLocation")
 	}
-	return relatedRefs("s3", []string{*job.Command.ScriptLocation}, refContext(clients, cache, "s3"))
+	return namedRelated(ctx, clients, cache, "s3", []string{*job.Command.ScriptLocation})
 }
 
 // checkGlueKMS calls glue:GetSecurityConfiguration(name=Job.SecurityConfiguration)
@@ -176,7 +176,7 @@ func checkGlueKMS(ctx context.Context, clients any, res resource.Resource, cache
 	for _, s := range enc.S3Encryption {
 		addKey(s.KmsKeyArn)
 	}
-	return kmsRelated(ctx, clients, cache, refs)
+	return namedByRegion(ctx, clients, cache, "kms", refs)
 }
 
 // checkGlueSecrets counts the secrets the job names: Secrets Manager ARNs
@@ -196,7 +196,7 @@ func checkGlueSecrets(ctx context.Context, clients any, res resource.Resource, c
 		}
 	}
 	conns, connRefs := glueConnectionSecrets(ctx, clients, job)
-	return relatedAnswer("secrets", joinReads(conns, readOf(listedRelated(ctx, clients, cache, "secrets", append(refs, connRefs...), false))))
+	return relatedAnswer("secrets", joinReads(conns, namedTargets(ctx, clients, cache, "secrets", append(refs, connRefs...))))
 }
 
 // glueConnectionSecrets reads the SECRET_ID of every connection job uses, and

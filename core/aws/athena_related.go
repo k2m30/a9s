@@ -46,7 +46,7 @@ func checkAthenaS3(ctx context.Context, clients any, res resource.Resource, cach
 	if cfg.ResultConfiguration == nil || cfg.ResultConfiguration.OutputLocation == nil {
 		return foundNone("s3", "cfg.ResultConfiguration.OutputLocation")
 	}
-	return relatedRefs("s3", []string{*cfg.ResultConfiguration.OutputLocation}, refContext(clients, cache, "s3"))
+	return namedRelated(ctx, clients, cache, "s3", []string{*cfg.ResultConfiguration.OutputLocation})
 }
 
 // checkAthenaKMS counts every key the workgroup encrypts with: query results
@@ -76,13 +76,13 @@ func checkAthenaKMS(ctx context.Context, clients any, res resource.Resource, cac
 	for i, k := range keys {
 		keys[i] = kmsRefFromField(k, res.Type)
 	}
-	return kmsRelated(ctx, clients, cache, keys)
+	return namedByRegion(ctx, clients, cache, "kms", keys)
 }
 
 // checkAthenaLogs calls athena:GetWorkGroup and links the log group named by
 // Configuration.MonitoringConfiguration.CloudWatchLoggingConfiguration when it
 // is enabled — the only place Athena records where a workgroup writes logs.
-func checkAthenaLogs(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkAthenaLogs(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	cfg := athenaWorkGroupConfig(ctx, clients, res)
 	if cfg == nil {
 		return NotRead("logs")
@@ -99,7 +99,7 @@ func checkAthenaLogs(ctx context.Context, clients any, res resource.Resource, _ 
 	if aws.ToString(cw.LogGroup) == "" {
 		return NotRead("logs")
 	}
-	return relatedResultTrunc("logs", []string{*cw.LogGroup}, false)
+	return namedRelated(ctx, clients, cache, "logs", []string{*cw.LogGroup})
 }
 
 // checkAthenaRole calls athena:GetWorkGroup and extracts the ExecutionRole for
@@ -112,5 +112,5 @@ func checkAthenaRole(ctx context.Context, clients any, res resource.Resource, ca
 	if cfg.ExecutionRole == nil || *cfg.ExecutionRole == "" {
 		return foundNone("role", "cfg.ExecutionRole")
 	}
-	return relatedRefs("role", []string{*cfg.ExecutionRole}, refContext(clients, cache, "role"))
+	return namedRelated(ctx, clients, cache, "role", []string{*cfg.ExecutionRole})
 }

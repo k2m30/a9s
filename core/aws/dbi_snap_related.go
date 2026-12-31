@@ -48,7 +48,7 @@ func checkDBISnapKMS(ctx context.Context, clients any, res resource.Resource, ca
 	if snap.KmsKeyId == nil || *snap.KmsKeyId == "" {
 		return foundNone("kms", "snap.KmsKeyId")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*snap.KmsKeyId})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*snap.KmsKeyId})
 }
 
 // checkDBISnapBackup resolves AWS Backup PLANS that cover this RDS snapshot's

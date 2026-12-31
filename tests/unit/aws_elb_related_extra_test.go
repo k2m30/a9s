@@ -80,7 +80,7 @@ func TestRelated_ELB_SG_Found(t *testing.T) {
 		},
 	}
 	checker := elbCheckerByTarget(t, "sg")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "sg", "sg-alb001", "sg-alb002"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -128,7 +128,7 @@ func TestRelated_ELB_VPC_Found(t *testing.T) {
 		Fields: map[string]string{"vpc_id": "vpc-prod001"},
 	}
 	checker := elbCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "vpc", "vpc-prod001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -173,7 +173,7 @@ func TestRelated_ELB_CFN_Found(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{ELBv2: fakeELB}
 	checker := elbCheckerByTarget(t, "cfn")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "cfn", "prod-alb-stack"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -460,7 +460,7 @@ func TestRelated_ELB_S3_Found(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{ELBv2: fakeELB}
 	checker := elbCheckerByTarget(t, "s3")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "s3", "my-elb-access-logs"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -511,7 +511,7 @@ func TestRelated_ELB_Subnet_Found(t *testing.T) {
 		},
 	}
 	checker := elbCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "subnet", "subnet-az1a", "subnet-az1b"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -535,7 +535,7 @@ func TestRelated_ELB_Subnet_DeduplicatesSubnets(t *testing.T) {
 		},
 	}
 	checker := elbCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "subnet", "subnet-az1a"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (deduplicated)", result.Count())

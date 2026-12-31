@@ -378,7 +378,7 @@ func TestRelated_WAF_Logs_CWLogGroupNameExtracted(t *testing.T) {
 	clients := &awsclient.ServiceClients{WAFv2: fake}
 
 	checker := wafCheckerByTarget(t, "logs")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "logs", "/aws/waf/my-waf"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

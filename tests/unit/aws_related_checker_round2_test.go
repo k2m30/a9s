@@ -690,7 +690,7 @@ func TestASG_Related_Role_ReturnsBareRoleName(t *testing.T) {
 	asgRes := resource.Resource{ID: "checkout-asg", Name: "checkout-asg", RawStruct: asg}
 
 	checker := checkerByTarget(t, "asg", "role")
-	result := checker(context.Background(), nil, asgRes, resource.ResourceCache{})
+	result := checker(context.Background(), nil, asgRes, withRows(resource.ResourceCache{}, "role", "AWSServiceRoleForAutoScaling"))
 
 	if result.Count() < 1 {
 		t.Fatalf("Count = %d, want >=1", result.Count())
@@ -711,7 +711,7 @@ func TestECR_Related_Role_ReturnsBareRoleNameFromPolicy(t *testing.T) {
 	clients := &awsclient.ServiceClients{ECR: fake}
 
 	checker := checkerByTarget(t, "ecr", "role")
-	result := checker(context.Background(), clients, repoRes, resource.ResourceCache{})
+	result := checker(context.Background(), clients, repoRes, withRows(resource.ResourceCache{}, "role", "ci-deploy-role"))
 
 	if result.Count() < 1 {
 		t.Fatalf("Count = %d, want >=1", result.Count())
@@ -740,7 +740,7 @@ func TestECR_Related_Role_DropsCrossAccountPrincipal(t *testing.T) {
 	clients := &awsclient.ServiceClients{ECR: fake}
 
 	checker := checkerByTarget(t, "ecr", "role")
-	result := checker(context.Background(), clients, repoRes, resource.ResourceCache{})
+	result := checker(context.Background(), clients, repoRes, withRows(resource.ResourceCache{}, "role", "local-ci-role"))
 
 	if result.Count() != 1 {
 		t.Fatalf("Count = %d, want 1 (owner-account role only; cross-account dropped)", result.Count())

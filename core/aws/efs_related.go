@@ -18,13 +18,6 @@ import (
 )
 
 // checkEFSKMS returns the KMS key used to encrypt this EFS file system (Pattern F).
-//
-// The checker emits the key blindly; the related-check orchestrator's
-// lazy-add path (SetFetchByIDsForTest for "kms") fetches the key metadata on
-// demand when the ID is not already in the customer-managed kms cache. That
-// keeps this checker simple AND lets AWS-managed keys (aws/elasticfilesystem,
-// etc.) drill into a real entry — both the count and the drill land on the
-// same resource.
 func checkEFSKMS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	fs, ok := assertStruct[efstypes.FileSystemDescription](res.RawStruct)
 	if !ok {
@@ -33,7 +26,7 @@ func checkEFSKMS(ctx context.Context, clients any, res resource.Resource, cache 
 	if fs.KmsKeyId == nil || *fs.KmsKeyId == "" {
 		return foundNone("kms", "fs.KmsKeyId")
 	}
-	return kmsRelated(ctx, clients, cache, []string{*fs.KmsKeyId})
+	return namedByRegion(ctx, clients, cache, "kms", []string{*fs.KmsKeyId})
 }
 
 // checkEFSCFN checks EFS file system tags for aws:cloudformation:stack-name

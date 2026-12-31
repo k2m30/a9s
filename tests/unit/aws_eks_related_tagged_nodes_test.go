@@ -212,7 +212,7 @@ func (w eksNodeWorld) clients() *awsclient.ServiceClients {
 }
 
 // cache is what the related executor seeds for the pivots that declare a
-// target cache: the loaded node group list.
+// target cache: the loaded node group list, and the images the nodes run.
 func (w eksNodeWorld) cache() resource.ResourceCache {
 	var ngs []resource.Resource
 	for _, ng := range w.nodegroups {
@@ -222,7 +222,8 @@ func (w eksNodeWorld) cache() resource.ResourceCache {
 			RawStruct: *ng,
 		})
 	}
-	return resource.ResourceCache{"ng": resource.ResourceCacheEntry{Resources: ngs}}
+	return withRows(resource.ResourceCache{"ng": resource.ResourceCacheEntry{Resources: ngs}}, "ami",
+		"ami-0aa1bb2cc3dd4ee01", "ami-0aa1bb2cc3dd4ee02", "ami-0aa1bb2cc3dd4ee05", "ami-0aa1bb2cc3dd4ee06")
 }
 
 func (w eksNodeWorld) check(t *testing.T, cluster *ekstypes.Cluster, target string) resource.RelatedCheckResult {

@@ -64,14 +64,13 @@ func tgsRegistering(ctx context.Context, clients any, tgs []resource.Resource, o
 	return read
 }
 
-// checkTGELB counts the load balancers the TG's LoadBalancerArns name, a
-// closed set, as the elb list holds them (Pattern F).
+// checkTGELB counts the load balancers the TG's LoadBalancerArns name.
 func checkTGELB(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[elbv2types.TargetGroup](res.RawStruct)
 	if !ok {
 		return NotRead("elb")
 	}
-	return listedRelated(ctx, clients, cache, "elb", raw.LoadBalancerArns, false)
+	return namedRelated(ctx, clients, cache, "elb", raw.LoadBalancerArns)
 }
 
 // checkTGECSSvc searches the ECS service cache for services whose LoadBalancers
@@ -141,18 +140,18 @@ func checkTGAlarm(ctx context.Context, clients any, res resource.Resource, cache
 
 // checkTGVPC returns the VPC this target group is scoped to (Pattern F).
 // Reads vpc_id from Fields which is populated by the target groups fetcher.
-func checkTGVPC(_ context.Context, _ any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkTGVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpcID := res.Fields["vpc_id"]
 	if vpcID == "" {
 		return foundNone("vpc", "vpcID")
 	}
-	return relatedResultTrunc("vpc", []string{vpcID}, false)
+	return namedRelated(ctx, clients, cache, "vpc", []string{vpcID})
 }
 
 // checkTGCFN reports the CloudFormation stack owning this TG via
 // aws:cloudformation:stack-name tag. Pattern C: one elbv2:DescribeTags call
 // keyed by the TargetGroup ARN.
-func checkTGCFN(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkTGCFN(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	arn := tgARN(res)
 	if arn == "" {
 		return foundNone("cfn", "arn")
@@ -172,7 +171,7 @@ func checkTGCFN(ctx context.Context, clients any, res resource.Resource, _ resou
 	for _, td := range out.TagDescriptions {
 		for _, tag := range td.Tags {
 			if tag.Key != nil && *tag.Key == "aws:cloudformation:stack-name" && tag.Value != nil && *tag.Value != "" {
-				return relatedResultTrunc("cfn", []string{*tag.Value}, false)
+				return namedRelated(ctx, clients, cache, "cfn", []string{*tag.Value})
 			}
 		}
 	}
@@ -249,5 +248,5 @@ func checkTGLambda(ctx context.Context, clients any, res resource.Resource, cach
 			arns = append(arns, *t.Target.Id)
 		}
 	}
-	return relatedRefs("lambda", arns, refContext(clients, cache, "lambda"))
+	return relatedAnswer("lambda", associatedTargets(clients, cache, "lambda", arns))
 }

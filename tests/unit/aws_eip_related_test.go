@@ -53,7 +53,7 @@ func TestRelated_EIP_EC2_Associated(t *testing.T) {
 		},
 	}
 	checker := eipCheckerByTarget(t, "ec2")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "ec2", "i-0a1b2c3d4e5f60001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -96,7 +96,7 @@ func TestRelated_EIP_ENI_Associated(t *testing.T) {
 		},
 	}
 	checker := eipCheckerByTarget(t, "eni")
-	result := checker(context.Background(), nil, source, resource.ResourceCache{})
+	result := checker(context.Background(), nil, source, withRows(resource.ResourceCache{}, "eni", "eni-0a1b2c3d4e5f60001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

@@ -148,7 +148,7 @@ func TestRelated_SNS_KMS_FoundFromAttributes(t *testing.T) {
 	}
 
 	checker := snsCheckerByTarget(t, "kms")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "kms", "sns-key-001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -221,7 +221,7 @@ func TestRelated_SNS_Role_ExtractsFromPolicy(t *testing.T) {
 	}
 
 	checker := snsCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "role", "sns-publisher"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -254,7 +254,7 @@ func TestRelated_SNS_Role_MultipleRoles(t *testing.T) {
 	}
 
 	checker := snsCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "role", "sns-monitor", "sns-publisher"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -379,7 +379,7 @@ func TestRelated_SNS_Role_UsesTopicARNFromID(t *testing.T) {
 	}
 
 	checker := snsCheckerByTarget(t, "role")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "role", "reader"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (fallback to res.ID for ARN)", result.Count())
