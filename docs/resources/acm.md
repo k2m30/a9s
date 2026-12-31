@@ -163,6 +163,15 @@ Notes:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every non-healthy cert carries a specific cause in S4 (`expired`, `expires in <N day(s)>`, `pending validation`, `certificate not in use (orphan)`, `weak key algorithm`), and the detail view carries the full sentence for each, one keypress away. The one generic cell is `<status, in words>`, which spells whatever ACM reports; a Wave 2 refinement would read `CertificateDetail.FailureReason` and say why issuance failed.
 
+## 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the certificate. List views are never affected.
+
+- AWS API: `DescribeCertificate`
+- Payload: `DomainValidationOptions` (record and `ValidationStatus` of each domain), `FailureReason`, `RenewalSummary`, as AWS returns them
+- Cache: none — a validation record and its status change while the operator watches
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - No Wave 3 signals are defined for this resource.

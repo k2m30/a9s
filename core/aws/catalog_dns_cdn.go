@@ -180,11 +180,13 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 			{Key: "not_after", Title: "Expires", Width: 22},
 			{Key: "in_use", Title: "In Use", Width: 8},
 		},
-		Color:          colorAnyFindingOrHealthy,
-		StateEnum:      enumValues[acmtypes.CertificateStatus](),
-		NormalStates:   []string{string(acmtypes.CertificateStatusIssued)},
-		UnknownState:   acmCodeStatusUnrecognised,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.ACM} }),
+		ComputedDetailPaths: []string{"DomainValidationOptions", "FailureReason", "RenewalSummary"},
+		DetailEnrich:        enrichACM,
+		Color:               colorAnyFindingOrHealthy,
+		StateEnum:           enumValues[acmtypes.CertificateStatus](),
+		NormalStates:        []string{string(acmtypes.CertificateStatusIssued)},
+		UnknownState:        acmCodeStatusUnrecognised,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.ACM} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchACMCertificatesPage(ctx, c.ACM, continuationToken)
 		}),

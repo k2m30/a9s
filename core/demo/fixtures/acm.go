@@ -20,6 +20,10 @@ type ACMFixtures struct {
 	// records, mirroring acm:DescribeCertificate.Certificate.DomainValidationOptions.
 	// Backs the acm→r53 related-panel pivot (checkACMR53).
 	DomainValidationOptions map[string][]acmtypes.DomainValidation
+	// FailureReasons and RenewalSummaries are the members of the same names in
+	// DescribeCertificate's answer, by certificate ARN.
+	FailureReasons   map[string]acmtypes.FailureReason
+	RenewalSummaries map[string]*acmtypes.RenewalSummary
 }
 
 const (
@@ -315,9 +319,42 @@ var sharedACMFixtures = shared(func() *ACMFixtures {
 					ValidationStatus: acmtypes.DomainStatusSuccess,
 				},
 			},
+			"arn:aws:acm:us-east-1:123456789012:certificate/c3d4e5f6-7890-12ab-cdef-333333333333": {
+				acmValidation("staging.acme-corp.com", "_0f1e2d3c4b5a.staging.acme-corp.com.", acmtypes.DomainStatusPendingValidation),
+				acmValidation("*.staging.acme-corp.com", "_0f1e2d3c4b5a.staging.acme-corp.com.", acmtypes.DomainStatusPendingValidation),
+			},
+			"arn:aws:acm:us-east-1:123456789012:certificate/f6a7b8c9-0123-45ab-cdef-666666666666": {
+				acmValidation("validation-failed.acme-corp.com", "_9a8b7c6d5e4f.validation-failed.acme-corp.com.", acmtypes.DomainStatusFailed),
+			},
+		},
+		FailureReasons: map[string]acmtypes.FailureReason{
+			"arn:aws:acm:us-east-1:123456789012:certificate/f6a7b8c9-0123-45ab-cdef-666666666666": acmtypes.FailureReasonCaaError,
+		},
+		RenewalSummaries: map[string]*acmtypes.RenewalSummary{
+			"arn:aws:acm:us-east-1:123456789012:certificate/d0e1f2a3-4567-89ab-cdef-aaaaaaaaaaaa": {
+				RenewalStatus:       acmtypes.RenewalStatusFailed,
+				RenewalStatusReason: acmtypes.FailureReasonDomainValidationDenied,
+				UpdatedAt:           aws.Time(time.Now().UTC().Add(-48 * time.Hour)),
+				DomainValidationOptions: []acmtypes.DomainValidation{
+					acmValidation(ACMExpiresCritical, "_3c4d5e6f7a8b.expires-in-days.acme-corp.com.", acmtypes.DomainStatusFailed),
+				},
+			},
 		},
 	}
 })
+
+func acmValidation(domain, record string, status acmtypes.DomainStatus) acmtypes.DomainValidation {
+	return acmtypes.DomainValidation{
+		DomainName:       aws.String(domain),
+		ValidationMethod: acmtypes.ValidationMethodDns,
+		ValidationStatus: status,
+		ResourceRecord: &acmtypes.ResourceRecord{
+			Name:  aws.String(record),
+			Type:  acmtypes.RecordTypeCname,
+			Value: aws.String("_b7a6c5d4e3f2.acm-validations.aws."),
+		},
+	}
+}
 
 func NewACMFixtures() *ACMFixtures {
 	return sharedACMFixtures()

@@ -20,7 +20,8 @@ func dnsCdnDefaultViews() map[string]ViewDef {
 		"acm": {
 			Detail: []DetailField{
 				{Path: "DomainName"}, {Path: "CertificateArn"}, {Path: "SubjectAlternativeNameSummaries"},
-				{Path: "Status"}, {Path: "Type"}, {Path: "NotBefore"}, {Path: "NotAfter"},
+				{Path: "Status"}, {Path: "FailureReason"}, {Path: "DomainValidationOptions"}, {Path: "RenewalSummary"},
+				{Path: "Type"}, {Path: "NotBefore"}, {Path: "NotAfter"},
 				{Path: "IssuedAt"}, {Path: "ImportedAt"}, {Path: "InUse"}, {Path: "CreatedAt"},
 				{Path: "RenewalEligibility"}, {Key: "key_algorithm", Label: "KeyAlgorithm"},
 			},

@@ -73,6 +73,8 @@ func (f *ACMFake) DescribeCertificate(_ context.Context, input *acm.DescribeCert
 	}
 	detail.InUseBy = f.fix.InUseBy[certARN]
 	detail.DomainValidationOptions = f.fix.DomainValidationOptions[certARN]
+	detail.FailureReason = f.fix.FailureReasons[certARN]
+	detail.RenewalSummary = f.fix.RenewalSummaries[certARN]
 	return &acm.DescribeCertificateOutput{Certificate: detail}, nil
 }
 

@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The detail of an SNS subscription shows its filter policy and scope, raw
   message delivery and redrive policy.
 - The same for a subscription opened from its SNS topic.
+- The detail of an ACM certificate shows the validation record and status of
+  each domain, why issuance failed and the state of its renewal.
 
 ### Changed
 

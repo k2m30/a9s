@@ -11,6 +11,9 @@ detail_hashes:
   CertificateArn: 0116d97aa9ad0cc8
   SubjectAlternativeNameSummaries: ed969de9c3413874
   Status: 37925f95190b7a7e
+  FailureReason: 85ad8c5371667819
+  DomainValidationOptions: 9048d6b7e5548b4f
+  RenewalSummary: 4ef7a31c9c652084
   Type: 94b276c178bd3a02
   NotBefore: 7e2e6a5f752a8ea7
   NotAfter: aa9992cb48598347
@@ -45,6 +48,9 @@ detail:
   - CertificateArn
   - SubjectAlternativeNameSummaries
   - Status
+  - FailureReason
+  - DomainValidationOptions
+  - RenewalSummary
   - Type
   - NotBefore
   - NotAfter

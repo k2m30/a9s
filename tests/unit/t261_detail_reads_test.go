@@ -467,7 +467,6 @@ var t261NoDetailReads = map[string]string{
 	"kms":                    "planned by issue #261",
 	"r53":                    "planned by issue #261",
 	"cf":                     "the summary has most of the config, and a missing default root object is a demo-covered finding",
-	"acm":                    "planned by issue #261",
 	"apigw":                  "planned by issue #261",
 	"iam-group":              "members are a child view and policies are a related row that opens each document",
 	"waf":                    "planned by issue #261",
