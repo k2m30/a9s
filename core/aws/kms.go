@@ -3,6 +3,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -141,7 +142,8 @@ func buildKMSAliasMap(ctx context.Context, c *ServiceClients) (map[string][]stri
 // (`aws/elasticfilesystem`, `aws/rds`, `aws/s3`, etc.) still drill into a
 // real entry instead of landing on an empty list.
 //
-// Each ID may be a bare UUID or a full ARN — DescribeKey accepts both. The
+// Each ID may be a bare UUID, an alias or a full ARN — DescribeKey accepts
+// them all; a predefined alias is read as the key ListAliases gives for it. The
 // returned Resources use the bare KeyId as the ID (matching FetchKMSKeysPage)
 // and populate an alias when one is known.
 //
@@ -161,7 +163,19 @@ func FetchKMSKeysByIDs(ctx context.Context, c *ServiceClients, ids []string) ([]
 
 	var resources []resource.Resource
 	for _, got := range readEach(ctx, without(ids, []string{""}), func(ctx context.Context, id string) (*kmstypes.KeyMetadata, error) {
-		out, err := c.KMS.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(id)})
+		keyRef := id
+		if alias, _ := kmsAliasName(id); strings.HasPrefix(alias, kmsPredefinedAliasPrefix) {
+			keyRef = ""
+			for keyID, names := range aliasMap {
+				if slices.Contains(names, alias) {
+					keyRef = keyID
+				}
+			}
+			if keyRef == "" {
+				return nil, cmp.Or(kmsAliasFailure(aliasFailures), errNotInList)
+			}
+		}
+		out, err := c.KMS.DescribeKey(ctx, &kms.DescribeKeyInput{KeyId: aws.String(keyRef)})
 		if err != nil {
 			return nil, err
 		}
@@ -220,6 +234,13 @@ func kmsAliasFields(aliases []string) (display, all string) {
 	}
 	return display, strings.Join(aliases, ",")
 }
+
+// kmsPredefinedAliasPrefix starts the aliases AWS reserves for its managed
+// keys. DescribeKey is no pure read for one: "if you specify a predefined AWS
+// alias (an AWS alias with no key ID), KMS associates the alias with an AWS
+// managed key" (https://docs.aws.amazon.com/kms/latest/APIReference/API_DescribeKey.html).
+// ListAliases says which key, if any, carries it.
+const kmsPredefinedAliasPrefix = "alias/aws/"
 
 // kmsAliasName returns the alias name a DescribeKey KeyId names, bare or as
 // an alias ARN.
