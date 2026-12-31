@@ -9,7 +9,9 @@
 │                                                                                     │  Elastic Beanstalk             │
 │ InstanceId:           i-0a1b2c3d4e5f60001                                           │  Elastic IPs                   │
 │ State:                running                                                       │  EBS Snapshots                 │
-│ InstanceType:         t3.large                                                      │  CloudTrail Events             │
+│ StateReason:          -                                                             │  CloudTrail Events             │
+│ StateTransitionReason:-                                                             │                                │
+│ InstanceType:         t3.large                                                      │                                │
 │ InstanceLifecycle:    on-demand                                                     │                                │
 │ ImageId:              ami-0a1b2c3d4e5f60001                                         │                                │
 │ KeyName:              acme-prod-keypair                                             │                                │
@@ -25,6 +27,4 @@
 │ SecurityGroups:                                                                     │                                │
 │     - GroupId: sg-0aaa111111111111a                                                 │                                │
 │       GroupName: acme-web-alb-sg                                                    │                                │
-│     - GroupId: sg-0bbb222222222222b                                                 │                                │
-│       GroupName: acme-web-app-sg                                                    │                                │
 └────────────────────────────────────────────────────tab Fields──y YAML──J JSON──o Open──t CloudTrail──ctrl+r Refresh──┘

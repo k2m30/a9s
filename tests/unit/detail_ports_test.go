@@ -147,10 +147,11 @@ func Test_Detail_EnterOnNavigableField_TUIKeyRoute_NavigatesToTarget(t *testing.
 
 	// Built-in ec2 Detail field order (config/defaults_compute.go) renders one
 	// row per configured path regardless of whether the resource has a value
-	// (absent -> "-"), so VpcId — the 8th configured path — sits at
-	// FieldCursor index 7: InstanceId, State, InstanceType,
-	// InstanceLifecycle, ImageId, KeyName, Placement, VpcId, ...
-	for range 7 {
+	// (absent -> "-"), so VpcId — the 10th configured path — sits at
+	// FieldCursor index 9: InstanceId, State, StateReason,
+	// StateTransitionReason, InstanceType, InstanceLifecycle, ImageId, KeyName,
+	// Placement, VpcId, ...
+	for range 9 {
 		m, _ = tuitest.Step(m, tea.KeyPressMsg{Code: -1, Text: "j"})
 	}
 

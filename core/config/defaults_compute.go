@@ -6,7 +6,7 @@ func computeDefaultViews() map[string]ViewDef {
 	return map[string]ViewDef{
 		"ec2": {
 			Detail: []DetailField{
-				{Path: "InstanceId"}, {Path: "State.Name", Label: "State"}, {Path: "InstanceType"}, {Key: "lifecycle", Label: "InstanceLifecycle"}, {Path: "ImageId"},
+				{Path: "InstanceId"}, {Path: "State.Name", Label: "State"}, {Path: "StateReason"}, {Path: "StateTransitionReason"}, {Path: "InstanceType"}, {Key: "lifecycle", Label: "InstanceLifecycle"}, {Path: "ImageId"},
 				{Path: "KeyName"}, {Path: "Placement"},
 				{Path: "VpcId"}, {Path: "SubnetId"}, {Path: "PrivateIpAddress"}, {Path: "PrivateDnsName"},
 				{Path: "PublicIpAddress"}, {Path: "IamInstanceProfile"},

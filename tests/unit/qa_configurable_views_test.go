@@ -109,6 +109,8 @@ func realisticEC2Instance() ec2types.Instance {
 			HttpTokens:              ec2types.HttpTokensStateRequired,
 			HttpPutResponseHopLimit: new(int32(2)),
 		},
+		StateReason:           &ec2types.StateReason{Code: new("Client.UserInitiatedShutdown"), Message: new("User initiated shutdown")},
+		StateTransitionReason: new("User initiated (2026-03-20 04:12:00 GMT)"),
 		State: &ec2types.InstanceState{
 			Name: ec2types.InstanceStateNameRunning,
 			Code: new(int32(16)),

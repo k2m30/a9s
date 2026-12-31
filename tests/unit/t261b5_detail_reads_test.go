@@ -68,6 +68,10 @@ func TestT261_DetailShowsWhatTheRowHolds(t *testing.T) {
 			"StateReason":            {"legacy-utils:3 could not be attached"},
 			"LastUpdateStatusReason": {"Layer attachment limit exceeded"},
 		}},
+		{"ec2", "i-0a1b2c3d4e5f60004", map[string][]string{
+			"StateReason":           {"Server.SpotInstanceShutdown", "Spot Instance was interrupted"},
+			"StateTransitionReason": {"Service initiated"},
+		}},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			rows := t261Rows(t)[tc.typ]

@@ -265,6 +265,8 @@ At 3am, glancing at the list, can the operator tell what's wrong with a problem 
 
 ## 4.2 On-Demand Detail Enrichment
 
+The detail also shows `StateReason` and `StateTransitionReason` from `DescribeInstances`: why the instance stopped. No read.
+
 Opening the detail, YAML, or JSON view triggers one extra read-only call whose result is attached to the resource's raw structure for the stacked views. List views are never affected.
 
 - AWS API: `DescribeInstanceAttribute` (`Attribute=userData`)

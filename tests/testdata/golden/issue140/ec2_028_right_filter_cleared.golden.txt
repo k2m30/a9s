@@ -9,7 +9,9 @@
 │                                                                                     │  Elastic Beanstalk             │
 │ InstanceId:           i-0a1b2c3d4e5f60001                                           │  Elastic IPs                   │
 │ State:                running                                                       │  EBS Snapshots                 │
-│ InstanceType:         t3.large                                                      │  CloudTrail Events             │
+│ StateReason:          -                                                             │  CloudTrail Events             │
+│ StateTransitionReason:-                                                             │                                │
+│ InstanceType:         t3.large                                                      │                                │
 │ InstanceLifecycle:    on-demand                                                     │                                │
 │ ImageId:              ami-0a1b2c3d4e5f60001                                         │                                │
 │ KeyName:              acme-prod-keypair                                             │                                │
@@ -30,6 +32,4 @@
 │ BlockDeviceMappings:                                                                │                                │
 │     - DeviceName: /dev/xvda                                                         │                                │
 │       Ebs:                                                                          │                                │
-│         Status: attached                                                            │                                │
-│         VolumeId: vol-0a1b2c3d4e5f60001                                             │                                │
 └────────────────────────────────────────────────────tab Fields──y YAML──J JSON──o Open──t CloudTrail──ctrl+r Refresh──┘

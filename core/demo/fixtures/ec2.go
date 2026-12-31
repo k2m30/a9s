@@ -720,6 +720,7 @@ func makeInstance(
 			Code:    aws.String("Server.SpotInstanceShutdown"),
 			Message: aws.String("Server.SpotInstanceShutdown: The instance was stopped because the Spot Instance was interrupted."),
 		}
+		inst.StateTransitionReason = aws.String("Service initiated (2026-03-20 04:12:00 GMT)")
 	}
 	if instanceID == EKSSelfManagedNodeID1 || instanceID == EKSSelfManagedNodeID2 {
 		inst.Tags = append(inst.Tags,
