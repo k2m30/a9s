@@ -100,20 +100,13 @@ func checkECSSvcVPC(ctx context.Context, clients any, res resource.Resource, cac
 	for _, s := range subnetIDs {
 		wanted[s] = struct{}{}
 	}
-	vpcSet := make(map[string]struct{})
+	var refs []string
 	for _, sRes := range subnetList {
-		if _, ok := wanted[sRes.ID]; !ok {
-			continue
-		}
-		if v := sRes.Fields["vpc_id"]; v != "" {
-			vpcSet[v] = struct{}{}
+		if _, ok := wanted[sRes.ID]; ok {
+			refs = append(refs, sRes.Fields["vpc_id"])
 		}
 	}
-	var ids []string
-	for v := range vpcSet {
-		ids = append(ids, v)
-	}
-	return relatedResultTrunc("vpc", ids, truncated)
+	return alsoRead(namedRelated(ctx, clients, cache, "vpc", refs), relatedRead{gaps: truncated})
 }
 
 // checkECSSvcEbRule counts the eb-rule rows whose event pattern matches an

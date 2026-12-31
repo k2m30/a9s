@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 
+	"github.com/k2m30/a9s/v3/core/catalog"
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
@@ -109,7 +110,9 @@ func checkCfnSNS(ctx context.Context, clients any, res resource.Resource, cache 
 
 // cfnStackResourcesByType walks cloudformation:ListStackResources(stack) and
 // returns the PhysicalResourceIds whose ResourceType matches the given value
-// (e.g. "AWS::S3::Bucket").
+// (e.g. "AWS::S3::Bucket"). A DELETE_COMPLETE resource is the stack's no more:
+// AWS marks one so "only after they're completely deleted"
+// (https://repost.aws/knowledge-center/cloudformation-stack-cleanup-stuck).
 //
 // The read is partial when the walk stopped at the page cap: resources of the
 // wanted type may sit on pages nobody read.
@@ -132,7 +135,7 @@ func cfnStackResourcesByType(ctx context.Context, clients any, stackName, resour
 		return out.StackResourceSummaries, out.NextToken, nil
 	})
 	for _, r := range summaries {
-		if r.ResourceType == nil || *r.ResourceType != resourceType {
+		if aws.ToString(r.ResourceType) != resourceType || LifecycleClassOf("cfn_resources", string(r.ResourceStatus)) == catalog.LifecycleEnded {
 			continue
 		}
 		if r.PhysicalResourceId == nil || *r.PhysicalResourceId == "" {
@@ -145,9 +148,9 @@ func cfnStackResourcesByType(ctx context.Context, clients any, stackName, resour
 
 // checkCfnS3 calls ListStackResources and returns S3 buckets created by the
 // stack (ResourceType=AWS::S3::Bucket).
-func checkCfnS3(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
-	ids, read := cfnStackResourcesByType(ctx, clients, res.ID, "AWS::S3::Bucket")
-	return relatedAnswer("s3", joinReads(relatedRead{ids: ids}, read))
+func checkCfnS3(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+	refs, read := cfnStackResourcesByType(ctx, clients, res.ID, "AWS::S3::Bucket")
+	return relatedAnswer("s3", joinReads(namedTargets(ctx, clients, cache, "s3", refs), read))
 }
 
 // checkCfnEBRule calls ListStackResources and returns EventBridge rules
@@ -155,5 +158,5 @@ func checkCfnS3(ctx context.Context, clients any, res resource.Resource, _ resou
 // of an Events::Rule is the rule name.
 func checkCfnEBRule(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	refs, read := cfnStackResourcesByType(ctx, clients, res.ID, "AWS::Events::Rule")
-	return relatedAnswer("eb-rule", joinReads(associatedTargets(clients, cache, "eb-rule", refs), read))
+	return relatedAnswer("eb-rule", joinReads(namedTargets(ctx, clients, cache, "eb-rule", refs), read))
 }

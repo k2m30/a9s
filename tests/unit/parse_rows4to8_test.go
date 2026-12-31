@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -155,7 +156,8 @@ func TestLambdaSecrets_SecretARNsInEveryPartitionAreCounted(t *testing.T) {
 					Fields: map[string]string{"arn": tc.value},
 				}},
 			}}
-			got := checker(context.Background(), parseClients("us-east-1"), res, cache)
+			region := strings.Split(tc.value+":::us-east-1", ":")[3]
+			got := checker(context.Background(), parseClients(region), res, cache)
 			if got.Count() != tc.wantCount {
 				t.Errorf("Count = %d, want %d (ids %v)", got.Count(), tc.wantCount, got.ResourceIDs())
 			}

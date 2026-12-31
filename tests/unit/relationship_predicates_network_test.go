@@ -2,6 +2,8 @@ package unit_test
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -251,6 +253,7 @@ func TestEFSMountTargetENIsMatchOnFileSystemIDBothWays(t *testing.T) {
 		"fs-9a13661e0b1c2d3e4": "subnet-0ccc000000000003",
 		"fs-9a13661e":          "subnet-0ddd000000000004",
 	}
+	cache = withRows(cache, "subnet", slices.Collect(maps.Values(pairs))...)
 	for fs, subnet := range pairs {
 		fromFS := checkerByTarget(t, "efs", "subnet")(ctx, nil, resource.Resource{ID: fs, Name: fs}, cache)
 		assertSameIDs(t, "efs "+fs+" -> subnet", fromFS.ResourceIDs(), []string{subnet})

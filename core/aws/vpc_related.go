@@ -263,8 +263,9 @@ func checkVPCENI(ctx context.Context, clients any, res resource.Resource, cache 
 
 // checkVPCTGW reports transit gateways attached to this VPC.
 // Pattern C: one ec2:DescribeTransitGatewayAttachments call filtered by the
-// VPC resource-id; deduplicate TransitGatewayId across the attachments.
-func checkVPCTGW(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+// VPC resource-id. A transit gateway another account shares has a row too:
+// DescribeTransitGateways lists it.
+func checkVPCTGW(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpcID := vpcIDFromResource(res)
 	if vpcID == "" {
 		return foundNone("tgw", "vpcID")
@@ -286,13 +287,13 @@ func checkVPCTGW(ctx context.Context, clients any, res resource.Resource, _ reso
 		}
 		return out.TransitGatewayAttachments, out.NextToken, nil
 	})
-	read := pagedRead(complete, err)
+	var refs []string
 	for _, att := range atts {
 		if tgwAttachmentLive(att) {
-			read.ids = append(read.ids, aws.ToString(att.TransitGatewayId))
+			refs = append(refs, aws.ToString(att.TransitGatewayId))
 		}
 	}
-	return relatedAnswer("tgw", read)
+	return relatedAnswer("tgw", joinReads(namedTargets(ctx, clients, cache, "tgw", refs), pagedRead(complete, err)))
 }
 
 // vpcIDFromResource extracts the VPC ID from a VPC resource.

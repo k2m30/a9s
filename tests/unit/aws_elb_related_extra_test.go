@@ -231,7 +231,7 @@ func TestRelated_ELB_ACM_Found(t *testing.T) {
 	})
 	clients := &awsclient.ServiceClients{ELBv2: fakeELB}
 	checker := elbCheckerByTarget(t, "acm")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "acm", certARN))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -264,7 +264,7 @@ func TestRelated_ELB_ACM_DeduplicatesCerts(t *testing.T) {
 	})
 	clients := &awsclient.ServiceClients{ELBv2: fakeELB}
 	checker := elbCheckerByTarget(t, "acm")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "acm", certARN))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (deduplicated cert)", result.Count())

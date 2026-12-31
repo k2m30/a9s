@@ -1021,7 +1021,7 @@ func TestRelated_ECSSvc_VPC_MatchViaSubnetCache(t *testing.T) {
 	}
 
 	checker := ecsSvcCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "vpc", "vpc-abc123"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

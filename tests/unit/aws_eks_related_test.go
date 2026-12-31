@@ -556,7 +556,7 @@ func TestRelated_EKS_EC2_Match(t *testing.T) {
 	res := eksClusterSrcResource()
 
 	checker := eksCheckerByTarget(t, "ec2")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "ec2", inst1, inst2))
 
 	if result.Count() != 2 {
 		t.Fatalf("Count = %d, want 2; ResourceIDs: %v", result.Count(), result.ResourceIDs())

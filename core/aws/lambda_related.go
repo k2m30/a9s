@@ -171,7 +171,7 @@ func lambdaDLQUsers(ctx context.Context, clients any, cache resource.ResourceCac
 // resolver.
 func lambdaEventSourceRefs(ctx context.Context, c *ServiceClients, cache resource.ResourceCache, functionName, target, service string) resource.RelatedCheckResult {
 	mappings, complete, err := listEventSourceMappings(ctx, c.Lambda, lambda.ListEventSourceMappingsInput{FunctionName: &functionName})
-	return relatedAnswer(target, joinReads(associatedTargets(c, cache, target, eventSourceARNs(mappings, service)), pagedRead(complete, err)))
+	return relatedAnswer(target, joinReads(namedTargets(ctx, c, cache, target, eventSourceARNs(mappings, service)), pagedRead(complete, err)))
 }
 
 // listEventSourceMappings walks ListEventSourceMappings for the function or

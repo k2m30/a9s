@@ -258,13 +258,11 @@ func (f *fakeLambdaListEventSourceMappingsUnionPin) ListEventSourceMappings(_ co
 	return &lambda.ListEventSourceMappingsOutput{EventSourceMappings: mappings}, nil
 }
 
-// TestKinesis_Related_Lambda_PartialCacheMatch_UnionsCachedAndUncachedIDs: when
-// the API returns two distinct FunctionArns and the lambda ResourceCache entry
-// stopped short and resolves only one of them by Fields["arn"],
-// lambdaEventSourceMappingLambdaCheck (core/aws/related_common.go) falls back
-// to lambdaFunctionNameFromARN for the other, so an API-confirmed trigger is
-// counted.
-func TestKinesis_Related_Lambda_PartialCacheMatch_UnionsCachedAndUncachedIDs(t *testing.T) {
+// TestKinesis_Related_Lambda_PartialCacheMatch_IsALowerBound: of two functions
+// ListEventSourceMappings names, the one a truncated lambda list shows is
+// counted, and the other makes the count a lower bound
+// (docs/related-resources-engine.md section 2).
+func TestKinesis_Related_Lambda_PartialCacheMatch_IsALowerBound(t *testing.T) {
 	streamARN := "arn:aws:kinesis:us-east-1:123456789012:stream/checkout-events"
 	cachedFnArn := "arn:aws:lambda:us-east-1:123456789012:function:fn-cached"
 	uncachedFnArn := "arn:aws:lambda:us-east-1:123456789012:function:fn-uncached"
@@ -293,18 +291,10 @@ func TestKinesis_Related_Lambda_PartialCacheMatch_UnionsCachedAndUncachedIDs(t *
 	checker := checkerByTarget(t, "kinesis", "lambda")
 	result := checker(context.Background(), clients, streamRes, cache)
 
-	if result.Count() != 2 {
-		t.Fatalf("Count = %d, want 2 — both ListEventSourceMappings-confirmed FunctionArns must be counted, whether or not each happens to resolve via the lambda ResourceCache", result.Count())
+	if ids := result.ResourceIDs(); len(ids) != 1 || ids[0] != "fn-cached" || !result.Truncated() {
+		t.Errorf("ResourceIDs = %v, truncated = %v, want fn-cached alone as a lower bound", ids, result.Truncated())
 	}
-
-	gotIDs := make(map[string]bool, len(result.ResourceIDs()))
-	for _, id := range result.ResourceIDs() {
-		gotIDs[id] = true
-	}
-	if !gotIDs["fn-cached"] {
-		t.Errorf("ResourceIDs = %v, want fn-cached present (cache-resolved)", result.ResourceIDs())
-	}
-	if !gotIDs["fn-uncached"] {
-		t.Errorf("ResourceIDs = %v, want fn-uncached present (ARN-parsed fallback for the cache-missing mapping) — today's code drops any FunctionArn absent from the lambda cache instead of unioning in the ARN-parsed bare name", result.ResourceIDs())
+	if got := result.Unsettled(); len(got) != 1 || got[0] != "fn-uncached" {
+		t.Errorf("Unsettled = %v, want [fn-uncached]: the list Enter opens looks for it on the next page", got)
 	}
 }

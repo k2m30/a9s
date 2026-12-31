@@ -306,7 +306,7 @@ func TestRelated_SQS_SNS_Match(t *testing.T) {
 	}
 
 	checker := sqsCheckerByTarget(t, "sns")
-	result := checker(context.Background(), nil, res, cache)
+	result := checker(context.Background(), nil, res, withRows(cache, "sns", "arn:aws:sns:us-east-1:123456789012:order-events"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (two subs to same topic → deduplication)", result.Count())
@@ -405,7 +405,7 @@ func TestRelated_SQS_Lambda_Match(t *testing.T) {
 	}
 
 	checker := sqsCheckerByTarget(t, "lambda")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "lambda", "process-payments"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

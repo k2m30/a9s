@@ -86,6 +86,7 @@ func TestSQSSubscriptionsMatchTheQueueARNExactly(t *testing.T) {
 		"sns-sub": {Resources: subs},
 		"sqs":     {Resources: []resource.Resource{claimQueue("orders"), claimQueue("orders-dlq")}},
 	}
+	cache = withRows(cache, "sns", "arn:aws:sns:us-east-1:123456789012:orders-topic", "arn:aws:sns:us-east-1:123456789012:dlq-topic")
 	ctx := context.Background()
 
 	for _, tc := range []struct{ queue, sub, topic string }{

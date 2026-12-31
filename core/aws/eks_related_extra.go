@@ -74,7 +74,7 @@ func checkEKSASG(ctx context.Context, clients any, res resource.Resource, cache 
 	for _, name := range nodegroupASGNames(ngs) {
 		seen[name] = struct{}{}
 	}
-	return relatedAnswer("asg", joinReads(associatedTargets(clients, cache, "asg", mapKeys(seen)), tagged, groups))
+	return relatedAnswer("asg", joinReads(namedTargets(ctx, clients, cache, "asg", mapKeys(seen)), tagged, groups))
 }
 
 // clusterTaggedNodes returns the EC2 instances whose tags name clusterName —
@@ -304,7 +304,7 @@ func checkEKSEC2(ctx context.Context, clients any, res resource.Resource, cache 
 	}
 	ngs, groups := clusterNodegroups(ctx, c, clusterName)
 	members := asgInstances(ctx, c, nodegroupASGNames(ngs), seen)
-	return relatedAnswer("ec2", joinReads(associatedTargets(clients, cache, "ec2", mapKeys(seen)), tagged, groups, members))
+	return relatedAnswer("ec2", joinReads(namedTargets(ctx, clients, cache, "ec2", mapKeys(seen)), tagged, groups, members))
 }
 
 // asgInstances adds the members of the named Auto Scaling groups to seen, and

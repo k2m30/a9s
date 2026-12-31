@@ -147,7 +147,7 @@ func checkMSKVPC(ctx context.Context, clients any, res resource.Resource, cache 
 		}
 		vpcs = append(vpcs, *sn.VpcId)
 	}
-	return relatedAnswer("vpc", relatedRead{ids: vpcs, gaps: unread})
+	return relatedAnswer("vpc", joinReads(namedTargets(ctx, clients, cache, "vpc", vpcs), relatedRead{gaps: unread}))
 }
 
 // checkMSKLogs resolves the CloudWatch log group configured for broker

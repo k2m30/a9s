@@ -70,11 +70,7 @@ func checkEFSVPC(ctx context.Context, clients any, res resource.Resource, cache 
 			vpcSet[*eni.VpcId] = struct{}{}
 		}
 	}
-	var ids []string
-	for id := range vpcSet {
-		ids = append(ids, id)
-	}
-	return relatedResultTrunc("vpc", ids, truncated)
+	return alsoRead(namedRelated(ctx, clients, cache, "vpc", mapKeys(vpcSet)), relatedRead{gaps: truncated})
 }
 
 // checkEFSBackup resolves AWS Backup PLANS that protect this EFS file system

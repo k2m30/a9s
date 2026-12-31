@@ -217,31 +217,18 @@ func checkLambdaSNS(ctx context.Context, clients any, res resource.Resource, cac
 		return keyMissing("sns", "res.ID")
 	}
 	rc := refContext(clients, cache, "lambda")
-	dlq := namedTargets(ctx, clients, cache, "sns", lambdaDLQ(res, "sns"))
+	topics := lambdaDLQ(res, "sns")
 	subList, truncated, err := relatedResourcesFor(ctx, clients, cache, "sns-sub")
+	subs := relatedRead{gaps: truncated}
 	if subList == nil {
-		return relatedAnswer("sns", joinReads(dlq, unreadBy(err)))
+		subs = unreadBy(err)
 	}
-	topicSet := make(map[string]struct{})
 	for _, subRes := range subList {
-		if subRes.Fields["protocol"] != "lambda" || !snsSubCarries(subRes) {
-			continue
-		}
-		endpoint := subRes.Fields["endpoint"]
-		if endpoint == "" {
-			continue
-		}
-		if lambdaRefNamesFunction(endpoint, res.ID, rc) {
-			if topic := subRes.Fields["topic_arn"]; topic != "" {
-				topicSet[topic] = struct{}{}
-			}
+		if subRes.Fields["protocol"] == "lambda" && snsSubCarries(subRes) && lambdaRefNamesFunction(subRes.Fields["endpoint"], res.ID, rc) {
+			topics = append(topics, subRes.Fields["topic_arn"])
 		}
 	}
-	var ids []string
-	for t := range topicSet {
-		ids = append(ids, t)
-	}
-	return relatedAnswer("sns", joinReads(dlq, relatedRead{ids: ids, gaps: truncated}))
+	return relatedAnswer("sns", joinReads(namedTargets(ctx, clients, cache, "sns", topics), subs))
 }
 
 // checkLambdaSNSSub scans the sns-sub cache for subscriptions where this
@@ -347,35 +334,13 @@ func checkLambdaSecrets(ctx context.Context, clients any, res resource.Resource,
 	if fn.Environment == nil || len(fn.Environment.Variables) == 0 {
 		return foundNone("secrets", "fn.Environment.Variables")
 	}
-	arnSet := make(map[string]struct{})
+	var arns []string
 	for _, v := range fn.Environment.Variables {
-		if _, isSecret := ARNForService(v, "secretsmanager"); isSecret {
-			arnSet[v] = struct{}{}
+		if isSecret(v) {
+			arns = append(arns, v)
 		}
 	}
-	if len(arnSet) == 0 {
-		return foundNone("secrets", "arnSet")
-	}
-	secretList, truncated, err := relatedResourcesFor(ctx, clients, cache, "secrets")
-	if err != nil {
-		return ReadFailed("secrets", err)
-	}
-	if secretList == nil {
-		return NotRead("secrets")
-	}
-	var ids []string
-	for _, sRes := range secretList {
-		if _, match := arnSet[sRes.ID]; match {
-			ids = append(ids, sRes.ID)
-			continue
-		}
-		if arn := sRes.Fields["arn"]; arn != "" {
-			if _, match := arnSet[arn]; match {
-				ids = append(ids, sRes.ID)
-			}
-		}
-	}
-	return relatedResultTrunc("secrets", ids, truncated)
+	return namedByRegion(ctx, clients, cache, "secrets", arns)
 }
 
 // checkLambdaSSM scans Lambda's environment-variable values for SSM parameter

@@ -459,7 +459,7 @@ func TestRelated_R53_VPC_PrivateZone_Match(t *testing.T) {
 			"private_zone": "true",
 		},
 	}
-	result := r53CheckerByTarget(t, "vpc")(context.Background(), clients, source, resource.ResourceCache{})
+	result := r53CheckerByTarget(t, "vpc")(context.Background(), clients, source, withRows(resource.ResourceCache{}, "vpc", "vpc-0a1b2c3d4e5f00001", "vpc-0a1b2c3d4e5f00002"))
 
 	if result.TargetType() != "vpc" {
 		t.Errorf("TargetType = %q, want %q", result.TargetType(), "vpc")
@@ -553,7 +553,7 @@ func TestRelated_R53_VPC_DuplicateVPCIDs(t *testing.T) {
 		ID:     "ZPRIVATE003",
 		Fields: map[string]string{"private_zone": "true"},
 	}
-	result := r53CheckerByTarget(t, "vpc")(context.Background(), clients, source, resource.ResourceCache{})
+	result := r53CheckerByTarget(t, "vpc")(context.Background(), clients, source, withRows(resource.ResourceCache{}, "vpc", "vpc-0dedup001", "vpc-0dedup002"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2 (duplicates must be deduplicated)", result.Count())

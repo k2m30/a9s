@@ -194,7 +194,7 @@ func TestRelated_MSK_VPC_FoundViaSubnetCache(t *testing.T) {
 		"subnet": resource.ResourceCacheEntry{Resources: []resource.Resource{subnetRes}},
 	}
 	checker := mskCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "vpc", "vpc-kafkavpc001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

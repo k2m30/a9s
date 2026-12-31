@@ -112,7 +112,7 @@ func TestRelated_EKS_ASG_MatchByNodeGroupClusterName(t *testing.T) {
 	}
 
 	checker := eksCheckerByTarget(t, "asg")
-	result := checker(context.Background(), nil, src, cache)
+	result := checker(context.Background(), nil, src, withRows(cache, "asg", asgName))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -202,7 +202,7 @@ func TestRelated_EKS_ASG_DeduplicatesAcrossNodeGroups(t *testing.T) {
 	}
 
 	checker := eksCheckerByTarget(t, "asg")
-	result := checker(context.Background(), nil, src, cache)
+	result := checker(context.Background(), nil, src, withRows(cache, "asg", asg1, asg2))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2; ResourceIDs: %v", result.Count(), result.ResourceIDs())
@@ -311,9 +311,9 @@ func TestRelated_EKS_ASG_NilClientFallsBackToCache(t *testing.T) {
 		},
 	}
 
-	// The ng cache path needs no live clients.
+	// The loaded lists need no live clients.
 	checker := eksCheckerByTarget(t, "asg")
-	result := checker(context.Background(), nil, src, cache)
+	result := checker(context.Background(), nil, src, withRows(cache, "asg", asgName))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (nil client, ng cache used)", result.Count())

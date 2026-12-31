@@ -84,7 +84,13 @@ func TestS3_0916_Row5_StackResourcePivotsReportALowerBound(t *testing.T) {
 			clients := &awsclient.ServiceClients{CloudFormation: fake}
 			stack := resource.Resource{ID: row5StackName, Name: row5StackName}
 
-			got := checkerByTarget(t, "cfn", c.target)(context.Background(), clients, stack, resource.ResourceCache{})
+			// A rule name is unique on its event bus, and a rule created
+			// without one sits on the default bus.
+			wantID := c.physicalID
+			if c.target == "eb-rule" {
+				wantID = "default/" + c.physicalID
+			}
+			got := checkerByTarget(t, "cfn", c.target)(context.Background(), clients, stack, withRows(nil, c.target, wantID))
 
 			if got.Count() != c.wantCount {
 				t.Errorf("Count = %d, want %d", got.Count(), c.wantCount)
@@ -93,12 +99,6 @@ func TestS3_0916_Row5_StackResourcePivotsReportALowerBound(t *testing.T) {
 				t.Errorf("Truncated = %v, want %v", got.Truncated(), c.wantTruncated)
 			}
 			if c.presentOnPage {
-				// A rule name is unique on its event bus, and a rule created
-				// without one sits on the default bus.
-				wantID := c.physicalID
-				if c.target == "eb-rule" {
-					wantID = "default/" + c.physicalID
-				}
 				if ids := got.ResourceIDs(); len(ids) != 1 || ids[0] != wantID {
 					t.Errorf("ResourceIDs = %v, want [%s]", ids, wantID)
 				}

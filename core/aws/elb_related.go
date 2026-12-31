@@ -135,8 +135,10 @@ func elbv2Stack(ctx context.Context, clients any, cache resource.ResourceCache, 
 // .Certificates carries the listener's default certificate alone; the
 // certificates it serves by SNI are what DescribeListenerCertificates
 // answers with, and ACM records the load balancer as a user of every one of
-// them.
-func checkELBACM(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+// them. A certificate may be one uploaded to IAM instead, which is no ACM
+// certificate
+// (https://docs.aws.amazon.com/elasticloadbalancing/latest/application/https-listener-certificates.html).
+func checkELBACM(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	elbARN := res.Fields["load_balancer_arn"]
 	if elbARN == "" {
 		raw, ok := assertStruct[elbv2types.LoadBalancer](res.RawStruct)
@@ -159,16 +161,12 @@ func checkELBACM(ctx context.Context, clients any, res resource.Resource, _ reso
 		return out.Listeners, out.NextMarker, nil
 	})
 	walk := pagedRead(true, err)
-	var ids []string
-	seen := make(map[string]bool)
+	var refs []string
 	add := func(certs []elbv2types.Certificate) {
 		for _, cert := range certs {
-			arn := aws.ToString(cert.CertificateArn)
-			if arn == "" || seen[arn] {
-				continue
+			if _, isACM := ARNForService(aws.ToString(cert.CertificateArn), "acm"); isACM {
+				refs = append(refs, *cert.CertificateArn)
 			}
-			seen[arn] = true
-			ids = append(ids, arn)
 		}
 	}
 	certAPI, sniReadable := c.ELBv2.(ELBv2DescribeListenerCertificatesAPI)
@@ -198,7 +196,7 @@ func checkELBACM(ctx context.Context, clients any, res resource.Resource, _ reso
 		complete = complete && got.answer.complete
 	}
 	aggErr := AggregateFailures("elb-related: DescribeListenerCertificates", failures, len(listeners))
-	if aggErr != nil && len(ids) == 0 {
+	if aggErr != nil && len(refs) == 0 {
 		// Nothing was read at all: the failures establish nothing about how
 		// many certificates the listeners carry, only that the attempt failed.
 		return alsoRead(ReadFailed("acm", aggErr), walk)
@@ -206,7 +204,7 @@ func checkELBACM(ctx context.Context, clients any, res resource.Resource, _ reso
 	// A listener whose certificate list could not be read may serve one this
 	// count does not name, so what was read is a lower bound rather than a
 	// dead end.
-	return relatedAnswer("acm", joinReads(relatedRead{ids: ids, gaps: append(shortWalk(complete), failedBeside(aggErr)...)}, walk))
+	return relatedAnswer("acm", joinReads(namedTargets(ctx, clients, cache, "acm", refs), relatedRead{gaps: append(shortWalk(complete), failedBeside(aggErr)...)}, walk))
 }
 
 // checkELBCF reports CloudFront distributions using this ELB as an origin.

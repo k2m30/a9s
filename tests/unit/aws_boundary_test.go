@@ -227,7 +227,7 @@ func TestChecker_DedupsDuplicateIDs(t *testing.T) {
 	}
 
 	checker := boundaryCheckerByTarget(t, "asg", "vpc")
-	got := checker(context.Background(), clients, parent, resource.ResourceCache{})
+	got := checker(context.Background(), clients, parent, withRows(nil, "vpc", vpcA, vpcB))
 
 	if got.Count() != 2 {
 		t.Errorf("Count = %d, want 2 (5 subnets deduped to 2 VPC IDs)", got.Count())

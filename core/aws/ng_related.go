@@ -183,10 +183,10 @@ func ngTemplateAPI(clients any) EC2DescribeLaunchTemplateVersionsAPI {
 // checkNGEBS scans the EC2 instance cache for instances tagged with this node
 // group's name via "eks:nodegroup-name" (and, when known, "eks:cluster-name"),
 // then collects the EBS volume IDs from each matched instance's
-// BlockDeviceMappings, as checkNGEC2 does — zero extra AWS calls; a cold or
-// missing "ec2" cache entry reads as unknown ("?"), never as a fetch
-// trigger (docs/resources/ng.md).
-func checkNGEBS(_ context.Context, _ any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
+// BlockDeviceMappings, as checkNGEC2 does: a cold or missing "ec2" cache entry
+// reads as unknown, never as a fetch trigger, and the volumes are looked up in
+// the "ebs" list (docs/resources/ng.md).
+func checkNGEBS(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	nodegroupName, clusterName := ngIdentity(res)
 	if nodegroupName == "" {
 		return foundNone("ebs", "nodegroupName")
@@ -198,21 +198,15 @@ func checkNGEBS(_ context.Context, _ any, res resource.Resource, cache resource.
 	}
 
 	matches := matchingNGInstances(ec2List, nodegroupName, clusterName)
-	seen := make(map[string]struct{})
-	var ids []string
+	var refs []string
 	for _, m := range matches {
 		for _, bdm := range m.Raw.BlockDeviceMappings {
-			if bdm.Ebs != nil && bdm.Ebs.VolumeId != nil && *bdm.Ebs.VolumeId != "" {
-				volumeID := *bdm.Ebs.VolumeId
-				if _, dup := seen[volumeID]; dup {
-					continue
-				}
-				seen[volumeID] = struct{}{}
-				ids = append(ids, volumeID)
+			if bdm.Ebs != nil {
+				refs = append(refs, aws.ToString(bdm.Ebs.VolumeId))
 			}
 		}
 	}
-	return relatedResultTrunc("ebs", ids, truncated)
+	return alsoRead(namedRelated(ctx, clients, cache, "ebs", refs), relatedRead{gaps: truncated})
 }
 
 // checkNGSubnet returns the subnet IDs this node group deploys into.

@@ -442,7 +442,7 @@ func TestDDB_Related_Lambda_OneMapping(t *testing.T) {
 	}
 	clients := &awsclient.ServiceClients{Lambda: lambdaClient}
 
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "lambda", fixtures.OrdersProdLambdaName))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

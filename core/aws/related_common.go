@@ -389,7 +389,7 @@ func lambdaEventSourceMappingsNaming(ctx context.Context, clients any, cache res
 		}
 		functionArns = append(functionArns, aws.ToString(m.FunctionArn))
 	}
-	return relatedAnswer("lambda", joinReads(associatedTargets(clients, cache, "lambda", functionArns), pagedRead(complete, err)))
+	return relatedAnswer("lambda", joinReads(namedTargets(ctx, clients, cache, "lambda", functionArns), pagedRead(complete, err)))
 }
 
 // eventSourceARNs returns the EventSourceArn of every mapping whose source is

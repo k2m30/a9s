@@ -6,6 +6,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
+	"github.com/aws/aws-sdk-go-v2/service/kinesis"
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 
 	_ "github.com/k2m30/a9s/v3/core/aws"
@@ -163,14 +164,18 @@ func TestRelated_Kinesis_Lambda_Found(t *testing.T) {
 	}
 }
 
-// TestRelated_Kinesis_Lambda_MappedFnNotInCache_FallsBackToARNBareName pins
-// the union contract (core/aws/related_common.go
-// lambdaEventSourceMappingLambdaCheck): a ListEventSourceMappings-confirmed
-// FunctionArn that no page read of the lambda list holds
-// is not dropped — it is still counted via the bare function
-// name parsed from its own ARN: a list that stopped short
-// settles nothing about it.
-func TestRelated_Kinesis_Lambda_MappedFnNotInCache_FallsBackToARNBareName(t *testing.T) {
+// kinesisNoConsumers answers ListStreamConsumers with none.
+type kinesisNoConsumers struct{ awsclient.KinesisAPI }
+
+func (kinesisNoConsumers) ListStreamConsumers(context.Context, *kinesis.ListStreamConsumersInput, ...func(*kinesis.Options)) (*kinesis.ListStreamConsumersOutput, error) {
+	return &kinesis.ListStreamConsumersOutput{}, nil
+}
+
+// TestRelated_Kinesis_Lambda_MappedFnNotInCache_IsALowerBound: a function
+// ListEventSourceMappings names and no page read of the lambda list shows is
+// not counted; a list that stopped short settles nothing about it, so the
+// count is a lower bound (docs/related-resources-engine.md section 2).
+func TestRelated_Kinesis_Lambda_MappedFnNotInCache_IsALowerBound(t *testing.T) {
 	const streamARN = "arn:aws:kinesis:us-east-1:123456789012:stream/clickstream-ingest"
 	const mappedFnArn = "arn:aws:lambda:us-east-1:123456789012:function:process-clickstream"
 	const cachedFnArn = "arn:aws:lambda:us-east-1:123456789012:function:unrelated-fn"
@@ -181,7 +186,7 @@ func TestRelated_Kinesis_Lambda_MappedFnNotInCache_FallsBackToARNBareName(t *tes
 			{FunctionArn: aws.String(mappedFnArn)},
 		},
 	}
-	clients := &awsclient.ServiceClients{Lambda: fake}
+	clients := &awsclient.ServiceClients{Lambda: fake, Kinesis: kinesisNoConsumers{}}
 
 	cache := resource.ResourceCache{
 		"lambda": resource.ResourceCacheEntry{
@@ -202,11 +207,11 @@ func TestRelated_Kinesis_Lambda_MappedFnNotInCache_FallsBackToARNBareName(t *tes
 
 	checker := kinesisCheckerByTarget(t, "lambda")
 	result := checker(context.Background(), clients, source, cache)
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (the API-confirmed mapping is authoritative even though its function isn't the one cached — union contract)", result.Count())
+	if result.Count() != 0 || !result.Truncated() || len(result.ResourceIDs()) != 0 {
+		t.Errorf("Count = %d, truncated = %v, ResourceIDs = %v, want (0+): no page read shows the function", result.Count(), result.Truncated(), result.ResourceIDs())
 	}
-	if len(result.ResourceIDs()) != 1 || result.ResourceIDs()[0] != "process-clickstream" {
-		t.Errorf("ResourceIDs = %v, want [process-clickstream] (bare function name parsed from the cache-missing mapping's own ARN, and nothing else)", result.ResourceIDs())
+	if got := result.Unsettled(); len(got) != 1 || got[0] != "process-clickstream" {
+		t.Errorf("Unsettled = %v, want [process-clickstream]: the list Enter opens looks for it on the next page", got)
 	}
 	if fake.calls != 1 {
 		t.Errorf("ListEventSourceMappings called %d times, want exactly 1", fake.calls)

@@ -10,6 +10,7 @@ package unit_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"testing"
@@ -187,7 +188,7 @@ func TestRelated_EKS_EC2_ReadsEveryNodegroupPage(t *testing.T) {
 	}
 
 	clients := &awsclient.ServiceClients{EKS: eksFake, AutoScaling: asgFake}
-	result := eksCheckerByTarget(t, "ec2")(context.Background(), clients, eksClusterSrcResource(), nil)
+	result := eksCheckerByTarget(t, "ec2")(context.Background(), clients, eksClusterSrcResource(), withRows(nil, "ec2", instanceOne, instanceTwo))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected Err: %v", result.Err())
@@ -262,7 +263,7 @@ func TestRelated_EKS_EC2_BatchesASGNamesUnderTheAPILimit(t *testing.T) {
 	}
 
 	clients := &awsclient.ServiceClients{EKS: eksFake, AutoScaling: asgFake}
-	result := eksCheckerByTarget(t, "ec2")(context.Background(), clients, eksClusterSrcResource(), nil)
+	result := eksCheckerByTarget(t, "ec2")(context.Background(), clients, eksClusterSrcResource(), withRows(nil, "ec2", slices.Collect(maps.Keys(wantInstances))...))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected Err: %v", result.Err())
@@ -287,11 +288,12 @@ func TestRelated_EKS_EC2_BatchesASGNamesUnderTheAPILimit(t *testing.T) {
 func TestRelated_EKS_EC2_ExactlyTheLimitIsOneRequest(t *testing.T) {
 	const total = 50
 
-	names := make([]string, 0, total)
+	names, instances := make([]string, 0, total), make([]string, 0, total)
 	details := make(map[string]*ekstypes.Nodegroup, total)
 	for i := range total {
 		ngName := fmt.Sprintf("ng-%02d", i)
 		names = append(names, ngName)
+		instances = append(instances, fmt.Sprintf("i-0a1b2c3d4e5f6%04d", i))
 		details[ngName] = nodegroupWithASG("acme-services", ngName, fmt.Sprintf("eks-asg-%02d", i))
 	}
 
@@ -318,7 +320,7 @@ func TestRelated_EKS_EC2_ExactlyTheLimitIsOneRequest(t *testing.T) {
 	}
 
 	clients := &awsclient.ServiceClients{EKS: eksFake, AutoScaling: asgFake}
-	result := eksCheckerByTarget(t, "ec2")(context.Background(), clients, eksClusterSrcResource(), nil)
+	result := eksCheckerByTarget(t, "ec2")(context.Background(), clients, eksClusterSrcResource(), withRows(nil, "ec2", instances...))
 
 	if len(batchSizes) != 1 || batchSizes[0] != total {
 		t.Errorf("DescribeAutoScalingGroups batch sizes = %v, want [%d]", batchSizes, total)

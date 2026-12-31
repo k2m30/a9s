@@ -169,7 +169,7 @@ func TestRelated_EFS_VPC_Found(t *testing.T) {
 		"eni": resource.ResourceCacheEntry{Resources: []resource.Resource{eniRes}},
 	}
 	checker := efsCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "vpc", "vpc-efs001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -200,7 +200,7 @@ func TestRelated_EFS_VPC_DeduplicatesVPCs(t *testing.T) {
 		}},
 	}
 	checker := efsCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "vpc", "vpc-efs001"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (deduplicated)", result.Count())

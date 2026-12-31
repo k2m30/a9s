@@ -139,7 +139,10 @@ func checkVPCELogs(ctx context.Context, clients any, res resource.Resource, cach
 
 // checkVPCER53 reports Route 53 private hosted zones associated with this VPC
 // endpoint's VPC. Pattern C: one route53:ListHostedZonesByVPC call for the
-// endpoint's VpcId.
+// endpoint's VpcId, which lists the zones "regardless of which AWS account or
+// AWS service owns the hosted zones"
+// (https://docs.aws.amazon.com/Route53/latest/APIReference/API_ListHostedZonesByVPC.html).
+// A zone an AWS service owns is no zone of any account.
 func checkVPCER53(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	vpcID := res.Fields["vpc_id"]
 	if vpcID == "" {
@@ -173,9 +176,15 @@ func checkVPCER53(ctx context.Context, clients any, res resource.Resource, cache
 		}
 		return out.HostedZoneSummaries, out.NextToken, nil
 	})
-	var refs []string
+	owners := map[string]string{}
 	for _, z := range zones {
-		refs = append(refs, aws.ToString(z.HostedZoneId))
+		var owner r53types.HostedZoneOwner
+		if z.Owner != nil {
+			owner = *z.Owner
+		}
+		if aws.ToString(owner.OwningService) == "" {
+			owners[aws.ToString(z.HostedZoneId)] = aws.ToString(owner.OwningAccount)
+		}
 	}
-	return relatedAnswer("r53", joinReads(associatedTargets(clients, cache, "r53", refs), pagedRead(complete, err)))
+	return relatedAnswer("r53", joinReads(ownedTargets(ctx, clients, cache, "r53", owners), pagedRead(complete, err)))
 }

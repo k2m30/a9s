@@ -48,7 +48,7 @@ func TestRelated_EFS_SG_MatchesSGsFromMountTargetENI(t *testing.T) {
 	}
 
 	checker := efsCheckerByTarget(t, "sg")
-	result := checker(context.Background(), nil, efsSourceResourceWithRaw(fsID), cache)
+	result := checker(context.Background(), nil, efsSourceResourceWithRaw(fsID), withRows(cache, "sg", sgID))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -89,7 +89,7 @@ func TestRelated_EFS_SG_DeduplicatesSGsAcrossMultipleENIs(t *testing.T) {
 	}
 
 	checker := efsCheckerByTarget(t, "sg")
-	result := checker(context.Background(), nil, efsSourceResourceWithRaw(fsID), cache)
+	result := checker(context.Background(), nil, efsSourceResourceWithRaw(fsID), withRows(cache, "sg", sharedSGID))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (shared SG deduplicated)", result.Count())
@@ -109,7 +109,7 @@ func TestRelated_EFS_Subnet_MatchesSubnetsFromMountTargetENI(t *testing.T) {
 	}
 
 	checker := efsCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, efsSourceResourceWithRaw(fsID), cache)
+	result := checker(context.Background(), nil, efsSourceResourceWithRaw(fsID), withRows(cache, "subnet", subnetID))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -151,7 +151,7 @@ func TestRelated_EFS_Subnet_MultipleSubnetsFromDifferentAZENIs(t *testing.T) {
 	}
 
 	checker := efsCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), nil, efsSourceResourceWithRaw(fsID), cache)
+	result := checker(context.Background(), nil, efsSourceResourceWithRaw(fsID), withRows(cache, "subnet", subnet1, subnet2))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2; ResourceIDs: %v", result.Count(), result.ResourceIDs())

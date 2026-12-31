@@ -369,12 +369,12 @@ func TestRelatedPaging_LambdaEventSourcePivots(t *testing.T) {
 		t.Run(tc.target+" exact", func(t *testing.T) {
 			esm := &pagedList{total: 130, size: 100}
 			clients := &awsclient.ServiceClients{Lambda: &pagedLambda{esm: esm, arn: tc.arn}}
-			assertPagedExact(t, pagedChecker(t, "lambda", tc.target)(context.Background(), clients, fn, resource.ResourceCache{}), pagedIDs(130, tc.id))
+			assertPagedExact(t, pagedChecker(t, "lambda", tc.target)(context.Background(), clients, fn, withRows(nil, tc.target, pagedIDs(100*awsclient.PerParentPageCap, tc.id)...)), pagedIDs(130, tc.id))
 		})
 		t.Run(tc.target+" capped", func(t *testing.T) {
 			esm := &pagedList{total: pagedEndless, size: 100}
 			clients := &awsclient.ServiceClients{Lambda: &pagedLambda{esm: esm, arn: tc.arn}}
-			assertPagedCapped(t, pagedChecker(t, "lambda", tc.target)(context.Background(), clients, fn, resource.ResourceCache{}), esm, tc.id)
+			assertPagedCapped(t, pagedChecker(t, "lambda", tc.target)(context.Background(), clients, fn, withRows(nil, tc.target, pagedIDs(100*awsclient.PerParentPageCap, tc.id)...)), esm, tc.id)
 		})
 	}
 }
@@ -441,12 +441,12 @@ func TestRelatedPaging_VPCTransitGateways(t *testing.T) {
 	t.Run("exact", func(t *testing.T) {
 		att := &pagedList{total: 7, size: 5}
 		clients := &awsclient.ServiceClients{EC2: &pagedEC2{tgwAtt: att}}
-		assertPagedExact(t, pagedChecker(t, "vpc", "tgw")(context.Background(), clients, vpc, resource.ResourceCache{}), pagedIDs(7, pagedTGWID))
+		assertPagedExact(t, pagedChecker(t, "vpc", "tgw")(context.Background(), clients, vpc, withRows(nil, "tgw", pagedIDs(5*awsclient.PerParentPageCap, pagedTGWID)...)), pagedIDs(7, pagedTGWID))
 	})
 	t.Run("capped", func(t *testing.T) {
 		att := &pagedList{total: pagedEndless, size: 5}
 		clients := &awsclient.ServiceClients{EC2: &pagedEC2{tgwAtt: att}}
-		assertPagedCapped(t, pagedChecker(t, "vpc", "tgw")(context.Background(), clients, vpc, resource.ResourceCache{}), att, pagedTGWID)
+		assertPagedCapped(t, pagedChecker(t, "vpc", "tgw")(context.Background(), clients, vpc, withRows(nil, "tgw", pagedIDs(5*awsclient.PerParentPageCap, pagedTGWID)...)), att, pagedTGWID)
 	})
 }
 
@@ -514,12 +514,12 @@ func TestRelatedPaging_ASGNotificationTopics(t *testing.T) {
 	t.Run("exact", func(t *testing.T) {
 		notifs := &pagedList{total: 60, size: 50}
 		clients := &awsclient.ServiceClients{AutoScaling: &pagedASG{notifs: notifs}}
-		assertPagedExact(t, pagedChecker(t, "asg", "sns")(context.Background(), clients, asg, resource.ResourceCache{}), pagedIDs(60, pagedTopicARN))
+		assertPagedExact(t, pagedChecker(t, "asg", "sns")(context.Background(), clients, asg, withRows(nil, "sns", pagedIDs(50*awsclient.PerParentPageCap, pagedTopicARN)...)), pagedIDs(60, pagedTopicARN))
 	})
 	t.Run("capped", func(t *testing.T) {
 		notifs := &pagedList{total: pagedEndless, size: 50}
 		clients := &awsclient.ServiceClients{AutoScaling: &pagedASG{notifs: notifs}}
-		assertPagedCapped(t, pagedChecker(t, "asg", "sns")(context.Background(), clients, asg, resource.ResourceCache{}), notifs, pagedTopicARN)
+		assertPagedCapped(t, pagedChecker(t, "asg", "sns")(context.Background(), clients, asg, withRows(nil, "sns", pagedIDs(50*awsclient.PerParentPageCap, pagedTopicARN)...)), notifs, pagedTopicARN)
 	})
 }
 

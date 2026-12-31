@@ -77,14 +77,13 @@ func checkASGTG(ctx context.Context, clients any, res resource.Resource, cache r
 // checkASGSG reports the security groups the group's launch sources launch
 // with: a launch configuration's SecurityGroups, a template's
 // SecurityGroupIds and its network interfaces' Groups.
-func checkASGSG(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkASGSG(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	asg, ok := assertStruct[asgtypes.AutoScalingGroup](res.RawStruct)
 	if !ok {
 		return NotRead("sg")
 	}
 	launch, read := readASGLaunch(ctx, clients, asg)
-	read.ids = launch.securityGroups
-	return relatedAnswer("sg", read)
+	return relatedAnswer("sg", joinReads(read, namedTargets(ctx, clients, cache, "sg", launch.securityGroups)))
 }
 
 // checkASGSNS resolves SNS topics associated with this ASG via notification and lifecycle hook configurations.
@@ -125,7 +124,7 @@ func checkASGSNS(ctx context.Context, clients any, res resource.Resource, cache 
 	for _, n := range notifs {
 		topics = append(topics, aws.ToString(n.TopicARN))
 	}
-	notifications := joinReads(associatedTargets(clients, cache, "sns", topics), pagedRead(complete, err))
+	notifications := joinReads(namedTargets(ctx, clients, cache, "sns", topics), pagedRead(complete, err))
 
 	hookOut, err := asgAPI.DescribeLifecycleHooks(ctx, &autoscaling.DescribeLifecycleHooksInput{
 		AutoScalingGroupName: aws.String(asgName),
@@ -140,13 +139,13 @@ func checkASGSNS(ctx context.Context, clients any, res resource.Resource, cache 
 			topics = append(topics, *h.NotificationTargetARN)
 		}
 	}
-	return relatedAnswer("sns", joinReads(notifications, associatedTargets(clients, cache, "sns", topics)))
+	return relatedAnswer("sns", joinReads(notifications, namedTargets(ctx, clients, cache, "sns", topics)))
 }
 
 // checkASGVPC resolves VPCs associated with this ASG via VPCZoneIdentifier.
 // VPCZoneIdentifier is a comma-separated list of subnet IDs; each subnet belongs to one VPC.
 // ec2:DescribeSubnets(SubnetIds=[...]) → deduplicated VpcId values.
-func checkASGVPC(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkASGVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	asg, ok := assertStruct[asgtypes.AutoScalingGroup](res.RawStruct)
 	if !ok {
 		return NotRead("vpc")
@@ -177,11 +176,9 @@ func checkASGVPC(ctx context.Context, clients any, res resource.Resource, _ reso
 		}
 		return out.Subnets, out.NextToken, nil
 	})
-	read := pagedRead(complete, err)
+	var refs []string
 	for _, sn := range subnets {
-		if sn.VpcId != nil && *sn.VpcId != "" {
-			read.ids = append(read.ids, *sn.VpcId)
-		}
+		refs = append(refs, aws.ToString(sn.VpcId))
 	}
-	return relatedAnswer("vpc", read)
+	return relatedAnswer("vpc", joinReads(namedTargets(ctx, clients, cache, "vpc", refs), pagedRead(complete, err)))
 }

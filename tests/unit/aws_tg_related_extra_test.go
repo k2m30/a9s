@@ -109,7 +109,7 @@ func TestRelated_TG_EC2_Found(t *testing.T) {
 	}
 
 	checker := tgCheckerByTarget(t, "ec2")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "ec2", "i-0abc123def456789a", "i-0def456abc123789b"))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2", result.Count())
@@ -168,7 +168,7 @@ func TestRelated_TG_Lambda_Found(t *testing.T) {
 	}
 
 	checker := tgCheckerByTarget(t, "lambda")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "lambda", "my-processor"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())

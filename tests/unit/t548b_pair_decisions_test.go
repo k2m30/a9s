@@ -103,7 +103,7 @@ func t548bELBRow() resource.Resource {
 // the rest by SNI, which ACM records the load balancer under just the same.
 func TestT548b_ELBNamesEverySNICertificate(t *testing.T) {
 	stub := &t548bListenerStub{sni: []string{t548bSNICert}}
-	got := pairChecker(t, "elb", "acm")(context.Background(), &awsclient.ServiceClients{ELBv2: stub}, t548bELBRow(), resource.ResourceCache{})
+	got := pairChecker(t, "elb", "acm")(context.Background(), &awsclient.ServiceClients{ELBv2: stub}, t548bELBRow(), withRows(nil, "acm", t548bDefaultCert, t548bSNICert))
 
 	ids := slices.Clone(got.ResourceIDs())
 	slices.Sort(ids)
@@ -125,7 +125,7 @@ func TestT548b_ELBNamesEverySNICertificate(t *testing.T) {
 // it may serve a certificate this answer does not name.
 func TestT548b_ELBCertificatesAreALowerBoundWhenUnreadable(t *testing.T) {
 	failing := &t548bListenerStub{certErr: errors.New("AccessDenied")}
-	got := pairChecker(t, "elb", "acm")(context.Background(), &awsclient.ServiceClients{ELBv2: failing}, t548bELBRow(), resource.ResourceCache{})
+	got := pairChecker(t, "elb", "acm")(context.Background(), &awsclient.ServiceClients{ELBv2: failing}, t548bELBRow(), withRows(nil, "acm", t548bDefaultCert))
 	if !got.Truncated() {
 		t.Errorf("a refused DescribeListenerCertificates leaves the certificates a lower bound, got an exact %d", got.Count())
 	}
@@ -297,7 +297,7 @@ func TestT548b_TableNamesConsumersOfAnEarlierStream(t *testing.T) {
 		{FunctionArn: aws.String(consumerARN), EventSourceArn: aws.String(oldStream)},
 		{FunctionArn: aws.String("arn:aws:lambda:us-east-1:123456789012:function:payments-projector"), EventSourceArn: aws.String(otherTable)},
 	}}
-	got := pairChecker(t, "ddb", "lambda")(context.Background(), &awsclient.ServiceClients{Lambda: stub, Region: "us-east-1"}, row, resource.ResourceCache{})
+	got := pairChecker(t, "ddb", "lambda")(context.Background(), &awsclient.ServiceClients{Lambda: stub, Region: "us-east-1"}, row, withRows(nil, "lambda", "orders-projector", "payments-projector"))
 	if !slices.Contains(got.ResourceIDs(), "orders-projector") {
 		t.Errorf("table %s lists %v, want the consumer of its earlier stream", table, got.ResourceIDs())
 	}

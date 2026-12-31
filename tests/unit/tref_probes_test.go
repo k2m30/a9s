@@ -58,24 +58,9 @@ func TestTrefDev_ResolverDoesNotAskWhetherTheTargetExists(t *testing.T) {
 // target: AWS answered the association, or the reference is compared or handed
 // to a read.
 var trefReaders = map[string]string{
-	"checkACMELB":                     "AWS answered: InUseBy lists the load balancers",
-	"checkACMAPIGW":                   "AWS answered: InUseBy lists the domain names",
-	"checkCfnEBRule":                  "AWS answered: the stack's own resources",
-	"checkECSTaskEC2":                 "AWS answered: the container instance's EC2 instance",
-	"checkEKSASG":                     "AWS answered: the node groups' own Auto Scaling groups",
-	"checkEKSEC2":                     "AWS answered: the instances of those groups",
-	"lambdaEventSourceRefs":           "AWS answered: the function's event source mappings",
-	"lambdaEventSourceMappingsNaming": "AWS answered: the function of an event source mapping",
-	"checkTGLambda":                   "AWS answered: the registered targets",
-	"checkTGWRole":                    "AWS keeps the service-linked role",
-	"checkVPCER53":                    "AWS answered: the endpoint's own hosted zones",
-	"checkASGSNS":                     "AWS answered: DescribeNotificationConfigurations, DescribeLifecycleHooks",
-	"checkWAFELB":                     "AWS answered: ListResourcesForWebACL",
-	"checkWAFAPIGW":                   "AWS answered: ListResourcesForWebACL",
+	"matchRefs": "owner",
 
-	"associatedTargets": "owner",
-	"matchRefs":         "owner",
-
+	"ownedTargets":           "compared with the rows counted",
 	"checkApigwKMS":          "names the function GetFunction reads",
 	"checkEbTG":              "names the load balancer DescribeLoadBalancers reads",
 	"checkDdbLambda":         "compared with the open row",
@@ -108,7 +93,7 @@ func TestTrefDev_NamedTargetsAreCountedInOnePlace(t *testing.T) {
 					return true
 				}
 				src := t569Source(fset, call.Fun)
-				if src != "resource.ResolveRef" && src != "associatedTargets" {
+				if src != "resource.ResolveRef" {
 					return true
 				}
 				seen[fn.Name.Name] = true
@@ -222,7 +207,8 @@ func TestTrefDev_ProbedListIsNotReadAgain(t *testing.T) {
 }
 
 // An association AWS itself returned counts the rows Enter opens too: the
-// mapping of a deleted queue names a queue the whole list lacks.
+// mapping of a deleted queue names a queue the whole list lacks, and a page
+// that does not show the queue leaves it open.
 func TestTrefDev_AssociationWithoutARowIsNotCounted(t *testing.T) {
 	const queueARN = "arn:aws:sqs:us-east-1:123456789012:acme-orders"
 	fn := resource.Resource{ID: "acme-worker", Name: "acme-worker", Fields: map[string]string{}, RawStruct: lambdatypes.FunctionConfiguration{FunctionName: aws.String("acme-worker")}}
@@ -234,7 +220,7 @@ func TestTrefDev_AssociationWithoutARowIsNotCounted(t *testing.T) {
 	}{
 		{"the whole list lacks it", nil, false, "(0)"},
 		{"the list holds it", []resource.Resource{{ID: "acme-orders", Name: "acme-orders"}}, false, "(1)"},
-		{"the list stopped short", nil, true, "(1)"},
+		{"the list stopped short", nil, true, "(0+)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clients := &awsclient.ServiceClients{Region: "us-east-1", Lambda: trefMappings{arn: queueARN}}

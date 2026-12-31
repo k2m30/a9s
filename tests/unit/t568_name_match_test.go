@@ -204,7 +204,8 @@ func TestNameMatch_SubscriptionEndpointIsTheQueueARN(t *testing.T) {
 		sub(dlq, "arn:aws:sns:us-east-1:123456789012:order-events", "arn:aws:sqs:us-east-1:123456789012:orders-dlq"),
 	}}}
 	t568RequireExact(t, "sqs orders → sns-sub", refChecker(t, "sqs", "sns-sub")(context.Background(), nil, queue, subs), local)
-	t568RequireExact(t, "sqs orders → sns", refChecker(t, "sqs", "sns")(context.Background(), nil, queue, subs), "arn:aws:sns:us-east-1:123456789012:order-events")
+	t568RequireExact(t, "sqs orders → sns", refChecker(t, "sqs", "sns")(context.Background(), nil, queue,
+		withRows(subs, "sns", "arn:aws:sns:us-east-1:123456789012:order-events", "arn:aws:sns:us-west-2:123456789012:order-events")), "arn:aws:sns:us-east-1:123456789012:order-events")
 }
 
 // ─── a Lambda function's name inside an API's name ────────────────────────

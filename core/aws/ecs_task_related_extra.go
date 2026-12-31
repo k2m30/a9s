@@ -20,8 +20,9 @@ func checkECSTaskAlarm(ctx context.Context, clients any, res resource.Resource, 
 }
 
 // checkECSTaskEC2 reports the EC2 instance an EC2-launch-type task runs on:
-// the Ec2InstanceId of its container instance (ecs:DescribeContainerInstances).
-// A Fargate task has no container instance → Count:0.
+// the Ec2InstanceId of its container instance (ecs:DescribeContainerInstances),
+// which for an external instance is no EC2 instance (checkECSEC2). A Fargate
+// task has no container instance → Count:0.
 func checkECSTaskEC2(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	task, ok := assertStruct[ecstypes.Task](res.RawStruct)
 	if !ok {
@@ -47,11 +48,11 @@ func checkECSTaskEC2(ctx context.Context, clients any, res resource.Resource, ca
 	}
 	var ids []string
 	for _, ci := range out.ContainerInstances {
-		if ci.Ec2InstanceId != nil {
-			ids = append(ids, *ci.Ec2InstanceId)
+		if id := aws.ToString(ci.Ec2InstanceId); strings.HasPrefix(id, "i-") {
+			ids = append(ids, id)
 		}
 	}
-	return relatedAnswer("ec2", joinReads(associatedTargets(clients, cache, "ec2", ids), relatedRead{gaps: ecsUnread(out.Failures)}))
+	return relatedAnswer("ec2", joinReads(namedTargets(ctx, clients, cache, "ec2", ids), relatedRead{gaps: ecsUnread(out.Failures)}))
 }
 
 // checkECSTaskECR reads the ECR repositories of the task's container image

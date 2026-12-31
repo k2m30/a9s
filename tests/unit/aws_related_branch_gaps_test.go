@@ -53,7 +53,7 @@ func TestRelated_ASGSG_LaunchConfigPath_ReturnsSecurityGroups(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "sg")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "sg", "sg-0abc1111", "sg-0abc2222"))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected error: %v", result.Err())
@@ -156,7 +156,7 @@ func TestRelated_ASGSG_DirectLaunchTemplatePath_ReturnsSecurityGroupIDs(t *testi
 	}
 
 	checker := asgCheckerByTarget(t, "sg")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "sg", "sg-lt0001", "sg-lt0002", "sg-lt0003"))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected error: %v", result.Err())
@@ -197,7 +197,7 @@ func TestRelated_ASGSG_MixedInstancesPolicyFallback_ReturnsSecurityGroups(t *tes
 	}
 
 	checker := asgCheckerByTarget(t, "sg")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "sg", "sg-mip0001"))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected error: %v", result.Err())

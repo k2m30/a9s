@@ -66,7 +66,7 @@ func TestRelated_ACM_ELB_ALBShape(t *testing.T) {
 	clients := acmRelatedClients(mock)
 
 	checker := acmCheckerByTarget(t, "elb")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "elb", "my-alb"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (ALB in InUseBy)", result.Count())
@@ -96,7 +96,7 @@ func TestRelated_ACM_ELB_NLBShape(t *testing.T) {
 	clients := acmRelatedClients(mock)
 
 	checker := acmCheckerByTarget(t, "elb")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "elb", "my-nlb"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (NLB in InUseBy)", result.Count())
@@ -194,7 +194,7 @@ func TestRelated_ACM_APIGW_DomainnamesARN(t *testing.T) {
 	}}
 	source, clients := acmAPIGWDomainSource(v2)
 
-	result := acmCheckerByTarget(t, "apigw")(context.Background(), clients, source, resource.ResourceCache{})
+	result := acmCheckerByTarget(t, "apigw")(context.Background(), clients, source, withRows(resource.ResourceCache{}, "apigw", "a1b2c3d4e5", "f6g7h8i9j0", "zzzzzzzzzz"))
 
 	if result.State() != domain.RelatedResolved || result.Err() != nil {
 		t.Fatalf("State = %v, Err = %v, want resolved with no error", result.State(), result.Err())
@@ -254,7 +254,7 @@ func TestRelated_ACM_APIGW_RestapisARN(t *testing.T) {
 	clients := acmRelatedClients(mock)
 
 	checker := acmCheckerByTarget(t, "apigw")
-	result := checker(context.Background(), clients, source, resource.ResourceCache{})
+	result := checker(context.Background(), clients, source, withRows(resource.ResourceCache{}, "apigw", "abc123xyz"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (restapis ARN in InUseBy)", result.Count())

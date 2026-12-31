@@ -44,7 +44,7 @@ func TestT570Dev_ACMAPIGW_DeniedMappingsKeepTheDirectAPI(t *testing.T) {
 		t570DevDomainARN, "arn:aws:apigateway:us-east-1::/restapis/direct1",
 	}}
 	c.APIGatewayV2 = t570DevMappingsDenied{c.APIGatewayV2}
-	r := t570Pivot(t, c, cert, "acm", "apigw")
+	r := checkerByTarget(t, "acm", "apigw")(context.Background(), c, cert, withRows(nil, "apigw", "direct1"))
 	if r.State() != domain.RelatedResolved || !r.Truncated() || r.Failure() == nil {
 		t.Fatalf("state %v truncated %v failure %v, want a lower bound carrying the failure", r.State(), r.Truncated(), r.Failure())
 	}
@@ -82,7 +82,7 @@ func TestT570Dev_ACMAPIGW_EdgeDomainReadsBasePathMappings(t *testing.T) {
 	cert := t570List(t, c, "acm")[0]
 	c.ACM = &t570ACM{ACMAPI: c.ACM, cert: cert.ID, inUse: []string{"arn:aws:apigateway:us-east-1::/domainnames/edge.acme-corp.com"}}
 	c.APIGatewayV1 = t570DevBasePaths{APIGatewayV1API: c.APIGatewayV1, restAPI: "edgerest01"}
-	t570Exact(t, t570Pivot(t, c, cert, "acm", "apigw"), "edgerest01")
+	t570Exact(t, checkerByTarget(t, "acm", "apigw")(context.Background(), c, cert, withRows(nil, "apigw", "edgerest01")), "edgerest01")
 }
 
 type t570DevRulesDenied struct{ awsclient.APIGatewayV2API }

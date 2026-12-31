@@ -13,10 +13,10 @@ import (
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
-// checkNGEBS is a zero-call cache join: it scans the "ec2" cache entry,
+// checkNGEBS makes no call over loaded lists: it scans the "ec2" cache entry,
 // matches instances by tag "eks:nodegroup-name" (guarded by
 // "eks:cluster-name" when present), then collects
-// BlockDeviceMappings[].Ebs.VolumeId.
+// BlockDeviceMappings[].Ebs.VolumeId and counts those the "ebs" list holds.
 
 func TestRelated_NG_EBS_CacheJoin_MatchByNodegroupTag(t *testing.T) {
 	const ngName = "general-pool"
@@ -98,7 +98,7 @@ func TestRelated_NG_EBS_CacheJoin_MatchByNodegroupTag(t *testing.T) {
 
 	checker := ngCheckerByTarget(t, "ebs")
 	// The cache join makes no AWS calls, so clients are nil.
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "ebs", "vol-0abc000000000shared", "vol-0abc000000000data1", "vol-0abc000000000other1"))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected error: %v", result.Err())
@@ -194,7 +194,7 @@ func TestRelated_NG_EBS_CacheJoin_CrossClusterNodegroupNameCollision(t *testing.
 	}
 
 	checker := ngCheckerByTarget(t, "ebs")
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "ebs", "vol-0abc000000000prod01", "vol-0abc000000000other99"))
 
 	if result.Err() != nil {
 		t.Fatalf("unexpected error: %v", result.Err())

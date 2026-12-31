@@ -287,7 +287,7 @@ func TestRelated_EFS_SG_GraphRoot(t *testing.T) {
 	checker := efsCheckerByTarget(t, "sg")
 	cache := efsENICache()
 
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "sg", fixtures.ProdEFSSecurityGroupAID, fixtures.ProdEFSSecurityGroupBID))
 
 	if result.Count() != 2 {
 		t.Errorf("Count = %d, want 2 (ProdEFSSecurityGroupA/B); ResourceIDs = %v", result.Count(), result.ResourceIDs())
@@ -309,7 +309,7 @@ func TestRelated_EFS_Subnet_GraphRoot(t *testing.T) {
 	checker := efsCheckerByTarget(t, "subnet")
 	cache := efsENICache()
 
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "subnet", fixtures.ProdEFSSubnetAID, fixtures.ProdEFSSubnetBID, fixtures.ProdEFSSubnetCID))
 
 	if result.Count() != 3 {
 		t.Errorf("Count = %d, want 3 (ProdEFSSubnetA/B/C); ResourceIDs = %v", result.Count(), result.ResourceIDs())
@@ -331,7 +331,7 @@ func TestRelated_EFS_VPC_GraphRoot(t *testing.T) {
 	checker := efsCheckerByTarget(t, "vpc")
 	cache := efsENICache()
 
-	result := checker(context.Background(), nil, source, cache)
+	result := checker(context.Background(), nil, source, withRows(cache, "vpc", fixtures.ProdEFSVpcID))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (ProdEFSVpcID); ResourceIDs = %v", result.Count(), result.ResourceIDs())

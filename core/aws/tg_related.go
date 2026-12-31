@@ -160,7 +160,7 @@ func checkTGCFN(ctx context.Context, clients any, res resource.Resource, cache r
 // checkTGEC2 reports EC2 instances registered as targets of this TG.
 // Pattern C: one elbv2:DescribeTargetHealth call; filter targets whose ID
 // starts with "i-" (EC2 instance IDs).
-func checkTGEC2(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkTGEC2(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	tgArn := tgARN(res)
 	if tgArn == "" {
 		return foundNone("ec2", "tgArn")
@@ -179,20 +179,13 @@ func checkTGEC2(ctx context.Context, clients any, res resource.Resource, _ resou
 	if err != nil {
 		return ReadFailed("ec2", err)
 	}
-	seen := make(map[string]bool)
 	var ids []string
 	for _, t := range out.TargetHealthDescriptions {
-		if t.Target == nil || t.Target.Id == nil {
-			continue
+		if t.Target != nil && strings.HasPrefix(aws.ToString(t.Target.Id), "i-") {
+			ids = append(ids, *t.Target.Id)
 		}
-		id := *t.Target.Id
-		if !strings.HasPrefix(id, "i-") || seen[id] {
-			continue
-		}
-		seen[id] = true
-		ids = append(ids, id)
 	}
-	return relatedResultTrunc("ec2", ids, nil)
+	return namedRelated(ctx, clients, cache, "ec2", ids)
 }
 
 // checkTGLambda reports Lambda functions registered as targets (lambda-type TG).
@@ -227,5 +220,5 @@ func checkTGLambda(ctx context.Context, clients any, res resource.Resource, cach
 			arns = append(arns, *t.Target.Id)
 		}
 	}
-	return relatedAnswer("lambda", associatedTargets(clients, cache, "lambda", arns))
+	return namedRelated(ctx, clients, cache, "lambda", arns)
 }

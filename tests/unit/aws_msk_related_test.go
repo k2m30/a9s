@@ -167,14 +167,11 @@ func TestRelated_MSK_Lambda_Found(t *testing.T) {
 	}
 }
 
-// TestRelated_MSK_Lambda_MappedFnNotInCache_FallsBackToARNBareName pins the
-// union contract (core/aws/related_common.go
-// lambdaEventSourceMappingLambdaCheck): a ListEventSourceMappings-confirmed
-// FunctionArn that no page read of the lambda list holds
-// is not dropped — it is still counted via the bare function
-// name parsed from its own ARN: a list that stopped short
-// settles nothing about it.
-func TestRelated_MSK_Lambda_MappedFnNotInCache_FallsBackToARNBareName(t *testing.T) {
+// TestRelated_MSK_Lambda_MappedFnNotInCache_IsALowerBound: a function
+// ListEventSourceMappings names and no page read of the lambda list shows is
+// not counted; a list that stopped short settles nothing about it, so the
+// count is a lower bound (docs/related-resources-engine.md section 2).
+func TestRelated_MSK_Lambda_MappedFnNotInCache_IsALowerBound(t *testing.T) {
 	const clusterARN = "arn:aws:kafka:us-east-1:123456789012:cluster/analytics-kafka-cluster/abc-123"
 	const mappedFnArn = "arn:aws:lambda:us-east-1:123456789012:function:kafka-consumer"
 	const cachedFnArn = "arn:aws:lambda:us-east-1:123456789012:function:unrelated-fn"
@@ -206,17 +203,11 @@ func TestRelated_MSK_Lambda_MappedFnNotInCache_FallsBackToARNBareName(t *testing
 
 	checker := mskCheckerByTarget(t, "lambda")
 	result := checker(context.Background(), clients, source, cache)
-	if result.Count() != 1 {
-		t.Errorf("Count = %d, want 1 (the API-confirmed mapping is authoritative even though its function isn't the one cached — union contract)", result.Count())
+	if result.Count() != 0 || !result.Truncated() || len(result.ResourceIDs()) != 0 {
+		t.Errorf("Count = %d, truncated = %v, ResourceIDs = %v, want (0+): no page read shows the function", result.Count(), result.Truncated(), result.ResourceIDs())
 	}
-	found := false
-	for _, id := range result.ResourceIDs() {
-		if id == "kafka-consumer" {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("ResourceIDs = %v, want to contain %q (bare function name parsed from the cache-missing mapping's own ARN)", result.ResourceIDs(), "kafka-consumer")
+	if got := result.Unsettled(); len(got) != 1 || got[0] != "kafka-consumer" {
+		t.Errorf("Unsettled = %v, want [kafka-consumer]: the list Enter opens looks for it on the next page", got)
 	}
 	if fake.calls != 1 {
 		t.Errorf("ListEventSourceMappings called %d times, want exactly 1", fake.calls)

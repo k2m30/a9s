@@ -257,7 +257,7 @@ func TestS3_0916_Dev_Row5_EmptyTokenIsNotTruncation(t *testing.T) {
 	clients := &awsclient.ServiceClients{CloudFormation: fake}
 	stack := resource.Resource{ID: row5StackName, Name: row5StackName}
 
-	got := checkerByTarget(t, "cfn", "s3")(context.Background(), clients, stack, resource.ResourceCache{})
+	got := checkerByTarget(t, "cfn", "s3")(context.Background(), clients, stack, withRows(nil, "s3", "acme-web-assets"))
 	if got.Truncated() {
 		t.Error("Truncated = true, want false")
 	}

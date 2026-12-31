@@ -10,15 +10,15 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
-	"github.com/aws/aws-sdk-go-v2/service/iam"
 
 	"github.com/k2m30/a9s/v3/core/resource"
 )
 
 // checkTGWVPC calls ec2:DescribeTransitGatewayVpcAttachments filtered by the
 // TGW id and collects the VpcId of each returned attachment (Pattern A —
-// direct API call).
-func checkTGWVPC(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+// direct API call). The owner of a shared transit gateway is answered with the
+// attachments of every account, each naming its VpcOwnerId.
+func checkTGWVPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	raw, ok := assertStruct[ec2types.TransitGateway](res.RawStruct)
 	if !ok {
 		return NotRead("vpc")
@@ -39,14 +39,11 @@ func checkTGWVPC(ctx context.Context, clients any, res resource.Resource, _ reso
 		return NotRead("vpc")
 	}
 	atts, complete, err := tgwVpcAttachments(ctx, api, tgwID)
-	walk := pagedRead(complete, err)
-	var ids []string
+	owners := map[string]string{}
 	for _, att := range atts {
-		if att.VpcId != nil && *att.VpcId != "" {
-			ids = append(ids, *att.VpcId)
-		}
+		owners[aws.ToString(att.VpcId)] = aws.ToString(att.VpcOwnerId)
 	}
-	return alsoRead(relatedResultTrunc("vpc", ids, nil), walk)
+	return relatedAnswer("vpc", joinReads(ownedTargets(ctx, clients, cache, "vpc", owners), pagedRead(complete, err)))
 }
 
 // tgwVpcAttachments walks the live VPC attachments of one transit gateway.
@@ -121,45 +118,22 @@ func checkTGWRTB(ctx context.Context, clients any, res resource.Resource, cache 
 	return relatedResultTrunc("rtb", ids, truncated)
 }
 
-// checkTGWRole checks whether the Transit Gateway service-linked role (SLR)
-// "AWSServiceRoleForVPCTransitGateway" exists via iam:GetRole.
-// Count: 1 with the role if found; Count: 0 if the role does not exist
-// (NoSuchEntity); unknown state on unexpected errors.
+// checkTGWRole offers the Transit Gateway service-linked role, which the
+// account's transit gateways share.
 func checkTGWRole(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	if res.ID == "" {
 		return NotRead("role")
 	}
 
-	c, ok := clients.(*ServiceClients)
-	if !ok || c == nil || c.IAM == nil {
-		return NotRead("role")
-	}
-	getRoleAPI, ok := c.IAM.(IAMGetRoleAPI)
-	if !ok {
-		return NotRead("role")
-	}
-
-	const slrName = "AWSServiceRoleForVPCTransitGateway"
-	out, err := getRoleAPI.GetRole(ctx, &iam.GetRoleInput{
-		RoleName: aws.String(slrName),
-	})
-	if err != nil {
-		if ErrCodeIs(err, "NoSuchEntity") {
-			return foundNone("role", "the API answered that none is configured")
-		}
-		return ReadFailed("role", err)
-	}
-	if out.Role == nil || out.Role.Arn == nil || *out.Role.Arn == "" {
-		return foundNone("role", "out.Role.Arn")
-	}
-	read := associatedTargets(clients, cache, "role", []string{*out.Role.Arn})
-	return heuristicResult("role", read.ids, read.gaps)
+	read := namedTargets(ctx, clients, cache, "role", []string{"AWSServiceRoleForVPCTransitGateway"})
+	read.heuristic = true
+	return relatedAnswer("role", read)
 }
 
 // checkTGWSubnet reports subnets this transit gateway is attached to via VPC
 // attachments. Pattern C: one ec2:DescribeTransitGatewayVpcAttachments call
 // filtered by the TGW id.
-func checkTGWSubnet(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkTGWSubnet(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	tgwID := res.ID
 	if tgwID == "" {
 		return keyMissing("subnet", "tgwID")
@@ -173,17 +147,11 @@ func checkTGWSubnet(ctx context.Context, clients any, res resource.Resource, _ r
 		return NotRead("subnet")
 	}
 	atts, complete, err := tgwVpcAttachments(ctx, api, tgwID)
-	walk := pagedRead(complete, err)
-	seen := make(map[string]bool)
-	var ids []string
+	owners := map[string]string{}
 	for _, att := range atts {
-		for _, sID := range att.SubnetIds {
-			if sID == "" || seen[sID] {
-				continue
-			}
-			seen[sID] = true
-			ids = append(ids, sID)
+		for _, id := range att.SubnetIds {
+			owners[id] = aws.ToString(att.VpcOwnerId)
 		}
 	}
-	return alsoRead(relatedResultTrunc("subnet", ids, nil), walk)
+	return relatedAnswer("subnet", joinReads(ownedTargets(ctx, clients, cache, "subnet", owners), pagedRead(complete, err)))
 }

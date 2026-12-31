@@ -4,6 +4,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -239,12 +240,12 @@ func checkApigwACM(ctx context.Context, clients any, res resource.Resource, cach
 	var refs []string
 	var failures []Failure
 	domains = slices.DeleteFunc(domains, func(d apigwtypes.DomainName) bool { return d.DomainName == nil })
-	for _, got := range readPlaces(ctx, domains, func(ctx context.Context, d apigwtypes.DomainName) relatedRead {
-		return apigwDomainAPIs(ctx, c, *d.DomainName, d.RoutingMode)
+	for _, got := range readEach(ctx, domains, func(ctx context.Context, d apigwtypes.DomainName) (domainAPIs, error) {
+		return apigwDomainAPIs(ctx, c, *d.DomainName, d.RoutingMode), nil
 	}) {
-		d, mapped := got.item, got.answer
-		if !slices.Contains(mapped.ids, apiID) {
-			if err := mapped.gaps.failure(); err != nil {
+		d, mapped := got.item, got.answer.read
+		if !slices.Contains(got.answer.refs, apiID) {
+			if err := cmp.Or(got.err, mapped.gaps.failure()); err != nil {
 				failures = append(failures, FailedCall(*d.DomainName, err))
 				continue
 			}
@@ -261,33 +262,40 @@ func checkApigwACM(ctx context.Context, clients any, res resource.Resource, cach
 	return relatedAnswer("acm", joinReads(certs, relatedRead{gaps: slices.Concat(itemGaps("apigw-related: GetApiMappings", failures, len(domains), gapCall), shortWalk(complete))}, walk))
 }
 
+// domainAPIs is what a read of the APIs a custom domain sends traffic to
+// answered: the ID of each, which says nothing of a row, and what was read.
+type domainAPIs struct {
+	refs []string
+	read relatedRead
+}
+
 // apigwDomainAPIs is the one reader of the APIs a custom domain sends
 // traffic to, in the places its routing mode reads: routing rules, API
 // mappings, or both, rules first
 // (https://docs.aws.amazon.com/apigateway/latest/developerguide/rest-api-routing-mode.html).
 // A mode left empty reads both.
-func apigwDomainAPIs(ctx context.Context, clients any, domain string, mode apigwtypes.RoutingMode) relatedRead {
-	var reads []relatedRead
+func apigwDomainAPIs(ctx context.Context, clients any, domain string, mode apigwtypes.RoutingMode) domainAPIs {
+	var rules, mappings domainAPIs
 	if mode != apigwtypes.RoutingModeApiMappingOnly {
-		reads = append(reads, apigwDomainRoutingRules(ctx, clients, domain))
+		rules = apigwDomainRoutingRules(ctx, clients, domain)
 	}
 	if mode != apigwtypes.RoutingModeRoutingRuleOnly {
-		reads = append(reads, apigwDomainMappings(ctx, clients, domain))
+		mappings = apigwDomainMappings(ctx, clients, domain)
 	}
-	return joinReads(reads...)
+	return domainAPIs{slices.Concat(rules.refs, mappings.refs), joinReads(rules.read, mappings.read)}
 }
 
 // apigwDomainRoutingRules reads the APIs a domain's routing rules invoke:
 // each rule's actions invoke a REST API stage by InvokeApi.ApiId
 // (https://docs.aws.amazon.com/apigatewayv2/latest/api-reference/domainnames-domainname-routingrules.html).
-func apigwDomainRoutingRules(ctx context.Context, clients any, domain string) relatedRead {
+func apigwDomainRoutingRules(ctx context.Context, clients any, domain string) domainAPIs {
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil {
-		return unreadBy(errClientMissing)
+		return domainAPIs{read: unreadBy(errClientMissing)}
 	}
 	api, ok := c.APIGatewayV2.(APIGatewayV2ListRoutingRulesAPI)
 	if !ok {
-		return unreadBy(errClientMissing)
+		return domainAPIs{read: unreadBy(errClientMissing)}
 	}
 	rules, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]apigwtypes.RoutingRule, *string, error) {
 		out, pageErr := api.ListRoutingRules(ctx, &apigatewayv2.ListRoutingRulesInput{DomainName: aws.String(domain), NextToken: token})
@@ -296,15 +304,15 @@ func apigwDomainRoutingRules(ctx context.Context, clients any, domain string) re
 		}
 		return out.RoutingRules, out.NextToken, nil
 	})
-	read := pagedRead(complete, err)
+	found := domainAPIs{read: pagedRead(complete, err)}
 	for _, rule := range rules {
 		for _, action := range rule.Actions {
 			if action.InvokeApi != nil {
-				read.ids = append(read.ids, aws.ToString(action.InvokeApi.ApiId))
+				found.refs = append(found.refs, aws.ToString(action.InvokeApi.ApiId))
 			}
 		}
 	}
-	return read
+	return found
 }
 
 // apigwDomainMappings reads the APIs a domain's API mappings name. API
@@ -316,14 +324,14 @@ func apigwDomainRoutingRules(ctx context.Context, clients any, domain string) re
 // https://docs.aws.amazon.com/apigateway/latest/api/API_GetBasePathMappings.html),
 // which no page says GetApiMappings returns, so a domain the v2 read maps
 // nothing on is read again through them.
-func apigwDomainMappings(ctx context.Context, clients any, domain string) relatedRead {
+func apigwDomainMappings(ctx context.Context, clients any, domain string) domainAPIs {
 	c, ok := clients.(*ServiceClients)
 	if !ok || c == nil {
-		return unreadBy(errClientMissing)
+		return domainAPIs{read: unreadBy(errClientMissing)}
 	}
 	mapAPI, ok := c.APIGatewayV2.(APIGatewayV2GetApiMappingsAPI)
 	if !ok {
-		return unreadBy(errClientMissing)
+		return domainAPIs{read: unreadBy(errClientMissing)}
 	}
 	mappings, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]apigwtypes.ApiMapping, *string, error) {
 		out, err := mapAPI.GetApiMappings(ctx, &apigatewayv2.GetApiMappingsInput{DomainName: aws.String(domain), NextToken: token})
@@ -332,16 +340,16 @@ func apigwDomainMappings(ctx context.Context, clients any, domain string) relate
 		}
 		return out.Items, out.NextToken, nil
 	})
-	read := pagedRead(complete, err)
+	found := domainAPIs{read: pagedRead(complete, err)}
 	for _, m := range mappings {
-		read.ids = append(read.ids, aws.ToString(m.ApiId))
+		found.refs = append(found.refs, aws.ToString(m.ApiId))
 	}
 	if len(mappings) > 0 || err != nil {
-		return read
+		return found
 	}
 	baseAPI, ok := c.APIGatewayV1.(APIGatewayV1GetBasePathMappingsAPI)
 	if !ok {
-		return unreadBy(errClientMissing)
+		return domainAPIs{read: unreadBy(errClientMissing)}
 	}
 	bases, complete, err := PageAll(ctx, PerParentPageCap, func(ctx context.Context, token *string) ([]apigwv1types.BasePathMapping, *string, error) {
 		out, pageErr := baseAPI.GetBasePathMappings(ctx, &apigateway.GetBasePathMappingsInput{DomainName: aws.String(domain), Position: token})
@@ -350,11 +358,11 @@ func apigwDomainMappings(ctx context.Context, clients any, domain string) relate
 		}
 		return out.Items, out.Position, nil
 	})
-	read = pagedRead(complete, err)
+	found = domainAPIs{read: pagedRead(complete, err)}
 	for _, b := range bases {
-		read.ids = append(read.ids, aws.ToString(b.RestApiId))
+		found.refs = append(found.refs, aws.ToString(b.RestApiId))
 	}
-	return read
+	return found
 }
 
 // checkApigwAlarm reports CloudWatch alarms on this API. API Gateway alarms

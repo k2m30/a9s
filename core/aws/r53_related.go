@@ -257,7 +257,7 @@ func checkR53Logs(ctx context.Context, clients any, res resource.Resource, cache
 // checkR53VPC reports VPCs associated with a private hosted zone.
 // One route53:GetHostedZone call returns HostedZone + VPCs list
 // for private zones.
-func checkR53VPC(ctx context.Context, clients any, res resource.Resource, _ resource.ResourceCache) resource.RelatedCheckResult {
+func checkR53VPC(ctx context.Context, clients any, res resource.Resource, cache resource.ResourceCache) resource.RelatedCheckResult {
 	if res.Fields["private_zone"] != "true" {
 		return foundNone("vpc", "res.Fields[private_zone]")
 	}
@@ -274,14 +274,11 @@ func checkR53VPC(ctx context.Context, clients any, res resource.Resource, _ reso
 		return ReadFailed("vpc", err)
 	}
 	// Each VPC is the one of its ID in VPCRegion, "the region that an Amazon
-	// VPC was created in" (https://docs.aws.amazon.com/Route53/latest/APIReference/API_VPC.html).
-	reads := map[string]relatedRead{}
+	// VPC was created in", and names no owner
+	// (https://docs.aws.amazon.com/Route53/latest/APIReference/API_VPC.html).
+	byRegion := map[string][]string{}
 	for _, v := range out.VPCs {
-		if id := aws.ToString(v.VPCId); id != "" {
-			r := reads[string(v.VPCRegion)]
-			r.ids = append(r.ids, id)
-			reads[string(v.VPCRegion)] = r
-		}
+		byRegion[string(v.VPCRegion)] = append(byRegion[string(v.VPCRegion)], aws.ToString(v.VPCId))
 	}
-	return regionalAnswer(clients, "vpc", reads)
+	return regionalAnswer(clients, "vpc", namedReads(ctx, clients, cache, "vpc", byRegion))
 }

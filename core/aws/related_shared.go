@@ -141,32 +141,6 @@ func regionalAnswer(clients any, target string, reads map[string]relatedRead) re
 	return inRegion(clients, pick, relatedAnswer(target, r))
 }
 
-// associatedTargets reads refs an AWS answer returned as the association
-// itself — an event source mapping, a target's health, the resources a web ACL
-// protects — as target row IDs. AWS gave the answer, so no read is made for
-// them and one the session's list cannot settle counts; one that a whole list
-// lacks (a deleted queue's mapping, a zone an AWS service owns) has no row to
-// open and does not. A ref that names no local row makes the count a lower
-// bound. A reference a resource's own configuration names goes through
-// namedTargets.
-func associatedTargets(clients any, cache resource.ResourceCache, target string, refs []string) relatedRead {
-	rc := refContext(clients, cache, target)
-	list, truncated, held := cachedRelatedList(cache, target)
-	settled := held && !truncated.Any() && !elsewhere(clients) && resource.GetFetchByIDs(target) == nil
-	var out relatedRead
-	for _, ref := range nonEmpty(refs...) {
-		id, ok := resource.ResolveRef(target, ref, rc)
-		switch {
-		case !ok:
-			out.gaps = append(out.gaps, unreadable(true)...)
-		case settled && !slices.ContainsFunc(list, func(r resource.Resource) bool { return r.ID == id }):
-		default:
-			out.ids = append(out.ids, id)
-		}
-	}
-	return out
-}
-
 // namedRef is a reference that names no row read so far. id is the target
 // resolver's reading of it; byRow says only a row that carries ref (a name, an
 // alias, an access point) tells the target's ID, and no row read so far does.
@@ -197,13 +171,15 @@ func matchRefs(target string, refs []string, rc domain.RefContext) (ids []string
 	return ids, left, unreadable
 }
 
-// namedTargets is the one place a reference a resource names becomes an
-// answer: refs are the references to target it holds, and a target counts when
-// it has a row — in the list the session holds, else from the type's by-ID
-// read, else, for a type without one, in the list's first page. A target
-// without a row leaves the count when the read that would show it was whole
-// and did not fail; anything else named makes the count a lower bound. It
-// reads where clients read (namedReads runs it per Region).
+// namedTargets is the one place a reference becomes an answer, whether a
+// resource's configuration holds it or an AWS call answered with it: refs are
+// the references to target, and a target counts when it has a row — in the
+// list the session holds, else from the type's by-ID read, else, for a type
+// without one, in the list's first page. A target without a row leaves the
+// count when the read that would show it was whole and did not fail; anything
+// else named makes the count a lower bound. A read that failed is reported
+// even when every reference has its row. It reads where clients read
+// (namedReads runs it per Region).
 func namedTargets(ctx context.Context, clients any, cache resource.ResourceCache, target string, refs []string) relatedRead {
 	return namedTargetsAs(ctx, clients, cache, target, refs, refContext(clients, cache, target))
 }
@@ -336,6 +312,23 @@ func namedReads(ctx context.Context, clients any, cache resource.ResourceCache, 
 // an ARN is looked up in the Region it names, a bare name in the clients' own.
 func namedByRegion(ctx context.Context, clients any, cache resource.ResourceCache, target string, refs []string) resource.RelatedCheckResult {
 	return regionalAnswer(clients, target, namedReads(ctx, clients, cache, target, refsByRegion(refs, "")))
+}
+
+// ownedTargets is namedTargets for IDs AWS answers with beside the account that
+// owns each, by ID: one of another account may be shared with this one and have
+// a row, and without a row it exists all the same, which makes the count a
+// lower bound.
+func ownedTargets(ctx context.Context, clients any, cache resource.ResourceCache, target string, owners map[string]string) relatedRead {
+	rc := refContext(clients, cache, target)
+	read := namedTargets(ctx, clients, cache, target, slices.Sorted(maps.Keys(owners)))
+	for id, owner := range owners {
+		row, _ := resource.ResolveRef(target, id, rc)
+		if owner != "" && rc.AccountID != "" && owner != rc.AccountID && !slices.Contains(read.ids, row) {
+			read.gaps = append(read.gaps, unreadable(true)...)
+			break
+		}
+	}
+	return read
 }
 
 // refsByRegion groups references by the Region their ARN names, bare for a

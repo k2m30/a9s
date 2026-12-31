@@ -152,7 +152,7 @@ func TestRelated_TGW_VPC_Match(t *testing.T) {
 	res := tgwSrcResource()
 
 	checker := tgwCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "vpc", "vpc-aaa111", "vpc-bbb222"))
 
 	if result.Count() != 2 {
 		t.Fatalf("Count = %d, want 2", result.Count())
@@ -277,7 +277,7 @@ func TestRelated_TGW_Subnet_Match(t *testing.T) {
 	res := tgwSrcResource()
 
 	checker := tgwCheckerByTarget(t, "subnet")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "subnet", sub1, sub2))
 
 	if result.Count() != 2 {
 		t.Fatalf("Count = %d, want 2", result.Count())

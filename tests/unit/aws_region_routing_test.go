@@ -140,7 +140,7 @@ func TestRegionRouting_WAFRelatedReadsCloudFrontACLInUSEast1(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := rwChecker(t, "waf", tc.target)(ctx, clients, tc.src, resource.ResourceCache{})
+			got := rwChecker(t, "waf", tc.target)(ctx, clients, tc.src, withRows(nil, "elb", "acme-api-alb"))
 			rwRequireResolved(t, got, tc.want...)
 		})
 	}

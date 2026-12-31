@@ -3,6 +3,7 @@ package unit_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -58,8 +59,8 @@ func TestPipeline_Fetch_ArnHasNoPipelineSegment(t *testing.T) {
 
 // lambda:ListEventSourceMappings is the authoritative link between a stream
 // and its triggers (docs/resources/kinesis.md, docs/resources/msk.md), so a
-// cold lambda cache must not turn an API-confirmed trigger into a definitive
-// zero.
+// cold lambda cache is read for the functions a mapping names, never answered as
+// a definitive zero.
 
 type fakeLambdaListEventSourceMappingsRound2 struct {
 	awsclient.LambdaAPI
@@ -79,6 +80,17 @@ func (f *fakeLambdaListEventSourceMappingsRound2) ListEventSourceMappings(_ cont
 		mappings = append(mappings, lambdatypes.EventSourceMappingConfiguration{FunctionArn: aws.String(arn)})
 	}
 	return &lambda.ListEventSourceMappingsOutput{EventSourceMappings: mappings}, nil
+}
+
+// ListFunctions is the lambda list the checker reads when the session holds none.
+func (f *fakeLambdaListEventSourceMappingsRound2) ListFunctions(context.Context, *lambda.ListFunctionsInput, ...func(*lambda.Options)) (*lambda.ListFunctionsOutput, error) {
+	out := &lambda.ListFunctionsOutput{}
+	for _, arns := range f.byEventSourceArn {
+		for _, arn := range arns {
+			out.Functions = append(out.Functions, lambdatypes.FunctionConfiguration{FunctionArn: aws.String(arn), FunctionName: aws.String(arn[strings.LastIndex(arn, ":")+1:])})
+		}
+	}
+	return out, nil
 }
 
 func TestKinesis_Related_Lambda_ColdCache_NotDefinitiveZero(t *testing.T) {
@@ -104,7 +116,7 @@ func TestKinesis_Related_Lambda_ColdCache_NotDefinitiveZero(t *testing.T) {
 	result := checker(context.Background(), clients, streamRes, cache)
 
 	if result.Count() == 0 && !result.Truncated() {
-		t.Fatalf("Count = %d (definitive zero), want a non-definitive-zero result — ListEventSourceMappings found a real mapping, the API result is authoritative even with a cold lambda cache", result.Count())
+		t.Fatalf("Count = %d (definitive zero), want a non-definitive-zero result — ListEventSourceMappings found a real mapping, and the lambda list read for it holds the function", result.Count())
 	}
 	if result.Count() != 1 {
 		t.Fatalf("Count = %d, want 1 (one real event-source mapping found via the API)", result.Count())
@@ -141,7 +153,7 @@ func TestMSK_Related_Lambda_ColdCache_NotDefinitiveZero(t *testing.T) {
 	result := checker(context.Background(), clients, clusterRes, cache)
 
 	if result.Count() == 0 && !result.Truncated() {
-		t.Fatalf("Count = %d (definitive zero), want a non-definitive-zero result — ListEventSourceMappings found a real mapping, the API result is authoritative even with a cold lambda cache", result.Count())
+		t.Fatalf("Count = %d (definitive zero), want a non-definitive-zero result — ListEventSourceMappings found a real mapping, and the lambda list read for it holds the function", result.Count())
 	}
 	if result.Count() != 1 {
 		t.Fatalf("Count = %d, want 1 (one real event-source mapping found via the API)", result.Count())

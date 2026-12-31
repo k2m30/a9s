@@ -577,7 +577,7 @@ func TestRelated_Lambda_SNS_MatchByFnARN(t *testing.T) {
 		},
 	}
 	checker := lambdaExtraCheckerByTarget(t, "sns")
-	result := checker(context.Background(), nil, src, cache)
+	result := checker(context.Background(), nil, src, withRows(cache, "sns", topicARN))
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (endpoint matches FunctionArn)", result.Count())
 	}
@@ -610,7 +610,7 @@ func TestRelated_Lambda_SNS_MatchByFnNameSuffix(t *testing.T) {
 		},
 	}
 	checker := lambdaExtraCheckerByTarget(t, "sns")
-	result := checker(context.Background(), nil, src, cache)
+	result := checker(context.Background(), nil, src, withRows(cache, "sns", topicARN))
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (suffix match on function name)", result.Count())
 	}
@@ -914,9 +914,9 @@ func TestRelated_Lambda_ENI_NilCache(t *testing.T) {
 func TestRelated_Lambda_Secrets_MatchByEnvVar(t *testing.T) {
 	const secretARN = "arn:aws:secretsmanager:us-east-1:123:secret:my-secret-abc"
 	secretRes := resource.Resource{
-		ID:     secretARN,
-		Name:   "my-secret-abc",
-		Fields: map[string]string{},
+		ID:     "my-secret",
+		Name:   "my-secret",
+		Fields: map[string]string{"arn": secretARN},
 	}
 	cache := resource.ResourceCache{
 		"secrets": resource.ResourceCacheEntry{Resources: []resource.Resource{secretRes}},
@@ -939,8 +939,8 @@ func TestRelated_Lambda_Secrets_MatchByEnvVar(t *testing.T) {
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (env var is secretsmanager ARN)", result.Count())
 	}
-	if len(result.ResourceIDs()) != 1 || result.ResourceIDs()[0] != secretARN {
-		t.Errorf("ResourceIDs = %v, want [%s]", result.ResourceIDs(), secretARN)
+	if len(result.ResourceIDs()) != 1 || result.ResourceIDs()[0] != "my-secret" {
+		t.Errorf("ResourceIDs = %v, want [my-secret]", result.ResourceIDs())
 	}
 }
 
@@ -1150,7 +1150,7 @@ func TestRelated_Lambda_DDB_FoundViaDynamoDBStreamARN(t *testing.T) {
 	}
 
 	checker := lambdaExtraCheckerByTarget(t, "ddb")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "ddb", "orders"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (table from DynamoDB stream ARN)", result.Count())
@@ -1208,7 +1208,7 @@ func TestRelated_Lambda_Kinesis_FoundViaKinesisStreamARN(t *testing.T) {
 	}
 
 	checker := lambdaExtraCheckerByTarget(t, "kinesis")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "kinesis", "events-stream"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (Kinesis stream name extracted)", result.Count())
@@ -1266,7 +1266,7 @@ func TestRelated_Lambda_MSK_FoundViaKafkaARN(t *testing.T) {
 	}
 
 	checker := lambdaExtraCheckerByTarget(t, "msk")
-	result := checker(context.Background(), clients, src, resource.ResourceCache{})
+	result := checker(context.Background(), clients, src, withRows(resource.ResourceCache{}, "msk", "my-msk-cluster"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1 (MSK cluster name extracted)", result.Count())

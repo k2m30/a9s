@@ -48,15 +48,7 @@ func checkSQSSNS(ctx context.Context, clients any, res resource.Resource, cache 
 		}
 	}
 
-	if len(topicSet) == 0 {
-		return relatedResultTrunc("sns", nil, truncated)
-	}
-
-	var ids []string
-	for arn := range topicSet {
-		ids = append(ids, arn)
-	}
-	return relatedResultTrunc("sns", ids, truncated)
+	return alsoRead(namedRelated(ctx, clients, cache, "sns", mapKeys(topicSet)), relatedRead{gaps: truncated})
 }
 
 // checkSQSSNSSub searches the sns-sub cache for subscriptions where protocol=sqs

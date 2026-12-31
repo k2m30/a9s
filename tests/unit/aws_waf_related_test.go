@@ -251,7 +251,7 @@ func TestRelated_WAF_ELB_ExtractsNameFromARN(t *testing.T) {
 	clients := &awsclient.ServiceClients{WAFv2: fake}
 
 	checker := wafCheckerByTarget(t, "elb")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "elb", "my-alb"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -322,7 +322,7 @@ func TestRelated_WAF_APIGW_ExtractsAPIIDFromARN(t *testing.T) {
 	clients := &awsclient.ServiceClients{WAFv2: fake}
 
 	checker := wafCheckerByTarget(t, "apigw")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "apigw", "abc123def"))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -349,7 +349,7 @@ func TestRelated_WAF_APIGW_NoRestAPIsInARN(t *testing.T) {
 	clients := &awsclient.ServiceClients{WAFv2: fake}
 
 	checker := wafCheckerByTarget(t, "apigw")
-	result := checker(context.Background(), clients, res, nil)
+	result := checker(context.Background(), clients, res, withRows(nil, "apigw", "xyz789"))
 
 	if ids := result.ResourceIDs(); len(ids) != 1 || ids[0] != "xyz789" {
 		t.Errorf("ResourceIDs = %v, want [xyz789]", ids)

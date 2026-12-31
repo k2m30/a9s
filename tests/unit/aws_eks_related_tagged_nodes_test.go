@@ -212,7 +212,8 @@ func (w eksNodeWorld) clients() *awsclient.ServiceClients {
 }
 
 // cache is what the related executor seeds for the pivots that declare a
-// target cache: the loaded node group list, and the images the nodes run.
+// target cache: the loaded node group list, and the lists that hold a row for
+// the images the nodes run, the nodes and their Auto Scaling groups.
 func (w eksNodeWorld) cache() resource.ResourceCache {
 	var ngs []resource.Resource
 	for _, ng := range w.nodegroups {
@@ -222,8 +223,16 @@ func (w eksNodeWorld) cache() resource.ResourceCache {
 			RawStruct: *ng,
 		})
 	}
-	return withRows(resource.ResourceCache{"ng": resource.ResourceCacheEntry{Resources: ngs}}, "ami",
+	var instances, asgs []string
+	for _, i := range w.instances {
+		instances = append(instances, aws.ToString(i.InstanceId))
+	}
+	for name, members := range w.asgMembers {
+		asgs, instances = append(asgs, name), append(instances, members...)
+	}
+	cache := withRows(resource.ResourceCache{"ng": resource.ResourceCacheEntry{Resources: ngs}}, "ami",
 		"ami-0aa1bb2cc3dd4ee01", "ami-0aa1bb2cc3dd4ee02", "ami-0aa1bb2cc3dd4ee05", "ami-0aa1bb2cc3dd4ee06")
+	return withRows(withRows(cache, "ec2", instances...), "asg", asgs...)
 }
 
 func (w eksNodeWorld) check(t *testing.T, cluster *ekstypes.Cluster, target string) resource.RelatedCheckResult {
@@ -521,38 +530,38 @@ func TestRelated_EKS_OneTagQueryFails_KeepsTheOthersAsLowerBound(t *testing.T) {
 	}
 }
 
-// The EKS Auto Scaling Groups row reads the cluster's node groups and tagged
-// instances; the loaded ASG list is not one of its sources. Its answer is the
-// same whether that list is loaded, truncated, or absent, and the pivot does
-// not ask the executor to load it, so a refused ASG list cannot turn the row
-// unknown.
-func TestRelated_EKS_ASG_DoesNotDependOnASGList(t *testing.T) {
+// The EKS Auto Scaling Groups row takes its names from the cluster's node
+// groups and tagged instances, and counts the ones the ASG list has a row for:
+// a group no page read shows makes the count a lower bound, and one a whole
+// list lacks is gone (docs/related-resources-engine.md section 2). The pivot
+// does not ask the executor to load the list, so a refused list cannot hide the
+// reads that name the groups.
+func TestRelated_EKS_ASG_CountsTheRowsOfTheASGList(t *testing.T) {
 	for _, def := range resource.GetRelated("eks") {
 		if def.TargetType == "asg" && def.NeedsTargetCache {
-			t.Errorf("eks→asg declares NeedsTargetCache: the executor loads the ASG list first, and a refused load makes the row unknown although the checker never reads it")
+			t.Errorf("eks→asg declares NeedsTargetCache: the executor loads the ASG list first, and a refused load makes the row unknown although the names were read")
 		}
 	}
 
 	w := selfManagedWorld()
-	cluster := eksCluster("acme-prod")
-	src := resource.Resource{ID: "acme-prod", Name: "acme-prod", Fields: map[string]string{}, RawStruct: cluster}
-	checker := eksCheckerByTarget(t, "asg")
-
-	base := checker(context.Background(), w.clients(), src, w.cache())
-	assertExactRelated(t, "asg (no ASG list)", base, []string{"acme-prod-workers"})
-
-	for name, entry := range map[string]resource.ResourceCacheEntry{
-		"truncated empty": {Resources: []resource.Resource{}, IsTruncated: true},
-		"unrelated groups on the pages read": {IsTruncated: true, Resources: []resource.Resource{
-			{ID: "acme-batch-spot", Name: "acme-batch-spot", Fields: map[string]string{}},
-		}},
+	src := resource.Resource{ID: "acme-prod", Name: "acme-prod", Fields: map[string]string{}, RawStruct: eksCluster("acme-prod")}
+	other := resource.Resource{ID: "acme-batch-spot", Name: "acme-batch-spot", Fields: map[string]string{}}
+	workers := resource.Resource{ID: "acme-prod-workers", Name: "acme-prod-workers", Fields: map[string]string{}}
+	for name, tc := range map[string]struct {
+		entry     resource.ResourceCacheEntry
+		ids       []string
+		truncated bool
+	}{
+		"whole":                          {resource.ResourceCacheEntry{Resources: []resource.Resource{other, workers}}, []string{"acme-prod-workers"}, false},
+		"truncated, the group on a page": {resource.ResourceCacheEntry{Resources: []resource.Resource{workers}, IsTruncated: true}, []string{"acme-prod-workers"}, false},
+		"truncated without it":           {resource.ResourceCacheEntry{Resources: []resource.Resource{other}, IsTruncated: true}, nil, true},
+		"whole without it":               {resource.ResourceCacheEntry{Resources: []resource.Resource{other}}, nil, false},
 	} {
 		cache := w.cache()
-		cache["asg"] = entry
-		r := checker(context.Background(), w.clients(), src, cache)
-		if !slices.Equal(r.ResourceIDs(), base.ResourceIDs()) || r.Truncated() != base.Truncated() || r.EffectiveState() != base.EffectiveState() {
-			t.Errorf("with the ASG list %s: ids %v truncated %v state %v, want the answer without it: ids %v truncated %v state %v",
-				name, r.ResourceIDs(), r.Truncated(), r.EffectiveState(), base.ResourceIDs(), base.Truncated(), base.EffectiveState())
+		cache["asg"] = tc.entry
+		r := eksCheckerByTarget(t, "asg")(context.Background(), w.clients(), src, cache)
+		if !slices.Equal(r.ResourceIDs(), tc.ids) || r.Truncated() != tc.truncated || r.EffectiveState() != domain.RelatedResolved {
+			t.Errorf("with the ASG list %s: ids %v truncated %v state %v, want %v, %v", name, r.ResourceIDs(), r.Truncated(), r.EffectiveState(), tc.ids, tc.truncated)
 		}
 	}
 }

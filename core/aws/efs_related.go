@@ -106,11 +106,7 @@ func checkEFSSG(ctx context.Context, clients any, res resource.Resource, cache r
 		}
 	}
 
-	var ids []string
-	for id := range sgSet {
-		ids = append(ids, id)
-	}
-	return relatedResultTrunc("sg", ids, truncated)
+	return alsoRead(namedRelated(ctx, clients, cache, "sg", mapKeys(sgSet)), relatedRead{gaps: truncated})
 }
 
 // checkEFSSubnet finds subnets for this EFS file system by scanning the ENI
@@ -143,11 +139,7 @@ func checkEFSSubnet(ctx context.Context, clients any, res resource.Resource, cac
 		}
 	}
 
-	var ids []string
-	for id := range subnetSet {
-		ids = append(ids, id)
-	}
-	return relatedResultTrunc("subnet", ids, truncated)
+	return alsoRead(namedRelated(ctx, clients, cache, "subnet", mapKeys(subnetSet)), relatedRead{gaps: truncated})
 }
 
 // checkEFSLambda finds Lambda functions that mount this EFS file system via

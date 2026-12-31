@@ -940,7 +940,7 @@ func TestRelated_ASG_SG_MatchByLaunchConfig(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "sg")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "sg", sgID))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -1025,7 +1025,7 @@ func TestRelated_ASG_SNS_MatchByNotificationConfig(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "sns")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "sns", topicARN))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
@@ -1108,7 +1108,7 @@ func TestRelated_ASG_VPC_MatchBySubnets(t *testing.T) {
 	}
 
 	checker := asgCheckerByTarget(t, "vpc")
-	result := checker(context.Background(), clients, res, resource.ResourceCache{})
+	result := checker(context.Background(), clients, res, withRows(resource.ResourceCache{}, "vpc", vpcID))
 
 	if result.Count() != 1 {
 		t.Errorf("Count = %d, want 1", result.Count())
