@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.63.1] - 2026-12-31
+
+### Fixed
+
+- The ECS tasks of a secret no longer read `(0)` when AWS answers
+  `ClientException` for the task definition of a task, which it also does for a
+  role without permission. The row reads as not known, or keeps a `+`, and the
+  error log names the failed read.
+
 ## [3.63.0] - 2026-12-31
 
 ### Added

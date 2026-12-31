@@ -198,21 +198,14 @@ func checkSecretsECSTask(ctx context.Context, clients any, res resource.Resource
 		if taskDefARN == "" {
 			return nil, errRawStructMissing
 		}
-		def, err := readTaskDefinition(ctx, ecsAPI, taskDefARN)
-		// "Task definition does not exist" (ClientException) is definitive
-		// absence, not a real failure — skip without aggregating. Every
-		// other error (AccessDenied, Throttling, transient) aggregates.
-		if ErrCodeIs(err, "ClientException") {
-			return nil, nil
-		}
-		return def, err
+		return readTaskDefinition(ctx, ecsAPI, taskDefARN)
 	}) {
 		if got.err != nil {
 			reads.fail(got.item.ID, got.err)
 			continue
 		}
 		reads.read++
-		if got.answer != nil && secretsECSTaskRefsSecret(*got.answer, res, rc) {
+		if secretsECSTaskRefsSecret(*got.answer, res, rc) {
 			ids = append(ids, got.item.ID)
 		}
 	}

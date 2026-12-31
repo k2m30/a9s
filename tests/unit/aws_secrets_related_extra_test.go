@@ -3,6 +3,7 @@ package unit_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -355,6 +356,32 @@ func TestRelated_Secrets_ECSTask_Truncated(t *testing.T) {
 	}
 	if !result.Truncated() {
 		t.Errorf("Truncated = false, want true (cache is truncated)")
+	}
+}
+
+// ClientException covers a caller without permission to use the definition:
+// https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_DescribeTaskDefinition.html#API_DescribeTaskDefinition_Errors
+func TestRelated_Secrets_ECSTask_RefusedDefinitionIsNoZero(t *testing.T) {
+	const taskDefARN = "arn:aws:ecs:us-east-1:123456789012:task-definition/api-task:7"
+	source := secretsSourceWithARN("arn:aws:secretsmanager:us-east-1:123456789012:secret:prod/db/password", "prod/db/password")
+	clients := &awsclient.ServiceClients{ECS: &fakeECSForSvcPivots{
+		describeTaskDefFn: func(*ecs.DescribeTaskDefinitionInput) (*ecs.DescribeTaskDefinitionOutput, error) {
+			return nil, &ecstypes.ClientException{Message: aws.String("Unable to describe task definition.")}
+		},
+	}}
+	cache := resource.ResourceCache{"ecs-task": {Resources: []resource.Resource{{
+		ID:        "task-abc123",
+		Fields:    map[string]string{"task_definition": taskDefARN},
+		RawStruct: ecstypes.Task{TaskDefinitionArn: aws.String(taskDefARN)},
+	}}}}
+
+	result := secretsCheckerByTarget(t, "ecs-task")(context.Background(), clients, source, cache)
+
+	if result.State() != domain.RelatedUnknown && !result.Truncated() {
+		t.Errorf("count = %d reads as exact, want it not proven", result.Count())
+	}
+	if err := result.Failure(); err == nil || !strings.Contains(err.Error(), "DescribeTaskDefinition") {
+		t.Errorf("failure = %v, want the refused DescribeTaskDefinition", err)
 	}
 }
 
