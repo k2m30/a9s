@@ -208,6 +208,7 @@ func newFakeIAMWithNoSuchEntityRole() *fakeIAMForTGW {
 // ---------------------------------------------------------------------------
 
 type fakeASGForNG struct {
+	awsclient.ASGDescribeInstanceRefreshesAPI
 	describeAutoScalingGroupsFn func(*autoscaling.DescribeAutoScalingGroupsInput) (*autoscaling.DescribeAutoScalingGroupsOutput, error)
 }
 

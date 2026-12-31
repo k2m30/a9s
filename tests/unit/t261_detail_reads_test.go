@@ -422,7 +422,6 @@ func TestT261_TransferAgreement_OneProfileDenied(t *testing.T) {
 // the reason, or the issue that plans one.
 var t261NoDetailReads = map[string]string{
 	"ecs":                    "the full describe is on the page; services and instances are related rows",
-	"asg":                    "planned by issue #261",
 	"ebs":                    "a bad volume status is already a finding",
 	"ebs-snap":               "the account share list needs a new call and permission; public sharing is already checked",
 	"ami":                    "the describe answer is full; launch permissions need a new call for a rare question",

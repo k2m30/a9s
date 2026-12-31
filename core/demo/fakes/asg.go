@@ -96,6 +96,20 @@ func (f *ASGFake) DescribeLifecycleHooks(_ context.Context, input *autoscaling.D
 	return &autoscaling.DescribeLifecycleHooksOutput{LifecycleHooks: f.fix.LifecycleHooks[name]}, nil
 }
 
+// DescribeInstanceRefreshes returns the group's refreshes, newest first, as
+// AWS sorts them.
+func (f *ASGFake) DescribeInstanceRefreshes(_ context.Context, input *autoscaling.DescribeInstanceRefreshesInput, _ ...func(*autoscaling.Options)) (*autoscaling.DescribeInstanceRefreshesOutput, error) {
+	name := aws.ToString(input.AutoScalingGroupName)
+	if !f.hasGroup(name) {
+		return nil, &smithy.GenericAPIError{Code: "ValidationError", Message: "AutoScalingGroup name not found - AutoScalingGroup " + name + " not found", Fault: smithy.FaultClient}
+	}
+	refreshes := f.fix.InstanceRefreshes[name]
+	if limit := int(aws.ToInt32(input.MaxRecords)); limit > 0 && len(refreshes) > limit {
+		refreshes = refreshes[:limit]
+	}
+	return &autoscaling.DescribeInstanceRefreshesOutput{InstanceRefreshes: refreshes}, nil
+}
+
 // hasGroup reports whether the fixtures register this Auto Scaling group.
 func (f *ASGFake) hasGroup(name string) bool {
 	return slices.ContainsFunc(f.fix.AutoScalingGroups, func(g asgtypes.AutoScalingGroup) bool {

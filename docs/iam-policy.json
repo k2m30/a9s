@@ -17,6 +17,7 @@
         "athena:GetWorkGroup",
         "athena:ListWorkGroups",
         "autoscaling:DescribeAutoScalingGroups",
+        "autoscaling:DescribeInstanceRefreshes",
         "autoscaling:DescribeLaunchConfigurations",
         "autoscaling:DescribeLifecycleHooks",
         "autoscaling:DescribeNotificationConfigurations",

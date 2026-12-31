@@ -16,6 +16,8 @@ detail_hashes:
   LaunchConfigurationName: afe24347839ae90f
   HealthCheckType: 740696e689c69d20
   HealthCheckGracePeriod: 53c28310d3a7215c
+  LifecycleHooks: 2590be5d13ee0ff2
+  InstanceRefresh: b0e9e0dca6befa14
   TargetGroupARNs: 1bd113223d22ad2d
   LoadBalancerNames: 9ac7d804f915f866
   SuspendedProcesses: 6098ab88e80f2f19
@@ -53,6 +55,8 @@ detail:
   - LaunchConfigurationName
   - HealthCheckType
   - HealthCheckGracePeriod
+  - LifecycleHooks
+  - InstanceRefresh
   - TargetGroupARNs
   - LoadBalancerNames
   - SuspendedProcesses

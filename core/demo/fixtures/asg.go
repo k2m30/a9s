@@ -6,6 +6,7 @@ package fixtures
 import (
 	"encoding/base64"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	asgtypes "github.com/aws/aws-sdk-go-v2/service/autoscaling/types"
@@ -25,6 +26,8 @@ type ASGFixtures struct {
 	// LifecycleHooks maps ASG name → []LifecycleHook — reverse-scanned by
 	// checkASGSNS for SNS-ARN NotificationTargetARN values.
 	LifecycleHooks map[string][]asgtypes.LifecycleHook
+	// InstanceRefreshes maps ASG name → its refreshes, newest first.
+	InstanceRefreshes map[string][]asgtypes.InstanceRefresh
 }
 
 // NewASGFixtures builds and returns a fully-populated ASGFixtures struct.
@@ -38,6 +41,17 @@ var sharedASGFixtures = shared(func() *ASGFixtures {
 		LaunchConfigurations:       lcs,
 		NotificationConfigurations: buildASGNotificationConfigurations(),
 		LifecycleHooks:             buildASGLifecycleHooks(),
+		InstanceRefreshes: map[string][]asgtypes.InstanceRefresh{
+			"acme-web-prod-asg": {{
+				AutoScalingGroupName: aws.String("acme-web-prod-asg"),
+				InstanceRefreshId:    aws.String("08b91cf7-8fa6-48af-b6a6-d227f40f1b9b"),
+				Status:               asgtypes.InstanceRefreshStatusInProgress,
+				StatusReason:         aws.String("Waiting for instances to warm up before continuing. For example: i-0a1b2c3d4e5f60004 is warming up."),
+				PercentageComplete:   aws.Int32(40),
+				InstancesToUpdate:    aws.Int32(3),
+				StartTime:            aws.Time(time.Now().UTC().Add(-25 * time.Minute)),
+			}},
+		},
 	}
 })
 

@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   priority order, each with action and statement.
 - The detail of an SES identity shows its DKIM status and tokens, its MAIL FROM
   domain and why verification failed.
+- The detail of an Auto Scaling group shows its lifecycle hooks and its newest
+  instance refresh. This needs one more read permission,
+  `autoscaling:DescribeInstanceRefreshes`, in `docs/iam-policy.json`.
 
 ### Changed
 

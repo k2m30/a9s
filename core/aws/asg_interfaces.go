@@ -33,6 +33,11 @@ type ASGDescribeLifecycleHooksAPI interface {
 	DescribeLifecycleHooks(ctx context.Context, params *autoscaling.DescribeLifecycleHooksInput, optFns ...func(*autoscaling.Options)) (*autoscaling.DescribeLifecycleHooksOutput, error)
 }
 
+// ASGDescribeInstanceRefreshesAPI defines the interface for the AutoScaling DescribeInstanceRefreshes operation.
+type ASGDescribeInstanceRefreshesAPI interface {
+	DescribeInstanceRefreshes(ctx context.Context, params *autoscaling.DescribeInstanceRefreshesInput, optFns ...func(*autoscaling.Options)) (*autoscaling.DescribeInstanceRefreshesOutput, error)
+}
+
 // ASGAPI is the aggregate interface covering all AutoScaling operations used by a9s fetchers.
 // *autoscaling.Client structurally satisfies this interface.
 type ASGAPI interface {
@@ -41,4 +46,5 @@ type ASGAPI interface {
 	ASGDescribeLaunchConfigurationsAPI
 	ASGDescribeNotificationConfigurationsAPI
 	ASGDescribeLifecycleHooksAPI
+	ASGDescribeInstanceRefreshesAPI
 }

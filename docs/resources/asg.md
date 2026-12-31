@@ -193,6 +193,15 @@ Notes:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every Warning/Broken row carries a specific cause in the Status column (`delete in progress`, `<N unhealthy instance(s)>`, `<N> of <M> instances in service`, `scaling suspended`, `latest scaling activity failed`), so triage decisions ("which ASG do I open first?") are possible directly from the list.
 
+### 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the group's hooks and refresh. List views are never affected.
+
+- AWS API: `DescribeLifecycleHooks`, `DescribeInstanceRefreshes`
+- Payload: every lifecycle hook, and the newest instance refresh (AWS sorts them newest first and keeps six weeks), as AWS returns them
+- Cache: none — an operator watches the refresh move
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (CloudWatch `GroupDesiredCapacity` vs `GroupInServiceInstances` delta sustained).

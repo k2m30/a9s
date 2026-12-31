@@ -64,6 +64,7 @@ func computeDefaultViews() map[string]ViewDef {
 				{Path: "MinSize"}, {Path: "MaxSize"}, {Path: "DesiredCapacity"},
 				{Path: "AvailabilityZones"}, {Path: "LaunchConfigurationName"},
 				{Path: "HealthCheckType"}, {Path: "HealthCheckGracePeriod"},
+				{Path: "LifecycleHooks"}, {Path: "InstanceRefresh"},
 				{Path: "TargetGroupARNs"}, {Path: "LoadBalancerNames"},
 				{Path: "SuspendedProcesses"}, {Path: "TerminationPolicies"},
 				{Path: "VPCZoneIdentifier"}, {Path: "CreatedTime"}, {Path: "Tags"},

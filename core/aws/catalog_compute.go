@@ -654,10 +654,12 @@ var computeTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // stati
 		Children: []domain.ChildViewDef{
 			{ChildType: "asg_activities", Key: "enter", ContextKeys: map[string]string{"asg_name": "asg_name"}, DisplayNameKey: "asg_name"},
 		},
-		Color:          colorAnyFindingOrHealthy,
-		StateEnum:      asgStatuses,
-		UnknownState:   CodeASGUnrecognisedStatus,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.AutoScaling} }),
+		ComputedDetailPaths: []string{"LifecycleHooks", "InstanceRefresh"},
+		DetailEnrich:        enrichASG,
+		Color:               colorAnyFindingOrHealthy,
+		StateEnum:           asgStatuses,
+		UnknownState:        CodeASGUnrecognisedStatus,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.AutoScaling} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchAutoScalingGroupsPage(ctx, c.AutoScaling, continuationToken)
 		}),

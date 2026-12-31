@@ -224,7 +224,7 @@ func byRegion(quotas []RequestQuota, regions map[RegionQuota][]string) []Request
 // no request rate per account. The retryer alone answers their throttles.
 var operationsWithoutQuota = []string{ //nolint:gochecknoglobals // static list of AWS operations
 	"athena.GetWorkGroup", "athena.ListWorkGroups",
-	"autoscaling.DescribeAutoScalingGroups", "autoscaling.DescribeLaunchConfigurations",
+	"autoscaling.DescribeAutoScalingGroups", "autoscaling.DescribeInstanceRefreshes", "autoscaling.DescribeLaunchConfigurations",
 	"autoscaling.DescribeLifecycleHooks", "autoscaling.DescribeNotificationConfigurations",
 	"autoscaling.DescribeScalingActivities",
 	"backup.DescribeBackupVault", "backup.DescribeRegionSettings", "backup.GetBackupPlan", "backup.GetBackupSelection",

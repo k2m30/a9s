@@ -38,3 +38,15 @@ func TestT261_SES_ShowsWhichDNSRecordIsMissing(t *testing.T) {
 	failed, _ := t261b1Open(t, "ses", "ses-failed.acme-corp.com")
 	failed.wantShown(t, "VerificationInfo", "HOST_NOT_FOUND")
 }
+
+// DescribeAutoScalingGroups returns neither the hooks an instance waits in nor
+// the refresh that is replacing them.
+func TestT261_ASG_ShowsWhyInstancesWaitAndWhereTheRefreshIs(t *testing.T) {
+	page, _ := t261b1Open(t, "asg", "acme-web-prod-asg")
+	for _, want := range []string{"acme-web-prod-drain-hook", "EC2_INSTANCE_TERMINATING", "HeartbeatTimeout: 300"} {
+		page.wantShown(t, "LifecycleHooks", want)
+	}
+	for _, want := range []string{"InProgress", "warming up", "PercentageComplete: 40"} {
+		page.wantShown(t, "InstanceRefresh", want)
+	}
+}

@@ -1998,6 +1998,17 @@ func (w t576AutoScaling) DescribeAutoScalingGroups(ctx context.Context, in *auto
 	return res, err
 }
 
+func (w t576AutoScaling) DescribeInstanceRefreshes(ctx context.Context, in *autoscaling.DescribeInstanceRefreshesInput, o ...func(*autoscaling.Options)) (*autoscaling.DescribeInstanceRefreshesOutput, error) {
+	if err := w.inj.before("AutoScaling", "DescribeInstanceRefreshes", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		DescribeInstanceRefreshes(context.Context, *autoscaling.DescribeInstanceRefreshesInput, ...func(*autoscaling.Options)) (*autoscaling.DescribeInstanceRefreshesOutput, error)
+	}).DescribeInstanceRefreshes(ctx, in, o...)
+	w.inj.after("AutoScaling", "DescribeInstanceRefreshes", in, res)
+	return res, err
+}
+
 func (w t576AutoScaling) DescribeLaunchConfigurations(ctx context.Context, in *autoscaling.DescribeLaunchConfigurationsInput, o ...func(*autoscaling.Options)) (*autoscaling.DescribeLaunchConfigurationsOutput, error) {
 	if err := w.inj.before("AutoScaling", "DescribeLaunchConfigurations", in); err != nil {
 		return nil, err
