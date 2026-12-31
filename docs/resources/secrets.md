@@ -256,6 +256,6 @@ secrets — SECRETS & CONFIG. Status key: `status` — the stored value the colu
 | ecs-task | ECS Tasks | yes |
 | logs | Log Groups | yes |
 | role | IAM Roles | yes |
-| sns | SNS Topics | no |
+| sns | SNS Topics | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

@@ -178,9 +178,9 @@ athena — DATA & ANALYTICS. Status key: `state` — the stored value the column
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| s3 | S3 Buckets (results) | no |
+| s3 | S3 Buckets (results) | yes |
 | kms | KMS Keys | yes |
-| logs | Log Groups | no |
+| logs | Log Groups | yes |
 | role | IAM Roles | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

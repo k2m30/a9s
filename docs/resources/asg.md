@@ -252,7 +252,7 @@ asg — COMPUTE. Status key: `status` — the stored value the column sorts by a
 | --- | --- | --- |
 | ec2 | EC2 Instances | no |
 | tg | Target Groups | yes |
-| subnet | Subnets | no |
+| subnet | Subnets | yes |
 | alarm | CloudWatch Alarms | yes |
 | ng | EKS Node Groups | yes |
 | ami | AMI | no |

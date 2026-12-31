@@ -235,7 +235,7 @@ dbc-snap — DATABASES & STORAGE. Status key: `status` — the stored value the 
 | --- | --- | --- |
 | dbc | DB Cluster | yes |
 | kms | KMS Key | no |
-| vpc | VPC | no |
+| vpc | VPC | yes |
 | backup | Backup Plans | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

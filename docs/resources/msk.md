@@ -255,14 +255,14 @@ msk — MESSAGING. Status key: `state` — the stored value the column sorts by 
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
 | alarm | CW Alarms | yes |
-| sg | Security Groups | no |
+| sg | Security Groups | yes |
 | kms | KMS Key | no |
 | lambda | Lambda Functions | yes |
 | cfn | CloudFormation | yes |
-| subnet | Subnets | no |
+| subnet | Subnets | yes |
 | vpc | VPC | no |
-| logs | Log Groups | no |
-| s3 | S3 (broker logs) | no |
+| logs | Log Groups | yes |
+| s3 | S3 (broker logs) | yes |
 | secrets | Secrets Manager | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

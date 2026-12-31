@@ -223,7 +223,7 @@ cfn — CI/CD. Status key: `status` — the stored value the column sorts by and
 | --- | --- | --- |
 | role | IAM Roles | no |
 | cfn | Related Stacks | yes |
-| sns | SNS Topics | no |
+| sns | SNS Topics | yes |
 | s3 | S3 (stack resources) | yes |
 | eb-rule | EventBridge Rules | yes |
 | ct-events | CloudTrail Events | no |

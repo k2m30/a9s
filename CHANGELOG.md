@@ -62,6 +62,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same time.
 - The detail of an IAM policy shows the document of the listed default version
   when `GetPolicy` is refused. It showed no document.
+- The related panel counts a target that a resource names only when the target
+  exists. A Lambda function whose role was deleted, or a snapshot whose volume
+  was deleted, reads a dimmed `(0)`; it read `(1)` and Enter opened an empty
+  list. A target that could not be read keeps the `+` and its error.
+- The related panel reads the first page of a list it needs when that list was
+  not loaded yet, so a row that was blank or counted a name now has its count.
+
+### Fixed
+
+- a9s no longer calls `kms:DescribeKey` for a predefined alias
+  (`alias/aws/sqs`). On an alias that has no key yet, that call makes AWS KMS
+  associate one, and a9s only reads.
 
 ## [3.62.0] - 2026-12-30
 

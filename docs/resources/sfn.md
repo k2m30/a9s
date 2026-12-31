@@ -207,10 +207,10 @@ sfn — MESSAGING. Status key: `state` — the column naming it is the status co
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
 | alarm | CloudWatch Alarms | yes |
-| logs | Log Groups | no |
+| logs | Log Groups | yes |
 | role | IAM Role | no |
 | eb-rule | EventBridge Rules | yes |
 | kms | KMS Key | no |
-| lambda | Lambda Functions | no |
+| lambda | Lambda Functions | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

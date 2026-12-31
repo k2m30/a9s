@@ -185,8 +185,8 @@ tg — NETWORKING. Status key: `health_summary` — the stored value the column 
 | ecs-svc | ECS Services | yes |
 | asg | Auto Scaling Groups | yes |
 | alarm | CW Alarms | yes |
-| vpc | VPC | no |
-| cfn | CloudFormation | no |
+| vpc | VPC | yes |
+| cfn | CloudFormation | yes |
 | ec2 | EC2 Instances | no |
 | lambda | Lambda Functions | no |
 | ct-events | CloudTrail Events | no |

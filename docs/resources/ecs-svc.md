@@ -318,20 +318,20 @@ ecs-svc — COMPUTE. Status key: `status` — the stored value the column sorts 
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| ecs | ECS Clusters | no |
-| tg | Target Groups | no |
+| ecs | ECS Clusters | yes |
+| tg | Target Groups | yes |
 | alarm | CloudWatch Alarms | yes |
 | elb | Load Balancers | yes |
 | logs | Log Groups | yes |
-| sg | Security Groups | no |
+| sg | Security Groups | yes |
 | role | IAM Role | no |
 | cfn | CloudFormation Stacks | yes |
 | ct-events | CloudTrail Events | no |
 | eb-rule | EventBridge Rules | yes |
 | ecr | ECR Repositories | yes |
 | ecs-task | ECS Tasks | yes |
-| secrets | Secrets | no |
+| secrets | Secrets | yes |
 | sfn | Step Functions | yes |
-| subnet | Subnets | no |
+| subnet | Subnets | yes |
 | vpc | VPC | yes |
 <!-- END GENERATED: related -->

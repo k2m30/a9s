@@ -429,14 +429,14 @@ lambda — COMPUTE. Status key: `state` — the stored value the column sorts by
 | role | IAM Roles | no |
 | alarm | CW Alarms | yes |
 | logs | Log Groups | yes |
-| sg | Security Groups | no |
-| vpc | VPC | no |
+| sg | Security Groups | yes |
+| vpc | VPC | yes |
 | kms | KMS Key | no |
 | sqs | SQS Queues | yes |
 | cfn | CloudFormation | yes |
 | eb-rule | EventBridge Rules | yes |
-| subnet | Subnets | no |
-| efs | EFS File Systems | no |
+| subnet | Subnets | yes |
+| efs | EFS File Systems | yes |
 | apigw | API Gateways | yes |
 | cf | CloudFront | yes |
 | ddb | DynamoDB Tables | yes |

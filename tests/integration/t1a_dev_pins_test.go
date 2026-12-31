@@ -46,7 +46,7 @@ func TestT1aDev_StateWitnessesAfterTheSweep(t *testing.T) {
 		"ebs":        {11, 7},
 		"eb":         {12, 5},
 		"kms":        {25, 11},
-		"lambda":     {44, 11},
+		"lambda":     {45, 11},
 		"redshift":   {36, 30},
 		"vpc":        {9, 2},
 		"opensearch": {15, 12},

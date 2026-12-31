@@ -324,8 +324,8 @@ ecs-task — COMPUTE. Status key: `status` — the stored value the column sorts
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| ecs-svc | ECS Services | no |
-| ecs | ECS Clusters | no |
+| ecs-svc | ECS Services | yes |
+| ecs | ECS Clusters | yes |
 | logs | Log Groups | yes |
 | role | IAM Role | yes |
 | alarm | CloudWatch Alarms | yes |
@@ -336,5 +336,5 @@ ecs-task — COMPUTE. Status key: `status` — the stored value the column sorts
 | secrets | Secrets | yes |
 | sg | Security Groups | yes |
 | ssm | SSM Parameters | yes |
-| subnet | Subnets | no |
+| subnet | Subnets | yes |
 <!-- END GENERATED: related -->

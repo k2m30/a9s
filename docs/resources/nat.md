@@ -178,11 +178,11 @@ nat — NETWORKING. Status key: `state` — the stored value the column sorts by
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| vpc | VPCs | no |
-| subnet | Subnets | no |
+| vpc | VPCs | yes |
+| subnet | Subnets | yes |
 | rtb | Route Tables | yes |
 | alarm | CloudWatch Alarms | yes |
-| eip | Elastic IPs | no |
+| eip | Elastic IPs | yes |
 | eni | Network Interfaces | no |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

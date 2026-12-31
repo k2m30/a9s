@@ -14,14 +14,14 @@ Every row is exactly one of these. `(?)` is never shown.
 | Row shows | Meaning | Enter |
 |-----------|---------|-------|
 | `Name (N)` | Found N (complete scan). | opens the N targets (N=1 → straight to its detail) |
-| `Name (N+)` / `Name (0+)` | Found N so far, and a row of this relationship may be missing — the target list is **truncated**, or a reference the source names produced no row. | opens the found targets / population; the list shows "m for more" |
-| `Name (0)` dimmed | Complete search, found nothing — a proven zero. | — (dead end, cursor skips) |
+| `Name (N+)` / `Name (0+)` | Found N so far, and a row of this relationship may be missing — the target list is **truncated**, or a target the source names could not be read. | opens the found targets / population; the list shows "m for more" |
+| `Name (0)` dimmed | Complete search, found nothing — a proven zero. A target the source still names but AWS no longer has is not counted, so a source whose only target was deleted reads `(0)`. | — (dead end, cursor skips) |
 | `Name` (no count) | Couldn't count (Unknown), nothing was searched (no discovery path, or nothing to search with), heuristic candidates, or navigates via a server-side filter (Deferred). | drills in |
 | `Name —` dimmed | The check errored. | — (dead end); the error shows in the error window + `!` log, **Ctrl+R** retries |
 | `Name` dimmed, no count | Still checking (transient). | — (resolves into one of the above) |
 
-The **"+"** means only "the target list is truncated, so after Enter there is
-*m for more*". **`0+` and `10+` are the same case** (N found so far, list
+The **"+"** means "a row may be missing": the target list is truncated, so
+after Enter there is *m for more*, or a named target could not be read. **`0+` and `10+` are the same case** (N found so far, list
 truncated), not two — the number is how many were found, the `+` is the
 truncation marker. There is no separate "zero" result and no "approximate": a
 truncated scan sets `Truncated` for any N via one helper (`relatedResultTrunc`).
@@ -55,6 +55,7 @@ type RelatedCheckResult struct {
     coverage    RelatedCoverage   // Coverage(): how far the lookup searched (see below)
     region      string            // Region(): the Region the answer was read in, when not the session's
     failure     error             // Failure(): a read that failed beside the answer; never decides the state
+    rows        []Resource        // Rows(): the counted rows a by-ID read returned; the runtime adds them to the session
 }
 ```
 
@@ -67,8 +68,8 @@ Every result carries a coverage, read through `Coverage()`:
 | `CoverageNoPath` | Nothing was searched: AWS records no link the lookup can read, or it had nothing to search with. | `NoDiscoveryPath(target)`, `KnownRelated(target, nil, false)`, every non-Resolved state |
 | `CoverageHeuristic` | The matches share a property with the source rather than a link AWS records. Candidates stay candidates however much of the list was read, so this outranks `CoveragePartial`. | `HeuristicRelated(target, ids)`, `PartialScan()` over it when the scan stopped short |
 
-`relatedResultTrunc` and `relatedRefs` answer a complete search that found
-nothing with `ProvenZero`. `EffectiveState` folds a resolved `CoverageNoPath`
+`relatedAnswer` answers a complete search that found nothing with
+`ProvenZero`. `EffectiveState` folds a resolved `CoverageNoPath`
 into `RelatedUnknown` and `CoverageHeuristic` into `RelatedDeferred` (blank,
 navigating to the candidates), so the three deciders below keep taking
 `(state, count, truncated)`. A paginated AWS read inside a checker goes
@@ -93,17 +94,23 @@ Reverse-scan checkers set the truncation flag through
 count (so a truncated scan that found 10 shows `(10+)`, and one that found 0
 shows `(0+)` — same path).
 
-A checker whose source names the rows — a task definition naming its log
-groups, a task naming its roles, a secret naming its rotation function — reads
-its references through `listedRefs`, and there the references are a closed set:
-a page of the target list nobody read can hold more rows of that type, but none
-this source named. Such a pivot reports an exact count as soon as every named
-reference produced a row, however far the target list was read, and a lower
-bound whenever one produced none — the reference was unreadable, or its row
-sits on a page nobody read. The resolvers are syntactic, so a bare name and an
-ARN of an account the session has not learned yet both resolve without proving
-the row is there; `listedRefs` therefore reports the bound, and the caller
-folds in only the truncation of its own source.
+A checker whose source names its targets — a task definition naming its log
+groups, a task naming its roles, a secret naming its rotation function — hands
+the references to `namedTargets` (`core/aws/related_shared.go`), and there the
+count is the rows Enter opens:
+
+| A named target | Counted | Row |
+|----------------|---------|-----|
+| has a row in the list, or a by-ID read returned it | yes | — |
+| has no row, and the read that would show it was whole | no | exact; `(0)` dimmed when none is left |
+| has no row on a truncated list, and its type has no by-ID read | no | `+` |
+| could not be read | no | `+` and the failure in the error log; the error row when nothing else was found |
+| belongs to an account the reference names and the session is not in, or cannot be read as a reference | no | `+` |
+
+A reference without an account (a bucket name, the VPC of a hosted zone) reads
+as this account's, so one that belongs to another account reads `(0)`. The
+references are a closed set: once every one has a row the count is exact,
+however far the target list was read.
 
 ---
 

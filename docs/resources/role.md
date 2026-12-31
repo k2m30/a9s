@@ -208,7 +208,7 @@ role — SECURITY & IAM. Status key: `state` — the column naming it is the sta
 | policy | IAM Policies | yes |
 | ec2 | EC2 Instances | yes |
 | eks | EKS Clusters | yes |
-| iam-group | IAM Groups (trust) | no |
-| iam-user | IAM Users (trust) | no |
+| iam-group | IAM Groups (trust) | yes |
+| iam-user | IAM Users (trust) | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

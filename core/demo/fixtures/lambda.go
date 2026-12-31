@@ -71,6 +71,9 @@ const (
 	// LambdaOnFailureDestination is the only function with no dead-letter
 	// queue whose failed asynchronous events go to an on-failure destination.
 	LambdaOnFailureDestination = S3NotifierLambdaName
+	// LambdaGoneRole is the only function whose execution role was deleted
+	// after the function was made: Lambda keeps naming it.
+	LambdaGoneRole = "acme-legacy-report"
 )
 
 // NewLambdaFixtures builds and returns a fully-populated LambdaFixtures struct.
@@ -764,17 +767,18 @@ func buildLambdaFunctions() []lambdatypes.FunctionConfiguration {
 	}
 
 	// The functions an EventBridge rule and a Secrets Manager rotation invoke
-	// (eventbridge.go, secrets.go).
-	for _, fn := range []struct{ name, desc string }{
-		{"db-backup-trigger", "Starts the nightly database backup"},
-		{"daily-report-generator", "Generates and emails the daily ops report"},
-		{"rotate-api-key", "Rotates the prod/app API key secret"},
-		{LambdaCrossAccountPolicy, "Receives order callbacks from the partner account"},
+	// (eventbridge.go, secrets.go), and the single-purpose witnesses.
+	for _, fn := range []struct{ name, desc, role string }{
+		{"db-backup-trigger", "Starts the nightly database backup", lambdaProdRoleARN},
+		{"daily-report-generator", "Generates and emails the daily ops report", lambdaProdRoleARN},
+		{"rotate-api-key", "Rotates the prod/app API key secret", lambdaProdRoleARN},
+		{LambdaCrossAccountPolicy, "Receives order callbacks from the partner account", lambdaProdRoleARN},
+		{LambdaGoneRole, "Builds the monthly report of the retired billing system", "arn:aws:iam::123456789012:role/acme-legacy-report-role"},
 	} {
 		fns = append(fns, lambdatypes.FunctionConfiguration{
 			FunctionName:     aws.String(fn.name),
 			FunctionArn:      aws.String("arn:aws:lambda:us-east-1:123456789012:function:" + fn.name),
-			Role:             aws.String(lambdaProdRoleARN),
+			Role:             aws.String(fn.role),
 			Runtime:          lambdatypes.RuntimePython312,
 			MemorySize:       aws.Int32(256),
 			Timeout:          aws.Int32(60),
@@ -854,5 +858,5 @@ func buildLambdaEventSourceMappings(fns []lambdatypes.FunctionConfiguration) []l
 }
 
 func init() {
-	Register(Pin{ShortName: "lambda", Rows: 44, Issues: 6})
+	Register(Pin{ShortName: "lambda", Rows: 45, Issues: 6})
 }

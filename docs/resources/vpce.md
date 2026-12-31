@@ -242,11 +242,11 @@ vpce — NETWORKING. Status key: `state` — the stored value the column sorts b
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| subnet | Subnets | no |
-| sg | Security Groups | no |
-| rtb | Route Tables | no |
+| subnet | Subnets | yes |
+| sg | Security Groups | yes |
+| rtb | Route Tables | yes |
 | eni | Network Interfaces | no |
-| vpc | VPC | no |
+| vpc | VPC | yes |
 | alarm | CloudWatch Alarms | yes |
 | logs | Log Groups | yes |
 | r53 | Route 53 Zones | yes |

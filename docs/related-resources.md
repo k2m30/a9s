@@ -1329,47 +1329,47 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | ec2 | ng | EKS Node Groups | yes |
 | ec2 | cfn | CloudFormation Stacks | yes |
 | ec2 | eip | Elastic IPs | yes |
-| ec2 | ebs | EBS Volumes | no |
+| ec2 | ebs | EBS Volumes | yes |
 | ec2 | ebs-snap | EBS Snapshots | yes |
 | ec2 | ct-events | CloudTrail Events | no |
-| ec2 | sg | Security Groups | no |
-| ec2 | vpc | VPC | no |
+| ec2 | sg | Security Groups | yes |
+| ec2 | vpc | VPC | yes |
 | ec2 | role | IAM Role | no |
 | ec2 | ami | AMI | no |
 | ec2 | eni | Network Interfaces | no |
-| ec2 | subnet | Subnet | no |
-| ec2 | kms | KMS Keys | yes |
+| ec2 | subnet | Subnet | yes |
+| ec2 | kms | KMS Keys | no |
 | ec2 | logs | Log Groups | yes |
 | ec2 | backup | Backup Plans | yes |
-| ecs-svc | ecs | ECS Clusters | no |
-| ecs-svc | tg | Target Groups | no |
+| ecs-svc | ecs | ECS Clusters | yes |
+| ecs-svc | tg | Target Groups | yes |
 | ecs-svc | alarm | CloudWatch Alarms | yes |
 | ecs-svc | elb | Load Balancers | yes |
 | ecs-svc | logs | Log Groups | no |
-| ecs-svc | sg | Security Groups | no |
+| ecs-svc | sg | Security Groups | yes |
 | ecs-svc | role | IAM Role | no |
 | ecs-svc | cfn | CloudFormation Stacks | yes |
 | ecs-svc | ct-events | CloudTrail Events | no |
 | ecs-svc | eb-rule | EventBridge Rules | yes |
 | ecs-svc | ecr | ECR Repositories | yes |
 | ecs-svc | ecs-task | ECS Tasks | yes |
-| ecs-svc | secrets | Secrets | no |
+| ecs-svc | secrets | Secrets | yes |
 | ecs-svc | sfn | Step Functions | yes |
-| ecs-svc | subnet | Subnets | no |
+| ecs-svc | subnet | Subnets | yes |
 | ecs-svc | vpc | VPC | yes |
 | ecs | ecs-svc | ECS Services | yes |
 | ecs | alarm | CloudWatch Alarms | yes |
 | ecs | cfn | CloudFormation Stacks | yes |
 | ecs | kms | KMS Key | no |
 | ecs | asg | Auto Scaling Groups | yes |
-| ecs | ec2 | EC2 Instances | yes |
+| ecs | ec2 | EC2 Instances | no |
 | ecs | ct-events | CloudTrail Events | no |
 | ecs | ecs-task | ECS Tasks | yes |
 | ecs | logs | Log Groups | yes |
-| ecs-task | ecs-svc | ECS Services | no |
-| ecs-task | ecs | ECS Clusters | no |
+| ecs-task | ecs-svc | ECS Services | yes |
+| ecs-task | ecs | ECS Clusters | yes |
 | ecs-task | logs | Log Groups | no |
-| ecs-task | role | IAM Role | yes |
+| ecs-task | role | IAM Role | no |
 | ecs-task | alarm | CloudWatch Alarms | yes |
 | ecs-task | ct-events | CloudTrail Events | no |
 | ecs-task | ec2 | EC2 Instances | no |
@@ -1378,18 +1378,18 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | ecs-task | secrets | Secrets | yes |
 | ecs-task | sg | Security Groups | yes |
 | ecs-task | ssm | SSM Parameters | yes |
-| ecs-task | subnet | Subnets | no |
+| ecs-task | subnet | Subnets | yes |
 | lambda | role | IAM Roles | no |
 | lambda | alarm | CW Alarms | yes |
 | lambda | logs | Log Groups | yes |
-| lambda | sg | Security Groups | no |
-| lambda | vpc | VPC | no |
+| lambda | sg | Security Groups | yes |
+| lambda | vpc | VPC | yes |
 | lambda | kms | KMS Key | no |
-| lambda | sqs | SQS Queues | no |
+| lambda | sqs | SQS Queues | yes |
 | lambda | cfn | CloudFormation | no |
 | lambda | eb-rule | EventBridge Rules | no |
-| lambda | subnet | Subnets | no |
-| lambda | efs | EFS File Systems | no |
+| lambda | subnet | Subnets | yes |
+| lambda | efs | EFS File Systems | yes |
 | lambda | apigw | API Gateways | yes |
 | lambda | cf | CloudFront | yes |
 | lambda | ddb | DynamoDB Tables | no |
@@ -1406,11 +1406,11 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | lambda | ssm | SSM Parameters | yes |
 | asg | ec2 | EC2 Instances | no |
 | asg | tg | Target Groups | no |
-| asg | subnet | Subnets | no |
+| asg | subnet | Subnets | yes |
 | asg | alarm | CloudWatch Alarms | yes |
 | asg | ng | EKS Node Groups | yes |
 | asg | ami | AMI | no |
-| asg | elb | Load Balancers | no |
+| asg | elb | Load Balancers | yes |
 | asg | role | IAM Roles | no |
 | asg | sg | Security Groups | no |
 | asg | sns | SNS Topics | no |
@@ -1424,7 +1424,7 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | ebs | cfn | CloudFormation | yes |
 | ebs | ct-events | CloudTrail Events | no |
 | ebs-snap | ami | AMIs | yes |
-| ebs-snap | ebs | EBS Volume | no |
+| ebs-snap | ebs | EBS Volume | yes |
 | ebs-snap | ec2 | EC2 Instance | yes |
 | ebs-snap | kms | KMS Key | no |
 | ebs-snap | backup | Backup | yes |
@@ -1441,18 +1441,18 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | lt | ec2 | EC2 Instances | yes |
 | lt | kms | KMS Key | no |
 | lt | ng | EKS Node Groups | yes |
-| lt | sg | Security Groups | no |
-| lt | subnet | Subnets | no |
+| lt | sg | Security Groups | yes |
+| lt | subnet | Subnets | yes |
 | lt | ct-events | CloudTrail Events | no |
 | eks | ng | Node Groups | yes |
 | eks | alarm | CloudWatch Alarms | yes |
 | eks | cfn | CloudFormation Stacks | yes |
 | eks | logs | Log Groups | yes |
-| eks | sg | Security Groups | no |
-| eks | vpc | VPC | no |
+| eks | sg | Security Groups | yes |
+| eks | vpc | VPC | yes |
 | eks | role | IAM Role | no |
 | eks | kms | KMS Key | no |
-| eks | subnet | Subnets | no |
+| eks | subnet | Subnets | yes |
 | eks | ami | AMI | no |
 | eks | asg | Auto Scaling Groups | no |
 | eks | ec2 | EC2 Instances | no |
@@ -1461,39 +1461,39 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | ng | role | IAM Roles | no |
 | ng | asg | Auto Scaling Groups | yes |
 | ng | ec2 | EC2 Instances | no |
-| ng | sg | Security Groups | no |
+| ng | sg | Security Groups | yes |
 | ng | ami | AMI | no |
 | ng | ebs | EBS Volumes | no |
-| ng | subnet | Subnets | no |
+| ng | subnet | Subnets | yes |
 | ng | ct-events | CloudTrail Events | no |
 | elb | tg | Target Groups | yes |
 | elb | alarm | CW Alarms | yes |
-| elb | sg | Security Groups | no |
-| elb | vpc | VPC | no |
-| elb | cfn | CloudFormation | no |
+| elb | sg | Security Groups | yes |
+| elb | vpc | VPC | yes |
+| elb | cfn | CloudFormation | yes |
 | elb | acm | ACM Certificates | no |
 | elb | cf | CloudFront | no |
 | elb | eni | Network Interfaces | yes |
-| elb | s3 | S3 Buckets | no |
-| elb | subnet | Subnets | no |
+| elb | s3 | S3 Buckets | yes |
+| elb | subnet | Subnets | yes |
 | elb | waf | WAF Web ACLs | no |
 | elb | ct-events | CloudTrail Events | no |
-| tg | elb | Load Balancers | no |
+| tg | elb | Load Balancers | yes |
 | tg | ecs-svc | ECS Services | yes |
 | tg | asg | Auto Scaling Groups | yes |
 | tg | alarm | CW Alarms | yes |
-| tg | vpc | VPC | no |
-| tg | cfn | CloudFormation | no |
+| tg | vpc | VPC | yes |
+| tg | cfn | CloudFormation | yes |
 | tg | ec2 | EC2 Instances | no |
 | tg | lambda | Lambda Functions | no |
 | tg | ct-events | CloudTrail Events | no |
-| sg | vpc | VPC | no |
+| sg | vpc | VPC | yes |
 | sg | ec2 | EC2 Instances | yes |
 | sg | eni | Network Interfaces | yes |
 | sg | elb | Load Balancers | yes |
 | sg | lambda | Lambda Functions | yes |
-| sg | cfn | CloudFormation | no |
-| sg | sg | Referenced SGs | no |
+| sg | cfn | CloudFormation | yes |
+| sg | sg | Referenced SGs | yes |
 | sg | ct-events | CloudTrail Events | no |
 | vpc | subnet | Subnets | yes |
 | vpc | sg | Security Groups | yes |
@@ -1503,7 +1503,7 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | vpc | igw | Internet Gateways | yes |
 | vpc | rtb | Route Tables | yes |
 | vpc | vpce | VPC Endpoints | yes |
-| vpc | cfn | CloudFormation | no |
+| vpc | cfn | CloudFormation | yes |
 | vpc | eni | Network Interfaces | yes |
 | vpc | tgw | Transit Gateways | no |
 | vpc | ct-events | CloudTrail Events | no |
@@ -1512,48 +1512,48 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | subnet | nat | NAT Gateways | yes |
 | subnet | elb | Load Balancers | yes |
 | subnet | rtb | Route Tables | yes |
-| subnet | cfn | CloudFormation | no |
-| subnet | vpc | VPC | no |
+| subnet | cfn | CloudFormation | yes |
+| subnet | vpc | VPC | yes |
 | subnet | asg | Auto Scaling Groups | yes |
 | subnet | efs | EFS File Systems | no |
 | subnet | eks | EKS Clusters | yes |
 | subnet | vpce | VPC Endpoints | yes |
 | subnet | ct-events | CloudTrail Events | no |
 | rtb | subnet | Subnets | yes |
-| rtb | nat | NAT Gateways | no |
-| rtb | igw | Internet Gateways | no |
+| rtb | nat | NAT Gateways | yes |
+| rtb | igw | Internet Gateways | yes |
 | rtb | cfn | CloudFormation | yes |
-| rtb | vpc | VPC | no |
+| rtb | vpc | VPC | yes |
 | rtb | eni | Network Interfaces | no |
-| rtb | tgw | Transit Gateways | no |
+| rtb | tgw | Transit Gateways | yes |
 | rtb | vpce | VPC Endpoints | yes |
 | rtb | ct-events | CloudTrail Events | no |
-| nat | vpc | VPCs | no |
-| nat | subnet | Subnets | no |
+| nat | vpc | VPCs | yes |
+| nat | subnet | Subnets | yes |
 | nat | rtb | Route Tables | yes |
 | nat | alarm | CloudWatch Alarms | yes |
-| nat | eip | Elastic IPs | no |
+| nat | eip | Elastic IPs | yes |
 | nat | eni | Network Interfaces | no |
 | nat | ct-events | CloudTrail Events | no |
-| igw | vpc | VPCs | no |
+| igw | vpc | VPCs | yes |
 | igw | rtb | Route Tables | yes |
 | igw | ct-events | CloudTrail Events | no |
 | eip | ec2 | EC2 Instances | no |
 | eip | eni | Network Interfaces | no |
 | eip | nat | NAT Gateways | yes |
-| eip | asg | Auto Scaling Groups | no |
-| eip | cfn | CloudFormation | no |
+| eip | asg | Auto Scaling Groups | yes |
+| eip | cfn | CloudFormation | yes |
 | eip | ecs | ECS Clusters | no |
 | eip | ecs-svc | ECS Services | no |
 | eip | ecs-task | ECS Tasks | no |
 | eip | ct-events | CloudTrail Events | no |
-| vpce | subnet | Subnets | no |
-| vpce | sg | Security Groups | no |
-| vpce | rtb | Route Tables | no |
+| vpce | subnet | Subnets | yes |
+| vpce | sg | Security Groups | yes |
+| vpce | rtb | Route Tables | yes |
 | vpce | eni | Network Interfaces | no |
-| vpce | vpc | VPC | no |
+| vpce | vpc | VPC | yes |
 | vpce | alarm | CloudWatch Alarms | no |
-| vpce | logs | Log Groups | no |
+| vpce | logs | Log Groups | yes |
 | vpce | r53 | Route 53 Zones | no |
 | vpce | ct-events | CloudTrail Events | no |
 | tgw | vpc | VPCs | no |
@@ -1562,47 +1562,47 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | tgw | subnet | Subnets | no |
 | tgw | ct-events | CloudTrail Events | no |
 | eni | ec2 | EC2 Instances | no |
-| eni | sg | Security Groups | no |
-| eni | eip | Elastic IPs | no |
-| eni | vpc | VPC | no |
-| eni | subnet | Subnet | no |
-| eni | elb | Load Balancers | no |
+| eni | sg | Security Groups | yes |
+| eni | eip | Elastic IPs | yes |
+| eni | vpc | VPC | yes |
+| eni | subnet | Subnet | yes |
+| eni | elb | Load Balancers | yes |
 | eni | lambda | Lambda Functions | yes |
 | eni | nat | NAT Gateways | yes |
 | eni | vpce | VPC Endpoints | yes |
 | eni | ct-events | CloudTrail Events | no |
-| transfer | acm | ACM Certificates | no |
-| transfer | eip | Elastic IPs | no |
-| transfer | lambda | Lambda Functions | no |
-| transfer | logs | Log Groups | no |
+| transfer | acm | ACM Certificates | yes |
+| transfer | eip | Elastic IPs | yes |
+| transfer | lambda | Lambda Functions | yes |
+| transfer | logs | Log Groups | yes |
 | transfer | role | IAM Roles | no |
-| transfer | subnet | Subnets | no |
-| transfer | vpc | VPC | no |
-| transfer | vpce | VPC Endpoints | no |
+| transfer | subnet | Subnets | yes |
+| transfer | vpc | VPC | yes |
+| transfer | vpce | VPC Endpoints | yes |
 | transfer | ct-events | CloudTrail Events | no |
 | vpc-peer | rtb | Route Tables | yes |
 | vpc-peer | vpc | VPC | yes |
 | vpc-peer | ct-events | CloudTrail Events | no |
-| dbi | sg | Security Groups | no |
+| dbi | sg | Security Groups | yes |
 | dbi | kms | KMS Key | no |
-| dbi | subnet | Subnets | no |
+| dbi | subnet | Subnets | yes |
 | dbi | alarm | CloudWatch Alarms | yes |
 | dbi | dbi-snap | DB Instance Snapshots | yes |
 | dbi | logs | Log Groups | yes |
-| dbi | vpc | VPC | no |
+| dbi | vpc | VPC | yes |
 | dbi | secrets | Secrets Manager | yes |
-| dbi | dbc | RDS Clusters | no |
+| dbi | dbc | RDS Clusters | yes |
 | dbi | role | IAM Roles | no |
 | dbi | eni | Network Interfaces | no |
 | dbi | ct-events | CloudTrail Events | no |
 | s3 | trail | CloudTrail Trails | yes |
 | s3 | cf | CloudFront | yes |
-| s3 | lambda | Lambda (notifications) | no |
-| s3 | sns | SNS (notifications) | no |
-| s3 | sqs | SQS (notifications) | no |
+| s3 | lambda | Lambda (notifications) | yes |
+| s3 | sns | SNS (notifications) | yes |
+| s3 | sqs | SQS (notifications) | yes |
 | s3 | cfn | CloudFormation | no |
 | s3 | kms | KMS Key | no |
-| s3 | s3 | Access Log Bucket | no |
+| s3 | s3 | Access Log Bucket | yes |
 | s3 | athena | Athena WorkGroups | no |
 | s3 | glue | Glue Jobs | no |
 | s3 | backup | Backup Plans | no |
@@ -1619,43 +1619,43 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | redis | sg | Security Groups | yes |
 | redis | sns | SNS Topics | yes |
 | redis | subnet | Subnets | yes |
-| redis | vpc | VPC | no |
-| dbc | sg | Security Groups | no |
+| redis | vpc | VPC | yes |
+| dbc | sg | Security Groups | yes |
 | dbc | alarm | CloudWatch Alarms | yes |
 | dbc | logs | Log Groups | yes |
 | dbc | kms | KMS Key | no |
 | dbc | secrets | Secrets Manager | yes |
 | dbc | dbi | RDS Instances | yes |
 | dbc | dbc-snap | DB Cluster Snapshots | yes |
-| dbc | subnet | Subnets | no |
-| dbc | vpc | VPC | no |
+| dbc | subnet | Subnets | yes |
+| dbc | vpc | VPC | yes |
 | dbc | ct-events | CloudTrail Events | no |
 | ddb | kms | KMS Key | no |
 | ddb | alarm | CloudWatch Alarms | yes |
 | ddb | lambda | Lambda Functions | no |
-| ddb | kinesis | Kinesis Streams | no |
+| ddb | kinesis | Kinesis Streams | yes |
 | ddb | backup | Backup Plans | no |
 | ddb | vpce | VPC Endpoints | yes |
 | ddb | ct-events | CloudTrail Events | no |
 | opensearch | alarm | CW Alarms | yes |
-| opensearch | logs | Log Groups | no |
-| opensearch | sg | Security Groups | no |
-| opensearch | vpc | VPC | no |
+| opensearch | logs | Log Groups | yes |
+| opensearch | sg | Security Groups | yes |
+| opensearch | vpc | VPC | yes |
 | opensearch | kms | KMS Key | no |
 | opensearch | cfn | CloudFormation | no |
-| opensearch | subnet | Subnets | no |
+| opensearch | subnet | Subnets | yes |
 | opensearch | acm | ACM Certificates | yes |
 | opensearch | ct-events | CloudTrail Events | no |
 | redshift | alarm | CW Alarms | yes |
-| redshift | sg | Security Groups | no |
-| redshift | vpc | VPC | no |
+| redshift | sg | Security Groups | yes |
+| redshift | vpc | VPC | yes |
 | redshift | role | IAM Role | no |
 | redshift | kms | KMS Key | no |
 | redshift | cfn | CloudFormation | yes |
 | redshift | secrets | Secrets Manager | yes |
-| redshift | logs | Log Groups | no |
-| redshift | s3 | S3 Buckets | no |
-| redshift | subnet | Subnets | no |
+| redshift | logs | Log Groups | yes |
+| redshift | s3 | S3 Buckets | yes |
+| redshift | subnet | Subnets | yes |
 | redshift | ct-events | CloudTrail Events | no |
 | efs | kms | KMS Keys | no |
 | efs | cfn | CloudFormation Stacks | yes |
@@ -1669,12 +1669,12 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | efs | vpc | VPC | yes |
 | efs | ct-events | CloudTrail Events | no |
 | dbi-snap | dbi | DB Instances | yes |
-| dbi-snap | kms | KMS Keys | yes |
+| dbi-snap | kms | KMS Keys | no |
 | dbi-snap | backup | Backup Plans | no |
 | dbi-snap | ct-events | CloudTrail Events | no |
 | dbc-snap | dbc | DB Cluster | yes |
 | dbc-snap | kms | KMS Key | no |
-| dbc-snap | vpc | VPC | no |
+| dbc-snap | vpc | VPC | yes |
 | dbc-snap | backup | Backup Plans | no |
 | dbc-snap | ct-events | CloudTrail Events | no |
 | alarm | sns | SNS Topics | yes |
@@ -1697,13 +1697,13 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | logs | kms | KMS Key | no |
 | logs | apigw | API Gateway | yes |
 | logs | ecs-task | ECS Tasks | yes |
-| logs | kinesis | Kinesis Streams | no |
-| logs | s3 | S3 (exports) | no |
+| logs | kinesis | Kinesis Streams | yes |
+| logs | s3 | S3 (exports) | yes |
 | logs | ct-events | CloudTrail Events | no |
 | trail | s3 | S3 Bucket | yes |
 | trail | logs | Log Groups | no |
 | trail | sns | SNS Topic | no |
-| trail | kms | KMS Key | yes |
+| trail | kms | KMS Key | no |
 | trail | role | IAM Role | no |
 | trail | ct-events | CloudTrail Events | no |
 | ct-events | role | IAM Roles | no |
@@ -1745,19 +1745,19 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | eb | asg | Auto Scaling Groups | yes |
 | eb | ec2 | EC2 Instances | yes |
 | eb | alarm | CloudWatch Alarms | yes |
-| eb | elb | Load Balancers | no |
+| eb | elb | Load Balancers | yes |
 | eb | tg | Target Groups | no |
-| eb | sg | Security Groups | no |
+| eb | sg | Security Groups | yes |
 | eb | role | IAM Role | no |
-| eb | s3 | S3 Buckets | no |
+| eb | s3 | S3 Buckets | yes |
 | eb | ct-events | CloudTrail Events | no |
 | eb-rule | role | IAM Role | no |
-| eb-rule | kinesis | Kinesis (targets) | no |
-| eb-rule | lambda | Lambda (targets) | no |
-| eb-rule | logs | Log Groups (targets) | no |
-| eb-rule | sfn | Step Functions (targets) | no |
-| eb-rule | sns | SNS (targets) | no |
-| eb-rule | sqs | SQS (targets) | no |
+| eb-rule | kinesis | Kinesis (targets) | yes |
+| eb-rule | lambda | Lambda (targets) | yes |
+| eb-rule | logs | Log Groups (targets) | yes |
+| eb-rule | sfn | Step Functions (targets) | yes |
+| eb-rule | sns | SNS (targets) | yes |
+| eb-rule | sqs | SQS (targets) | yes |
 | eb-rule | ct-events | CloudTrail Events | no |
 | kinesis | alarm | CW Alarms | yes |
 | kinesis | lambda | Lambda Functions | yes |
@@ -1766,30 +1766,30 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | kinesis | kms | KMS Key | no |
 | kinesis | ct-events | CloudTrail Events | no |
 | msk | alarm | CW Alarms | yes |
-| msk | sg | Security Groups | no |
+| msk | sg | Security Groups | yes |
 | msk | kms | KMS Key | no |
 | msk | lambda | Lambda Functions | yes |
 | msk | cfn | CloudFormation | yes |
-| msk | subnet | Subnets | no |
+| msk | subnet | Subnets | yes |
 | msk | vpc | VPC | yes |
-| msk | logs | Log Groups | no |
-| msk | s3 | S3 (broker logs) | no |
-| msk | secrets | Secrets Manager | no |
+| msk | logs | Log Groups | yes |
+| msk | s3 | S3 (broker logs) | yes |
+| msk | secrets | Secrets Manager | yes |
 | msk | ct-events | CloudTrail Events | no |
 | sfn | alarm | CloudWatch Alarms | no |
-| sfn | logs | Log Groups | no |
+| sfn | logs | Log Groups | yes |
 | sfn | role | IAM Role | no |
 | sfn | eb-rule | EventBridge Rules | yes |
 | sfn | kms | KMS Key | no |
-| sfn | lambda | Lambda Functions | no |
+| sfn | lambda | Lambda Functions | yes |
 | sfn | ct-events | CloudTrail Events | no |
 | ses | r53 | Route 53 (DNS) | yes |
 | ses | eb-rule | EventBridge Rules | yes |
-| ses | lambda | Lambda Functions | no |
-| ses | s3 | S3 Buckets | no |
-| ses | sns | SNS Topics | no |
+| ses | lambda | Lambda Functions | yes |
+| ses | s3 | S3 Buckets | yes |
+| ses | sns | SNS Topics | yes |
 | ses | ct-events | CloudTrail Events | no |
-| secrets | kms | KMS Keys | yes |
+| secrets | kms | KMS Keys | no |
 | secrets | lambda | Lambda (rotation) | yes |
 | secrets | cfn | CloudFormation | yes |
 | secrets | dbi | RDS Instances | yes |
@@ -1797,11 +1797,11 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | secrets | codeartifact | CodeArtifact Repositories | no |
 | secrets | eb | Elastic Beanstalk | yes |
 | secrets | ecs-task | ECS Tasks | yes |
-| secrets | logs | Log Groups | no |
+| secrets | logs | Log Groups | yes |
 | secrets | role | IAM Roles | no |
-| secrets | sns | SNS Topics | no |
+| secrets | sns | SNS Topics | yes |
 | secrets | ct-events | CloudTrail Events | no |
-| ssm | kms | KMS Key | yes |
+| ssm | kms | KMS Key | no |
 | ssm | ct-events | CloudTrail Events | no |
 | kms | ebs | EBS Volumes | yes |
 | kms | dbi | RDS Instances | yes |
@@ -1830,11 +1830,11 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | acm | r53 | Route 53 Zones | no |
 | acm | ct-events | CloudTrail Events | no |
 | apigw | logs | Log Groups | yes |
-| apigw | lambda | Lambda Functions | no |
-| apigw | acm | ACM Certificates | no |
+| apigw | lambda | Lambda Functions | yes |
+| apigw | acm | ACM Certificates | yes |
 | apigw | alarm | CloudWatch Alarms | yes |
 | apigw | cf | CloudFront | no |
-| apigw | elb | Load Balancers | no |
+| apigw | elb | Load Balancers | yes |
 | apigw | kms | KMS Keys | no |
 | apigw | role | IAM Role | no |
 | apigw | ct-events | CloudTrail Events | no |
@@ -1844,8 +1844,8 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | role | policy | IAM Policies | no |
 | role | ec2 | EC2 Instances | yes |
 | role | eks | EKS Clusters | yes |
-| role | iam-group | IAM Groups (trust) | no |
-| role | iam-user | IAM Users (trust) | no |
+| role | iam-group | IAM Groups (trust) | yes |
+| role | iam-user | IAM Users (trust) | yes |
 | role | ct-events | CloudTrail Events | no |
 | policy | role | IAM Roles | no |
 | policy | iam-user | IAM Users | no |
@@ -1865,7 +1865,7 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | waf | ct-events | CloudTrail Events | no |
 | cfn | role | IAM Roles | no |
 | cfn | cfn | Related Stacks | yes |
-| cfn | sns | SNS Topics | no |
+| cfn | sns | SNS Topics | yes |
 | cfn | s3 | S3 (stack resources) | no |
 | cfn | eb-rule | EventBridge Rules | no |
 | cfn | ct-events | CloudTrail Events | no |
@@ -1877,21 +1877,21 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | pipeline | ecs-svc | ECS Services | no |
 | pipeline | kms | KMS Key | no |
 | pipeline | lambda | Lambda Functions | no |
-| pipeline | s3 | S3 Buckets (artifacts) | no |
+| pipeline | s3 | S3 Buckets (artifacts) | yes |
 | pipeline | sns | SNS Topics | no |
 | pipeline | ct-events | CloudTrail Events | no |
 | cb | logs | Log Groups | yes |
 | cb | role | IAM Roles | no |
 | cb | pipeline | CodePipelines | yes |
-| cb | sg | Security Groups | no |
-| cb | subnet | Subnets | no |
-| cb | vpc | VPC | no |
+| cb | sg | Security Groups | yes |
+| cb | subnet | Subnets | yes |
+| cb | vpc | VPC | yes |
 | cb | kms | KMS Key | no |
 | cb | alarm | CloudWatch Alarms | yes |
 | cb | ecr | ECR Repositories | yes |
 | cb | s3 | S3 Buckets | yes |
-| cb | secrets | Secrets Manager | no |
-| cb | ssm | SSM Parameters | no |
+| cb | secrets | Secrets Manager | yes |
+| cb | ssm | SSM Parameters | yes |
 | cb | ct-events | CloudTrail Events | no |
 | ecr | lambda | Lambda Functions | yes |
 | ecr | cb | CodeBuild Projects | yes |
@@ -1908,25 +1908,25 @@ AWS API: <https://docs.aws.amazon.com/waf/latest/APIReference/API_WebACL.html>
 | glue | alarm | CW Alarms | yes |
 | glue | logs | Log Groups | yes |
 | glue | cfn | CloudFormation Stacks | no |
-| glue | s3 | S3 (script bucket) | no |
+| glue | s3 | S3 (script bucket) | yes |
 | glue | kms | KMS Key | no |
-| glue | secrets | Secrets Manager | no |
+| glue | secrets | Secrets Manager | yes |
 | glue | ct-events | CloudTrail Events | no |
-| athena | s3 | S3 Buckets (results) | no |
+| athena | s3 | S3 Buckets (results) | yes |
 | athena | kms | KMS Keys | no |
-| athena | logs | Log Groups | no |
+| athena | logs | Log Groups | yes |
 | athena | role | IAM Roles | no |
 | athena | ct-events | CloudTrail Events | no |
 | mwaa | alarm | CW Alarms | yes |
 | mwaa | kms | KMS Key | no |
-| mwaa | logs | Log Groups | no |
+| mwaa | logs | Log Groups | yes |
 | mwaa | role | IAM Roles | no |
-| mwaa | s3 | S3 Buckets | no |
-| mwaa | sg | Security Groups | no |
-| mwaa | subnet | Subnets | no |
+| mwaa | s3 | S3 Buckets | yes |
+| mwaa | sg | Security Groups | yes |
+| mwaa | subnet | Subnets | yes |
 | mwaa | ct-events | CloudTrail Events | no |
 | backup | role | IAM Roles | no |
 | backup | kms | KMS Keys | no |
-| backup | sns | SNS Topics | no |
+| backup | sns | SNS Topics | yes |
 | backup | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related-table -->

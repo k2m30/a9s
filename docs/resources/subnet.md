@@ -243,8 +243,8 @@ subnet — NETWORKING. Status key: `state` — the stored value the column sorts
 | nat | NAT Gateways | yes |
 | elb | Load Balancers | yes |
 | rtb | Route Tables | yes |
-| cfn | CloudFormation | no |
-| vpc | VPC | no |
+| cfn | CloudFormation | yes |
+| vpc | VPC | yes |
 | asg | Auto Scaling Groups | yes |
 | efs | EFS File Systems | yes |
 | eks | EKS Clusters | yes |

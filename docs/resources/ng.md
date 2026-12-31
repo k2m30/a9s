@@ -240,9 +240,9 @@ ng — CONTAINERS. Status key: `status` — the stored value the column sorts by
 | role | IAM Roles | no |
 | asg | Auto Scaling Groups | yes |
 | ec2 | EC2 Instances | yes |
-| sg | Security Groups | no |
+| sg | Security Groups | yes |
 | ami | AMI | no |
 | ebs | EBS Volumes | yes |
-| subnet | Subnets | no |
+| subnet | Subnets | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

@@ -223,13 +223,13 @@ transfer — NETWORKING. Status key: `status` — the stored value the column so
 <!-- BEGIN GENERATED: related -->
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
-| acm | ACM Certificates | no |
-| eip | Elastic IPs | no |
-| lambda | Lambda Functions | no |
-| logs | Log Groups | no |
+| acm | ACM Certificates | yes |
+| eip | Elastic IPs | yes |
+| lambda | Lambda Functions | yes |
+| logs | Log Groups | yes |
 | role | IAM Roles | no |
-| subnet | Subnets | no |
-| vpc | VPC | no |
-| vpce | VPC Endpoints | no |
+| subnet | Subnets | yes |
+| vpc | VPC | yes |
+| vpce | VPC Endpoints | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

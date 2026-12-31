@@ -351,14 +351,14 @@ redshift — DATABASES & STORAGE. Status key: `status` — the stored value the 
 | Target Type | Display Name | Truncated? |
 | --- | --- | --- |
 | alarm | CW Alarms | yes |
-| sg | Security Groups | no |
-| vpc | VPC | no |
+| sg | Security Groups | yes |
+| vpc | VPC | yes |
 | role | IAM Role | no |
 | kms | KMS Key | no |
 | cfn | CloudFormation | yes |
 | secrets | Secrets Manager | yes |
-| logs | Log Groups | no |
-| s3 | S3 Buckets | no |
-| subnet | Subnets | no |
+| logs | Log Groups | yes |
+| s3 | S3 Buckets | yes |
+| subnet | Subnets | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

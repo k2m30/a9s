@@ -264,10 +264,10 @@ mwaa — DATA & ANALYTICS. Status key: `status` — the stored value the column 
 | --- | --- | --- |
 | alarm | CW Alarms | yes |
 | kms | KMS Key | no |
-| logs | Log Groups | no |
+| logs | Log Groups | yes |
 | role | IAM Roles | no |
-| s3 | S3 Buckets | no |
-| sg | Security Groups | no |
-| subnet | Subnets | no |
+| s3 | S3 Buckets | yes |
+| sg | Security Groups | yes |
+| subnet | Subnets | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->

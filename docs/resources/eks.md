@@ -292,11 +292,11 @@ eks — CONTAINERS. Status key: `status` — the stored value the column sorts b
 | alarm | CloudWatch Alarms | yes |
 | cfn | CloudFormation Stacks | yes |
 | logs | Log Groups | yes |
-| sg | Security Groups | no |
-| vpc | VPC | no |
+| sg | Security Groups | yes |
+| vpc | VPC | yes |
 | role | IAM Role | no |
 | kms | KMS Key | no |
-| subnet | Subnets | no |
+| subnet | Subnets | yes |
 | ami | AMI | yes |
 | asg | Auto Scaling Groups | yes |
 | ec2 | EC2 Instances | yes |

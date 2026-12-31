@@ -235,6 +235,6 @@ cf — DNS & CDN. Status key: `status` — the stored value the column sorts by 
 | acm | ACM Certificates | yes |
 | r53 | Route 53 Zones | yes |
 | alarm | CloudWatch Alarms | yes |
-| lambda | Lambda@Edge | no |
+| lambda | Lambda@Edge | yes |
 | ct-events | CloudTrail Events | no |
 <!-- END GENERATED: related -->
