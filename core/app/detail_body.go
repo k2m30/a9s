@@ -275,6 +275,13 @@ func (c *Controller) resolveNavIDs(srcType string, src resource.Resource, items 
 			return nf.Resolve != nil && nf.FieldPath == it.Path && nf.TargetType == it.TargetType
 		}); d >= 0 {
 			ref = navDefs[d].Resolve(src, value, rc.Targets)
+			// A list read in part rules no row out, unless the row it holds
+			// under this ID is another resource's.
+			if ref == "" && !slices.ContainsFunc(rc.Targets, func(r resource.Resource) bool { return r.ID == value }) {
+				if list, ok := c.core.AnyOriginResourceCache(it.TargetType); !ok || list.Pagination.LowerBound() {
+					ref = navDefs[d].Resolve(src, value, nil)
+				}
+			}
 		}
 		id := ""
 		if ref != "" {

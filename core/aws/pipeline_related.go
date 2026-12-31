@@ -10,6 +10,7 @@
 package aws
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -224,17 +225,20 @@ func checkPipelineKMS(ctx context.Context, clients any, res resource.Resource, c
 	if err != nil {
 		return pipelineRelatedOnErr("kms", err)
 	}
-	var refs []string
-	addKey := func(st *cptypes.ArtifactStore) {
-		if st != nil && st.EncryptionKey != nil && st.EncryptionKey.Id != nil {
-			refs = append(refs, *st.EncryptionKey.Id)
+	// A bare key ID is a key of the store's own Region.
+	refs := map[string][]string{}
+	addKey := func(region string, st *cptypes.ArtifactStore) {
+		if st != nil && st.EncryptionKey != nil {
+			id := aws.ToString(st.EncryptionKey.Id)
+			region = cmp.Or(resource.RefRegion(id), region)
+			refs[region] = append(refs[region], id)
 		}
 	}
-	addKey(p.ArtifactStore)
-	for _, st := range p.ArtifactStores {
-		addKey(&st)
+	addKey("", p.ArtifactStore)
+	for region, st := range p.ArtifactStores {
+		addKey(region, &st)
 	}
-	return namedByRegion(ctx, clients, cache, "kms", refs)
+	return regionalAnswer(clients, "kms", namedReads(ctx, clients, cache, "kms", refs))
 }
 
 // checkPipelineLambda resolves Lambda functions invoked by Lambda deploy/invoke actions.

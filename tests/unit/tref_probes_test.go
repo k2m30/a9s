@@ -359,6 +359,53 @@ func TestTrefDev_EveryCheckerMatchesAPageWithoutAClient(t *testing.T) {
 	}
 }
 
+// ArtifactStores maps a Region to its store, and a key ID alone is a key of
+// that Region
+// (https://docs.aws.amazon.com/codepipeline/latest/APIReference/API_PipelineDeclaration.html).
+func TestTrefDev_BareKeyIDIsLookedUpInItsStoresRegion(t *testing.T) {
+	w, home, away := trefRegions(t, "kms")
+	held := w.page[0].ID
+	away.KMS = w.clients.KMS
+	home.CodePipeline = trefRegionalKey{home.CodePipeline, "eu-west-1", held}
+	src := resource.Resource{ID: "acme-release", Name: "acme-release", Type: "pipeline", Fields: map[string]string{}}
+	got := trefRun(home, "", src, refRelatedDef(t, "pipeline", "kms"), resource.ResourceCache{})
+	trefWantRow(t, got, "(1)", held)
+	if got.Result.Region() != "eu-west-1" {
+		t.Errorf("Enter opens Region %q, want eu-west-1", got.Result.Region())
+	}
+}
+
+type trefRegionalKey struct {
+	awsclient.CodePipelineAPI
+	region, key string
+}
+
+func (f trefRegionalKey) GetPipeline(_ context.Context, in *codepipeline.GetPipelineInput, _ ...func(*codepipeline.Options)) (*codepipeline.GetPipelineOutput, error) {
+	return &codepipeline.GetPipelineOutput{Pipeline: &cptypes.PipelineDeclaration{Name: in.Name, ArtifactStores: map[string]cptypes.ArtifactStore{
+		f.region: {Type: cptypes.ArtifactStoreTypeS3, Location: aws.String("acme-artifacts"), EncryptionKey: &cptypes.EncryptionKey{Type: cptypes.EncryptionKeyTypeKms, Id: aws.String(f.key)}},
+	}}}, nil
+}
+
+// The volume field of a snapshot is a link until a whole volume list shows the
+// volume is gone.
+func TestTrefDev_VolumeLinkIsTakenAwayOnlyOverAWholeList(t *testing.T) {
+	for _, truncated := range []bool{true, false} {
+		t.Run(fmt.Sprintf("truncated=%v", truncated), func(t *testing.T) {
+			b := newRefBench(t)
+			c := refDetailController(t, b, "ebs")
+			page := &resource.PaginationMeta{TotalHint: -1, IsTruncated: truncated}
+			if truncated {
+				page.NextToken = "page-2"
+			}
+			c.ApplyResourcesLoaded("ebs", b.byType["ebs"], page, false)
+			openDetail(c, "ebs-snap", b.row(t, "ebs-snap", "snap-orphan00000000c"))
+			if f := fieldAt(t, c.Snapshot().Body.Detail.Fields, "VolumeId"); f.IsNavigable != truncated {
+				t.Errorf("VolumeId is a link: %v, want %v", f.IsNavigable, truncated)
+			}
+		})
+	}
+}
+
 // One read of several that is refused beside found rows leaves a lower bound,
 // and the operator learns what was refused.
 func TestTrefDev_RefusedReadBesideFoundRowsIsReported(t *testing.T) {

@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	awsclient "github.com/k2m30/a9s/v3/core/aws"
+	"github.com/k2m30/a9s/v3/core/demo/fixtures"
 	"github.com/k2m30/a9s/v3/core/resource"
 	"github.com/k2m30/a9s/v3/core/runtime"
 )
@@ -91,7 +92,8 @@ func TestRefConformance_RelatedIDsAreTargetRows(t *testing.T) {
 // TestRefConformance_NavigableFieldsOpenTargetRows opens every demo row's detail
 // as the app renders it and requires Enter on each navigable row to hand the
 // navigation an ID that opens a row of the target, and that ID to be the one
-// resource.NavIDFromValue gives the same value — one reading for both.
+// resource.NavIDFromValue gives the same value — one reading for both. The role
+// of the demo function whose role was deleted is no row, by design.
 func TestRefConformance_NavigableFieldsOpenTargetRows(t *testing.T) {
 	b := newRefBench(t)
 	o := newRefOpener(b)
@@ -113,7 +115,7 @@ func TestRefConformance_NavigableFieldsOpenTargetRows(t *testing.T) {
 				opens := navTarget(f)
 				resolved := resource.NavIDFromValue(f.TargetType, value, b.rc(f.TargetType))
 				switch {
-				case !o.opens(f.TargetType, opens):
+				case !o.opens(f.TargetType, opens) && opens != fixtures.LambdaGoneRoleName:
 					bad = append(bad, fmt.Sprintf("%s.%s → %s: source %q value %q opens %q, no %s row",
 						td.ShortName, f.Path, f.TargetType, res.ID, value, opens, f.TargetType))
 				case opens != resolved:

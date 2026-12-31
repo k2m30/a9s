@@ -140,9 +140,10 @@ func TestResolverGuard_EmittedAndNavigableIDsAreTheResolversOwn(t *testing.T) {
 // (a hand cut on any variable, a per-field Resolve returning the wrong
 // segment) resolves to itself and opens nothing. A result read in another
 // Region, and a field naming one, name rows of that Region's list, which the
-// bench does not load. Three demo witnesses name a resource AWS no longer
+// bench does not load. Four demo witnesses name a resource AWS no longer
 // answers for, by design: a DeleteBucket event, an AssumeRole of a deleted
-// role, and a role's attachment of a policy AWS has retired.
+// role, a function whose role was deleted, and a role's attachment of a policy
+// AWS has retired.
 func TestResolverGuard_EmittedAndNavigableIDsNameLoadedRows(t *testing.T) {
 	b := newRefBench(t)
 	clients := refClients()
@@ -150,6 +151,7 @@ func TestResolverGuard_EmittedAndNavigableIDsNameLoadedRows(t *testing.T) {
 	gone := map[string]bool{
 		demofixtures.CtEventDeletedBucket:                                  true,
 		demofixtures.CtEventDeletedRole:                                    true,
+		demofixtures.LambdaGoneRoleName:                                    true,
 		"arn:aws:iam::aws:policy/" + demofixtures.RetiredManagedPolicyName: true,
 	}
 	named := func(target, id string) bool {

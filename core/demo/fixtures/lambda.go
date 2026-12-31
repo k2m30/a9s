@@ -74,6 +74,8 @@ const (
 	// LambdaGoneRole is the only function whose execution role was deleted
 	// after the function was made: Lambda keeps naming it.
 	LambdaGoneRole = "acme-legacy-report"
+	// LambdaGoneRoleName is that role.
+	LambdaGoneRoleName = "acme-legacy-report-role"
 )
 
 // NewLambdaFixtures builds and returns a fully-populated LambdaFixtures struct.
@@ -773,7 +775,7 @@ func buildLambdaFunctions() []lambdatypes.FunctionConfiguration {
 		{"daily-report-generator", "Generates and emails the daily ops report", lambdaProdRoleARN},
 		{"rotate-api-key", "Rotates the prod/app API key secret", lambdaProdRoleARN},
 		{LambdaCrossAccountPolicy, "Receives order callbacks from the partner account", lambdaProdRoleARN},
-		{LambdaGoneRole, "Builds the monthly report of the retired billing system", "arn:aws:iam::123456789012:role/acme-legacy-report-role"},
+		{LambdaGoneRole, "Builds the monthly report of the retired billing system", "arn:aws:iam::123456789012:role/" + LambdaGoneRoleName},
 	} {
 		fns = append(fns, lambdatypes.FunctionConfiguration{
 			FunctionName:     aws.String(fn.name),

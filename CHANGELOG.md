@@ -80,6 +80,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of a pipeline.
 - The list a related row opens no longer shows a resource of this account that
   has the same name as the target in another account.
+- The KMS key of a pipeline's artifact store in another Region is looked up in
+  that Region when the store gives a key ID alone.
+- The volume of a snapshot stays a link when the volume list is loaded in part.
 - A related row with a `+` reports every refused read behind it, as for the node
   groups of an EKS cluster, the domains of an API, the logging configuration of
   a CloudFront distribution, the listeners of a load balancer, or a list whose
