@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The detail view shows every value the role can read. It no longer shortens a
   value that looks like a credential, on any resource type; the finding that a
   credential sits in plain text stays.
+- A detail row whose value AWS refused to return, throttled or did not return
+  in time reads `not read:` with the cause. It showed `-`, the same as a value
+  that is not configured. The other values of the detail stay on the page, and
+  the error log names every read that failed, not only the first.
+- The S3 bucket detail reads the policy, CORS and lifecycle configuration at
+  the same time.
+- The detail of an IAM policy shows the document of the listed default version
+  when `GetPolicy` is refused. It showed no document.
 
 ## [3.62.0] - 2026-12-30
 

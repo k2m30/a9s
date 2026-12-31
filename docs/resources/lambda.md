@@ -327,7 +327,7 @@ Opening the detail, YAML, or JSON view triggers one extra read-only call whose r
 - AWS API: `GetFunction`
 - Payload: the full function configuration — adds `State`, `StateReason`, `LastUpdateStatus*` (absent from `ListFunctions`, exactly the fields needed when a deploy is stuck) — plus code location and reserved concurrency. State, update status, and reserved concurrency render as detail-view fields
 - Cache: none — a single cheap call, and the state fields change during deploys, which is precisely when the operator is looking
-- Failure: a flash message; the view still renders the un-enriched resource
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 
 ## 5. Out of Scope
 

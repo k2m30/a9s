@@ -133,7 +133,7 @@ Opening the detail, YAML, or JSON view triggers one extra read-only call whose r
 - AWS API: `GetTopicAttributes`
 - Payload: the full topic attribute map — subscription counts (confirmed/pending), KMS master key, delivery policies; JSON-valued attributes (`Policy`, `DeliveryPolicy`, `EffectiveDeliveryPolicy`) render as structured YAML
 - Cache: none — a single cheap call, and subscription counts drift during a session
-- Failure: a flash message; the view still renders the un-enriched resource
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 
 ## 5. Out of Scope
 

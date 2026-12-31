@@ -144,7 +144,7 @@ Opening the detail, YAML, or JSON view triggers one extra read-only call whose r
 - AWS API: `DescribeStateMachine`
 - Payload: the ASL definition (rendered as structured YAML when it parses as JSON, raw text otherwise), state machine status, and execution role ARN. Status and role ARN render as detail-view fields; the definition lives on the YAML/JSON views
 - Cache: uncached — the ARN survives a redeploy (`UpdateStateMachine` keeps it), so caching would serve a stale definition/status exactly while an operator watches a deploy; `DescribeStateMachine` is a single cheap call, so paying it on every detail open is the right trade
-- Failure: a flash message; the view still renders the un-enriched resource
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 
 ## 5. Out of Scope
 

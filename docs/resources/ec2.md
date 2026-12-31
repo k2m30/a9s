@@ -270,7 +270,7 @@ Opening the detail, YAML, or JSON view triggers one extra read-only call whose r
 - AWS API: `DescribeInstanceAttribute` (`Attribute=userData`)
 - Payload: the instance user data, base64-decoded (and gunzipped when gzip-compressed, as cloud-init payloads commonly are) — the bootstrap script, critical when debugging instance launch/config; non-text payloads stay in their original base64 form. Renders both as the last detail-view field and in the YAML/JSON views
 - Cache: none — a single cheap call, and user data can be edited while an instance is stopped
-- Failure: a flash message; the view still renders the un-enriched resource
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
 
 ## 5. Out of Scope
 
