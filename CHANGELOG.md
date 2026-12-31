@@ -129,7 +129,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   was deleted, reads a dimmed `(0)`; it read `(1)` and Enter opened an empty
   list. A target that could not be read keeps the `+` and its error.
 - When a resource names a target whose list is not loaded yet, the related panel
-  reads the first page of that list to see whether the target exists.
+  reads the target by its ID to see whether it exists. For a type with no read
+  by ID, it reads the first page of the list.
 
 ### Fixed
 

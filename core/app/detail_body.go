@@ -450,7 +450,7 @@ func detailHumanizes(td *resource.ResourceTypeDef, humanized map[string]bool, it
 // SDK leaf: off the row's struct (projection.PathValue) when it has one, and
 // from the machine form the cache stored when it is a replayed row. A time, a
 // bool and an enum are formatted; any other path value is the projector's
-// text, which may carry a masked credential.
+// text.
 func detailValue(td *resource.ResourceTypeDef, r resource.Resource, path, v string) string {
 	if td == nil {
 		return v
