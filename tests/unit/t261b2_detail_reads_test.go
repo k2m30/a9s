@@ -59,3 +59,12 @@ func TestT261_TargetGroup_ShowsHowLongItDrains(t *testing.T) {
 		page.wantShown(t, "Attributes", want)
 	}
 }
+
+// DescribeLoadBalancers returns neither the idle timeout nor the access log
+// setting.
+func TestT261_ELB_ShowsItsTimeoutAndAccessLogs(t *testing.T) {
+	page, _ := t261b1Open(t, "elb", "acme-prod-web")
+	for _, want := range []string{"idle_timeout.timeout_seconds: \"60\"", "access_logs.s3.enabled: \"true\"", "a9s-demo-logs"} {
+		page.wantShown(t, "Attributes", want)
+	}
+}

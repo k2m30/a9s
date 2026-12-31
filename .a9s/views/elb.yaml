@@ -19,6 +19,7 @@ detail_hashes:
   IpAddressType: 6f38806135fee103
   CanonicalHostedZoneId: f281c45968840995
   CreatedTime: ff6a8050019eb8c5
+  Attributes: 6f6b86be683c5a60
 list:
   Name:
     key: name
@@ -52,3 +53,4 @@ detail:
   - IpAddressType
   - CanonicalHostedZoneId
   - CreatedTime
+  - Attributes

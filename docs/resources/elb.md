@@ -184,6 +184,15 @@ Healthy ELBv2 rows (`State.Code == active`) and Classic (ELBv1) rows are omitted
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — yellow for `provisioning` and `active impaired` and red for `failed`, so the operator reads the state inline. The four posture signals read the same way: `HTTP desync mitigation off`, `invalid HTTP headers not dropped`, `<port(s) LIST> in the clear` and `weak TLS policy on <port(s) LIST>` each name the setting and every port it applies to — the operator opens detail only for the remedy sentence. The AWS-provided `State.Reason` is not part of the phrase; it lives in the detail view, where an empty one costs nothing.
 
+### 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the load balancer's attributes. List views are never affected.
+
+- AWS API: `DescribeLoadBalancerAttributes`
+- Payload: every attribute, as AWS returns it
+- Cache: none — an operator watches a changed timeout take effect
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - CloudWatch `HTTPCode_ELB_5XX_Count` (§3.3). The `DescribeLoadBalancerAttributes` and `DescribeListeners` signals listed there now ship as Wave 2 and appear in §4.

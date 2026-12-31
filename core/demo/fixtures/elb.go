@@ -125,6 +125,9 @@ var sharedELBFixtures = shared(func() *ELBFixtures {
 				{Key: aws.String("access_logs.s3.enabled"), Value: aws.String("true")},
 				{Key: aws.String("access_logs.s3.bucket"), Value: aws.String(LogsBucketName)},
 				{Key: aws.String("access_logs.s3.prefix"), Value: aws.String("acme-prod-web")},
+				{Key: aws.String("idle_timeout.timeout_seconds"), Value: aws.String("60")},
+				{Key: aws.String("deletion_protection.enabled"), Value: aws.String("true")},
+				{Key: aws.String("routing.http2.enabled"), Value: aws.String("true")},
 			},
 			"arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/acme-internal-api/0987654321fedcba": {
 				{Key: aws.String("deletion_protection.enabled"), Value: aws.String("false")},

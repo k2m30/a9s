@@ -9,7 +9,7 @@ func networkingDefaultViews() map[string]ViewDef {
 				{Path: "LoadBalancerName"}, {Path: "LoadBalancerArn"}, {Path: "DNSName"}, {Path: "Type"},
 				{Path: "Scheme"}, {Path: "State"}, {Path: "VpcId"}, {Path: "AvailabilityZones"},
 				{Path: "SecurityGroups"}, {Path: "IpAddressType"}, {Path: "CanonicalHostedZoneId"},
-				{Path: "CreatedTime"},
+				{Path: "CreatedTime"}, {Path: "Attributes"},
 			},
 		},
 		"tg": {
