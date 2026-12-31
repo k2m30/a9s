@@ -100,11 +100,23 @@ func firstID(missing string, ids ...*string) (string, error) {
 	return "", errors.New(missing)
 }
 
+// detailShape is a detailEnrichSpec of any E. A type whose list holds more
+// than one SDK struct declares one spec for each.
+type detailShape interface {
+	holds(res resource.Resource) bool
+	enrich(ctx context.Context, dctx *DetailEnrichmentCtx, res resource.Resource) (resource.Resource, error)
+}
+
+func (detailEnrichSpec[E]) holds(res resource.Resource) bool {
+	_, ok := detailItem[E](res)
+	return ok
+}
+
 // enrichDetail runs the shared on-demand detail-enrichment flow: assert the
 // session's *DetailEnrichmentCtx, take the listed item from the resource,
-// make spec's reads, and attach what they answered. A failed read is reported
+// make the reads of the spec whose struct the row carries, and attach what they answered. A failed read is reported
 // in a PartialDetailErr and named in the resource's NotRead.
-func enrichDetail[E any](ctx context.Context, clients any, res resource.Resource, spec detailEnrichSpec[E]) (resource.Resource, error) {
+func enrichDetail(ctx context.Context, clients any, res resource.Resource, shapes ...detailShape) (resource.Resource, error) {
 	dctx, ok := clients.(*DetailEnrichmentCtx)
 	if !ok || dctx == nil {
 		return res, ErrDetailContext
@@ -135,10 +147,15 @@ func enrichDetail[E any](ctx context.Context, clients any, res resource.Resource
 		return res, ErrDetailContext
 	}
 
-	item, ok := detailItem[E](res)
-	if !ok {
+	i := slices.IndexFunc(shapes, func(s detailShape) bool { return s.holds(res) })
+	if i < 0 {
 		return res, fmt.Errorf("unexpected RawStruct type: %T", res.RawStruct)
 	}
+	return shapes[i].enrich(ctx, dctx, res)
+}
+
+func (spec detailEnrichSpec[E]) enrich(ctx context.Context, dctx *DetailEnrichmentCtx, res resource.Resource) (resource.Resource, error) {
+	item, _ := detailItem[E](res)
 	id, err := spec.id(item, res)
 	if err != nil {
 		return res, err
