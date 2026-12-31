@@ -24,3 +24,13 @@ func TestT261_Trail_ShowsItsLastDelivery(t *testing.T) {
 	row := resource.Resource{ID: "t", Type: "trail", Fields: map[string]string{"latest_delivery_time": "2026-03-04T05:06:00Z"}}
 	t261Open(t, "trail", row).wantShown(t, "latest_delivery_time", "2026-03-04 05:06")
 }
+
+// DescribeVpcs returns neither DNS attribute, and each is asked alone.
+func TestT261_VPC_ShowsWhetherPrivateDNSNamesResolve(t *testing.T) {
+	prod, _ := t261b1Open(t, "vpc", "vpc-0abc123def456789a")
+	prod.wantShown(t, "EnableDnsSupport", "Yes")
+	prod.wantShown(t, "EnableDnsHostnames", "Yes")
+	staging, _ := t261b1Open(t, "vpc", "vpc-0def456789abc123d")
+	staging.wantShown(t, "EnableDnsSupport", "Yes")
+	staging.wantShown(t, "EnableDnsHostnames", "No")
+}

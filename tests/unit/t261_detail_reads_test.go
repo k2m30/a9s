@@ -429,7 +429,6 @@ var t261NoDetailReads = map[string]string{
 	"eks":                    "the list read already returns what the page is for",
 	"ng":                     "the list read already returns what the page is for",
 	"sg":                     "the list read already returns what the page is for",
-	"vpc":                    "planned by issue #261",
 	"subnet":                 "the describe answer is full; route table is a related row",
 	"rtb":                    "the list read already returns what the page is for",
 	"nat":                    "the list read already returns what the page is for",

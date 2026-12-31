@@ -111,6 +111,23 @@ func (f *EC2Fake) DescribeVpcs(_ context.Context, _ *ec2.DescribeVpcsInput, _ ..
 	return &ec2.DescribeVpcsOutput{Vpcs: f.fix.Vpcs}, nil
 }
 
+func (f *EC2Fake) DescribeVpcAttribute(_ context.Context, input *ec2.DescribeVpcAttributeInput, _ ...func(*ec2.Options)) (*ec2.DescribeVpcAttributeOutput, error) {
+	id := aws.ToString(input.VpcId)
+	if !slices.ContainsFunc(f.fix.Vpcs, func(v ec2types.Vpc) bool { return aws.ToString(v.VpcId) == id }) {
+		return nil, &smithy.GenericAPIError{Code: "InvalidVpcID.NotFound", Message: "The vpc ID '" + id + "' does not exist", Fault: smithy.FaultClient}
+	}
+	out := &ec2.DescribeVpcAttributeOutput{VpcId: input.VpcId}
+	switch input.Attribute {
+	case ec2types.VpcAttributeNameEnableDnsSupport:
+		out.EnableDnsSupport = &ec2types.AttributeBooleanValue{Value: aws.Bool(true)}
+	case ec2types.VpcAttributeNameEnableDnsHostnames:
+		out.EnableDnsHostnames = &ec2types.AttributeBooleanValue{Value: aws.Bool(!slices.Contains(f.fix.VPCsWithoutDNSHostnames, id))}
+	default:
+		return nil, &smithy.GenericAPIError{Code: "InvalidParameterValue", Message: "Value (" + string(input.Attribute) + ") for parameter attribute is invalid", Fault: smithy.FaultClient}
+	}
+	return out, nil
+}
+
 func (f *EC2Fake) DescribeSecurityGroups(_ context.Context, _ *ec2.DescribeSecurityGroupsInput, _ ...func(*ec2.Options)) (*ec2.DescribeSecurityGroupsOutput, error) {
 	return &ec2.DescribeSecurityGroupsOutput{SecurityGroups: f.fix.SecurityGroups}, nil
 }

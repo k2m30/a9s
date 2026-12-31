@@ -105,7 +105,7 @@ var requestQuotas = slices.Concat( //nolint:gochecknoglobals // static table of 
 		"ec2.DescribeInternetGateways", "ec2.DescribeLaunchTemplateVersions", "ec2.DescribeLaunchTemplates",
 		"ec2.DescribeNatGateways", "ec2.DescribeRouteTables", "ec2.DescribeSubnets",
 		"ec2.DescribeTransitGatewayAttachments", "ec2.DescribeTransitGatewayRouteTables",
-		"ec2.DescribeTransitGatewayVpcAttachments", "ec2.DescribeTransitGateways", "ec2.DescribeVolumeStatus",
+		"ec2.DescribeTransitGatewayVpcAttachments", "ec2.DescribeTransitGateways", "ec2.DescribeVolumeStatus", "ec2.DescribeVpcAttribute",
 		"ec2.DescribeVpcBlockPublicAccessExclusions", "ec2.DescribeVpcBlockPublicAccessOptions",
 		"ec2.DescribeVpcEndpoints", "ec2.DescribeVpcPeeringConnections", "ec2.DescribeVpcs",
 		"ec2.GetEbsEncryptionByDefault", "ec2.GetInstanceMetadataDefaults", "ec2.GetSnapshotBlockPublicAccessState"),

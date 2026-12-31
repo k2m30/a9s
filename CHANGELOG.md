@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whether rotation is on, its period and the next rotation date.
 - The detail of a pipeline shows its stages and actions with their
   configuration, its role, artifact store, triggers and variables.
+- The detail of a VPC shows whether DNS resolution and DNS host names are on.
 - The detail of a CloudTrail trail shows its event selectors and last delivery
   time.
 - A detail page shows a text value of several lines, such as user data, on one

@@ -239,11 +239,13 @@ var networkingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // st
 			{Key: "is_default", Title: "Default", Width: 9},
 			{Key: "flow_logs", Title: "Flow Logs", Width: 10},
 		},
-		Color:          colorAnyFindingOrHealthy,
-		StateEnum:      enumValues[ec2types.VpcState](),
-		NormalStates:   []string{string(ec2types.VpcStateAvailable)},
-		UnknownState:   CodeVPCUnrecognisedState,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.EC2} }),
+		ComputedDetailPaths: []string{"EnableDnsSupport", "EnableDnsHostnames"},
+		DetailEnrich:        enrichVPC,
+		Color:               colorAnyFindingOrHealthy,
+		StateEnum:           enumValues[ec2types.VpcState](),
+		NormalStates:        []string{string(ec2types.VpcStateAvailable)},
+		UnknownState:        CodeVPCUnrecognisedState,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.EC2} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchVPCsPage(ctx, c.EC2, continuationToken)
 		}),

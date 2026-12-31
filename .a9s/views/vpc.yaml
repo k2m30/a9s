@@ -14,6 +14,8 @@ detail_hashes:
   InstanceTenancy: 9ccbb4d608fffc67
   DhcpOptionsId: 54a2f02fed0fafc6
   OwnerId: ecd0ef57f1a859e4
+  EnableDnsSupport: dc4c268f160ac03a
+  EnableDnsHostnames: 78f757c2ae5bbce6
   CidrBlockAssociationSet: b3dfc5b108602e53
   Ipv6CidrBlockAssociationSet: 2047767fc7027bc6
   Tags: ee0396ef28e977b0
@@ -45,6 +47,8 @@ detail:
   - InstanceTenancy
   - DhcpOptionsId
   - OwnerId
+  - EnableDnsSupport
+  - EnableDnsHostnames
   - CidrBlockAssociationSet
   - Ipv6CidrBlockAssociationSet
   - Tags

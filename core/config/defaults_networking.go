@@ -34,6 +34,7 @@ func networkingDefaultViews() map[string]ViewDef {
 			Detail: []DetailField{
 				{Path: "VpcId"}, {Path: "CidrBlock"}, {Path: "State"}, {Path: "IsDefault"},
 				{Path: "InstanceTenancy"}, {Path: "DhcpOptionsId"}, {Path: "OwnerId"},
+				{Path: "EnableDnsSupport"}, {Path: "EnableDnsHostnames"},
 				{Path: "CidrBlockAssociationSet"}, {Path: "Ipv6CidrBlockAssociationSet"}, {Path: "Tags"},
 			},
 		},

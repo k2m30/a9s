@@ -20,6 +20,11 @@ type EC2FetchInstancesAPI interface {
 	EC2DescribeInstanceStatusAPI
 }
 
+// EC2DescribeVpcAttributeAPI reads one attribute of a VPC.
+type EC2DescribeVpcAttributeAPI interface {
+	DescribeVpcAttribute(ctx context.Context, params *ec2.DescribeVpcAttributeInput, optFns ...func(*ec2.Options)) (*ec2.DescribeVpcAttributeOutput, error)
+}
+
 // EC2DescribeVpcsAPI defines the interface for the EC2 DescribeVpcs operation.
 type EC2DescribeVpcsAPI interface {
 	DescribeVpcs(ctx context.Context, params *ec2.DescribeVpcsInput, optFns ...func(*ec2.Options)) (*ec2.DescribeVpcsOutput, error)

@@ -134,7 +134,16 @@ The read is one signal, `DescribeFlowLogs`, which owns the finding and the `flow
   - **API call**: `DescribeFlowLogs` — one account-wide call; ask for the VPC id and every subnet id on the row with a `resource-id` filter, because a flow log attaches to a VPC or to a subnet and both write the same records. Raise the signal when neither the VPC nor every subnet has a delivering flow log. A log scoped to a single network interface is not counted: attributing one to a VPC would need the interface list, and it records one interface rather than the VPC. A VPC whose subnets could not be listed in full is asked about by its own id alone: a delivering flow log there shows flow logs on, and finding none leaves the VPC not inspected, since a subnet-level log may still cover it. A VPC whose `OwnerId` is another account than the session's is shared into this account through AWS RAM: only its owner can create a flow log on it, so it raises no signal. A VPC whose owner, or whose session account, is unknown is judged as the account's own.
   - **Cost shape**: account-wide (one call covers every VPC in the region).
 
-### 3.3 Wave 3 — OUT OF SCOPE
+### 3.3 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the VPC's two DNS attributes. List views are never affected.
+
+- AWS API: `DescribeVpcAttribute`, once for `enableDnsSupport` and once for `enableDnsHostnames`
+- Payload: whether DNS resolution and DNS host names are on
+- Cache: none — each attribute can be changed at any time
+- Failure: a flash message; the row shows `not read: <cause>`
+
+### 3.4 Wave 3 — OUT OF SCOPE
 
 - OUT OF SCOPE: `DescribeVpcAttribute(EnableDnsSupport)` per VPC — would detect VPCs that have DNS support or DNS hostnames disabled (a common "why can't my instances resolve names?" cause), but requires one extra API call per VPC and is out of the Wave 2 budget.
 

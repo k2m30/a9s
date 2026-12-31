@@ -48,6 +48,9 @@ type EC2Fixtures struct {
 	// the instances that need their own. Backs ec2:DescribeInstanceAttribute
 	// (userData) for the ec2.user-data-secret finding.
 	UserDataByInstanceID map[string]string
+	// VPCsWithoutDNSHostnames have enableDnsHostnames off; every other VPC
+	// has both DNS attributes on. Backs ec2:DescribeVpcAttribute.
+	VPCsWithoutDNSHostnames []string
 }
 
 const (
@@ -280,6 +283,7 @@ var sharedEC2Fixtures = shared(func() *EC2Fixtures {
 	// vpc Healthy color bucket (EnrichVPCFlowLogs raises vpc.no-flow-logs for
 	// every VPC without one).
 	f.PublicSnapshotIDs = []string{EBSSnapPublic}
+	f.VPCsWithoutDNSHostnames = []string{fixtStagingVPCID}
 	f.UserDataByInstanceID = map[string]string{
 		// The only demo instance whose bootstrap script pastes a credential
 		// instead of resolving one from Secrets Manager.

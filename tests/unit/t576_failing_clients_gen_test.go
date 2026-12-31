@@ -294,6 +294,17 @@ func (w t576EC2) DescribeVolumes(ctx context.Context, in *ec2.DescribeVolumesInp
 	return res, err
 }
 
+func (w t576EC2) DescribeVpcAttribute(ctx context.Context, in *ec2.DescribeVpcAttributeInput, o ...func(*ec2.Options)) (*ec2.DescribeVpcAttributeOutput, error) {
+	if err := w.inj.before("EC2", "DescribeVpcAttribute", in); err != nil {
+		return nil, err
+	}
+	res, err := w.fake.(interface {
+		DescribeVpcAttribute(context.Context, *ec2.DescribeVpcAttributeInput, ...func(*ec2.Options)) (*ec2.DescribeVpcAttributeOutput, error)
+	}).DescribeVpcAttribute(ctx, in, o...)
+	w.inj.after("EC2", "DescribeVpcAttribute", in, res)
+	return res, err
+}
+
 func (w t576EC2) DescribeVpcBlockPublicAccessExclusions(ctx context.Context, in *ec2.DescribeVpcBlockPublicAccessExclusionsInput, o ...func(*ec2.Options)) (*ec2.DescribeVpcBlockPublicAccessExclusionsOutput, error) {
 	if err := w.inj.before("EC2", "DescribeVpcBlockPublicAccessExclusions", in); err != nil {
 		return nil, err

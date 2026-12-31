@@ -94,6 +94,7 @@
         "ec2:DescribeVerifiedAccessInstanceWebAclAssociations",
         "ec2:DescribeVolumeStatus",
         "ec2:DescribeVolumes",
+        "ec2:DescribeVpcAttribute",
         "ec2:DescribeVpcBlockPublicAccessExclusions",
         "ec2:DescribeVpcBlockPublicAccessOptions",
         "ec2:DescribeVpcEndpoints",
