@@ -92,3 +92,11 @@ func TestT261_R53_ShowsItsNameServersAndVPCs(t *testing.T) {
 	private, _ := t261b1Open(t, "r53", "/hostedzone/Z5678901234ABCDEFGHIJ")
 	private.wantShown(t, "VPCs", "vpc-0abc123def456789a")
 }
+
+// DescribeEnvironments returns none of the settings an environment runs with.
+func TestT261_EB_ShowsTheSettingsItRunsWith(t *testing.T) {
+	page, _ := t261b1Open(t, "eb", "e-acmeprodapi")
+	for _, want := range []string{"aws:elasticbeanstalk:application:environment:", "DATABASE_URL: '{{resolve:secretsmanager:", "ManagedActionsEnabled: \"false\""} {
+		page.wantShown(t, "OptionSettings", want)
+	}
+}

@@ -200,6 +200,15 @@ Rules for filling list and detail text:
 
 At 3am, glancing at the list, can the operator tell what's wrong with a problem row without opening detail? Yes — every non-healthy row carries a plain-English cause in the Status column (`health: red`, `health: yellow`, `health: grey`, `launching`, `terminated`); the operator knows whether to page, wait, or ignore without opening detail. The specific sub-reasons behind a health colour arrive as `environment reports health causes`, whose full text lives in the detail view as S5, which is the correct place for it.
 
+### 4.2 On-Demand Detail Enrichment
+
+Opening the detail, YAML, or JSON view reads the environment's settings. List views are never affected.
+
+- AWS API: `DescribeConfigurationSettings`
+- Payload: the deployed option settings, by namespace and option, values as AWS returns them; an option with no value is left out
+- Cache: none — an operator watches a changed setting take effect
+- Failure: a flash message; the rows of a refused read show `not read: <cause>`, and everything else that was read is shown
+
 ## 5. Out of Scope
 
 - All §3.3 Wave 3 signals (platform-EOL check, `DescribeEvents` severity filter).

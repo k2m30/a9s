@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   state and address, and its file system policy.
 - The detail of a Route 53 hosted zone shows its name servers and, for a
   private zone, the VPCs that see it.
+- The detail of an Elastic Beanstalk environment shows the settings and
+  environment variables it runs with, by namespace.
 - The detail of a target group shows its drain delay, slow start and
   stickiness. This needs one more read permission,
   `elasticloadbalancing:DescribeTargetGroupAttributes`, in

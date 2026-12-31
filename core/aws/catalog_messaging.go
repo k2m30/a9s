@@ -383,6 +383,8 @@ var messagingTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // sta
 				"#/environment/dashboard?applicationName="+url.QueryEscape(appEnv[0])+
 				"&environmentName="+url.QueryEscape(appEnv[1]))
 		},
+		ComputedDetailPaths: []string{"OptionSettings"},
+		DetailEnrich:        enrichEB,
 		Columns: []domain.Column{
 			{Key: "environment_name", Title: "Environment", Width: 28},
 			{Key: "application_name", Title: "Application", Width: 24},

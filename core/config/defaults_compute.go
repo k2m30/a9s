@@ -76,7 +76,7 @@ func computeDefaultViews() map[string]ViewDef {
 				{Path: "Status"}, {Path: "Health"}, {Path: "HealthStatus"},
 				{Path: "VersionLabel"}, {Path: "SolutionStackName"}, {Path: "PlatformArn"},
 				{Path: "EndpointURL"}, {Path: "CNAME"}, {Path: "DateCreated"}, {Path: "DateUpdated"},
-				{Path: "EnvironmentArn"},
+				{Path: "EnvironmentArn"}, {Path: "OptionSettings"},
 			},
 		},
 		"asg_activities": {

@@ -20,6 +20,7 @@ detail_hashes:
   DateCreated: 610e7b3c863a1f3c
   DateUpdated: eb4d8b5d5cd8cf4c
   EnvironmentArn: 05c1c4dbaf1b61a0
+  OptionSettings: a7fe32714490e042
 list:
   Environment:
     key: environment_name
@@ -52,3 +53,4 @@ detail:
   - DateCreated
   - DateUpdated
   - EnvironmentArn
+  - OptionSettings

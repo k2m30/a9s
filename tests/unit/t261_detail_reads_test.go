@@ -453,7 +453,6 @@ var t261NoDetailReads = map[string]string{
 	"trail":                  "planned by issue #261",
 	"ct-events":              "the list read already returns what the page is for",
 	"sqs":                    "the list read already returns what the page is for",
-	"eb":                     "planned by issue #261",
 	"eb-rule":                "the list read already returns what the page is for",
 	"kinesis":                "planned by issue #261",
 	"msk":                    "planned by issue #261",
