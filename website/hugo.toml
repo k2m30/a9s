@@ -1,5 +1,5 @@
 baseURL = 'https://k2m30.github.io/a9s/'
-languageCode = 'en-us'
+locale = 'en-us'
 title = 'a9s — Terminal UI for AWS'
 theme = 'a9s-theme'
 
