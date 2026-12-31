@@ -83,3 +83,12 @@ func TestT261_EFS_ShowsWhichZoneCannotMount(t *testing.T) {
 		t.Errorf("Policy row = %q, want %q for a file system with no policy", got, "-")
 	}
 }
+
+// ListHostedZones returns neither the name servers to give the registrar nor
+// the VPCs that see a private zone.
+func TestT261_R53_ShowsItsNameServersAndVPCs(t *testing.T) {
+	public, _ := t261b1Open(t, "r53", "/hostedzone/Z0123456789ABCDEFGHIJ")
+	public.wantShown(t, "DelegationSet", "awsdns")
+	private, _ := t261b1Open(t, "r53", "/hostedzone/Z5678901234ABCDEFGHIJ")
+	private.wantShown(t, "VPCs", "vpc-0abc123def456789a")
+}

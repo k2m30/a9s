@@ -7,7 +7,7 @@ func dnsCdnDefaultViews() map[string]ViewDef {
 		"r53": {
 			Detail: []DetailField{
 				{Path: "Id"}, {Path: "Name"}, {Path: "CallerReference"}, {Path: "ResourceRecordSetCount"},
-				{Path: "Config"}, {Path: "LinkedService"},
+				{Path: "DelegationSet"}, {Path: "VPCs"}, {Path: "Config"}, {Path: "LinkedService"},
 			},
 		},
 		"cf": {

@@ -51,6 +51,9 @@ func (f *R53Fake) GetHostedZone(_ context.Context, input *route53.GetHostedZoneI
 			continue
 		}
 		out := &route53.GetHostedZoneOutput{HostedZone: &hz}
+		if hz.Config == nil || !hz.Config.PrivateZone {
+			out.DelegationSet = &r53types.DelegationSet{NameServers: fixtures.R53NameServers}
+		}
 		if hz.Config != nil && hz.Config.PrivateZone {
 			switch *hz.Id {
 			case "/hostedzone/Z5678901234ABCDEFGHIJ":

@@ -11,6 +11,8 @@ detail_hashes:
   Name: 1e4a1612672f42b2
   CallerReference: cb342e3a348423db
   ResourceRecordSetCount: 16df795ad355da07
+  DelegationSet: 8791c509f26a9a30
+  VPCs: 933ea3dd16d2be1f
   Config: 4e274068ade1329c
   LinkedService: 9e9b600ca1dab336
 list:
@@ -38,5 +40,7 @@ detail:
   - Name
   - CallerReference
   - ResourceRecordSetCount
+  - DelegationSet
+  - VPCs
   - Config
   - LinkedService

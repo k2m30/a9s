@@ -8,6 +8,9 @@ import (
 )
 
 // R53Fixtures holds typed fixture data for Route53.
+// R53NameServers is the delegation set GetHostedZone answers for a public zone.
+var R53NameServers = []string{"ns-2048.awsdns-64.com", "ns-2049.awsdns-65.net", "ns-2050.awsdns-66.org", "ns-2051.awsdns-67.co.uk"}
+
 type R53Fixtures struct {
 	HostedZones []r53types.HostedZone
 	// RecordSets maps hosted zone ID to its resource record sets.

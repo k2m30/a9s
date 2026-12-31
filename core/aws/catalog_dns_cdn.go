@@ -62,8 +62,10 @@ var dnsCdnTypes = []catalog.ResourceTypeDef{ //nolint:gochecknoglobals // static
 			ContextKeys:    map[string]string{"zone_id": "ID", "zone_name": "Name"},
 			DisplayNameKey: "zone_name",
 		}},
-		Color:          colorAnyFindingOrHealthy,
-		FetcherClients: clientsOf(func(c *ServiceClients) []any { return []any{c.Route53} }),
+		ComputedDetailPaths: []string{"DelegationSet", "VPCs"},
+		DetailEnrich:        enrichR53,
+		Color:               colorAnyFindingOrHealthy,
+		FetcherClients:      clientsOf(func(c *ServiceClients) []any { return []any{c.Route53} }),
 		Fetcher: fetcherWithClients(func(ctx context.Context, c *ServiceClients, continuationToken string) (resource.FetchResult, error) {
 			return FetchHostedZonesPage(ctx, c.Route53, continuationToken)
 		}),
